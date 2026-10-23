@@ -589,6 +589,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		Routes:       routes,
 		RobotsTxt:    cfg.RobotsTxt,
 		API:          f.API.Handler(),
+		AnonLimit:    anonLimit(cfg, f, limiter),
 		// Event streams never end by themselves: close them when the
 		// shutdown begins, or it would wait for them until its timeout.
 		OnShutdown: []func(){func() { f.EventLog.Close(context.WithoutCancel(ctx)) }},

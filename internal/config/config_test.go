@@ -116,6 +116,12 @@ func TestLoadProblems(t *testing.T) {
 		{"bad source url", map[string]string{config.EnvSourceURL: "nope"}, config.EnvSourceURL, "scheme"},
 		{"bad level", map[string]string{config.EnvLogLevel: "loud"}, config.EnvLogLevel, "trace, debug"},
 		{"bad format", map[string]string{config.EnvLogFormat: "xml"}, config.EnvLogFormat, "json or console"},
+		{"anon rate not a number", map[string]string{config.EnvAnonRateLimit: "fast"}, config.EnvAnonRateLimit, "requests per second"},
+		{"anon rate negative", map[string]string{config.EnvAnonRateLimit: "-1"}, config.EnvAnonRateLimit, "from 0 (off)"},
+		{"anon rate NaN", map[string]string{config.EnvAnonRateLimit: "NaN"}, config.EnvAnonRateLimit, `"NaN"`},
+		{"anon rate too high", map[string]string{config.EnvAnonRateLimit: "1e9"}, config.EnvAnonRateLimit, "10000"},
+		{"anon burst zero", map[string]string{config.EnvAnonRateBurst: "0"}, config.EnvAnonRateBurst, "from 1"},
+		{"anon burst fraction", map[string]string{config.EnvAnonRateBurst: "1.5"}, config.EnvAnonRateBurst, "whole number"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -128,6 +134,22 @@ func TestLoadProblems(t *testing.T) {
 			assert.Contains(t, ce.Problems[0], tt.msg)
 		})
 	}
+}
+
+func TestLoadAnonRate(t *testing.T) {
+	c, err := config.Load(lookup(valid(nil)))
+	require.NoError(t, err)
+	assert.Equal(t, 2.0, c.AnonRateLimit)
+	assert.Equal(t, 60, c.AnonRateBurst)
+
+	c, err = config.Load(lookup(valid(map[string]string{config.EnvAnonRateLimit: " 0.5 ", config.EnvAnonRateBurst: "200"})))
+	require.NoError(t, err)
+	assert.Equal(t, 0.5, c.AnonRateLimit)
+	assert.Equal(t, 200, c.AnonRateBurst)
+
+	c, err = config.Load(lookup(valid(map[string]string{config.EnvAnonRateLimit: "0"})))
+	require.NoError(t, err)
+	assert.Zero(t, c.AnonRateLimit, "0 turns the limit off")
 }
 
 func TestLoadReportsEveryProblemTogether(t *testing.T) {

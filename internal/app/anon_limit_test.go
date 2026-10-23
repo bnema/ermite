@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package app
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	pb "bnema.dev/ermite-api/gen/ermite"
+	"bnema.dev/ermite/internal/config"
+	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
+)
+
+// The limit of anonymous requests, wired like `ermite serve`: anonymous web
+// and Git requests share one budget per client, every kind of valid
+// credential is let through, a made-up one is not.
+func TestAnonRateLimitThroughTheServer(t *testing.T) {
+	h := newHarness(t, harnessOpts{env: map[string]string{
+		config.EnvAnonRateLimit: "0.001", // no refill within the test
+		config.EnvAnonRateBurst: "4",
+		config.EnvSecretsKey:    secretsKeyA,
+	}})
+	_, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name("pub"), Visibility: domain.VisibilityPublic})
+	require.NoError(t, err)
+	stored := h.token([]domain.Scope{domain.ScopeRepoRead})
+	link, err := h.forge.Sessions.CreateLoginLink(h.ctx, domain.Owner())
+	require.NoError(t, err)
+	u, err := url.Parse(link.URL)
+	require.NoError(t, err)
+	session, _, err := h.forge.Sessions.Login(h.ctx, strings.TrimPrefix(u.Path, "/-/login/"))
+	require.NoError(t, err)
+	reg, err := h.api(adminToken).runner.RegisterRunner(h.ctx, &pb.RegisterRunnerRequest{
+		Name: "r1", Labels: []string{"self-hosted"}, Version: "devel", Isolation: pb.RunnerIsolation_RUNNER_ISOLATION_VM, Arch: "x64", Os: "linux",
+	})
+	require.NoError(t, err)
+	runner := reg.GetRunnerToken()
+
+	bearer := func(tok string) http.Header { return http.Header{"Authorization": {"Bearer " + tok}} }
+	fake := bearer(domain.TokenSecretPrefix + "made-up")
+
+	// The burst: web pages, a clone's discovery, one with a made-up token.
+	assert.Equal(t, http.StatusOK, h.status("GET", "/", nil))
+	assert.Equal(t, http.StatusOK, h.status("GET", "/pub", nil))
+	assert.Equal(t, http.StatusOK, h.status("GET", "/pub.git/info/refs?service=git-upload-pack", nil))
+	assert.Equal(t, http.StatusOK, h.status("GET", "/", fake), "a made-up token on a public page reads as anonymous")
+	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/pub", nil))
+	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/pub.git/info/refs?service=git-upload-pack", nil))
+	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/pub", fake), "a made-up token is no way past")
+	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/pub", http.Header{"Cookie": {sessionCookie + "=forged"}}))
+
+	// Valid credentials of every kind are not limited.
+	for range 3 {
+		assert.Equal(t, http.StatusOK, h.status("GET", "/pub", bearer(adminToken)), "admin token")
+		assert.Equal(t, http.StatusOK, h.status("GET", "/pub", http.Header{"Cookie": {sessionCookie + "=" + session}}), "web session")
+		req, err := http.NewRequest("GET", h.url("/pub.git/info/refs?service=git-upload-pack"), nil)
+		require.NoError(t, err)
+		req.SetBasicAuth("x", stored)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode, "git with a stored token")
+	}
+	_, err = h.api(stored).repo.ListRepos(h.ctx, &pb.ListReposRequest{})
+	assert.NoError(t, err, "the API with a stored token")
+	assert.Equal(t, http.StatusOK, h.status("GET", "/-/github/api/repos/owner/pub", bearer(stored)))
+	_, err = h.api(runner).runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
+	// Heartbeat wants a job token: it is refused by the handler, not the limit.
+	assert.Equal(t, "unauthenticated", codeName(err), "a runner token is not limited")
+	// The machine paths still reject unauthenticated callers after the burst.
+	assert.Equal(t, http.StatusUnauthorized, h.status("GET", "/-/oidc/token", nil))
+	_, err = h.api("").runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
+	assert.Equal(t, "unauthenticated", codeName(err))
+	creds := credentialChecker{auth: h.forge.Auth, sessions: h.forge.Sessions}
+	for secret, want := range map[string]bool{
+		adminToken: true, stored: true,
+		domain.RunnerTokenPrefix + strings.Repeat("a", domain.CITokenRandomLen): false,
+		domain.JobTokenPrefix + strings.Repeat("a", domain.CITokenRandomLen):    false,
+		"garbage": false,
+	} {
+		ok, err := creds.ValidToken(h.ctx, secret)
+		require.NoError(t, err)
+		assert.Equal(t, want, ok, secret[:min(len(secret), 12)])
+	}
+	ok, err := creds.ValidSession(h.ctx, session)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	_, err = h.api("").repo.ListRepos(h.ctx, &pb.ListReposRequest{})
+	// Connect reads a 429 without a Connect body as unavailable (retryable).
+	assert.Equal(t, "unavailable", codeName(err), "an anonymous API call is limited")
+
+	// Exempt paths.
+	assert.Equal(t, http.StatusOK, h.status("GET", "/-/health", nil))
+	assert.NotEqual(t, http.StatusTooManyRequests, h.status("GET", "/-/static/css/site.css", nil))
+	assert.NotEqual(t, http.StatusTooManyRequests, h.status("GET", "/robots.txt", nil))
+
+	assert.Contains(t, h.logs.String(), "anonymous requests over the rate limit refused")
+}
+
+// ERMITE_ANON_RATE_LIMIT=0 turns the limit off.
+func TestAnonRateLimitOff(t *testing.T) {
+	h := newHarness(t, harnessOpts{env: map[string]string{config.EnvAnonRateLimit: "0", config.EnvAnonRateBurst: "1"}})
+	for range 10 {
+		assert.Equal(t, http.StatusOK, h.status("GET", "/", nil))
+	}
+}

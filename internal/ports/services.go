@@ -393,6 +393,39 @@ type FailureLimiter interface {
 	Fail(ctx context.Context, addr string)
 }
 
+// RequestLimiter limits the requests per client. *clientlimit.RateLimiter
+// implements it.
+type RequestLimiter interface {
+	// Allow counts one request from addr and says whether it may be served.
+	Allow(ctx context.Context, addr string) RateDecision
+}
+
+// RateDecision is the answer of RequestLimiter.Allow.
+type RateDecision struct {
+	// Allowed is true when the request may be served.
+	Allowed bool
+	// RetryAfter is, for a refused request, when the next one is allowed.
+	RetryAfter time.Duration
+	// Key is the identity of the client a refused request is counted under.
+	Key string
+	// Refused is, at most once a minute per client, the number of its
+	// requests refused since the last report, this one included; zero when
+	// there is nothing to report yet.
+	Refused int
+}
+
+// CredentialChecker tells whether the credential of a request is valid,
+// without serving it: the HTTP server lets requests with a valid credential
+// past the limit of anonymous requests. A credential that is not valid is
+// (false, nil); an error means the check could not be made.
+type CredentialChecker interface {
+	// ValidToken checks the secret of an Authorization header: an API token,
+	// the admin token, or a CI job repository token.
+	ValidToken(ctx context.Context, secret string) (bool, error)
+	// ValidSession checks the token of a web session cookie.
+	ValidSession(ctx context.Context, token string) (bool, error)
+}
+
 // SubmissionLimiter limits the submissions of the public issue form per
 // client. *clientlimit.SubmissionLimiter implements it.
 type SubmissionLimiter interface {

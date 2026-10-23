@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/zerowrap"
 
 	"bnema.dev/ermite/internal/adapters/httpserver"
+	"bnema.dev/ermite/internal/adapters/oidchttp"
 	"bnema.dev/ermite/internal/adapters/web"
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/config"
@@ -128,9 +130,9 @@ func warnSessionsNeedHTTPS(ctx context.Context, publicURL string) {
 // warnSharedClientKey tells the operator, at startup, that without trusted
 // proxies every request is attributed to the address of its TCP peer. Behind a
 // reverse proxy that is the proxy: all the clients then share one key, and so
-// one cap on the Git backends running at once (maxPerClient) and one budget of
-// failed authentications. The keying is unchanged; the fix is to list the
-// proxy networks.
+// one cap on the Git backends running at once (maxPerClient), one budget of
+// failed authentications and one of anonymous requests. The keying is
+// unchanged; the fix is to list the proxy networks.
 func warnSharedClientKey(ctx context.Context, trusted []netip.Prefix, maxPerClient int) {
 	if len(trusted) > 0 || maxPerClient <= 0 {
 		return
@@ -139,7 +141,7 @@ func warnSharedClientKey(ctx context.Context, trusted []netip.Prefix, maxPerClie
 	log.Warn().Int("max_git_backends_per_client", maxPerClient).Msg(
 		config.EnvTrustedProxies + " is not set: clients are told apart by their TCP peer address only. " +
 			"Behind a reverse proxy, all clients share the proxy's address, so one cap of concurrent Git " +
-			"requests and one budget of failed authentications; set it to the proxy networks")
+			"requests, one budget of failed authentications and one of anonymous requests; set it to the proxy networks")
 }
 
 // webSessions adapts the session use cases to ports.WebSessionService: a valid
@@ -229,6 +231,65 @@ func (p webPasskeys) FinishLogin(ctx context.Context, ceremony string, response 
 		return "", 0, ports.ErrLinkRejected
 	}
 	return token, lifetime, nil
+}
+
+// credentialChecker checks ordinary tokens (including job repository tokens)
+// and sessions through the same authentication use cases as the handlers.
+type credentialChecker struct {
+	auth     ports.AuthService
+	sessions *usecase.Sessions
+}
+
+var _ ports.CredentialChecker = credentialChecker{}
+
+func (c credentialChecker) ValidToken(ctx context.Context, secret string) (bool, error) {
+	_, err := c.auth.Authenticate(ctx, secret)
+	switch {
+	case errors.Is(err, domain.ErrUnauthenticated):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return true, nil
+}
+
+func (c credentialChecker) ValidSession(ctx context.Context, token string) (bool, error) {
+	if c.sessions == nil {
+		return false, nil
+	}
+	_, err := c.sessions.Verify(ctx, token)
+	switch {
+	case errors.Is(err, domain.ErrUnauthenticated):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return true, nil
+}
+
+// anonLimit builds the limit of anonymous requests of the configuration; the
+// zero value (no limit) when ERMITE_ANON_RATE_LIMIT is 0.
+func anonLimit(cfg config.Config, f *forge, failures ports.FailureLimiter) httpserver.AnonLimit {
+	if cfg.AnonRateLimit <= 0 {
+		return httpserver.AnonLimit{}
+	}
+	creds := credentialChecker{auth: f.Auth, sessions: f.Sessions}
+	return httpserver.AnonLimit{
+		Exempt:         machineAuthPath,
+		Limiter:        clientlimit.NewRateLimiter(cfg.AnonRateLimit, cfg.AnonRateBurst, nil),
+		Credentials:    creds,
+		Failures:       failures,
+		SessionCookie:  web.CookieName,
+		TrustedProxies: cfg.TrustedProxies,
+	}
+}
+
+// Machine-only endpoints keep their own authentication and failed-auth budget;
+// exhausting a shared anonymous budget must not interrupt a runner or job.
+func machineAuthPath(p string) bool {
+	return p == oidchttp.Prefix+"/token" ||
+		strings.HasPrefix(p, httpserver.APIPrefix+"/"+ermiteconnect.RunnerServiceName+"/") ||
+		strings.HasPrefix(p, httpserver.APIPrefix+"/"+ermiteconnect.JobArtifactServiceName+"/")
 }
 
 // webRoutes mounts the web on the patterns it serves.

@@ -30,6 +30,17 @@ ermite serve
 | `ERMITE_ROBOTS_TXT_FILE` | empty | file served as `/robots.txt` instead of the default, read once at startup. A missing, unreadable, empty or over 500 KiB file stops startup. See below |
 | `ERMITE_LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
 | `ERMITE_LOG_FORMAT` | `json` | `json` or `console` |
+| `ERMITE_ANON_RATE_LIMIT` | `2` | sustained requests per second per client without a valid credential; `0` turns the limit off. See below |
+| `ERMITE_ANON_RATE_BURST` | `60` | requests such a client may make at once, `1` to `100000` |
+
+### Anonymous rate limit
+
+Requests without a valid token, Git password or web session share one token bucket per client: an IPv4 address or an IPv6 /64, taken from `X-Forwarded-For` only behind `ERMITE_TRUSTED_PROXIES`. Over the limit, the server answers `429 Too Many Requests` with `Retry-After`, and logs one warning per client per minute with the number of refused requests.
+
+- Signed-in users, the CLI, Git with a token and CI runners are never limited.
+- A credential that is not valid counts as none. Refused requests that carry one count as failed authentications.
+- `/-/health`, `/-/static/` and `/robots.txt` are never limited.
+- The defaults leave room for a person browsing and for `git clone` (two or three requests), and hold a crawler to 2 requests per second.
 
 ### Trusted proxies
 

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/netip"
 	"net/url"
@@ -98,6 +99,12 @@ const (
 	// or "false".
 	EnvDepsConcurrency = "ERMITE_DEPS_CONCURRENCY"
 	EnvDepsAutoOpen    = "ERMITE_DEPS_AUTO_OPEN"
+	// EnvAnonRateLimit is the sustained rate of requests without a valid
+	// credential per client, in requests per second; "0" turns the limit
+	// off. EnvAnonRateBurst is how many such requests a client may make at
+	// once.
+	EnvAnonRateLimit = "ERMITE_ANON_RATE_LIMIT"
+	EnvAnonRateBurst = "ERMITE_ANON_RATE_BURST"
 )
 
 // MaxRobotsTxtSize is the largest robots.txt file accepted. Google reads the
@@ -126,6 +133,17 @@ const (
 	DefaultDepsJobTimeout  = 10 * time.Minute
 	DefaultDepsRunnerLabel = "ubuntu-latest"
 	DefaultDepsConcurrency = 1
+	// DefaultAnonRateLimit and DefaultAnonRateBurst let a person browse and
+	// clone without notice (a page is one request, its assets are not
+	// counted, a clone is two or three) and hold a crawler to 2 requests/s.
+	DefaultAnonRateLimit = 2.0
+	DefaultAnonRateBurst = 60
+)
+
+// Bounds of ERMITE_ANON_RATE_LIMIT and ERMITE_ANON_RATE_BURST.
+const (
+	MaxAnonRateLimit = 10_000.0
+	MaxAnonRateBurst = 100_000
 )
 
 // Values of ERMITE_GIT_READER.
@@ -222,6 +240,10 @@ type Config struct {
 	DepsConcurrency int
 	// DepsAutoOpen is false when ERMITE_DEPS_AUTO_OPEN turns it off.
 	DepsAutoOpen bool
+	// AnonRateLimit is the sustained rate of anonymous requests per client,
+	// per second; 0 turns the limit off. AnonRateBurst is the burst.
+	AnonRateLimit float64
+	AnonRateBurst int
 }
 
 // Error lists every configuration problem found, in variable order.
@@ -447,6 +469,7 @@ func Load(get func(string) string) (Config, error) {
 
 	loadDeps(get, &c, bad)
 
+	loadAnonRate(get, &c, bad)
 	loadStorage(get, &c, &problems)
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}
@@ -554,6 +577,27 @@ func readRobotsTxt(path string) ([]byte, error) {
 		return nil, fmt.Errorf("%q is larger than %d KiB", path, MaxRobotsTxtSize>>10)
 	}
 	return body, nil
+}
+
+// loadAnonRate reads the limit of anonymous requests.
+func loadAnonRate(get func(string) string, c *Config, bad func(key, format string, args ...any)) {
+	c.AnonRateLimit, c.AnonRateBurst = DefaultAnonRateLimit, DefaultAnonRateBurst
+	if raw := strings.TrimSpace(get(EnvAnonRateLimit)); raw != "" {
+		r, err := strconv.ParseFloat(raw, 64)
+		if err != nil || r < 0 || r > MaxAnonRateLimit || math.IsNaN(r) {
+			bad(EnvAnonRateLimit, "must be a number of requests per second from 0 (off) to %g, such as 2 or 0.5 (got %q)", MaxAnonRateLimit, raw)
+		} else {
+			c.AnonRateLimit = r
+		}
+	}
+	if raw := strings.TrimSpace(get(EnvAnonRateBurst)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > MaxAnonRateBurst {
+			bad(EnvAnonRateBurst, "must be a whole number of requests from 1 to %d (got %q)", MaxAnonRateBurst, raw)
+		} else {
+			c.AnonRateBurst = n
+		}
+	}
 }
 
 // resolveFiles resolves only the four supported secrets, once at startup.
