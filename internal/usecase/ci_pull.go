@@ -35,11 +35,13 @@ import (
 //     closed or merged. An event carries the commits it is for, fixed when it
 //     happened, and the actor and trust of whoever caused it: it runs for exactly
 //     those commits, with that trust, even when the branches have moved on by the
-//     time it is handled (GitHub runs each synchronize), unless the request was
-//     retargeted. A run is trusted only
+//     time it is handled (GitHub runs each synchronize). A run is trusted only
 //     if the head and the base of its event were pushed by trusted principals
 //     too (pullTipsTrusted, pullBaseTrusted). The merge commit of a run is computed from the head and
-//     base of its event, never from the branches as they are now.
+//     base of its event, never from the branches as they are now. A request
+//     retargeted before its event is handled is the exception: the event then
+//     runs against the tip of the new target, whose trust is checked again
+//     (rebindPull).
 //   - the refresh worker keeps refs/pull/<n>/{head,merge} at the latest branches
 //     when a source or a target branch moves; the refreshes of one merge request
 //     coalesce, and the work is bounded.
@@ -756,9 +758,9 @@ func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 			return nil // closed meanwhile: the closed event follows
 		}
 		if e.targetBranch != mr.Target {
-			ctxLog(ctx).Debug().Str("repo", e.repo.String()).Int64("number", e.number).Str("action", e.action).
-				Str("target", e.targetBranch).Str("current_target", mr.Target).Msg("pull request event superseded by retarget")
-			return nil
+			if e, err = c.rebindPull(ctx, e, mr); err != nil {
+				return ignoreNotFound(err) // the new target is gone: nothing to merge into
+			}
 		}
 		st, err := c.mergeOf(ctx, mr, e.head, e.base)
 		if err != nil {
@@ -792,6 +794,23 @@ func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 		return errors.Join(c.startPullRuns(ctx, pe, mr, st, false), c.startPullRuns(ctx, e, mr, st, true))
 	}
 	return nil
+}
+
+// rebindPull moves an opening or a synchronize whose merge request was
+// retargeted since it happened onto the target as it is: its base is the tip of
+// that branch now, and it stays trusted only when that tip is trusted too. The
+// head, and the trust of whoever caused the event, are those of the event.
+func (c *CI) rebindPull(ctx context.Context, e pullEvent, mr domain.MergeRequest) (pullEvent, error) {
+	base, err := c.cfg.Git.BranchHead(ctx, e.repo, mr.Target)
+	if err != nil {
+		return e, err
+	}
+	ctxLog(ctx).Info().Str("repo", e.repo.String()).Int64("number", e.number).Str("action", e.action).
+		Str("target", e.targetBranch).Str("current_target", mr.Target).Str("base", base.String()).
+		Msg("ci pull request event follows the retarget: it runs against the new target")
+	e.trusted = e.trusted && c.pullBaseTrusted(ctx, e.repo, e.number, e.action, mr.Target, base)
+	e.base, e.targetBranch = base, mr.Target
+	return e, nil
 }
 
 // refreshPull brings the refs of a merge request to its branches as they are.

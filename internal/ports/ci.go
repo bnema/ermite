@@ -359,7 +359,9 @@ type PullRequestTrigger interface {
 // PullRequestEvent is one activity of a merge request, with the commits it is
 // for fixed when it happened: it runs for exactly these, with the trust of
 // whoever caused it, even when the branches have moved on by the time it is
-// handled, unless an opening is superseded by a retarget.
+// handled. A retarget is the exception: an opening or a synchronize that is
+// handled after one runs against the tip of the new target, and is trusted
+// only when that tip was pushed by a trusted principal too.
 type PullRequestEvent struct {
 	Number int64
 	// Action is domain.PullOpened or domain.PullClosed.
