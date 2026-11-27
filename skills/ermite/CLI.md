@@ -1,6 +1,6 @@
 # ermite CLI reference
 
-`ermite <cmd> --help` (`-h`) is authoritative. Shared JSON field lists sit on the parent (`ermite mr --help`, `ermite run --help`). Most commands take `--json`. See the [CLI text input rules](../../docs/cli.md#edit-issues-and-merge-requests) for issue bodies and MR descriptions. Errors: one line `ermite: ...` on stderr, exit 1.
+`ermite <cmd> --help` (`-h`) is authoritative. Shared JSON field lists sit on the parent (`ermite mr --help`, `ermite run --help`). Most commands take `--json`. Issue bodies and MR descriptions come only from a file or stdin (`--body-file`/`--description-file F|-`, 1 MiB); an empty file clears the text on edit ([details](../../docs/cli.md#edit-issues-and-merge-requests)). Errors: one line `ermite: ...` on stderr, exit 1.
 
 ## Connection and config
 
