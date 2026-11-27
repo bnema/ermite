@@ -206,15 +206,15 @@ merge request web URL on its own line. With `--json`, merge request objects
 `ermite issue create` prints a confirmation followed by the full issue web URL on its own line
 (`issue close` and `issue reopen` do the same). With `--json`, issue objects include `url`.
 
-### Edit issue and merge request text
+### Edit issues and merge requests
 
 ```sh
 ermite issue edit <repo> <number> [--title T] [--body-file PATH|-] [--json]
-ermite mr edit <repo> <number> [--title T] [--description-file PATH|-] [--json]
+ermite mr edit <repo> <number> [--title T] [--description-file PATH|-] [--target BRANCH] [--json]
 ```
 
-Supply at least one edit flag. Bodies and descriptions come only from files; `-` reads stdin, with a 1 MiB limit. An empty file clears the text. Omitted fields stay unchanged. Commands print “Edited” and the item URL, or the updated object with `--json`. The scopes are `issue:write` and `mr:write`; servers advertise `issues.edit` and `merge_requests.edit`.
+Supply at least one edit flag. Bodies and descriptions come only from files; `-` reads stdin, with a 1 MiB limit. An empty file clears the text. Omitted fields stay unchanged. Commands print “Edited” and the item URL, or the updated object with `--json`. The scopes are `issue:write` and `mr:write`; servers advertise `issues.edit` and `merge_requests.edit`. `mr edit --target` requires `merge_requests.retarget`.
 
-Text edits publish dedicated `issue_edited` and `merge_request_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields` (`title`/`body` or `title`/`description`); unknown event kinds are ignored.
+Edits publish dedicated `issue_edited` and `merge_request_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields` (`title` or `body` for issues; `title`, `description` or `target_branch` for merge requests); unknown event kinds are ignored.
 
 Issue and merge request creation accept body/description text only from files: `issue create <repo> --title T [--body-file PATH|-]` and `mr create <repo> --source B --title T [--description-file PATH|-]`. Both file flags are optional; omitting them creates empty text. `-` reads stdin, with a 1 MiB limit shared with edit commands. Inline `--body` and `--description` are not accepted for these commands. Repository descriptions remain inline.

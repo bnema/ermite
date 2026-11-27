@@ -1,6 +1,6 @@
 # ermite CLI reference
 
-`ermite <cmd> --help` is authoritative. Shared JSON field lists sit on the parent (`ermite mr --help`, `ermite run --help`). Most commands take `--json`. Errors: one line `ermite: ...` on stderr, exit 1.
+`ermite <cmd> --help` (`-h`) is authoritative. Shared JSON field lists sit on the parent (`ermite mr --help`, `ermite run --help`). Most commands take `--json`. Errors: one line `ermite: ...` on stderr, exit 1.
 
 ## Connection and config
 
@@ -89,7 +89,7 @@ Named by repo and number (`mr show proj 3`). Needs the `merge_requests` feature.
 | `mr list <repo> [--state open\|merged\|closed\|all]` | none | default `open` |
 | `mr show <repo> <n> [--diff] [--since-last-read] [--mark-read]` | `mr:write` for `--mark-read` | commits, files, comments, linked issues, mergeability; `--diff` gives line numbers for comments |
 | `mr comment <repo> <n> -m TEXT\|- [--path P --line N\|A-B --side old\|new] [--reply ID] [--approve\|--request-changes]` | `mr:write`; verdicts `mr:review` | Markdown ≤8000; line must be in the diff; deleted file uses old path; `--reply` takes `12`, `#12` or `^12`, no verdict; a verdict needs no message |
-| `mr edit <repo> <n> [--title T] [--description-file F\|-]` | `mr:write` | at least one flag; open or closed, not merged; empty file clears |
+| `mr edit <repo> <n> [--title T] [--description-file F\|-] [--target B]` | `mr:write` | at least one edit flag; text: open or closed, not merged; `--target`: open only, cancels auto-merge; empty file clears description |
 | `mr edit-comment <repo> <n> <id> -m TEXT\|-` | `mr:write` | own notes, open MR; verdict kept |
 | `mr delete-comment <repo> <n> <id>` | `mr:write` | own notes; verdict kept |
 | `mr resolve <repo> <n> <id> [--undo]` | `mr:write` | on a thread root; idempotent |
@@ -100,9 +100,9 @@ Named by repo and number (`mr show proj 3`). Needs the `merge_requests` feature.
 
 Merging:
 - **Modes.** `fast-forward` (default; target must be an ancestor of the head), `squash` (one commit, target as parent) or `merge` (two parents). Squash and merge must be conflict-free and are signed by the server key. The server never rebases.
-- **`--head`.** Must equal the current source head, else the merge is refused: review again. The command answers once the target moved.
+- **`--head`.** Must equal the current source head, else the merge is refused: review again. The command answers after the target moves and eligible children are retargeted.
 - **Checks.** None failed, queued or running; a head with no checks can merge. `--ignore-checks` needs `mr:force-merge` and cannot be combined with `--auto` or `--cancel-auto`.
-- **`--delete-branch`.** Deletes the source after the merge. Refused for the default branch or a branch used by another open MR. JSON adds `source_branch_deleted`.
+- **`--delete-branch`.** Merging retargets open MRs from the merged source branch to its target, so those children do not block deletion. Reverse or duplicate MRs stay. Deletion is refused for the default branch or a source branch still used by another open MR. Deletion runs after the merge; JSON adds `source_branch_deleted`.
 - **`--auto`.** The server merges as you once CI settles with at least one passed check and none failing; failing checks or conflicts just wait. Cancelled by a new push, a deleted source, a disallowed mode, the setting turned off or lost merge rights. A manual merge supersedes it (`auto=false`, no cancel event); a close cancels it (reason `closed`). JSON `auto_merge` is null unless pending.
 - **Mergeability.** `state` `up_to_date`, `behind` (`behind`, `behind_capped`; use squash/merge), `conflict` (`conflict_paths`, `conflict_paths_truncated`) or `checking`. JSON `mergeability` is null unless open.
 

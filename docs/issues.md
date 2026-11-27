@@ -90,7 +90,7 @@ The limits see the address of the client only if `ERMITE_TRUSTED_PROXIES` lists 
 
 `ermite issue edit myrepo 2 --title "Revised title" --body-file issue.md` updates only supplied fields. `--body-file -` reads stdin; an empty file clears the body. At least one flag is required; inline body text is not accepted. Titles have at most 120 characters and bodies at most 10,000. The command needs `issue:write` and supports `--json`. Open, closed and resolved issues can be edited; pending submissions cannot. Identical values preserve `updated_at` and emit no event. History records `edited` with `changed_fields` naming `title` and/or `body`.
 
-Text edits publish dedicated `issue_edited` and `merge_request_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields` (`title`/`body` or `title`/`description`); unknown event kinds are ignored.
+Issue edits publish `issue_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields`.
 
 Issue history retains at most 500 entries. Once full, edits still persist, update `updated_at` and publish live events, but no new history entry is retained.
 
