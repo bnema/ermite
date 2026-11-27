@@ -3,15 +3,19 @@
 package usecase_test
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 	"bnema.dev/ermite/internal/ports/mocks"
+	"bnema.dev/ermite/internal/usecase"
 )
 
 func newRetargetRig(t *testing.T) (*mrRig, domain.MergeRequest) {
@@ -255,4 +259,80 @@ func TestEnableAutoMergeRejectsSupersededTarget(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrPreconditionFailed)
 	require.ErrorContains(t, err, "now targets main, not feat: review again")
 	assert.Nil(t, storedAuto(t, r, child).AutoMerge)
+}
+
+// The open requests could not be listed, so the children of the merged branch
+// are unknown. Deleting the source could then orphan one: the merge is refused
+// before the target moves. Without the deletion the merge goes on and no child
+// is touched.
+func TestMergeWhenChildrenCannotBePlanned(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("kv: store unavailable")
+	for _, tc := range []struct {
+		name         string
+		deleteSource bool
+	}{
+		{name: "with the source deleted the merge is refused", deleteSource: true},
+		{name: "without it the merge goes on", deleteSource: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := domain.Repo{Name: name(t, "proj"), Visibility: domain.VisibilityPrivate, Settings: domain.DefaultRepoSettings()}
+			meta, store, git, bus := mocks.NewRepoMetaStore(t), mocks.NewMergeRequestStore(t), mocks.NewMergeGit(t), mocks.NewEventBus(t)
+			clock := mocks.NewClock(t)
+			clock.EXPECT().Now().Return(now).Maybe()
+			sched := mocks.NewMaintenanceScheduler(t)
+			mrs := usecase.NewMergeRequests(usecase.MergeRequestsConfig{
+				Meta: meta, Store: store, Repos: mocks.NewGitRepos(t), Git: git,
+				Signer: mocks.NewCommitSigner(t), Bus: bus, Clock: clock, Maint: sched,
+			})
+			head := someID(t)
+			tip, err := domain.ParseObjectID("1111111111111111111111111111111111111111")
+			require.NoError(t, err)
+			open := domain.MergeRequest{Repo: repo.Name, Number: 1, State: domain.MRStateOpen, Source: "feat", Target: "main"}
+
+			meta.EXPECT().Get(mock.Anything, repo.Name).Return(repo, nil)
+			store.EXPECT().Get(mock.Anything, repo.Name, int64(1)).Return(open, nil)
+			git.EXPECT().BranchHead(mock.Anything, repo.Name, "feat").Return(head, nil)
+			git.EXPECT().BranchHead(mock.Anything, repo.Name, "main").Return(tip, nil)
+			git.EXPECT().IsAncestor(mock.Anything, repo.Name, tip, head).Return(true, nil)
+			git.EXPECT().IsAncestor(mock.Anything, repo.Name, head, tip).Return(false, nil)
+			store.EXPECT().ListOpen(mock.Anything, repo.Name).Return(nil, boom).Once()
+
+			params := ports.MergeParams{HeadID: head, DeleteSource: tc.deleteSource}
+			if tc.deleteSource {
+				// No UpdateBranch and no Update are expected: the target does
+				// not move and nothing is recorded.
+				_, err := mrs.Merge(context.Background(), domain.Root(), repo.Name, 1, params)
+				require.ErrorIs(t, err, boom)
+				return
+			}
+			git.EXPECT().UpdateBranch(mock.Anything, repo.Name, "main", tip, head).Return(nil).Once()
+			meta.EXPECT().Mutate(mock.Anything, repo.Name, mock.Anything).Return(repo, nil)
+			sched.EXPECT().Schedule(mock.Anything, repo.Name).Return().Once()
+			// The only request written is the merged one: no child is updated.
+			store.EXPECT().Update(mock.Anything, mock.MatchedBy(func(mr domain.MergeRequest) bool {
+				return mr.Number == 1 && mr.State == domain.MRStateMerged && mr.Target == "main"
+			})).Return(nil).Once()
+			var events []domain.Event
+			var mu sync.Mutex
+			bus.EXPECT().Publish(mock.Anything, mock.Anything).Run(func(_ context.Context, ev domain.Event) {
+				mu.Lock()
+				defer mu.Unlock()
+				events = append(events, ev)
+			}).Return()
+
+			res, err := mrs.Merge(context.Background(), domain.Root(), repo.Name, 1, params)
+			require.NoError(t, err)
+			assert.Equal(t, domain.MRStateMerged, res.State)
+			assert.Equal(t, head, res.MergedCommitID)
+			assert.False(t, res.SourceDeleted)
+			mrs.Wait(context.Background())
+			mu.Lock()
+			defer mu.Unlock()
+			require.Len(t, events, 2, "the merge and its push, no edit of a child")
+			assert.IsType(t, domain.MergeRequestMerged{}, events[0])
+			assert.IsType(t, domain.PushEvent{}, events[1])
+		})
+	}
 }
