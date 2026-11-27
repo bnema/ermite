@@ -1075,13 +1075,14 @@ func (m *MergeRequests) MarkRead(ctx context.Context, p domain.Principal, name d
 // signed by the instance key and move the target the same way.
 //
 // With DeleteSource the merge is also refused, before anything changes, when
-// the source is the default branch or the source or target of another open
-// request.
+// the source is the default branch or still used by another open request
+// after retargeting eligible children.
 //
-// Only the merge itself runs before Merge returns, under the lock. Afterwards,
+// The merge and child retargets run before Merge returns, under the lock. Afterwards,
 // off the request path and without the lock: the deletion of the source branch
 // (if it still points to the head; a failure is logged and leaves the branch),
-// MergeRequestMerged then a PushEvent (which carries the deletion too), and
+// MergeRequestMerged, child edit notifications, then a PushEvent (which carries
+// the deletion too), and
 // the CI and mergeability hooks. Wait waits for them. SourceDeleted therefore
 // only says that the deletion was requested.
 func (m *MergeRequests) Merge(ctx context.Context, p domain.Principal, name domain.RepoName, number int64, params ports.MergeParams) (ports.MergeResult, error) {
@@ -1270,7 +1271,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		}
 	}
 	if params.DeleteSource {
-		if err := m.checkDeletable(ctx, name, mr); err != nil {
+		if err := m.checkDeletable(ctx, name, mr, true); err != nil {
 			return domain.MergeRequest{}, err
 		}
 	}
@@ -1289,6 +1290,8 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		Str("target", mr.Target).Str("commit", merged.String()).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request merged")
 
+	children := m.retargetChildren(ctx, mr)
+
 	// The merge is done and recorded. The rest runs without the lock and after
 	// the caller got its answer.
 	release()
@@ -1300,7 +1303,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		if m.afterGate != nil {
 			m.afterGate()
 		}
-		m.afterMerge(bg, p, repo, mr, head, tip, merged, params.DeleteSource)
+		m.afterMerge(bg, p, repo, mr, head, tip, merged, params.DeleteSource, children)
 	}()
 	return mr, nil
 }
@@ -1308,7 +1311,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 // afterMerge is what follows a merge off the request path: errors are logged,
 // never returned. mr is the merged request, tip the old target and merged the
 // new one.
-func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo domain.Repo, mr domain.MergeRequest, head, tip, merged domain.ObjectID, deleteSource bool) {
+func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo domain.Repo, mr domain.MergeRequest, head, tip, merged domain.ObjectID, deleteSource bool, children []retargeted) {
 	if m.links != nil {
 		m.links.OnMerged(ctx, p, repo, mr)
 	}
@@ -1321,6 +1324,9 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 	recordActivity(ctx, m.meta, repo.Name, at)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestMerged, domain.AuthorName(p), mr, at))
 	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	for _, child := range children {
+		m.notifyRetarget(ctx, p, repo, child)
+	}
 	m.bus.Publish(ctx, domain.PushEvent{
 		Repo: name, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, Updates: updates,
 	})
@@ -1360,7 +1366,7 @@ func (m *MergeRequests) deleteSource(ctx context.Context, p domain.Principal, na
 		return false
 	}
 	defer unlock()
-	if err := m.checkDeletable(ctx, name, mr); err != nil {
+	if err := m.checkDeletable(ctx, name, mr, false); err != nil {
 		log.Warn().Err(err).Msg("source branch kept after the merge")
 		return false
 	}
@@ -1443,10 +1449,10 @@ func checksPolicy(checks []domain.CICheck) error {
 }
 
 // checkDeletable refuses to delete the source branch of mr when it is the
-// default branch or the source or target of another open request. It runs
-// under the merge lock, which Create also holds while it checks its branches
-// and stores the request.
-func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName, mr domain.MergeRequest) error {
+// default branch or the source or target of another open request. Before the
+// merge, retargetable children do not count as users of the source branch.
+// It runs under the merge lock, which Create also holds.
+func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName, mr domain.MergeRequest, allowChildren bool) error {
 	def, _, err := m.repos.DefaultBranch(ctx, name)
 	if err != nil {
 		return fmt.Errorf("default branch of %q: %w", name, err)
@@ -1454,12 +1460,24 @@ func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName
 	if mr.Source == def {
 		return fmt.Errorf("%w: %q is the default branch of %s: it cannot be deleted", domain.ErrPreconditionFailed, mr.Source, name)
 	}
+	var children []domain.MergeRequest
+	if allowChildren {
+		children, _, err = m.children(ctx, name, mr)
+		if err != nil {
+			return err
+		}
+	}
 	all, err := m.store.List(ctx, name)
 	if err != nil {
 		return fmt.Errorf("list merge requests of %q: %w", name, err)
 	}
 	for _, o := range all {
-		if o.Number != mr.Number && o.IsOpen() && (o.Source == mr.Source || o.Target == mr.Source) {
+		if o.Number == mr.Number || !o.IsOpen() {
+			continue
+		}
+		if o.Source == mr.Source || (o.Target == mr.Source && !slices.ContainsFunc(children, func(child domain.MergeRequest) bool {
+			return child.Number == o.Number
+		})) {
 			return fmt.Errorf("%w: !%d still uses %q: it cannot be deleted", domain.ErrPreconditionFailed, o.Number, mr.Source)
 		}
 	}

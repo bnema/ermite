@@ -93,22 +93,6 @@ func TestMergeRefusesToDeleteANeededBranch(t *testing.T) {
 		assert.Equal(t, domain.MRStateOpen, d.MergeRequest.State)
 	})
 
-	t.Run("another open request targets it", func(t *testing.T) {
-		t.Parallel()
-		r := newMRRig(t)
-		r.seed()
-		head := r.feature("feat")
-		mr := r.open("feat")
-		r.sh("checkout", "-q", "-B", "sub", "feat")
-		r.commit(author, "d.txt", "dee\n", "add d")
-		r.push("sub")
-		_, err := r.mrs.Create(r.ctx, root, r.repo, ports.CreateMergeRequestParams{Title: "stacked", Source: "sub", Target: "feat"})
-		require.NoError(t, err)
-		_, err = r.mrs.Merge(r.ctx, mrM, r.repo, mr.Number, ports.MergeParams{HeadID: head, DeleteSource: true})
-		require.ErrorIs(t, err, domain.ErrPreconditionFailed)
-		assert.Equal(t, head, r.branchHead("feat"))
-	})
-
 	t.Run("the default branch", func(t *testing.T) {
 		t.Parallel()
 		r := newMRRig(t)

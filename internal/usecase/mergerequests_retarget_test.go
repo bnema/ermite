@@ -15,17 +15,23 @@ import (
 
 func newRetargetRig(t *testing.T) (*mrRig, domain.MergeRequest) {
 	t.Helper()
+	r, _, child := newStackedMRRig(t)
+	return r, child
+}
+
+func newStackedMRRig(t *testing.T) (*mrRig, domain.MergeRequest, domain.MergeRequest) {
+	t.Helper()
 	r := newMRRig(t)
 	r.seed()
 	r.feature("feat")
-	r.open("feat")
+	parent := r.open("feat")
 	r.sh("checkout", "-q", "-B", "sub", "feat")
 	r.commit(author, "d.txt", "dee\n", "add d")
 	r.push("sub")
 	mr, err := r.mrs.Create(r.ctx, root, r.repo, ports.CreateMergeRequestParams{Title: "stacked", Source: "sub", Target: "feat"})
 	require.NoError(t, err)
 	r.drain()
-	return r, mr
+	return r, parent, mr
 }
 
 func editTarget(r *mrRig, mr domain.MergeRequest, target string) (domain.MergeRequest, error) {
@@ -116,5 +122,92 @@ func testRetargetCancelsAutoMerge(t *testing.T) {
 	cancelled, ok := events[1].(domain.MergeRequestAutoMergeCancelled)
 	require.True(t, ok)
 	assert.Equal(t, mr.Number, cancelled.MergeRequest.Number)
+	assert.Equal(t, "retargeted", cancelled.Reason)
+}
+
+func TestMergeRetargetsStackedRequests(t *testing.T) {
+	for _, mode := range []domain.MergeMode{domain.MergeModeFastForward, domain.MergeModeSquash} {
+		t.Run(string(mode), func(t *testing.T) {
+			r, parent, child := newStackedMRRig(t)
+			_, err := r.mrs.Merge(r.ctx, mrM, r.repo, parent.Number, ports.MergeParams{
+				Mode: mode, HeadID: r.branchHead("feat"), DeleteSource: true,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, "main", storedAuto(t, r, child).Target, "retargeted before Merge returns")
+			events := r.drain() // waits for afterMerge
+			require.Len(t, events, 3)
+			merged, ok := events[0].(domain.MergeRequestMerged)
+			require.True(t, ok)
+			assert.Equal(t, parent.Number, merged.MergeRequest.Number)
+			edited, ok := events[1].(domain.MergeRequestEdited)
+			require.True(t, ok)
+			assert.Equal(t, child.Number, edited.MergeRequest.Number)
+			assert.Equal(t, []string{"target_branch"}, edited.ChangedFields)
+			assert.IsType(t, domain.PushEvent{}, events[2])
+			_, err = r.git.BranchHead(r.ctx, r.repo, "feat")
+			require.ErrorIs(t, err, domain.ErrNotFound)
+		})
+	}
+	t.Run("duplicate", testMergeSkipsDuplicateChild)
+	t.Run("reverse", testMergeSkipsReverseChild)
+	t.Run("cancels auto-merge", testMergeRetargetCancelsAutoMerge)
+}
+
+func testMergeSkipsDuplicateChild(t *testing.T) {
+	r, parent, child := newStackedMRRig(t)
+	r.open("sub")
+	assertMergeDeletionBlocked(t, r, parent, domain.MergeModeFastForward)
+	_, err := r.mrs.Merge(r.ctx, mrM, r.repo, parent.Number, ports.MergeParams{HeadID: r.branchHead("feat")})
+	require.NoError(t, err)
+	r.drain()
+	assert.Equal(t, "feat", storedAuto(t, r, child).Target)
+}
+
+func testMergeSkipsReverseChild(t *testing.T) {
+	r, parent, child := newStackedMRRig(t)
+	r.sh("checkout", "-q", "main")
+	r.commit(author, "main.txt", "main\n", "change main")
+	r.push("main")
+	reverse, err := r.mrs.Create(r.ctx, root, r.repo, ports.CreateMergeRequestParams{Title: "reverse", Source: "main", Target: "feat"})
+	require.NoError(t, err)
+	assertMergeDeletionBlocked(t, r, parent, domain.MergeModeSquash)
+	_, err = r.mrs.Merge(r.ctx, mrM, r.repo, parent.Number, ports.MergeParams{Mode: domain.MergeModeSquash, HeadID: r.branchHead("feat")})
+	require.NoError(t, err)
+	r.drain()
+	assert.Equal(t, "main", storedAuto(t, r, child).Target)
+	assert.Equal(t, "feat", storedAuto(t, r, reverse).Target)
+}
+
+func assertMergeDeletionBlocked(t *testing.T, r *mrRig, parent domain.MergeRequest, mode domain.MergeMode) {
+	t.Helper()
+	main, feat := r.branchHead("main"), r.branchHead("feat")
+	_, err := r.mrs.Merge(r.ctx, mrM, r.repo, parent.Number, ports.MergeParams{Mode: mode, HeadID: feat, DeleteSource: true})
+	require.ErrorIs(t, err, domain.ErrPreconditionFailed)
+	assert.Equal(t, main, r.branchHead("main"))
+	assert.Equal(t, feat, r.branchHead("feat"))
+	assert.True(t, storedAuto(t, r, parent).IsOpen())
+}
+
+func testMergeRetargetCancelsAutoMerge(t *testing.T) {
+	r, parent, child := newStackedMRRig(t)
+	_, err := r.repos.Update(r.ctx, root, r.repo, ports.UpdateRepoParams{AllowAutoMerge: ptr(true)})
+	require.NoError(t, err)
+	r.mrs.SetChecks(mocks.NewCIChecksReader(t))
+	enabled, err := r.mrs.EnableAutoMerge(r.ctx, root, r.repo, child.Number, ports.EnableAutoMergeParams{HeadID: r.branchHead("sub")})
+	require.NoError(t, err)
+	require.NotNil(t, enabled.AutoMerge)
+	r.mrs.SetChecks(nil)
+	r.drain()
+
+	_, err = r.mrs.Merge(r.ctx, mrM, r.repo, parent.Number, ports.MergeParams{HeadID: r.branchHead("feat")})
+	require.NoError(t, err)
+	got := storedAuto(t, r, child)
+	assert.Equal(t, "main", got.Target)
+	assert.Nil(t, got.AutoMerge)
+	events := r.drain()
+	require.Len(t, events, 4)
+	cancelled, ok := events[2].(domain.MergeRequestAutoMergeCancelled)
+	require.True(t, ok)
+	assert.Equal(t, child.Number, cancelled.MergeRequest.Number)
 	assert.Equal(t, "retargeted", cancelled.Reason)
 }
