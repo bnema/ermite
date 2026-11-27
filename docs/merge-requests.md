@@ -181,4 +181,4 @@ Edits publish `merge_request_edited` with `changed_fields` naming `title`, `desc
 
 Before A’s merge returns, the server tries to move open requests targeting A’s source to A’s target. It skips a child if the new target equals its source or the move would duplicate another open request. Retarget failures are logged and do not fail the merge. Child edit events (and any auto-merge cancellations) follow A’s merge event and precede the push event.
 
-Retargeting starts no CI run; checks are keyed on the head commit. After a parent merge, CI queues a refresh of the child’s `refs/pull/<n>/merge`. After a manual retarget, the next push to either branch or a rescan triggers a refresh. The ref updates only if the test merge is clean.
+Retargeting starts no CI run; checks are keyed on the head commit. An opening or push event still queued at that moment runs against the new target. After a parent merge, CI queues a refresh of the child’s `refs/pull/<n>/merge`. After a manual retarget, the next push to either branch or a rescan triggers a refresh. The ref updates only if the test merge is clean.
