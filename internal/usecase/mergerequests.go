@@ -1141,6 +1141,13 @@ type autoMergeOpts struct {
 	activity ports.CIActivity
 }
 
+func checkExpectedTarget(mr domain.MergeRequest, expected string) error {
+	if expected != "" && expected != mr.Target {
+		return fmt.Errorf("%w: !%d now targets %s, not %s: review again", domain.ErrPreconditionFailed, mr.Number, mr.Target, expected)
+	}
+	return nil
+}
+
 var errAutoMergeWait = errors.New("auto-merge is waiting for checks")
 
 func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name domain.RepoName, number int64, params ports.MergeParams, opts mergeOpts) (domain.MergeRequest, error) {
@@ -1180,6 +1187,9 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 
 	mr, err := m.store.Get(ctx, name, number)
 	if err != nil {
+		return domain.MergeRequest{}, err
+	}
+	if err := checkExpectedTarget(mr, params.ExpectedTarget); err != nil {
 		return domain.MergeRequest{}, err
 	}
 	if opts.auto != nil && (mr.AutoMerge == nil || opts.auto.intent == nil || *mr.AutoMerge != *opts.auto.intent) {

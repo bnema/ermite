@@ -69,6 +69,8 @@ type EnableAutoMergeParams struct {
 	// HeadID is the head the caller saw; required. Auto-merge is enabled only
 	// if the source branch still points to it.
 	HeadID domain.ObjectID
+	// ExpectedTarget is the reviewed target branch; empty skips the check.
+	ExpectedTarget string
 }
 
 // TokenPage is a page of stored tokens, newest first.
@@ -401,6 +403,8 @@ type MergeParams struct {
 	// HeadID is the commit the caller reviewed; the source branch must still
 	// point to it.
 	HeadID domain.ObjectID
+	// ExpectedTarget is the reviewed target branch; empty skips the check.
+	ExpectedTarget string
 	// DeleteSource deletes the source branch after the merge.
 	DeleteSource bool
 }

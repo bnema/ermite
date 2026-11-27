@@ -222,3 +222,37 @@ func testMergeRetargetCancelsAutoMerge(t *testing.T) {
 	assert.Equal(t, child.Number, cancelled.MergeRequest.Number)
 	assert.Equal(t, "retargeted", cancelled.Reason)
 }
+
+func TestMergeChecksReviewedTarget(t *testing.T) {
+	for _, tc := range []struct{ name, expected string }{{"matching", "main"}, {"absent", ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, child := newRetargetRig(t)
+			head := r.branchHead("sub")
+			_, err := editTarget(r, child, "main")
+			require.NoError(t, err)
+			_, err = r.mrs.Merge(r.ctx, mrM, r.repo, child.Number, ports.MergeParams{HeadID: head, ExpectedTarget: "feat"})
+			require.ErrorIs(t, err, domain.ErrPreconditionFailed)
+			require.ErrorContains(t, err, "now targets main, not feat: review again")
+			assert.True(t, storedAuto(t, r, child).IsOpen())
+
+			res, err := r.mrs.Merge(r.ctx, mrM, r.repo, child.Number, ports.MergeParams{HeadID: head, ExpectedTarget: tc.expected})
+			require.NoError(t, err)
+			assert.Equal(t, domain.MRStateMerged, res.State)
+			r.drain()
+		})
+	}
+}
+
+func TestEnableAutoMergeRejectsSupersededTarget(t *testing.T) {
+	r, child := newRetargetRig(t)
+	r.mrs.SetChecks(mocks.NewCIChecksReader(t))
+	_, err := r.repos.Update(r.ctx, root, r.repo, ports.UpdateRepoParams{AllowAutoMerge: ptr(true)})
+	require.NoError(t, err)
+	head := r.branchHead("sub")
+	_, err = editTarget(r, child, "main")
+	require.NoError(t, err)
+	_, err = r.mrs.EnableAutoMerge(r.ctx, root, r.repo, child.Number, ports.EnableAutoMergeParams{HeadID: head, ExpectedTarget: "feat"})
+	require.ErrorIs(t, err, domain.ErrPreconditionFailed)
+	require.ErrorContains(t, err, "now targets main, not feat: review again")
+	assert.Nil(t, storedAuto(t, r, child).AutoMerge)
+}

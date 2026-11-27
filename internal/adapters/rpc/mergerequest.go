@@ -30,7 +30,7 @@ func (s *mergeRequestService) EnableAutoMerge(ctx context.Context, req *pb.Enabl
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
-	mr, err := s.mrs.EnableAutoMerge(ctx, caller(ctx), name, req.GetNumber(), ports.EnableAutoMergeParams{Mode: mode, HeadID: head})
+	mr, err := s.mrs.EnableAutoMerge(ctx, caller(ctx), name, req.GetNumber(), ports.EnableAutoMergeParams{Mode: mode, HeadID: head, ExpectedTarget: req.GetExpectedTarget()})
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
@@ -404,6 +404,7 @@ func (s *mergeRequestService) MergeMergeRequest(ctx context.Context, req *pb.Mer
 	}
 	res, err := s.mrs.Merge(ctx, caller(ctx), name, req.GetNumber(), ports.MergeParams{
 		Mode: mode, HeadID: head, DeleteSource: req.GetDeleteSourceBranch(), IgnoreChecks: req.GetIgnoreChecks(),
+		ExpectedTarget: req.GetExpectedTarget(),
 	})
 	if err != nil {
 		return nil, connectError(ctx, err)
