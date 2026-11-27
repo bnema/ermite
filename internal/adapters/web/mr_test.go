@@ -213,6 +213,7 @@ func TestMergeBoxAutoMerge(t *testing.T) {
 	on := mk(true, mocks.NewRunService(t))
 	assert.True(t, on.CanAutoMerge)
 
+	on.ExpectedTarget = "main"
 	page := MRPage{Target: "main", Box: on}
 	html := renderToString(t, mergeMenu(page))
 	assert.Contains(t, html, "Merge when ready")
@@ -256,6 +257,31 @@ func autoMergeRequest(path, body string) *http.Request {
 	r.SetPathValue("repo", "demo")
 	r.SetPathValue("n", "3")
 	return r
+}
+
+func TestMergeFormsSendTheRawTarget(t *testing.T) {
+	t.Parallel()
+	v := repoWithModes(domain.MergeModes()...)
+	v.Settings.AllowAutoMerge = true
+	s := &Server{cfg: Config{Runs: mocks.NewRunService(t), Now: time.Now}}
+	const target = "ma\u200bin"
+	head, err := domain.ParseObjectID(strings.Repeat("a", domain.ObjectIDLen))
+	require.NoError(t, err)
+	box := s.mrBox(context.Background(), &repoData{repo: v}, ports.MergeRequestDetail{
+		MergeRequest: domain.MergeRequest{Number: 1, Source: "feat", Target: target, HeadID: head},
+		Mergeability: domain.Mergeability{State: domain.MergeabilityUpToDate},
+	})
+	require.True(t, box.CanAutoMerge)
+	assert.Equal(t, target, box.ExpectedTarget)
+
+	html := renderToString(t, mergeMenu(MRPage{Source: "feat", Target: visibleText(target), Box: box}))
+	assert.Contains(t, html, "Merge into ma&lt;U+200B&gt;in", "the label shows the invisible character")
+	for _, action := range []string{box.MergeAction, box.AutoAction} {
+		_, form, found := strings.Cut(html, `action="`+action+`"`)
+		require.True(t, found)
+		form, _, _ = strings.Cut(form, "</form>")
+		assert.Contains(t, form, `name="expected_target" value="`+target+`"`)
+	}
 }
 
 func TestAutoMergeHandlers(t *testing.T) {

@@ -190,7 +190,11 @@ type MergeBox struct {
 	ReadyAction string
 	ReadAction  string
 	Head        string
-	Modes       []ModeOption
+	// ExpectedTarget is the raw target branch the forms send back as
+	// expected_target: the page shows the visible form, which differs when
+	// the name holds invisible characters.
+	ExpectedTarget string
+	Modes          []ModeOption
 	// HeadGone is true when the source branch no longer exists: there is
 	// nothing to merge.
 	HeadGone bool
@@ -737,6 +741,7 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 func (s *Server) mrBox(ctx context.Context, d *repoData, res ports.MergeRequestDetail) *MergeBox {
 	m := res.MergeRequest
 	box := s.mergeBox(d, m.Number, m.Source, m.HeadID.String(), res.HeadUnread, mergeabilityView(res.Mergeability, m.Target))
+	box.ExpectedTarget = m.Target
 	box.Error = mergeErrorOf(ctx)
 	if m.IsDraft() {
 		box.ReadyAction = mrHref(d.name(), m.Number, "ready")

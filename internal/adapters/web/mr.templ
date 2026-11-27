@@ -636,7 +636,7 @@ templ mergeMenu(p MRPage) {
 				}
 				@ActionForm(ActionProps{Action: p.Box.MergeAction, Class: "d-acts"}) {
 					<input type="hidden" name="head_id" value={ p.Box.Head }/>
-					<input type="hidden" name="expected_target" value={ p.Target }/>
+					<input type="hidden" name="expected_target" value={ p.Box.ExpectedTarget }/>
 					<fieldset class="d-modes">
 						<legend class="sr">merge mode</legend>
 						for i, m := range p.Box.Modes {
@@ -678,7 +678,7 @@ templ mergeMenu(p MRPage) {
 				if p.Box.CanAutoMerge {
 					@ActionForm(ActionProps{Action: p.Box.AutoAction, Class: "d-acts"}) {
 						<input type="hidden" name="head_id" value={ p.Box.Head }/>
-						<input type="hidden" name="expected_target" value={ p.Target }/>
+						<input type="hidden" name="expected_target" value={ p.Box.ExpectedTarget }/>
 						<fieldset class="d-modes">
 							<legend>Auto-merge mode</legend>
 							for i, m := range p.Box.Modes {
