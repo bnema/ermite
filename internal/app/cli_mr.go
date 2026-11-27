@@ -1123,17 +1123,24 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 			"\n" +
 			"--head requires the full reviewed head id from `ermite mr show <repo> <number>`.\n" +
 			"The server refuses the merge if the source branch moved: review again.\n" +
+			"--expect-target takes the target_branch of the same `ermite mr show --json`. A server with\n" +
+			"merge_requests.retarget refuses the merge if the target changed since: review again. Older\n" +
+			"servers ignore it. An empty value is refused.\n" +
 			"Checks must have no failures or queued/running jobs; no checks is allowed.\n" +
 			"--ignore-checks bypasses this; needs mr:force-merge (cli preset, not agent preset).\n" +
 			"\n" +
-			"The command returns once the target moves. --delete-branch deletes the source afterward, in the\n" +
-			"background. The server refuses the merge if that branch is default or used by another open merge\n" +
-			"request. If deletion fails later (the branch moved, say), the merge stands and the branch stays.\n" +
+			"The command returns once the target has moved and the server has tried to retarget the open\n" +
+			"merge requests that target the source branch to the target of this one. One whose source is\n" +
+			"that target, or that would duplicate another open merge request, is not eligible and stays.\n" +
+			"--delete-branch deletes the source afterward, in the background. The server refuses the merge\n" +
+			"if that branch is the default one or is used by another open merge request, eligible children\n" +
+			"excepted. If deletion fails later (the branch moved, say), the merge stands and the branch stays.\n" +
 			"\n" +
 			"--auto schedules --mode instead of merging now. Needs mr:merge, server CI and\n" +
 			"`ermite repo edit --allow-auto-merge` on the repository. The server waits for CI to settle with at\n" +
-			"least one successful head check and every check allowing merge. A source push, settings\n" +
-			"change or permission change cancels it. --head must still match the source branch.\n" +
+			"least one successful head check and every check allowing merge. A source push, a retarget, a\n" +
+			"settings change or a permission change cancels it. --head must still match the source branch, and\n" +
+			"--expect-target the target.\n" +
 			"--cancel-auto cancels pending auto-merge.\n" +
 			jsonFieldsHelp("a merge", jsonMerged{}) + " With --auto or --cancel-auto it prints the merge request fields only.",
 		Args:              cobra.ExactArgs(2),
