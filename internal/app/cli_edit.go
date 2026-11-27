@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 
 	"bnema.dev/ermite-api/gen/ermite"
@@ -156,15 +155,15 @@ JSON: a merge request (see ` + "`ermite mr --help`).",
 }
 
 func requireMREditFeatures(ctx context.Context, c *client.Client, retarget bool) error {
-	res, err := c.Server().GetVersion(ctx, &ermite.GetVersionRequest{})
+	features, err := serverFeatures(ctx, c)
 	if err != nil {
-		return c.Describe(err)
+		return err
 	}
-	if !slices.Contains(res.GetFeatures(), client.FeatureMREdit) {
-		return fmt.Errorf("the server does not support %s, so it cannot edit merge requests (upgrade the server, see `ermite version`)", client.FeatureMREdit)
+	if err := missingFeature(features, client.FeatureMREdit, "cannot edit merge requests"); err != nil {
+		return err
 	}
-	if retarget && !slices.Contains(res.GetFeatures(), client.FeatureMRRetarget) {
-		return fmt.Errorf("the server does not support %s, so it cannot change the target of merge requests (upgrade the server, see `ermite version`)", client.FeatureMRRetarget)
+	if retarget {
+		return missingFeature(features, client.FeatureMRRetarget, "cannot change the target of merge requests")
 	}
 	return nil
 }

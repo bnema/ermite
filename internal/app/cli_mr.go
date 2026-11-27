@@ -1291,14 +1291,30 @@ func signedNote(ctx context.Context, c *client.Client) string {
 // requireFeature refuses to go on with a server that does not list the
 // feature. A server whose features cannot be read is refused too.
 func requireFeature(ctx context.Context, c *client.Client, feature, what string) error {
+	features, err := serverFeatures(ctx, c)
+	if err != nil {
+		return err
+	}
+	return missingFeature(features, feature, what)
+}
+
+// serverFeatures reads the features the server lists, in one call: a command
+// that needs several checks them all against the same answer.
+func serverFeatures(ctx context.Context, c *client.Client) ([]string, error) {
 	res, err := c.Server().GetVersion(ctx, &ermite.GetVersionRequest{})
 	if err != nil {
-		return c.Describe(err)
+		return nil, c.Describe(err)
 	}
-	if !slices.Contains(res.GetFeatures(), feature) {
-		return fmt.Errorf("the server does not support %s, so it %s (upgrade the server, see `ermite version`)", feature, what)
+	return res.GetFeatures(), nil
+}
+
+// missingFeature is the error of a server that does not list feature, nil when
+// it does. what completes "so it ...".
+func missingFeature(features []string, feature, what string) error {
+	if slices.Contains(features, feature) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("the server does not support %s, so it %s (upgrade the server, see `ermite version`)", feature, what)
 }
 
 func newMRCloseCmd(env *cliEnv) *cobra.Command {
