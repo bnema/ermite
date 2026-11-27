@@ -128,7 +128,7 @@ func (m *MergeRequests) Edit(ctx context.Context, p domain.Principal, name domai
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
-		m.notifyRetarget(ctx, p, repo, retargeted{mr, changed, cancelled})
+		m.notifyEdit(ctx, p, repo, mrEdit{mr, changed, cancelled})
 		return mr, nil
 	}
 	return domain.MergeRequest{}, domain.ErrConflict

@@ -55,13 +55,13 @@ func retarget(mr *domain.MergeRequest, target string) (cancelled bool) {
 	return cancelled
 }
 
-type retargeted struct {
+type mrEdit struct {
 	mr        domain.MergeRequest
 	changed   []string
 	cancelled bool
 }
 
-func (m *MergeRequests) notifyRetarget(ctx context.Context, p domain.Principal, repo domain.Repo, r retargeted) {
+func (m *MergeRequests) notifyEdit(ctx context.Context, p domain.Principal, repo domain.Repo, r mrEdit) {
 	recordActivity(ctx, m.meta, repo.Name, r.mr.UpdatedAt)
 	m.bus.Publish(ctx, domain.MergeRequestEdited{MergeRequest: r.mr, ChangedFields: r.changed, At: r.mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	if r.cancelled {
@@ -109,7 +109,7 @@ func (m *MergeRequests) planChildren(ctx context.Context, parent domain.MergeReq
 }
 
 // retargetChildren updates the store under the merge lock, deferring notifications.
-func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.MergeRequest, plan *childPlan) []retargeted {
+func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.MergeRequest, plan *childPlan) []mrEdit {
 	if plan == nil {
 		return nil
 	}
@@ -122,7 +122,7 @@ func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.Merg
 		}
 		log.Info().Int64("number", child.Number).Str("reason", reason).Msg("merge request kept on a merged branch")
 	}
-	var updated []retargeted
+	var updated []mrEdit
 	for _, child := range plan.open {
 		if _, ok := plan.eligible[child.Number]; !ok {
 			continue
@@ -139,7 +139,7 @@ func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.Merg
 	return updated
 }
 
-func (m *MergeRequests) retargetChild(ctx context.Context, parent domain.MergeRequest, number int64) (*retargeted, error) {
+func (m *MergeRequests) retargetChild(ctx context.Context, parent domain.MergeRequest, number int64) (*mrEdit, error) {
 	for range maxWriteRetries {
 		mr, err := m.store.Get(ctx, parent.Repo, number)
 		if err != nil {
@@ -157,7 +157,7 @@ func (m *MergeRequests) retargetChild(ctx context.Context, parent domain.MergeRe
 		if err != nil {
 			return nil, err
 		}
-		return &retargeted{mr, []string{"target_branch"}, cancelled}, nil
+		return &mrEdit{mr, []string{"target_branch"}, cancelled}, nil
 	}
 	return nil, domain.ErrConflict
 }

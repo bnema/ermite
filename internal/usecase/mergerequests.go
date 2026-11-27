@@ -1323,7 +1323,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 // afterMerge is what follows a merge off the request path: errors are logged,
 // never returned. mr is the merged request, tip the old target and merged the
 // new one.
-func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo domain.Repo, mr domain.MergeRequest, head, tip, merged domain.ObjectID, deleteSource bool, children []retargeted) {
+func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo domain.Repo, mr domain.MergeRequest, head, tip, merged domain.ObjectID, deleteSource bool, children []mrEdit) {
 	if m.links != nil {
 		m.links.OnMerged(ctx, p, repo, mr)
 	}
@@ -1337,7 +1337,7 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestMerged, domain.AuthorName(p), mr, at))
 	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	for _, child := range children {
-		m.notifyRetarget(ctx, p, repo, child)
+		m.notifyEdit(ctx, p, repo, child)
 	}
 	m.bus.Publish(ctx, domain.PushEvent{
 		Repo: name, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, Updates: updates,
