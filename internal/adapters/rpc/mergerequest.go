@@ -30,7 +30,11 @@ func (s *mergeRequestService) EnableAutoMerge(ctx context.Context, req *pb.Enabl
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
-	mr, err := s.mrs.EnableAutoMerge(ctx, caller(ctx), name, req.GetNumber(), ports.EnableAutoMergeParams{Mode: mode, HeadID: head, ExpectedTarget: req.GetExpectedTarget()})
+	target, err := expectedTarget(req.ExpectedTarget)
+	if err != nil {
+		return nil, connectError(ctx, err)
+	}
+	mr, err := s.mrs.EnableAutoMerge(ctx, caller(ctx), name, req.GetNumber(), ports.EnableAutoMergeParams{Mode: mode, HeadID: head, ExpectedTarget: target})
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
@@ -249,6 +253,20 @@ func commentID(s string) int64 {
 }
 
 // headID parses a commit id of a request; the empty string is the zero id.
+// expectedTarget is the target the caller reviewed, "" when the request has
+// none. A present but empty one is refused: it would skip the check the
+// caller asked for.
+func expectedTarget(t *string) (string, error) {
+	if t == nil {
+		return "", nil
+	}
+	var v domain.Violations
+	if *t == "" {
+		v.Add("expected_target", "must not be empty when present")
+	}
+	return *t, v.Err()
+}
+
 func headID(s string) (domain.ObjectID, error) {
 	if s == "" {
 		return domain.ObjectID{}, nil
@@ -402,9 +420,13 @@ func (s *mergeRequestService) MergeMergeRequest(ctx context.Context, req *pb.Mer
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
+	target, err := expectedTarget(req.ExpectedTarget)
+	if err != nil {
+		return nil, connectError(ctx, err)
+	}
 	res, err := s.mrs.Merge(ctx, caller(ctx), name, req.GetNumber(), ports.MergeParams{
 		Mode: mode, HeadID: head, DeleteSource: req.GetDeleteSourceBranch(), IgnoreChecks: req.GetIgnoreChecks(),
-		ExpectedTarget: req.GetExpectedTarget(),
+		ExpectedTarget: target,
 	})
 	if err != nil {
 		return nil, connectError(ctx, err)

@@ -383,6 +383,17 @@ func TestMRMergeNeedsTheHead(t *testing.T) {
 		assert.Contains(t, res.err.Error(), "--head is required")
 		assert.Contains(t, res.err.Error(), "ermite mr show alpha 1", "tells where to get the head")
 	}
+	// A blank --expect-target would skip the check it asks for.
+	for _, args := range [][]string{
+		{"mr", "merge", "alpha", "1", "--head", headA, "--expect-target", ""},
+		{"mr", "merge", "alpha", "1", "--head", headA, "--expect-target", "  "},
+		{"mr", "merge", "alpha", "1", "--head", headA, "--auto", "--expect-target", ""},
+	} {
+		res := runCLI(t, envFor(url), "", args...)
+		require.Error(t, res.err, args)
+		assert.Contains(t, res.err.Error(), "--expect-target is empty")
+		assert.Contains(t, res.err.Error(), "ermite mr show alpha 1", "tells where to get the target")
+	}
 	calls, _ := f.snapshot()
 	assert.Empty(t, calls, "nothing reaches the server")
 

@@ -1176,6 +1176,10 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 		}
 		var expectedTarget *string
 		if cmd.Flags().Changed("expect-target") {
+			if strings.TrimSpace(expectTarget) == "" {
+				return fmt.Errorf("--expect-target is empty: give the target_branch `ermite mr show %s %d` prints, "+
+					"or leave the flag out to skip the check", args[0], n)
+			}
 			expectedTarget = &expectTarget
 		}
 		if auto {
