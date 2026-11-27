@@ -841,6 +841,9 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 		if !fresh.IsOpen() {
 			return domain.Comment{}, fmt.Errorf("%w: !%d is %s", domain.ErrPreconditionFailed, number, fresh.State)
 		}
+		if !general && params.ReplyTo == 0 && fresh.Target != mr.Target {
+			return domain.Comment{}, fmt.Errorf("%w: the merge request target changed; reload the diff before commenting", domain.ErrConflict)
+		}
 		if params.ReplyTo != 0 {
 			// The root may have been deleted by the write that got in between.
 			if _, rerr := m.replyRoot(ctx, name, number, params.ReplyTo); rerr != nil {
