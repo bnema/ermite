@@ -401,11 +401,14 @@ func TestMRMergeDeleteBranch(t *testing.T) {
 	}}
 	url := f.serve(t)
 
-	res := runCLI(t, envFor(url), "", "mr", "merge", "alpha", "1", "--head", headA, "--delete-branch").ok(t)
+	res := runCLI(t, envFor(url), "", "mr", "merge", "alpha", "1", "--head", headA, "--delete-branch", "--expect-target", "main").ok(t)
 	assert.Equal(t, "merged alpha!1 into main (fast-forward) at "+headA[:10]+"\ndeleting branch feat/x (done by the server after the merge)\n", res.stdout)
 	assert.Empty(t, res.stderr)
 	_, reqs := f.snapshot()
-	assert.True(t, reqs[0].(*ermite.MergeMergeRequestRequest).GetDeleteSourceBranch())
+	require.Len(t, reqs, 1)
+	req := reqs[0].(*ermite.MergeMergeRequestRequest)
+	assert.True(t, req.GetDeleteSourceBranch())
+	assert.Equal(t, "main", req.GetExpectedTarget())
 
 	res = runCLI(t, envFor(url), "", "mr", "merge", "alpha", "1", "--head", headA, "--delete-branch", "--json").ok(t)
 	assert.Contains(t, res.stdout, `"source_branch_deleted": true`)
@@ -599,7 +602,7 @@ func autoMergeFake(t *testing.T, features ...string) (*fakeAPI, string) {
 
 func TestMRMergeAuto(t *testing.T) {
 	f, url := autoMergeFake(t, "merge_requests.auto_merge")
-	res := runCLI(t, envFor(url), "", "mr", "merge", "alpha", "1", "--auto", "--mode", "squash", "--head", headA).ok(t)
+	res := runCLI(t, envFor(url), "", "mr", "merge", "alpha", "1", "--auto", "--mode", "squash", "--head", headA, "--expect-target", "main").ok(t)
 	assert.Equal(t, "auto-merge enabled on alpha!1: squash into main when ready (enabled by owner)\n", res.stdout)
 	calls, reqs := f.snapshot()
 	assert.Equal(t, []string{"GetVersion", "EnableAutoMerge"}, calls)
@@ -608,6 +611,7 @@ func TestMRMergeAuto(t *testing.T) {
 	assert.EqualValues(t, 1, got.GetNumber())
 	assert.Equal(t, ermite.MergeMode_MERGE_MODE_SQUASH, got.GetMode())
 	assert.Equal(t, headA, got.GetHeadId())
+	assert.Equal(t, "main", got.GetExpectedTarget())
 
 	res = runCLI(t, envFor(url), "", "mr", "merge", "alpha", "1", "--auto", "--head", headA, "--json").ok(t)
 	var out struct {

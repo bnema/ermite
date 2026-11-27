@@ -1104,7 +1104,7 @@ func newMRResolveCmd(env *cliEnv) *cobra.Command {
 func newMRMergeCmd(env *cliEnv) *cobra.Command {
 	var mode string
 	var deleteBranch bool
-	var head string
+	var head, expectTarget string
 	var auto, cancelAuto, ignoreChecks bool
 	cmd := &cobra.Command{
 		Use:   "merge <repo> <number>",
@@ -1141,6 +1141,7 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&mode, "mode", modeFastForward, "merge mode: fast-forward, squash or merge (a merge commit)")
 	cmd.Flags().StringVar(&head, "head", "", "full reviewed head id from ermite mr show (required)")
+	cmd.Flags().StringVar(&expectTarget, "expect-target", "", "target_branch from the reviewed ermite mr show (optional)")
 	cmd.Flags().BoolVar(&deleteBranch, "delete-branch", false, "delete the source branch after the merge")
 	cmd.Flags().BoolVar(&auto, "auto", false, "auto-merge when checks pass (needs repo edit --allow-auto-merge)")
 	cmd.Flags().BoolVar(&cancelAuto, "cancel-auto", false, "cancel the pending auto-merge")
@@ -1150,6 +1151,7 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("auto", "cancel-auto")
 	cmd.MarkFlagsMutuallyExclusive("cancel-auto", "delete-branch")
 	cmd.MarkFlagsMutuallyExclusive("cancel-auto", "head")
+	cmd.MarkFlagsMutuallyExclusive("cancel-auto", "expect-target")
 	cmd.MarkFlagsMutuallyExclusive("auto", "delete-branch")
 	_ = cmd.RegisterFlagCompletionFunc("mode", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return []string{modeFastForward, modeSquash, modeMerge}, cobra.ShellCompDirectiveNoFileComp
@@ -1172,8 +1174,12 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 			return fmt.Errorf("--head is required: run `ermite mr show %s %d` and give the head id it prints, "+
 				"so that only the commit you reviewed is merged", args[0], n)
 		}
+		var expectedTarget *string
+		if cmd.Flags().Changed("expect-target") {
+			expectedTarget = &expectTarget
+		}
 		if auto {
-			return runMREnableAuto(env, cmd, args[0], n, pbMode, head, *asJSON)
+			return runMREnableAuto(env, cmd, args[0], n, pbMode, head, expectedTarget, *asJSON)
 		}
 		c, err := env.client(cmd)
 		if err != nil {
@@ -1191,7 +1197,7 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 			}
 		}
 		res, err := c.MergeRequests().MergeMergeRequest(ctx, &ermite.MergeMergeRequestRequest{
-			Repo: args[0], Number: n, Mode: pbMode, HeadId: head, DeleteSourceBranch: deleteBranch, IgnoreChecks: ignoreChecks,
+			Repo: args[0], Number: n, Mode: pbMode, HeadId: head, DeleteSourceBranch: deleteBranch, IgnoreChecks: ignoreChecks, ExpectedTarget: expectedTarget,
 		})
 		if err != nil {
 			return c.Describe(err)
@@ -1216,7 +1222,7 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 }
 
 // runMREnableAuto is `mr merge --auto`: it asks the server to merge once ready.
-func runMREnableAuto(env *cliEnv, cmd *cobra.Command, repo string, n int64, mode ermite.MergeMode, head string, asJSON bool) error {
+func runMREnableAuto(env *cliEnv, cmd *cobra.Command, repo string, n int64, mode ermite.MergeMode, head string, expectedTarget *string, asJSON bool) error {
 	c, err := env.client(cmd)
 	if err != nil {
 		return err
@@ -1225,7 +1231,7 @@ func runMREnableAuto(env *cliEnv, cmd *cobra.Command, repo string, n int64, mode
 	if err := requireFeature(ctx, c, client.FeatureAutoMerge, "cannot merge by itself (--auto)"); err != nil {
 		return err
 	}
-	res, err := c.MergeRequests().EnableAutoMerge(ctx, &ermite.EnableAutoMergeRequest{Repo: repo, Number: n, Mode: mode, HeadId: head})
+	res, err := c.MergeRequests().EnableAutoMerge(ctx, &ermite.EnableAutoMergeRequest{Repo: repo, Number: n, Mode: mode, HeadId: head, ExpectedTarget: expectedTarget})
 	if err != nil {
 		return c.Describe(err)
 	}
