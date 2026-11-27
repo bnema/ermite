@@ -4,13 +4,17 @@ package usecase
 
 import (
 	"context"
+	"errors"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
 	"bnema.dev/ermite/internal/ports/mocks"
 )
 
@@ -106,4 +110,118 @@ func TestPullRefPublicationRejectsTargetChangeUnderGate(t *testing.T) {
 	c.pull.gate = gate
 	st := pullState{head: head, base: head, merge: head, clean: true}
 	require.ErrorIs(t, c.publishPull(t.Context(), mr, st), errPullRetargeted)
+}
+
+// retargetGate is a PullGate over a store mock: every WhileOpen makes the
+// request read under it return the next of targets.
+func retargetGate(t *testing.T, store *mocks.MergeRequestStore, mr domain.MergeRequest, targets ...string) *mocks.PullGate {
+	t.Helper()
+	gate := mocks.NewPullGate(t)
+	for _, target := range targets {
+		fresh := mr
+		fresh.Target = target
+		gate.EXPECT().WhileOpen(mock.Anything, mr.Repo, mr.Number, mock.Anything).RunAndReturn(
+			func(ctx context.Context, _ domain.RepoName, _ int64, fn func() error) error {
+				store.EXPECT().Get(ctx, mr.Repo, mr.Number).Return(fresh, nil).Once()
+				return fn()
+			}).Once()
+	}
+	return gate
+}
+
+// The run of an open request is stored only while its target is the one the
+// run was computed for.
+func TestCreateRunRejectsTargetChangeUnderGate(t *testing.T) {
+	repo, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	mr := domain.MergeRequest{Repo: repo, Number: 1, Source: "sub", Target: "feat", State: domain.MRStateOpen}
+	build := func(id, number int64) ports.CIRunDraft { return ports.CIRunDraft{} }
+	failure := errors.New("store unavailable")
+	for _, tc := range []struct {
+		name, action, target string
+		getErr, want         error
+		gated, stored        bool
+	}{
+		{name: "same target", action: domain.PullOpened, target: "feat", gated: true, stored: true},
+		{name: "retargeted opening", action: domain.PullOpened, target: "main", gated: true, want: errPullRetargeted},
+		{name: "retargeted synchronize", action: domain.PullSynchronize, target: "main", gated: true, want: errPullRetargeted},
+		{name: "unreadable request", action: domain.PullOpened, getErr: failure, gated: true, want: failure},
+		{name: "closing is not gated", action: domain.PullClosed, stored: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mrs := mocks.NewMergeRequestStore(t)
+			store := mocks.NewCIStore(t)
+			c := &CI{cfg: CIConfig{Store: store, MRs: mrs}}
+			c.pull = newPullQueue(1, 1, 1)
+			if tc.gated {
+				gate := mocks.NewPullGate(t)
+				gate.EXPECT().WhileOpen(mock.Anything, repo, mr.Number, mock.Anything).RunAndReturn(
+					func(ctx context.Context, _ domain.RepoName, _ int64, fn func() error) error {
+						fresh := mr
+						fresh.Target = tc.target
+						mrs.EXPECT().Get(ctx, repo, mr.Number).Return(fresh, tc.getErr).Once()
+						return fn()
+					}).Once()
+				c.pull.gate = gate
+			}
+			if tc.stored {
+				store.EXPECT().CreateRun(mock.Anything, repo, "ci.yml", mock.Anything).Return(ports.CIRunDraft{}, nil).Once()
+			}
+			f := pushFacts{pull: &pullFacts{mr: mr, action: tc.action}}
+			_, err := c.createRun(t.Context(), f, repo, "ci.yml", build)
+			if tc.want == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tc.want)
+			}
+		})
+	}
+}
+
+type retargetClock struct{}
+
+func (retargetClock) Now() time.Time { return time.Unix(1700000000, 0) }
+
+// A retarget between the publication of the refs and the creation of the run
+// stores no run, and is not a failure of the event.
+func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
+	repo, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	head, base, merge := retargetOID(t, "a"), retargetOID(t, "b"), retargetOID(t, "c")
+	mr := domain.MergeRequest{Repo: repo, Number: 1, Source: "sub", Target: "feat", State: domain.MRStateOpen}
+	const wfPath = ".github/workflows/pr.yml"
+	const wf = "on:\n  pull_request:\njobs:\n  j:\n    runs-on: x\n    steps:\n      - run: 'true'\n"
+
+	mrs := mocks.NewMergeRequestStore(t)
+	git := mocks.NewMergeGit(t)
+	pull := mocks.NewPullGit(t)
+	store := mocks.NewCIStore(t) // no CreateRun expected
+	meta := mocks.NewRepoMetaStore(t)
+	repos := mocks.NewGitRepos(t)
+	reader := mocks.NewRepoReader(t)
+
+	mrs.EXPECT().Get(mock.Anything, repo, mr.Number).Return(mr, nil).Once()
+	// The merge ref already is the merge of the event: nothing to compute.
+	pull.EXPECT().PullRef(mock.Anything, repo, domain.PullMergeRef(mr.Number)).Return(merge, nil).Once()
+	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, merge, 1).
+		Return([]domain.Commit{{ID: merge, Parents: []domain.ObjectID{base, head}}}, false, nil).Once()
+	// Publication sees the same target and a source that moved on: no ref moves.
+	git.EXPECT().BranchHead(mock.Anything, repo, "sub").Return(base, nil).Once()
+	store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil).Once()
+	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo}, nil).Once()
+	repos.EXPECT().DefaultBranch(mock.Anything, repo).Return("main", true, nil).Once()
+	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, head, 1).Return([]domain.Commit{{ID: head, Message: "change"}}, false, nil).Once()
+	git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(domain.ObjectID{}, errors.New("unavailable")).Once()
+	reader.EXPECT().GetTree(mock.Anything, repo, domain.RevisionOf(merge), mock.Anything, false).
+		Return(domain.Tree{Entries: []domain.TreeEntry{{Name: "pr.yml", Path: wfPath, Kind: domain.EntryFile, Size: int64(len(wf))}}}, nil).Once()
+	reader.EXPECT().OpenBlob(mock.Anything, repo, domain.RevisionOf(merge), mock.Anything).
+		Return(domain.BlobInfo{}, io.NopCloser(strings.NewReader(wf)), nil).Once()
+
+	c := &CI{cfg: CIConfig{MRs: mrs, Git: git, Pull: pull, Store: store, Meta: meta, Repos: repos, Reader: reader, Clock: retargetClock{}}}
+	c.pull = newPullQueue(1, 1, 1)
+	// Under the gate: the target of the event when the refs are published,
+	// another one when the run is stored.
+	c.pull.gate = retargetGate(t, mrs, mr, "feat", "main")
+	e := pullEvent{repo: repo, number: mr.Number, action: domain.PullOpened, targetBranch: "feat", head: head, base: base, run: true}
+	require.NoError(t, c.handlePullEvent(t.Context(), e))
 }

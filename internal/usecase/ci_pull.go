@@ -88,7 +88,8 @@ const (
 // it could be published.
 var errPullClosed = errors.New("merge request is not open")
 
-// errPullRetargeted means the computed merge is for a superseded target.
+// errPullRetargeted means the computed merge, or the run made for it, is for a
+// superseded target.
 var errPullRetargeted = errors.New("merge request target changed")
 
 // pullEvent is one activity of a merge request waiting to be handled.
@@ -691,7 +692,9 @@ func (c *CI) whileOpen(ctx context.Context, repo domain.RepoName, number int64, 
 }
 
 // createRun stores a run. The run of an open merge request is stored under the
-// gate, so that one that is closed meanwhile gets none (errPullClosed).
+// gate, so that one that is closed meanwhile gets none (errPullClosed), nor one
+// that was retargeted since the merge the run is for was computed
+// (errPullRetargeted).
 func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, wfPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
 	off, err := c.workflowDisabled(ctx, repo, wfPath)
 	if err != nil {
@@ -706,7 +709,13 @@ func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, w
 	}
 	var d ports.CIRunDraft
 	err = c.whileOpen(ctx, repo, f.pull.mr.Number, func() error {
-		var err error
+		fresh, err := c.cfg.MRs.Get(ctx, repo, f.pull.mr.Number)
+		if err != nil {
+			return err
+		}
+		if fresh.Target != f.pull.mr.Target {
+			return errPullRetargeted
+		}
 		d, err = c.cfg.Store.CreateRun(ctx, repo, wfPath, build)
 		return err
 	})
@@ -778,7 +787,9 @@ func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 		if st.clean { // a conflict makes no pull_request run, as on GitHub
 			err1 = c.startPullRuns(ctx, e, mr, st, false)
 		}
-		return errors.Join(err1, c.startPullRuns(ctx, e, mr, st, true))
+		// A retarget while the runs are created: they are for a superseded
+		// target and are not stored.
+		return errors.Join(ignoreRetargeted(err1), ignoreRetargeted(c.startPullRuns(ctx, e, mr, st, true)))
 	case domain.PullClosed:
 		if mr.IsOpen() || !e.run {
 			return nil
@@ -941,6 +952,13 @@ func (c *CI) publishPull(ctx context.Context, mr domain.MergeRequest, st pullSta
 	return err
 }
 
+func ignoreRetargeted(err error) error {
+	if errors.Is(err, errPullRetargeted) {
+		return nil
+	}
+	return err
+}
+
 func ignoreNotFound(err error) error {
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
@@ -1058,15 +1076,25 @@ func (c *CI) startPullRuns(ctx context.Context, e pullEvent, mr domain.MergeRequ
 		if len(perrs) > 0 || !matchPullRequest(wf, f.eventName(), e.action, mr.Target, f.files, f.filesTruncated) {
 			continue
 		}
+		var err error
 		if problem := c.matrixProblem(ctx, repo, t, f, file.path, wf); problem.text != "" {
 			name := file.path
 			if problem.named {
 				name = workflowName(wf, file.path)
 			}
-			errs = append(errs, c.startInvalid(ctx, repo, t, f, file.path, name, problem.text))
-			continue
+			err = c.startInvalid(ctx, repo, t, f, file.path, name, problem.text)
+		} else {
+			err = c.startRun(ctx, repo, t, f, file.path, string(file.content), wf)
 		}
-		errs = append(errs, c.startRun(ctx, repo, t, f, file.path, string(file.content), wf))
+		if errors.Is(err, errPullRetargeted) {
+			// The other workflows are for the superseded target too. The
+			// sentinel is returned alone, so that it never hides a failure.
+			if failed := errors.Join(errs...); failed != nil {
+				return failed
+			}
+			return errPullRetargeted
+		}
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
