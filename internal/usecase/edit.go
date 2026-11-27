@@ -73,14 +73,14 @@ func (i *Issues) Edit(ctx context.Context, p domain.Principal, name domain.RepoN
 	return domain.Issue{}, domain.ErrConflict
 }
 
-// Edit changes the title and/or description of an open or closed merge request.
+// Edit changes text on an open or closed merge request, or the target on an open one.
 func (m *MergeRequests) Edit(ctx context.Context, p domain.Principal, name domain.RepoName, number int64, params ports.EditMergeRequestParams) (domain.MergeRequest, error) {
 	repo, err := m.writable(ctx, p, name, domain.ScopeMRWrite)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	if params.Title == nil && params.Description == nil {
-		return domain.MergeRequest{}, fmt.Errorf("%w: at least one of title or description is required", domain.ErrInvalid)
+	if params.Title == nil && params.Description == nil && params.Target == nil {
+		return domain.MergeRequest{}, fmt.Errorf("%w: at least one of title, description or target_branch is required", domain.ErrInvalid)
 	}
 	var title domain.MRTitle
 	var desc domain.PlainText
@@ -113,14 +113,9 @@ func (m *MergeRequests) Edit(ctx context.Context, p domain.Principal, name domai
 		if mr.State == domain.MRStateMerged {
 			return domain.MergeRequest{}, fmt.Errorf("%w: merged merge requests cannot be edited", domain.ErrPreconditionFailed)
 		}
-		var changed []string
-		if params.Title != nil && title != mr.Title {
-			mr.Title = title
-			changed = append(changed, "title")
-		}
-		if params.Description != nil && desc != mr.Description {
-			mr.Description = desc
-			changed = append(changed, "description")
+		changed, cancelled, err := m.applyEdit(ctx, name, &mr, params, title, desc)
+		if err != nil {
+			return domain.MergeRequest{}, err
 		}
 		if len(changed) == 0 {
 			return mr, nil
@@ -133,12 +128,30 @@ func (m *MergeRequests) Edit(ctx context.Context, p domain.Principal, name domai
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
-		recordActivity(ctx, m.meta, name, mr.UpdatedAt)
-		m.bus.Publish(ctx, domain.MergeRequestEdited{MergeRequest: mr, ChangedFields: changed, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
-		if m.links != nil {
-			m.links.OnMergeRequestChanged(ctx, p, repo, number)
-		}
+		m.notifyRetarget(ctx, p, repo, retargeted{mr, changed, cancelled})
 		return mr, nil
 	}
 	return domain.MergeRequest{}, domain.ErrConflict
+}
+
+func (m *MergeRequests) applyEdit(ctx context.Context, name domain.RepoName, mr *domain.MergeRequest, params ports.EditMergeRequestParams, title domain.MRTitle, desc domain.PlainText) (changed []string, cancelled bool, err error) {
+	if params.Title != nil && title != mr.Title {
+		mr.Title = title
+		changed = append(changed, "title")
+	}
+	if params.Description != nil && desc != mr.Description {
+		mr.Description = desc
+		changed = append(changed, "description")
+	}
+	if params.Target == nil || *params.Target == mr.Target {
+		return changed, false, nil
+	}
+	if !mr.IsOpen() {
+		return nil, false, fmt.Errorf("%w: only open merge requests can change their target", domain.ErrPreconditionFailed)
+	}
+	if err := m.checkNewTarget(ctx, name, *mr, *params.Target); err != nil {
+		return nil, false, err
+	}
+	cancelled = retarget(mr, *params.Target)
+	return append(changed, "target_branch"), cancelled, nil
 }

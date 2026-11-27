@@ -445,7 +445,7 @@ func (s *mergeRequestService) EditMergeRequest(ctx context.Context, req *pb.Edit
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
-	item, err := s.mrs.Edit(ctx, caller(ctx), name, req.GetNumber(), ports.EditMergeRequestParams{Title: req.Title, Description: req.Description})
+	item, err := s.mrs.Edit(ctx, caller(ctx), name, req.GetNumber(), ports.EditMergeRequestParams{Title: req.Title, Description: req.Description, Target: req.TargetBranch})
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}

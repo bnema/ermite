@@ -588,4 +588,4 @@ type MergeRequestIssue struct {
 type EditIssueParams struct{ Title, Body *string }
 
 // EditMergeRequestParams updates only fields whose pointers are non-nil.
-type EditMergeRequestParams struct{ Title, Description *string }
+type EditMergeRequestParams struct{ Title, Description, Target *string }
