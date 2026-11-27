@@ -39,10 +39,10 @@ Pushing to a missing name creates a private repository (`repo:write`). Names: lo
 ## Review a merge request
 
 1. `ermite mr list <repo> --json`
-2. `ermite mr show <repo> <n> --diff --json`: keep `head_id`, take line numbers from the hunks.
+2. `ermite mr show <repo> <n> --diff --json`: keep `head_id` and `target_branch`, take line numbers from the hunks.
 3. Line note: `ermite mr comment <repo> <n> -m "text" --path <file> --line 10[-14] --side new`. Without `--path` it is general. The line must be in the diff. Markdown; `^N` refers to note N.
 4. Verdict (`mr:review`): `--approve` or `--request-changes`, message optional. Verdicts cannot be edited; a new one replaces the old. They never block a merge.
-5. Merge only when the human asks. Draft (`WIP:`/`[WIP]`)? `ermite mr ready <repo> <n>` first. Then `ermite mr merge <repo> <n> --head <head_id> [--mode fast-forward|squash|merge] [--delete-branch]`. Squash and merge commits are signed by the server key.
+5. Merge only when the human asks. Draft (`WIP:`/`[WIP]`)? `ermite mr ready <repo> <n>` first. Then `ermite mr merge <repo> <n> --head <head_id> --expect-target <target_branch> [--mode fast-forward|squash|merge] [--delete-branch]`. Use both values from the same `mr show --json`, also with `--auto`. Squash and merge commits are signed by the server key.
 
 - Checks on the head must pass (none failed, queued or running); a head with no checks can merge. Never use `--ignore-checks` unless asked (`mr:force-merge`, not with `--auto`).
 - `--auto` merges once CI passes (needs `repo edit --allow-auto-merge`); `--cancel-auto` stops it. A new push cancels it.

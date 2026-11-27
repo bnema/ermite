@@ -5,7 +5,7 @@ A merge request proposes a branch for a target (the default branch unless set).
 ```sh
 ermite mr create myrepo --source feature --title "Add feature"
 ermite mr show myrepo 1 --diff
-ermite mr merge myrepo 1 --head <commit> [--mode fast-forward|squash|merge] [--delete-branch]
+ermite mr merge myrepo 1 --head <commit> [--expect-target <branch>] [--mode fast-forward|squash|merge] [--delete-branch]
 ```
 
 Naming an issue with `#N` links it, and `Fixes #N` resolves it on merge: see [issues](issues.md#merge-request-links).
@@ -30,7 +30,7 @@ For merge requests with changed files, the web Issues rail lists current linked 
 
 - The server never rebases. A branch behind its target merges with `squash` or `merge`, or is rebased and pushed again for a fast-forward.
 - The server checks the mode again when it merges, whatever the badge showed, and refuses with the reason (the target moved, a conflict with the paths).
-- The merge is refused if the source moved since the reviewed `--head`. `mr merge` and `mr merge --auto` also send the displayed target. Servers advertising `merge_requests.retarget` refuse either request if the MR now targets a different branch. Review again before retrying.
+- The merge is refused if the source moved since the reviewed `--head`. For an immediate merge or `--auto`, pass `--expect-target` with the `target_branch` from the same `mr show --json`. The web forms send the displayed target. Servers advertising `merge_requests.retarget` refuse a target mismatch; older servers ignore the field. Review again before retrying.
 - A merge needs passing checks on the head: no failed, queued or running checks. A head with no checks can merge. `--ignore-checks` bypasses this, needs `mr:force-merge`, and cannot be combined with `--auto` or `--cancel-auto`. The owner web merge form offers **Ignore checks** when checks fail or are pending.
 - `--delete-branch` requests background deletion after the merge. The default branch and source branches used by other open requests block the merge, except for [eligible children](#stacked-merge-requests). The server rechecks before deletion and keeps the branch if it moved or any open request still uses it. JSON `source_branch_deleted` acknowledges the request, not actual deletion.
 - Every mode is allowed by default, including in repositories that had only `fast-forward` and `squash` before `merge` existed: those gain `merge`. Disable a mode per repository with `ermite repo edit <repo> --merge-modes fast-forward,squash` (list the modes to keep).
@@ -53,7 +53,7 @@ A merge request can merge by itself once its checks passed.
 
 - [Archived repositories](cli.md#archived-repositories) do not accept merges, including auto-merge. Closing existing requests remains available.
 - The repository setting `allow_auto_merge` is off by default: `ermite repo edit <repo> --allow-auto-merge` (`=false` to turn it off).
-- Enable it with `ermite mr merge <repo> <n> --head <commit> --auto --mode squash` (`--head` is required, as for a plain merge; a head that moved is refused with "branch moved"), or with **Merge when ready** in the web merge box. Its separate mode choice offers every repository-allowed mode, even while the head conflicts or is behind. Auto-merge keeps the source branch; the delete-source checkbox applies only to an immediate merge. It needs `mr:merge` and a server with CI. Re-enabling replaces the previous mode and enabler.
+- Enable it with `ermite mr merge <repo> <n> --head <commit> [--expect-target <branch>] --auto --mode squash` (`--head` is required, as for a plain merge; a head that moved is refused with "branch moved"), or with **Merge when ready** in the web merge box. Its separate mode choice offers every repository-allowed mode, even while the head conflicts or is behind. Auto-merge keeps the source branch; the delete-source checkbox applies only to an immediate merge. It needs `mr:merge` and a server with CI. Re-enabling replaces the previous mode and enabler.
 - The server merges when CI has settled on the head with every run complete and at least one check passed. A failing or unfinished check always blocks. The mode must still be allowed.
 - The merge is made as the person who enabled it. Their token is checked at every evaluation, even while checks are pending, and again at merge time under the merge lock: it must still be valid and allow `mr:merge` on the repository and the target branch. A token that no longer qualifies cancels the auto-merge.
 - A pending auto-merge shows in `mr show` (`auto_merge`), in the web merge box and as `merge_request_auto_merge_enabled` in `ermite watch`. A merge request merged this way has `auto_merged` true.
