@@ -384,7 +384,7 @@ func (s *Server) mrMerge(ctx context.Context, r *http.Request) (ActionResult, er
 	}
 	res, err := s.cfg.MergeRequests.Merge(ctx, principal(ctx), name, n, ports.MergeParams{
 		Mode: mode, HeadID: head, DeleteSource: r.PostFormValue("delete_branch") == "1",
-		IgnoreChecks: r.PostFormValue("ignore_checks") == "on",
+		IgnoreChecks: r.PostFormValue("ignore_checks") == "on", ExpectedTarget: r.PostFormValue("expected_target"),
 	})
 	switch {
 	case errors.Is(err, domain.ErrPreconditionFailed), errors.Is(err, domain.ErrConflict):
@@ -429,7 +429,7 @@ func (s *Server) mrAutoMerge(ctx context.Context, r *http.Request) (ActionResult
 	if err != nil {
 		return ActionResult{}, err
 	}
-	_, err = s.cfg.MergeRequests.EnableAutoMerge(ctx, principal(ctx), name, n, ports.EnableAutoMergeParams{Mode: mode, HeadID: head})
+	_, err = s.cfg.MergeRequests.EnableAutoMerge(ctx, principal(ctx), name, n, ports.EnableAutoMergeParams{Mode: mode, HeadID: head, ExpectedTarget: r.PostFormValue("expected_target")})
 	switch {
 	case errors.Is(err, domain.ErrPreconditionFailed), errors.Is(err, domain.ErrConflict):
 		return ActionResult{}, &rerender{status: http.StatusConflict, msg: rule(err.Error(), "the merge request is not in a state that allows this."), err: err}

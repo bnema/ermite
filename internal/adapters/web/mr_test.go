@@ -232,6 +232,11 @@ func TestMergeBoxAutoMerge(t *testing.T) {
 	assert.NotContains(t, autoForm, "delete_branch")
 	assert.NotContains(t, autoForm, "disabled")
 	assert.Contains(t, autoForm, `name="head_id"`)
+	assert.Contains(t, autoForm, `name="expected_target" value="main"`)
+	_, mergeForm, found := strings.Cut(html, `action="`+on.MergeAction+`"`)
+	require.True(t, found)
+	mergeForm, _, _ = strings.Cut(mergeForm, "</form>")
+	assert.Contains(t, mergeForm, `name="expected_target" value="main"`)
 	for _, mode := range on.Modes {
 		assert.Contains(t, autoForm, `value="`+mode.Value+`"`)
 	}
@@ -262,11 +267,11 @@ func TestAutoMergeHandlers(t *testing.T) {
 	head, err := domain.ParseObjectID(strings.Repeat("a", domain.ObjectIDLen))
 	require.NoError(t, err)
 	svc := mocks.NewMergeRequestService(t)
-	svc.EXPECT().EnableAutoMerge(mock.Anything, mock.Anything, name, int64(3), ports.EnableAutoMergeParams{Mode: domain.MergeModeSquash, HeadID: head}).
+	svc.EXPECT().EnableAutoMerge(mock.Anything, mock.Anything, name, int64(3), ports.EnableAutoMergeParams{Mode: domain.MergeModeSquash, HeadID: head, ExpectedTarget: "main"}).
 		Return(domain.MergeRequest{}, nil).Once()
 	svc.EXPECT().CancelAutoMerge(mock.Anything, mock.Anything, name, int64(3)).Return(domain.MergeRequest{}, nil).Once()
 	s := &Server{cfg: Config{MergeRequests: svc}}
-	to, err := s.mrAutoMerge(ctx, autoMergeRequest("/demo/merge-requests/3/auto-merge", "mode=squash&head_id="+head.String()))
+	to, err := s.mrAutoMerge(ctx, autoMergeRequest("/demo/merge-requests/3/auto-merge", "mode=squash&expected_target=main&head_id="+head.String()))
 	require.NoError(t, err)
 	assert.Equal(t, mrHref("demo", 3), to.Redirect)
 	to, err = s.mrCancelAutoMerge(ctx, autoMergeRequest("/demo/merge-requests/3/auto-merge/cancel", ""))
@@ -321,8 +326,8 @@ func TestMergeIgnoreChecks(t *testing.T) {
 	require.NoError(t, err)
 	for _, ignore := range []bool{false, true} {
 		svc := mocks.NewMergeRequestService(t)
-		svc.EXPECT().Merge(mock.Anything, mock.Anything, name, int64(3), ports.MergeParams{Mode: domain.MergeModeSquash, HeadID: head, IgnoreChecks: ignore}).Return(ports.MergeResult{}, nil).Once()
-		body := "mode=squash&head_id=" + head.String()
+		svc.EXPECT().Merge(mock.Anything, mock.Anything, name, int64(3), ports.MergeParams{Mode: domain.MergeModeSquash, HeadID: head, IgnoreChecks: ignore, ExpectedTarget: "main"}).Return(ports.MergeResult{}, nil).Once()
+		body := "mode=squash&expected_target=main&head_id=" + head.String()
 		if ignore {
 			body += "&ignore_checks=on"
 		}
