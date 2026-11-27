@@ -108,3 +108,27 @@ func TestCreateFileOnlyText(t *testing.T) {
 		})
 	}
 }
+
+func TestMREditTargetCLI(t *testing.T) {
+	args := []string{"mr", "edit", "alpha", "2", "--target", "main"}
+	t.Run("supported", func(t *testing.T) {
+		f := versionFake("merge_requests.edit", "merge_requests.retarget")
+		f.editMR = func(r *ermite.EditMergeRequestRequest) (*ermite.EditMergeRequestResponse, error) {
+			return &ermite.EditMergeRequestResponse{MergeRequest: &ermite.MergeRequest{Repo: r.Repo, Number: r.Number, TargetBranch: r.GetTargetBranch()}}, nil
+		}
+		runCLI(t, envFor(f.serve(t)), "", args...).ok(t)
+		_, reqs := f.snapshot()
+		require.Len(t, reqs, 3)
+		req, ok := reqs[2].(*ermite.EditMergeRequestRequest)
+		require.True(t, ok)
+		assert.Equal(t, "main", req.GetTargetBranch())
+		assert.Nil(t, req.Title)
+		assert.Nil(t, req.Description)
+	})
+	t.Run("unsupported", func(t *testing.T) {
+		f := versionFake("merge_requests.edit")
+		require.ErrorContains(t, runCLI(t, envFor(f.serve(t)), "", args...).err, "cannot change the target")
+		_, reqs := f.snapshot()
+		require.Len(t, reqs, 2, "only feature checks should reach the server")
+	})
+}

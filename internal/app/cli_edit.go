@@ -38,26 +38,35 @@ func newIssueEditCmd(env *cliEnv) *cobra.Command { return newItemEditCmd(env, fa
 func newMREditCmd(env *cliEnv) *cobra.Command    { return newItemEditCmd(env, true) }
 
 func newItemEditCmd(env *cliEnv, mr bool) *cobra.Command {
-	var title, path string
+	var title, path, target string
 	label, field, scope, feature := "an issue", "body", "issue:write", client.FeatureIssueEdit
 	help := "\nJSON: an issue (see `ermite issue --help`)."
 	completion := completeIssueRepoThenNumber(env)
+	intro := "Edit the title and/or body of an issue."
 	if mr {
 		label, field, scope, feature = "a merge request", "description", "mr:write", client.FeatureMREdit
 		help = "\nJSON: a merge request (see `ermite mr --help`)."
 		completion = completeMRRepoThenNumber(env)
+		intro = "Edit the title, description and/or target branch of a merge request.\n--target needs an open merge request and cancels auto-merge."
 	}
 	flag := field + "-file"
-	cmd := &cobra.Command{Use: "edit <repo> <number>", Short: "Edit " + label, Long: "Edit the title and/or " + field + " of " + label + ". Only supplied fields change.\n" +
+	cmd := &cobra.Command{Use: "edit <repo> <number>", Short: "Edit " + label, Long: intro + " Only supplied fields change.\n" +
 		"The title is one line of at most 120 characters. Read the " + field + " from a file only;\n" +
 		"--" + flag + " - reads standard input (at most 1 MiB). An empty file clears the " + field + ".\n" +
 		"At least one flag is required. Prints a confirmation, then the full web URL.\nNeeds the " + scope + " scope." + help, Args: cobra.ExactArgs(2), ValidArgsFunction: completion}
 	cmd.Flags().StringVar(&title, "title", "", "replacement title")
 	cmd.Flags().StringVar(&path, flag, "", "read the replacement "+field+" from this file, or - for standard input")
 	_ = cmd.MarkFlagFilename(flag)
+	if mr {
+		cmd.Flags().StringVar(&target, "target", "", "replacement target branch (open merge requests only; cancels auto-merge)")
+	}
 	asJSON := addJSONFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if !cmd.Flags().Changed("title") && !cmd.Flags().Changed(flag) {
+		targetChanged := mr && cmd.Flags().Changed("target")
+		if !cmd.Flags().Changed("title") && !cmd.Flags().Changed(flag) && !targetChanged {
+			if mr {
+				return fmt.Errorf("at least one of --title, --description-file or --target is required")
+			}
 			return fmt.Errorf("at least one of --title or --%s is required", flag)
 		}
 		n, err := parseNumber(args[1])
@@ -83,7 +92,14 @@ func newItemEditCmd(env *cliEnv, mr bool) *cobra.Command {
 			return err
 		}
 		if mr {
-			res, err := c.MergeRequests().EditMergeRequest(env.ctx(cmd), &ermite.EditMergeRequestRequest{Repo: args[0], Number: n, Title: t, Description: text})
+			req := &ermite.EditMergeRequestRequest{Repo: args[0], Number: n, Title: t, Description: text}
+			if targetChanged {
+				if err := requireFeature(env.ctx(cmd), c, client.FeatureMRRetarget, "cannot change the target of merge requests"); err != nil {
+					return err
+				}
+				req.TargetBranch = &target
+			}
+			res, err := c.MergeRequests().EditMergeRequest(env.ctx(cmd), req)
 			if err != nil {
 				return c.Describe(err)
 			}

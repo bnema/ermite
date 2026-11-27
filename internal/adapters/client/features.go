@@ -12,6 +12,8 @@ const (
 	FeatureIssueEdit = "issues.edit"
 	// FeatureMREdit permits editing merge request titles and descriptions.
 	FeatureMREdit = "merge_requests.edit"
+	// FeatureMRRetarget permits changing the target of an open merge request.
+	FeatureMRRetarget = "merge_requests.retarget"
 	// FeatureMarkReady permits marking draft merge requests ready.
 	FeatureMarkReady = "merge_requests.ready"
 	// FeatureIgnoreChecks permits merging with checks bypassed.
