@@ -359,7 +359,7 @@ type PullRequestTrigger interface {
 // PullRequestEvent is one activity of a merge request, with the commits it is
 // for fixed when it happened: it runs for exactly these, with the trust of
 // whoever caused it, even when the branches have moved on by the time it is
-// handled.
+// handled, unless an opening is superseded by a retarget.
 type PullRequestEvent struct {
 	Number int64
 	// Action is domain.PullOpened or domain.PullClosed.
@@ -367,6 +367,8 @@ type PullRequestEvent struct {
 	// Head is the head of the source branch and Base the tip of the target at
 	// that moment; either may be zero when unknown (the current one is read).
 	Head, Base domain.ObjectID
+	// Target is the target branch at the time of the activity.
+	Target string
 	// Merged is set on the closing a merge makes: its runs have the merger's
 	// trust (usecase.CI checks the merge against the request).
 	Merged bool
