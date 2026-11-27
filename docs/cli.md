@@ -213,8 +213,8 @@ ermite issue edit <repo> <number> [--title T] [--body-file PATH|-] [--json]
 ermite mr edit <repo> <number> [--title T] [--description-file PATH|-] [--target BRANCH] [--json]
 ```
 
-Supply at least one edit flag. Bodies and descriptions come only from files; `-` reads stdin, with a 1 MiB limit. An empty file clears the text. Omitted fields stay unchanged. Commands print “Edited” and the item URL, or the updated object with `--json`. The scopes are `issue:write` and `mr:write`; servers advertise `issues.edit` and `merge_requests.edit`. `mr edit --target` requires `merge_requests.retarget`.
+Supply at least one edit flag. Omitted fields stay unchanged. Commands print “Edited” and the item URL, or the updated object with `--json`. The scopes are `issue:write` and `mr:write`; servers advertise `issues.edit` and `merge_requests.edit`. `mr edit --target` requires `merge_requests.retarget`.
 
 Edits publish dedicated `issue_edited` and `merge_request_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields` (`title` or `body` for issues; `title`, `description` or `target_branch` for merge requests); unknown event kinds are ignored.
 
-Issue and merge request creation accept body/description text only from files: `issue create <repo> --title T [--body-file PATH|-]` and `mr create <repo> --source B --title T [--description-file PATH|-]`. Both file flags are optional; omitting them creates empty text. `-` reads stdin, with a 1 MiB limit shared with edit commands. Inline `--body` and `--description` are not accepted for these commands. Repository descriptions remain inline.
+For issue and merge request creation and editing, `--body-file` and `--description-file` read a file, or stdin with `-` (1 MiB limit). An empty file clears text on edit; omitting the flag on creation leaves the text empty. Inline `--body` and `--description` are not accepted for these commands. Repository descriptions remain inline.

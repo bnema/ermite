@@ -16,7 +16,7 @@ ermite issue reopen myrepo 2
 `ermite issue create` prints a confirmation followed by the full issue web URL on its own line
 (`issue close` and `issue reopen` do the same). With `--json`, issue objects include `url`.
 
-All commands take `--json`. `--body-file -` reads standard input; `--body-file PATH` reads a file (1 MiB limit). A server needs the `issues` feature (`ermite version`); without it the commands, `repo edit --issues` and `token create --scope issue:write` are refused.
+All commands take `--json`. See the [CLI text input rules](cli.md#edit-issues-and-merge-requests). A server needs the `issues` feature (`ermite version`); without it the commands, `repo edit --issues` and `token create --scope issue:write` are refused.
 
 ## States and history
 
@@ -88,10 +88,8 @@ The limits see the address of the client only if `ERMITE_TRUSTED_PROXIES` lists 
 
 ## Edit text
 
-`ermite issue edit myrepo 2 --title "Revised title" --body-file issue.md` updates only supplied fields. `--body-file -` reads stdin; an empty file clears the body. At least one flag is required; inline body text is not accepted. Titles have at most 120 characters and bodies at most 10,000. The command needs `issue:write` and supports `--json`. Open, closed and resolved issues can be edited; pending submissions cannot. Identical values preserve `updated_at` and emit no event. History records `edited` with `changed_fields` naming `title` and/or `body`.
+`ermite issue edit myrepo 2 --title "Revised title" --body-file issue.md` updates only supplied fields. At least one flag is required. Titles have at most 120 characters and bodies at most 10,000. The command needs `issue:write` and supports `--json`. Open, closed and resolved issues can be edited; pending submissions cannot. Identical values preserve `updated_at` and emit no event. History records `edited` with `changed_fields` naming `title` and/or `body`.
 
 Issue edits publish `issue_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields`.
 
 Issue history retains at most 500 entries. Once full, edits still persist, update `updated_at` and publish live events, but no new history entry is retained.
-
-Issue and merge request creation accept body/description text only from files: `issue create <repo> --title T [--body-file PATH|-]` and `mr create <repo> --source B --title T [--description-file PATH|-]`. Both file flags are optional; omitting them creates empty text. `-` reads stdin, with a 1 MiB limit shared with edit commands. Inline `--body` and `--description` are not accepted for these commands. Repository descriptions remain inline.

@@ -56,13 +56,13 @@ Open one: `ermite mr create <repo> --source <branch> --title "..." [--descriptio
 
 ### Stacked merge requests
 
-Open B with A’s source branch as its target. Merging A retargets B to A’s target unless that creates a reverse or duplicate request. After a squash or merge-commit merge, rebase B onto the new target and push. To retarget by hand, use `ermite mr edit <repo> <n> --target <branch>`. A retarget starts no CI run and keeps checks for the same head.
+Open B with A’s source branch as its target. When A merges, the server tries to move B to A’s target, skipping reverse or duplicate requests. Confirm B’s target with `ermite mr show <repo> <n>` before updating B; retarget by hand with `ermite mr edit <repo> <n> --target <branch>` if needed. After a squash or merge-commit merge, replay only B’s commits: `git rebase --onto <new-target> <old-parent-branch-tip> <child>`. If history was rewritten and policy allows, use `git push --force-with-lease`.
 
 ## Issues
 
 Enable: `ermite repo edit <repo> --issues owner|public`. Then `issue create <repo> --title T [--body-file f|-]`, `issue list --state open|closed|resolved|all`, `issue show <repo> <n> --json`, `issue comment`, `issue close` (not fixed), `issue resolve` (fixed; `issues.resolve` feature), `issue reopen`. Writes need `issue:write`. Merging an MR with `Fixes #N` resolves issue N.
 
-Edit text with `issue edit --title/--body-file` or `mr edit --title/--description-file`. Body text comes only from files (`-` = stdin, 1 MiB, empty file clears).
+Edit text with `issue edit --title/--body-file` or `mr edit --title/--description-file`.
 
 ## Tokens
 
