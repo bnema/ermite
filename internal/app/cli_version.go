@@ -108,6 +108,7 @@ func newVersionCmd(env *cliEnv) *cobra.Command {
 var featureUse = map[string]string{
 	client.FeatureIssueEdit:           "`ermite issue edit` needs: the command will fail on this server",
 	client.FeatureMREdit:              "`ermite mr edit` needs: the command will fail on this server",
+	client.FeatureMRRetarget:          "`ermite mr edit --target` needs: target edits will fail on this server",
 	client.FeatureReleases:            "`ermite release` needs: the commands will fail on this server, and explicit release:write scopes are refused",
 	client.FeatureRepoUpdate:          "`ermite repo edit` needs: the command will fail on this server",
 	client.FeatureEventsResume:        "`ermite watch` uses to resume after a reconnection: events during an outage may be missed",

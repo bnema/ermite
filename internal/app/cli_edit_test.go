@@ -2,13 +2,14 @@
 package app
 
 import (
-	"bnema.dev/ermite-api/gen/ermite"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"bnema.dev/ermite-api/gen/ermite"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEditCLI(t *testing.T) {
@@ -32,25 +33,32 @@ func TestEditCLI(t *testing.T) {
 			require.NoError(t, os.WriteFile(file, []byte("file\n"), 0600))
 			runCLI(t, envFor(url), "", kind, "edit", "alpha", "2", "--"+field+"-file", file, "--json").ok(t)
 			runCLI(t, envFor(url), "", kind, "edit", "alpha", "2", "--"+field+"-file", "-").ok(t)
-			_, reqs := f.snapshot()
+			calls, reqs := f.snapshot()
+			var edits []any
+			for i, call := range calls {
+				if call == "EditIssue" || call == "EditMergeRequest" {
+					edits = append(edits, reqs[i])
+				}
+			}
+			require.Len(t, edits, 3)
 			if kind == "issue" {
-				a := reqs[1].(*ermite.EditIssueRequest)
+				a := edits[0].(*ermite.EditIssueRequest)
 				require.NotNil(t, a.Title)
 				assert.Nil(t, a.Body)
-				a = reqs[3].(*ermite.EditIssueRequest)
+				a = edits[1].(*ermite.EditIssueRequest)
 				assert.Nil(t, a.Title)
 				assert.Equal(t, "file", a.GetBody())
-				a = reqs[5].(*ermite.EditIssueRequest)
+				a = edits[2].(*ermite.EditIssueRequest)
 				require.NotNil(t, a.Body)
 				assert.Empty(t, *a.Body)
 			} else {
-				a := reqs[1].(*ermite.EditMergeRequestRequest)
+				a := edits[0].(*ermite.EditMergeRequestRequest)
 				require.NotNil(t, a.Title)
 				assert.Nil(t, a.Description)
-				a = reqs[3].(*ermite.EditMergeRequestRequest)
+				a = edits[1].(*ermite.EditMergeRequestRequest)
 				assert.Nil(t, a.Title)
 				assert.Equal(t, "file", a.GetDescription())
-				a = reqs[5].(*ermite.EditMergeRequestRequest)
+				a = edits[2].(*ermite.EditMergeRequestRequest)
 				require.NotNil(t, a.Description)
 				assert.Empty(t, *a.Description)
 			}
@@ -109,26 +117,47 @@ func TestCreateFileOnlyText(t *testing.T) {
 	}
 }
 
+func TestIssueEditRejectsTarget(t *testing.T) {
+	f := versionFake("issues.edit")
+	require.ErrorContains(t, runCLI(t, envFor(f.serve(t)), "", "issue", "edit", "alpha", "2", "--target", "main").err, "unknown flag: --target")
+	calls, _ := f.snapshot()
+	assert.NotContains(t, calls, "EditIssue")
+}
+
 func TestMREditTargetCLI(t *testing.T) {
-	args := []string{"mr", "edit", "alpha", "2", "--target", "main"}
+	args := []string{"mr", "edit", "alpha", "2", "--target", "main", "--title", "new title"}
 	t.Run("supported", func(t *testing.T) {
 		f := versionFake("merge_requests.edit", "merge_requests.retarget")
 		f.editMR = func(r *ermite.EditMergeRequestRequest) (*ermite.EditMergeRequestResponse, error) {
 			return &ermite.EditMergeRequestResponse{MergeRequest: &ermite.MergeRequest{Repo: r.Repo, Number: r.Number, TargetBranch: r.GetTargetBranch()}}, nil
 		}
 		runCLI(t, envFor(f.serve(t)), "", args...).ok(t)
-		_, reqs := f.snapshot()
-		require.Len(t, reqs, 3)
-		req, ok := reqs[2].(*ermite.EditMergeRequestRequest)
-		require.True(t, ok)
+		calls, reqs := f.snapshot()
+		assert.Equal(t, []string{"GetVersion", "EditMergeRequest"}, calls)
+		var edits []*ermite.EditMergeRequestRequest
+		for _, req := range reqs {
+			if edit, ok := req.(*ermite.EditMergeRequestRequest); ok {
+				edits = append(edits, edit)
+			}
+		}
+		require.Len(t, edits, 1)
+		req := edits[0]
+		assert.Equal(t, "alpha", req.GetRepo())
+		assert.EqualValues(t, 2, req.GetNumber())
 		assert.Equal(t, "main", req.GetTargetBranch())
-		assert.Nil(t, req.Title)
+		assert.Equal(t, "new title", req.GetTitle())
 		assert.Nil(t, req.Description)
 	})
-	t.Run("unsupported", func(t *testing.T) {
-		f := versionFake("merge_requests.edit")
-		require.ErrorContains(t, runCLI(t, envFor(f.serve(t)), "", args...).err, "cannot change the target")
-		_, reqs := f.snapshot()
-		require.Len(t, reqs, 2, "only feature checks should reach the server")
-	})
+	for _, tc := range []struct{ feature, message string }{
+		{"merge_requests.edit", "cannot change the target of merge requests"},
+		{"merge_requests.retarget", "cannot edit merge requests"},
+	} {
+		t.Run("only "+tc.feature, func(t *testing.T) {
+			f := versionFake(tc.feature)
+			require.ErrorContains(t, runCLI(t, envFor(f.serve(t)), "", args...).err, tc.message)
+			calls, _ := f.snapshot()
+			assert.NotContains(t, calls, "EditMergeRequest")
+			assert.Equal(t, []string{"GetVersion"}, calls)
+		})
+	}
 }

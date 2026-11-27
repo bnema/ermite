@@ -39,7 +39,7 @@ type jsonEvent struct {
 	Auto bool `json:"auto,omitempty" help:"merge_request_merged: true for auto-merge"`
 	// Reason is set for merge_request_auto_merge_cancelled.
 	Reason        string   `json:"reason,omitempty" help:"merge_request_auto_merge_cancelled"`
-	ChangedFields []string `json:"changed_fields,omitempty" help:"title and body for issue_edited, title and description for merge_request_edited"`
+	ChangedFields []string `json:"changed_fields,omitempty" help:"title and body for issue_edited, title, description and target_branch for merge_request_edited"`
 }
 
 type jsonRefUpdate struct {
