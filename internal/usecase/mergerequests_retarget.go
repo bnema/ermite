@@ -75,37 +75,47 @@ func (m *MergeRequests) notifyRetarget(ctx context.Context, p domain.Principal, 
 	}
 }
 
-// children classifies open requests targeting the parent's source branch.
-func (m *MergeRequests) children(ctx context.Context, name domain.RepoName, parent domain.MergeRequest) (retarget, skip []domain.MergeRequest, err error) {
-	open, err := m.store.ListOpen(ctx, name)
+type childPlan struct {
+	open     []domain.MergeRequest
+	eligible map[int64]struct{}
+	skipped  []domain.MergeRequest
+}
+
+// planChildren reads the open index once, under the merge lock.
+func (m *MergeRequests) planChildren(ctx context.Context, parent domain.MergeRequest) (*childPlan, error) {
+	open, err := m.store.ListOpen(ctx, parent.Repo)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list open merge requests in %q: %w", name, err)
+		return nil, fmt.Errorf("list open merge requests in %q: %w", parent.Repo, err)
+	}
+	plan := &childPlan{open: open, eligible: make(map[int64]struct{})}
+	sources := make(map[string]struct{})
+	for _, o := range open {
+		if o.Number != parent.Number && o.Target == parent.Target {
+			sources[o.Source] = struct{}{}
+		}
 	}
 	for _, child := range open {
 		if child.Number == parent.Number || child.Target != parent.Source {
 			continue
 		}
-		if child.Source == parent.Target || slices.ContainsFunc(open, func(o domain.MergeRequest) bool {
-			return o.Number != child.Number && o.Number != parent.Number && o.Source == child.Source && o.Target == parent.Target
-		}) {
-			skip = append(skip, child)
+		_, duplicate := sources[child.Source]
+		if child.Source == parent.Target || duplicate {
+			plan.skipped = append(plan.skipped, child)
 		} else {
-			retarget = append(retarget, child)
+			plan.eligible[child.Number] = struct{}{}
 		}
 	}
-	return retarget, skip, nil
+	return plan, nil
 }
 
 // retargetChildren updates the store under the merge lock, deferring notifications.
-func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.MergeRequest) []retargeted {
-	ctx = context.WithoutCancel(ctx)
-	log := zerowrap.FromCtx(ctx).With().Str("repo", parent.Repo.String()).Int64("parent", parent.Number).Logger()
-	children, skipped, err := m.children(ctx, parent.Repo, parent)
-	if err != nil {
-		log.Warn().Err(err).Msg("merge requests on the merged branch not retargeted")
+func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.MergeRequest, plan *childPlan) []retargeted {
+	if plan == nil {
 		return nil
 	}
-	for _, child := range skipped {
+	ctx = context.WithoutCancel(ctx)
+	log := zerowrap.FromCtx(ctx).With().Str("repo", parent.Repo.String()).Int64("parent", parent.Number).Logger()
+	for _, child := range plan.skipped {
 		reason := "duplicate open merge request"
 		if child.Source == parent.Target {
 			reason = "target would equal source"
@@ -113,7 +123,10 @@ func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.Merg
 		log.Info().Int64("number", child.Number).Str("reason", reason).Msg("merge request kept on a merged branch")
 	}
 	var updated []retargeted
-	for _, child := range children {
+	for _, child := range plan.open {
+		if _, ok := plan.eligible[child.Number]; !ok {
+			continue
+		}
 		r, err := m.retargetChild(ctx, parent, child.Number)
 		if err != nil {
 			log.Warn().Err(err).Int64("number", child.Number).Msg("merge request on the merged branch not retargeted")

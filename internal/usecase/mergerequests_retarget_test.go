@@ -3,6 +3,7 @@
 package usecase_test
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -129,11 +130,18 @@ func TestMergeRetargetsStackedRequests(t *testing.T) {
 	for _, mode := range []domain.MergeMode{domain.MergeModeFastForward, domain.MergeModeSquash} {
 		t.Run(string(mode), func(t *testing.T) {
 			r, parent, child := newStackedMRRig(t)
+			gate := make(chan struct{})
+			var once sync.Once
+			release := func() { once.Do(func() { close(gate) }) }
+			defer func() { release(); r.mrs.Wait(r.ctx) }()
+			r.mrs.SetAfterMergeGate(func() { <-gate })
+			head := r.branchHead("feat")
 			_, err := r.mrs.Merge(r.ctx, mrM, r.repo, parent.Number, ports.MergeParams{
-				Mode: mode, HeadID: r.branchHead("feat"), DeleteSource: true,
+				Mode: mode, HeadID: head, DeleteSource: true,
 			})
 			require.NoError(t, err)
 			assert.Equal(t, "main", storedAuto(t, r, child).Target, "retargeted before Merge returns")
+			release()
 			events := r.drain() // waits for afterMerge
 			require.Len(t, events, 3)
 			merged, ok := events[0].(domain.MergeRequestMerged)
@@ -143,7 +151,10 @@ func TestMergeRetargetsStackedRequests(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, child.Number, edited.MergeRequest.Number)
 			assert.Equal(t, []string{"target_branch"}, edited.ChangedFields)
-			assert.IsType(t, domain.PushEvent{}, events[2])
+			assert.Equal(t, "main", edited.MergeRequest.Target)
+			push, ok := events[2].(domain.PushEvent)
+			require.True(t, ok)
+			assert.Contains(t, push.Updates, domain.RefUpdate{Old: head.String(), New: domain.ZeroOID, Ref: "refs/heads/feat"})
 			_, err = r.git.BranchHead(r.ctx, r.repo, "feat")
 			require.ErrorIs(t, err, domain.ErrNotFound)
 		})

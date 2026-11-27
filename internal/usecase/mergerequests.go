@@ -1270,8 +1270,17 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 			return domain.MergeRequest{}, errAutoMergeWait
 		}
 	}
+	plan, err := m.planChildren(ctx, mr)
+	if err != nil {
+		if params.DeleteSource {
+			return domain.MergeRequest{}, err
+		}
+		log := zerowrap.FromCtx(ctx)
+		log.Warn().Err(err).Str("repo", name.String()).Int64("parent", number).
+			Msg("merge requests on the merged branch not retargeted")
+	}
 	if params.DeleteSource {
-		if err := m.checkDeletable(ctx, name, mr, true); err != nil {
+		if err := m.checkDeletable(ctx, name, mr, plan); err != nil {
 			return domain.MergeRequest{}, err
 		}
 	}
@@ -1290,7 +1299,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		Str("target", mr.Target).Str("commit", merged.String()).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request merged")
 
-	children := m.retargetChildren(ctx, mr)
+	children := m.retargetChildren(ctx, mr, plan)
 
 	// The merge is done and recorded. The rest runs without the lock and after
 	// the caller got its answer.
@@ -1366,7 +1375,7 @@ func (m *MergeRequests) deleteSource(ctx context.Context, p domain.Principal, na
 		return false
 	}
 	defer unlock()
-	if err := m.checkDeletable(ctx, name, mr, false); err != nil {
+	if err := m.checkDeletable(ctx, name, mr, nil); err != nil {
 		log.Warn().Err(err).Msg("source branch kept after the merge")
 		return false
 	}
@@ -1452,7 +1461,7 @@ func checksPolicy(checks []domain.CICheck) error {
 // default branch or the source or target of another open request. Before the
 // merge, retargetable children do not count as users of the source branch.
 // It runs under the merge lock, which Create also holds.
-func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName, mr domain.MergeRequest, allowChildren bool) error {
+func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName, mr domain.MergeRequest, plan *childPlan) error {
 	def, _, err := m.repos.DefaultBranch(ctx, name)
 	if err != nil {
 		return fmt.Errorf("default branch of %q: %w", name, err)
@@ -1460,24 +1469,19 @@ func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName
 	if mr.Source == def {
 		return fmt.Errorf("%w: %q is the default branch of %s: it cannot be deleted", domain.ErrPreconditionFailed, mr.Source, name)
 	}
-	var children []domain.MergeRequest
-	if allowChildren {
-		children, _, err = m.children(ctx, name, mr)
+	if plan == nil {
+		open, err := m.store.ListOpen(ctx, name)
 		if err != nil {
-			return err
+			return fmt.Errorf("list open merge requests in %q: %w", name, err)
 		}
+		plan = &childPlan{open: open}
 	}
-	all, err := m.store.List(ctx, name)
-	if err != nil {
-		return fmt.Errorf("list merge requests of %q: %w", name, err)
-	}
-	for _, o := range all {
-		if o.Number == mr.Number || !o.IsOpen() {
+	for _, o := range plan.open {
+		if o.Number == mr.Number {
 			continue
 		}
-		if o.Source == mr.Source || (o.Target == mr.Source && !slices.ContainsFunc(children, func(child domain.MergeRequest) bool {
-			return child.Number == o.Number
-		})) {
+		_, retargetable := plan.eligible[o.Number]
+		if o.Source == mr.Source || (o.Target == mr.Source && !retargetable) {
 			return fmt.Errorf("%w: !%d still uses %q: it cannot be deleted", domain.ErrPreconditionFailed, o.Number, mr.Source)
 		}
 	}
