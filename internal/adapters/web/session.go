@@ -101,8 +101,10 @@ func logPath(p string) string {
 }
 
 // withSession resolves the session of the request: the cookie, when valid,
-// makes the request the owner's. A cookie that is not valid is cleared. A
-// request without a cookie is untouched.
+// makes the request the owner's, and is replaced by a renewed one when the
+// session is due for it (a visit keeps the session alive). A cookie that is
+// not valid is cleared. A request without a cookie is untouched. An answer
+// that sets or clears the cookie is never cached.
 func (s *Server) withSession(w http.ResponseWriter, r *http.Request) *http.Request {
 	if s.cfg.Sessions == nil || strings.HasPrefix(r.URL.EscapedPath(), StaticPrefix) {
 		return r
@@ -112,7 +114,7 @@ func (s *Server) withSession(w http.ResponseWriter, r *http.Request) *http.Reque
 		return r
 	}
 	ctx := r.Context()
-	owner, ok, err := s.cfg.Sessions.Verify(ctx, c.Value)
+	owner, ok, renewal, err := s.cfg.Sessions.Refresh(ctx, c.Value)
 	switch {
 	case err != nil:
 		// Fail closed, and keep the cookie: the failure may be passing.
@@ -127,6 +129,14 @@ func (s *Server) withSession(w http.ResponseWriter, r *http.Request) *http.Reque
 		h.Set("Cache-Control", noStore)
 		varyCookie(h)
 		return r
+	}
+	if renewal.Token != "" {
+		// Handlers that set their own session cookie (sign-in, sign-out)
+		// drop this one first.
+		http.SetCookie(w, s.cookie(renewal.Token, int(renewal.Lifetime.Seconds())))
+		h := w.Header()
+		h.Set("Cache-Control", noStore)
+		varyCookie(h)
 	}
 	ctx = domain.ContextWithPrincipal(ctx, owner)
 	return r.WithContext(context.WithValue(ctx, signedInKey{}, struct{}{}))
@@ -270,7 +280,7 @@ func (s *Server) loginConfirm(w http.ResponseWriter, r *http.Request) {
 	l := s.stateLayout("sign in", []Crumb{{Label: "sign in", Current: true}})
 	s.secretPage(w, r, http.StatusOK, Login(l, LoginPage{
 		Title:  "signing in as the owner…",
-		Lines:  []string{"this browser will be signed in for 12 hours.", "if nothing happens, click the button."},
+		Lines:  []string{"this browser stays signed in for 7 days after each visit, 30 days at most.", "if nothing happens, click the button."},
 		Action: loginPrefix + nonce,
 		Button: "Sign in",
 	}))
@@ -315,8 +325,8 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 }
 
 // logout is POST /-/logout: it ends the session of this browser. The token
-// itself stays valid until it expires, as a stateless token must; `ermite web
-// logout --all` ends them all.
+// itself stays valid, and renewable up to its session deadline, as a
+// stateless token must; `ermite web logout --all` ends them all.
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Del("Set-Cookie")
 	http.SetCookie(w, s.cookie("", -1))

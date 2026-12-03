@@ -35,7 +35,8 @@ func newWebLoginCmd(env *cliEnv) *cobra.Command {
 		Use:   "login",
 		Short: "Print a one-time link that signs your browser in",
 		Long: "The command prints a one-time login link on stdout. It signs browsers in as owner\n" +
-			"for 12 hours (private repositories, merge requests). The link expires after about a minute\n" +
+			"(private repositories, merge requests): 7 days after each visit, 30 days at most, never past\n" +
+			"the expiry of the token that made the link. The link expires after about a minute\n" +
 			"or on server restart. It is secret: printed, never stored or logged. Keep it out of chats\n" +
 			"and tickets. The page signs in automatically; scriptless link previews cannot use it.\n" +
 			"\n" +

@@ -287,6 +287,17 @@ type WebSessionService interface {
 	// is not, ok is false and err nil. An error means the check could not be
 	// made (the request then runs as anonymous).
 	Verify(ctx context.Context, token string) (owner domain.Principal, ok bool, err error)
+	// Refresh checks a session token like Verify and, when the session is due
+	// for it, renews it: renewal then holds the token that replaces it and its
+	// cookie lifetime. A zero renewal means the token stays as it is.
+	Refresh(ctx context.Context, token string) (owner domain.Principal, ok bool, renewal SessionRenewal, err error)
+}
+
+// SessionRenewal is a session token that replaces the one of the request, and
+// how long its cookie lasts. The zero value is no renewal.
+type SessionRenewal struct {
+	Token    string
+	Lifetime time.Duration
 }
 
 // PasskeyService is the owner's passkey use cases the API serves.

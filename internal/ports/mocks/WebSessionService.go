@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -167,6 +168,84 @@ func (_c *WebSessionService_LoginLinkValid_Call) Return(b bool) *WebSessionServi
 }
 
 func (_c *WebSessionService_LoginLinkValid_Call) RunAndReturn(run func(nonce string) bool) *WebSessionService_LoginLinkValid_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Refresh provides a mock function for the type WebSessionService
+func (_mock *WebSessionService) Refresh(ctx context.Context, token string) (domain.Principal, bool, ports.SessionRenewal, error) {
+	ret := _mock.Called(ctx, token)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Refresh")
+	}
+
+	var r0 domain.Principal
+	var r1 bool
+	var r2 ports.SessionRenewal
+	var r3 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (domain.Principal, bool, ports.SessionRenewal, error)); ok {
+		return returnFunc(ctx, token)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) domain.Principal); ok {
+		r0 = returnFunc(ctx, token)
+	} else {
+		r0 = ret.Get(0).(domain.Principal)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) bool); ok {
+		r1 = returnFunc(ctx, token)
+	} else {
+		r1 = ret.Get(1).(bool)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string) ports.SessionRenewal); ok {
+		r2 = returnFunc(ctx, token)
+	} else {
+		r2 = ret.Get(2).(ports.SessionRenewal)
+	}
+	if returnFunc, ok := ret.Get(3).(func(context.Context, string) error); ok {
+		r3 = returnFunc(ctx, token)
+	} else {
+		r3 = ret.Error(3)
+	}
+	return r0, r1, r2, r3
+}
+
+// WebSessionService_Refresh_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Refresh'
+type WebSessionService_Refresh_Call struct {
+	*mock.Call
+}
+
+// Refresh is a helper method to define mock.On call
+//   - ctx context.Context
+//   - token string
+func (_e *WebSessionService_Expecter) Refresh(ctx any, token any) *WebSessionService_Refresh_Call {
+	return &WebSessionService_Refresh_Call{Call: _e.mock.On("Refresh", ctx, token)}
+}
+
+func (_c *WebSessionService_Refresh_Call) Run(run func(ctx context.Context, token string)) *WebSessionService_Refresh_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *WebSessionService_Refresh_Call) Return(owner domain.Principal, ok bool, renewal ports.SessionRenewal, err error) *WebSessionService_Refresh_Call {
+	_c.Call.Return(owner, ok, renewal, err)
+	return _c
+}
+
+func (_c *WebSessionService_Refresh_Call) RunAndReturn(run func(ctx context.Context, token string) (domain.Principal, bool, ports.SessionRenewal, error)) *WebSessionService_Refresh_Call {
 	_c.Call.Return(run)
 	return _c
 }

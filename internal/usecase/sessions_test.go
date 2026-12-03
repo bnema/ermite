@@ -130,7 +130,7 @@ func TestLoginLinkLifecycle(t *testing.T) {
 	token, exp, err := f.sessions.Login(ctx, nonce)
 	require.NoError(t, err)
 	assert.NotEmpty(t, token)
-	assert.Equal(t, f.clock.Now().Add(usecase.SessionTTL), exp)
+	assert.Equal(t, f.clock.Now().Add(usecase.SessionIdleTTL), exp)
 	assert.False(t, f.sessions.LoginLinkValid(nonce))
 	_, _, err = f.sessions.Login(ctx, nonce)
 	assert.ErrorIs(t, err, domain.ErrUnauthenticated, "replay")
@@ -155,7 +155,8 @@ func TestLoginLinkLifecycle(t *testing.T) {
 }
 
 // GO-003a: the session of a link made with a token never outlives that token;
-// root and a token that never expires leave it at SessionTTL.
+// root and a token that never expires leave its deadline at SessionMaxTTL. The
+// first token expires after SessionIdleTTL, or at the deadline when sooner.
 func TestSessionIsCappedByTheTokenThatMadeTheLink(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -170,27 +171,31 @@ func TestSessionIsCappedByTheTokenThatMadeTheLink(t *testing.T) {
 	}
 	start := f.clock.Now()
 
+	idle, maxAt := start.Add(usecase.SessionIdleTTL), start.Add(usecase.SessionMaxTTL)
 	for name, tc := range map[string]struct {
-		p    domain.Principal
-		want time.Time
+		p        domain.Principal
+		want     time.Time
+		deadline time.Time
 	}{
-		"root":                {domain.Root(), start.Add(usecase.SessionTTL)},
-		"owner session":       {domain.Owner(), start.Add(usecase.SessionTTL)},
-		"never expires":       {allScopeToken(), start.Add(usecase.SessionTTL)},
-		"expires sooner":      {tokenExpiring(2 * time.Hour), start.Add(2 * time.Hour)},
-		"expires later":       {tokenExpiring(48 * time.Hour), start.Add(usecase.SessionTTL)},
-		"expires exactly TTL": {tokenExpiring(usecase.SessionTTL), start.Add(usecase.SessionTTL)},
+		"root":                {domain.Root(), idle, maxAt},
+		"owner session":       {domain.Owner(), idle, maxAt},
+		"never expires":       {allScopeToken(), idle, maxAt},
+		"expires sooner":      {tokenExpiring(2 * time.Hour), start.Add(2 * time.Hour), start.Add(2 * time.Hour)},
+		"expires in 10 days":  {tokenExpiring(240 * time.Hour), idle, start.Add(240 * time.Hour)},
+		"expires later":       {tokenExpiring(90 * 24 * time.Hour), idle, maxAt},
+		"expires exactly max": {tokenExpiring(usecase.SessionMaxTTL), idle, maxAt},
 	} {
 		tok, exp, err := login(tc.p)
 		require.NoError(t, err, name)
 		assert.Equal(t, tc.want, exp, name)
 		_, err = f.sessions.Verify(ctx, tok)
 		assert.NoError(t, err, name)
-		// The session token itself carries the cap as its exp claim.
+		// The session token itself carries its expiry and the deadline.
 		var c claims
 		_, _, err = jwt.NewParser().ParseUnverified(tok, &c)
 		require.NoError(t, err, name)
 		assert.Equal(t, tc.want, c.ExpiresAt.UTC(), name)
+		assert.Equal(t, tc.deadline, c.Deadline.UTC(), name)
 	}
 
 	// It stops working when the token would have.
@@ -257,7 +262,8 @@ func sign(t *testing.T, m jwt.SigningMethod, key any, claims jwt.Claims) string 
 }
 
 type claims struct {
-	Epoch *uint64 `json:"epoch"`
+	Epoch    *uint64          `json:"epoch"`
+	Deadline *jwt.NumericDate `json:"deadline,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -273,6 +279,7 @@ func TestSessionTokenVerification(t *testing.T) {
 		return jwt.RegisteredClaims{Subject: sub, IssuedAt: jwt.NewNumericDate(iat), ExpiresAt: jwt.NewNumericDate(exp)}
 	}
 	good := reg("owner", now, now.Add(time.Hour))
+	dl := jwt.NewNumericDate(now.Add(usecase.SessionMaxTTL))
 
 	token, _, err := f.sessions.Login(ctx, f.nonce(t))
 	require.NoError(t, err)
@@ -282,16 +289,18 @@ func TestSessionTokenVerification(t *testing.T) {
 	assert.Equal(t, "owner", p.Label())
 
 	cases := map[string]string{
-		"alg none":       sign(t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, claims{&zero, good}),
-		"hs384":          sign(t, jwt.SigningMethodHS384, f.key, claims{&zero, good}),
-		"hs512":          sign(t, jwt.SigningMethodHS512, f.key, claims{&zero, good}),
-		"wrong key":      sign(t, jwt.SigningMethodHS256, []byte("another key of 32 bytes.........."), claims{&zero, good}),
-		"old epoch":      sign(t, jwt.SigningMethodHS256, f.key, claims{&one, good}),
-		"no epoch":       sign(t, jwt.SigningMethodHS256, f.key, claims{nil, good}),
-		"expired":        sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, reg("owner", now.Add(-2*time.Hour), now.Add(-time.Hour))}),
-		"no expiry":      sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, jwt.RegisteredClaims{Subject: "owner", IssuedAt: jwt.NewNumericDate(now)}}),
-		"future iat":     sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, reg("owner", now.Add(time.Hour), now.Add(2*time.Hour))}),
-		"other subject":  sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, reg("someone", now, now.Add(time.Hour))}),
+		"alg none":       sign(t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, claims{&zero, dl, good}),
+		"hs384":          sign(t, jwt.SigningMethodHS384, f.key, claims{&zero, dl, good}),
+		"hs512":          sign(t, jwt.SigningMethodHS512, f.key, claims{&zero, dl, good}),
+		"wrong key":      sign(t, jwt.SigningMethodHS256, []byte("another key of 32 bytes.........."), claims{&zero, dl, good}),
+		"old epoch":      sign(t, jwt.SigningMethodHS256, f.key, claims{&one, dl, good}),
+		"no epoch":       sign(t, jwt.SigningMethodHS256, f.key, claims{nil, dl, good}),
+		"no deadline":    sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, nil, good}),
+		"no iat":         sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, dl, jwt.RegisteredClaims{Subject: "owner", ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour))}}),
+		"expired":        sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, dl, reg("owner", now.Add(-2*time.Hour), now.Add(-time.Hour))}),
+		"no expiry":      sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, dl, jwt.RegisteredClaims{Subject: "owner", IssuedAt: jwt.NewNumericDate(now)}}),
+		"future iat":     sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, dl, reg("owner", now.Add(time.Hour), now.Add(2*time.Hour))}),
+		"other subject":  sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, dl, reg("someone", now, now.Add(time.Hour))}),
 		"empty":          "",
 		"garbage":        "not.a.jwt",
 		"truncated":      token[:len(token)-3],
@@ -304,13 +313,120 @@ func TestSessionTokenVerification(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrUnauthenticated, name)
 	}
 	// The control: the same claims signed right are accepted.
-	_, err = f.sessions.Verify(ctx, sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, good}))
+	_, err = f.sessions.Verify(ctx, sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, dl, good}))
 	assert.NoError(t, err)
 
 	// Expiry after the session lifetime; and the epoch ends every session.
-	f.advance(usecase.SessionTTL)
+	f.advance(usecase.SessionIdleTTL)
 	_, err = f.sessions.Verify(ctx, token)
-	assert.ErrorIs(t, err, domain.ErrUnauthenticated, "expired after 12 h")
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated, "expired after 7 days without a visit")
+}
+
+// renewedClaims reads the claims of a session token without checking it.
+func renewedClaims(t *testing.T, tok string) claims {
+	t.Helper()
+	var c claims
+	_, _, err := jwt.NewParser().ParseUnverified(tok, &c)
+	require.NoError(t, err)
+	return c
+}
+
+// A visit renews a session to SessionIdleTTL from now once its token is
+// SessionRenewAfter old, never past the deadline set at sign-in; the session
+// ends at that deadline whatever the visits.
+func TestSessionRefreshSlides(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newSessionFixture(t)
+	start := f.clock.Now()
+	token, _, err := f.sessions.Login(ctx, f.nonce(t))
+	require.NoError(t, err)
+
+	// Too young: valid, not renewed.
+	f.advance(usecase.SessionRenewAfter - time.Second)
+	p, renewed, err := f.sessions.Refresh(ctx, token)
+	require.NoError(t, err)
+	assert.True(t, p.IsOwner())
+	assert.Nil(t, renewed)
+
+	// Old enough: renewed to now + idle, same deadline.
+	f.advance(time.Second)
+	_, renewed, err = f.sessions.Refresh(ctx, token)
+	require.NoError(t, err)
+	require.NotNil(t, renewed)
+	assert.Equal(t, f.clock.Now().Add(usecase.SessionIdleTTL), renewed.ExpiresAt)
+	c := renewedClaims(t, renewed.Token)
+	assert.Equal(t, start.Add(usecase.SessionMaxTTL), c.Deadline.UTC())
+	assert.Equal(t, uint64(0), *c.Epoch)
+
+	// A visit every 6 days keeps it alive until the deadline, and no further.
+	token = renewed.Token
+	for f.clock.Now().Add(6 * 24 * time.Hour).Before(start.Add(usecase.SessionMaxTTL)) {
+		f.advance(6 * 24 * time.Hour)
+		_, renewed, err = f.sessions.Refresh(ctx, token)
+		require.NoError(t, err, "alive at %s", f.clock.Now())
+		require.NotNil(t, renewed)
+		assert.False(t, renewed.ExpiresAt.After(start.Add(usecase.SessionMaxTTL)), "never past the deadline")
+		token = renewed.Token
+	}
+	// The last token expires at the deadline: no renewal past it.
+	assert.Equal(t, start.Add(usecase.SessionMaxTTL), renewed.ExpiresAt)
+	f.advance(2 * time.Hour)
+	_, renewed, err = f.sessions.Refresh(ctx, token)
+	require.NoError(t, err)
+	assert.Nil(t, renewed, "expiry already at the deadline")
+	f.advance(start.Add(usecase.SessionMaxTTL).Sub(f.clock.Now()))
+	_, _, err = f.sessions.Refresh(ctx, token)
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated, "over at the deadline")
+}
+
+// Without a visit for SessionIdleTTL the session ends, even before its deadline.
+func TestSessionRefreshIdleExpiry(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newSessionFixture(t)
+	token, _, err := f.sessions.Login(ctx, f.nonce(t))
+	require.NoError(t, err)
+	f.advance(usecase.SessionIdleTTL)
+	_, renewed, err := f.sessions.Refresh(ctx, token)
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+	assert.Nil(t, renewed)
+}
+
+// The session of a link made with an expiring token is never renewed past it.
+func TestSessionRefreshKeepsTheTokenCap(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newSessionFixture(t)
+	capAt := f.clock.Now().Add(10 * 24 * time.Hour)
+	link, err := f.sessions.CreateLoginLink(ctx, domain.TokenPrincipal(domain.Token{ID: "t", Scopes: domain.AllScopes(), ExpiresAt: capAt}))
+	require.NoError(t, err)
+	token, _, err := f.sessions.Login(ctx, strings.TrimPrefix(link.URL, "https://forge.example/-/login/"))
+	require.NoError(t, err)
+	f.advance(5 * 24 * time.Hour)
+	_, renewed, err := f.sessions.Refresh(ctx, token)
+	require.NoError(t, err)
+	require.NotNil(t, renewed)
+	assert.Equal(t, capAt, renewed.ExpiresAt)
+}
+
+// A renewal keeps the epoch of the token it replaces: a sign-out everywhere
+// ends the renewed session too.
+func TestSessionRefreshKeepsTheEpoch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newSessionFixture(t)
+	token, _, err := f.sessions.Login(ctx, f.nonce(t))
+	require.NoError(t, err)
+	f.advance(2 * time.Hour)
+	_, renewed, err := f.sessions.Refresh(ctx, token)
+	require.NoError(t, err)
+	require.NotNil(t, renewed)
+	require.NoError(t, f.sessions.SignOutEverywhere(ctx, domain.Root()))
+	for _, tok := range []string{token, renewed.Token} {
+		_, _, err = f.sessions.Refresh(ctx, tok)
+		assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+	}
 }
 
 func TestSignOutEverywhereEndsSessions(t *testing.T) {

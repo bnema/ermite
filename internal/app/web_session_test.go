@@ -158,7 +158,7 @@ func TestWebLoginEndToEnd(t *testing.T) {
 	assert.Equal(t, http.SameSiteStrictMode, ck.SameSite)
 	assert.Equal(t, "/", ck.Path)
 	assert.Empty(t, ck.Domain, "no Domain: host only")
-	assert.Equal(t, 12*60*60, ck.MaxAge)
+	assert.Equal(t, 7*24*60*60, ck.MaxAge)
 	token := ck.Value
 	claims := jwt.MapClaims{}
 	_, _, err := jwt.NewParser().ParseUnverified(token, claims)
@@ -167,7 +167,10 @@ func TestWebLoginEndToEnd(t *testing.T) {
 	assert.Equal(t, float64(0), claims["epoch"])
 	exp, err := claims.GetExpirationTime()
 	require.NoError(t, err)
-	assert.WithinDuration(t, time.Now().Add(12*time.Hour), exp.Time, time.Minute)
+	assert.WithinDuration(t, time.Now().Add(7*24*time.Hour), exp.Time, time.Minute)
+	deadline, ok := claims["deadline"].(float64)
+	require.True(t, ok, "the session carries its deadline")
+	assert.InDelta(t, float64(time.Now().Add(30*24*time.Hour).Unix()), deadline, 60)
 	assert.NotNil(t, claims["iat"])
 
 	// Replayed and unknown links fail with the same page.

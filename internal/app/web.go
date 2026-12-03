@@ -164,18 +164,36 @@ func (s webSessions) Login(ctx context.Context, nonce string) (string, time.Dura
 	return token, lifetime, nil
 }
 
-// cookieLifetime is how long the session cookie lasts for a session that
-// expires at expiresAt: as long as the session, which the expiry of the token
-// that made a login link may cut short. The session token carries its own
-// expiry, so a cookie that outlives it by under a second is harmless. The
-// expiry is truncated to the second, hence the slack on the full TTL. ok is
-// false when under a second is left: there is no session to give.
+// cookieLifetime is how long the session cookie lasts for a session token that
+// expires at expiresAt: as long as the token, which the session deadline may
+// cut short. The session token carries its own expiry, so a cookie that
+// outlives it by under a second is harmless. The expiry is truncated to the
+// second, hence the slack on the full idle lifetime. ok is false when under a
+// second is left: there is no session to give.
 func cookieLifetime(expiresAt time.Time) (lifetime time.Duration, ok bool) {
-	lifetime = usecase.SessionTTL
-	if d := time.Until(expiresAt); d < usecase.SessionTTL-time.Second {
+	lifetime = usecase.SessionIdleTTL
+	if d := time.Until(expiresAt); d < usecase.SessionIdleTTL-time.Second {
 		lifetime = d.Round(time.Second)
 	}
 	return lifetime, lifetime >= time.Second
+}
+
+func (s webSessions) Refresh(ctx context.Context, token string) (domain.Principal, bool, ports.SessionRenewal, error) {
+	p, renewed, err := s.Sessions.Refresh(ctx, token)
+	if errors.Is(err, domain.ErrUnauthenticated) {
+		return domain.Anonymous(), false, ports.SessionRenewal{}, nil
+	}
+	if err != nil {
+		return domain.Anonymous(), false, ports.SessionRenewal{}, err
+	}
+	if renewed == nil {
+		return p, true, ports.SessionRenewal{}, nil
+	}
+	lifetime, ok := cookieLifetime(renewed.ExpiresAt)
+	if !ok {
+		return p, true, ports.SessionRenewal{}, nil
+	}
+	return p, true, ports.SessionRenewal{Token: renewed.Token, Lifetime: lifetime}, nil
 }
 
 func (s webSessions) Verify(ctx context.Context, token string) (domain.Principal, bool, error) {

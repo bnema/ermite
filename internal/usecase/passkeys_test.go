@@ -586,7 +586,7 @@ func TestLoginIssuesASession(t *testing.T) {
 	f.advance(10 * time.Second)
 	token, exp, err := f.passkeys.FinishLogin(ctx, id, []byte(`{}`))
 	require.NoError(t, err)
-	assert.Equal(t, f.at.Load().Add(usecase.SessionTTL).Truncate(time.Second), exp)
+	assert.Equal(t, f.at.Load().Add(usecase.SessionIdleTTL).Truncate(time.Second), exp)
 
 	p, err := f.sessions.Verify(ctx, token)
 	require.NoError(t, err)

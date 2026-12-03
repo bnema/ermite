@@ -1,6 +1,6 @@
 # Web sign-in
 
-Visitors read public repositories. The owner signs in to see private ones, review and merge. A session lasts 12 hours.
+Visitors read public repositories. The owner signs in to see private ones, review and merge. A session stays open 7 days after the last visit and ends 30 days after sign-in at most. A session opened with a link never outlives the token that made the link.
 
 ## Two ways in
 
@@ -21,4 +21,4 @@ ermite web passkey remove <id>
 ermite web logout --all
 ```
 
-Removing a passkey, `logout --all`, or revoking a token with every scope signs out every device. If you lose every device, `ermite web login` still works.
+Signing out in a browser only deletes its cookie: a copy of that cookie stays valid until the session ends. Removing a passkey, `logout --all`, or revoking a token with every scope signs out every device. If you lose every device, `ermite web login` still works.

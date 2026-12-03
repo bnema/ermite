@@ -29,8 +29,8 @@ func TestCookieLifetime(t *testing.T) {
 		want    time.Duration // approximate, within a second
 		ok      bool
 	}{
-		{"a full session", now.Add(usecase.SessionTTL), usecase.SessionTTL, true},
-		{"the expiry is truncated to the second: the slack counts as full", now.Add(usecase.SessionTTL - 500*time.Millisecond), usecase.SessionTTL, true},
+		{"a full session", now.Add(usecase.SessionIdleTTL), usecase.SessionIdleTTL, true},
+		{"the expiry is truncated to the second: the slack counts as full", now.Add(usecase.SessionIdleTTL - 500*time.Millisecond), usecase.SessionIdleTTL, true},
 		{"cut short by the token that made the link", now.Add(30 * time.Minute), 30 * time.Minute, true},
 		{"two seconds left", now.Add(2 * time.Second), 2 * time.Second, true},
 		{"under a second left", now.Add(400 * time.Millisecond), 0, false},
@@ -117,6 +117,6 @@ func TestWebPasskeysFinishLogin(t *testing.T) {
 		token, lifetime, err := pk.FinishLogin(ctx, id, []byte(`{}`))
 		require.NoError(t, err)
 		assert.NotEmpty(t, token)
-		assert.InDelta(t, usecase.SessionTTL.Seconds(), lifetime.Seconds(), 1.5)
+		assert.InDelta(t, usecase.SessionIdleTTL.Seconds(), lifetime.Seconds(), 1.5)
 	})
 }

@@ -283,7 +283,7 @@ These need owner rights.
 
 | Command | Notes |
 |---|---|
-| `web login` | one-time link (~1 min, 12 h session); it is a secret, never paste it |
+| `web login` | one-time link (~1 min); session lasts 7 days after the last visit, 30 days max; it is a secret, never paste it |
 | `web logout --all` | ends every browser session; tokens unaffected |
 | `web passkey list` | `id`, `name`, `created_at`, `last_used_at`, `synced` |
 | `web passkey remove <id>` | also signs every browser out |

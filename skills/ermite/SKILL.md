@@ -114,7 +114,7 @@ docker run -d -p 127.0.0.1:7341:7341 -v ermite-data:/data \
 
 - Required: `ERMITE_DATA_DIR` (image: `/data`), `ERMITE_PUBLIC_URL`, `ERMITE_ADMIN_TOKEN` (32+ chars); git 2.45+.
 - `ERMITE_SECRETS_KEY` enables secrets, mirrors and OIDC. TLS goes on a reverse proxy listed in `ERMITE_TRUSTED_PROXIES`.
-- Health: `GET /-/health`. Owner browser: `ermite web login` (one-time link, ~60 s; 12 h session).
+- Health: `GET /-/health`. Owner browser: `ermite web login` (one-time link, ~60 s; session 7 days after the last visit, 30 days max).
 - Reads look wrong? Set `ERMITE_GIT_READER=cli` and restart.
 
 ## Output

@@ -41,8 +41,22 @@ func newVerifier(t *testing.T, valid string, verify func(token string) (bool, er
 			}
 			return domain.Owner(), true, nil
 		}).Maybe()
+	m.EXPECT().Refresh(mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, token string) (domain.Principal, bool, ports.SessionRenewal, error) {
+			if token == renewable {
+				return domain.Owner(), true, ports.SessionRenewal{Token: renewedToken, Lifetime: time.Hour}, nil
+			}
+			ok, err := verify(token)
+			if !ok || err != nil {
+				return domain.Anonymous(), false, ports.SessionRenewal{}, err
+			}
+			return domain.Owner(), true, ports.SessionRenewal{}, nil
+		}).Maybe()
 	return m
 }
+
+// renewable is the session token the mocks renew, into renewedToken.
+const renewable, renewedToken = "due", "renewed"
 
 // expectLogin makes nonceA the one link of m, answering with the token valid.
 func expectLogin(m *mocks.WebSessionService, valid string) {
@@ -223,6 +237,52 @@ func TestWithSessionFailsClosed(t *testing.T) {
 	assert.True(t, SignedIn(r.Context()))
 	assert.Equal(t, domain.Owner(), principal(r.Context()), "a valid session is the owner")
 	assert.Equal(t, domain.Anonymous(), principal(context.Background()), "no principal is anonymous")
+}
+
+// A session due for renewal gets a new cookie on the answer, which is then
+// never cached; sign-in and sign-out replace that cookie with their own.
+func TestWithSessionRenewsTheCookie(t *testing.T) {
+	t.Parallel()
+	srv, _ := newSessionServer(t, newSessions(t, "tok"), "https://forge.example")
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: renewable})
+	rec := httptest.NewRecorder()
+	r := srv.withSession(rec, req)
+	assert.True(t, SignedIn(r.Context()))
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, renewedToken, cookies[0].Value)
+	assert.Equal(t, 3600, cookies[0].MaxAge)
+	assert.True(t, cookies[0].HttpOnly)
+	assert.True(t, cookies[0].Secure)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, []string{"Cookie"}, rec.Header().Values("Vary"))
+
+	// A full page keeps no-store and the renewed cookie.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	assert.Contains(t, rec.Header().Get("Cache-Control"), "no-store")
+	require.Len(t, rec.Result().Cookies(), 1)
+	assert.Equal(t, renewedToken, rec.Result().Cookies()[0].Value)
+
+	// Sign-out answers one cookie: the one that deletes the session.
+	post := httptest.NewRequest(http.MethodPost, "/-/logout", nil)
+	post.Header.Set("Origin", "https://forge.example")
+	post.AddCookie(&http.Cookie{Name: CookieName, Value: renewable})
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, post)
+	cookies = rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Empty(t, cookies[0].Value)
+	assert.Negative(t, cookies[0].MaxAge)
+
+	// A session not due for renewal sets no cookie.
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: "tok"})
+	rec = httptest.NewRecorder()
+	srv.withSession(rec, req)
+	assert.Empty(t, rec.Header().Values("Set-Cookie"))
 }
 
 // GO-006: the answer to a request with an invalid cookie is not cached and
