@@ -70,7 +70,7 @@ func TestWebSessionsRefresh(t *testing.T) {
 			}
 			return 0, nil
 		}).Maybe()
-		sessions, err := usecase.NewSessions(ctx, store, nil, clock, "https://forge.example")
+		sessions, err := usecase.NewSessions(ctx, store, mocks.NewTokenStore(t), clock, "https://forge.example")
 		require.NoError(t, err)
 		link, err := sessions.CreateLoginLink(ctx, domain.Root())
 		require.NoError(t, err)
@@ -142,7 +142,7 @@ func TestWebPasskeysFinishLogin(t *testing.T) {
 		sessionStore := mocks.NewSessionStore(t)
 		sessionStore.EXPECT().Key(mock.Anything).Return([]byte("0123456789abcdef0123456789abcdef"), nil)
 		sessionStore.EXPECT().Epoch(mock.Anything).Return(uint64(0), nil).Maybe()
-		sessions, err := usecase.NewSessions(ctx, sessionStore, nil, clock, "https://forge.example")
+		sessions, err := usecase.NewSessions(ctx, sessionStore, mocks.NewTokenStore(t), clock, "https://forge.example")
 		require.NoError(t, err)
 
 		store := mocks.NewPasskeyStore(t)

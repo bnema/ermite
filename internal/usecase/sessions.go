@@ -78,6 +78,9 @@ type pendingLink struct {
 // create login links are checked again; publicURL is the base URL the login
 // links are built on.
 func NewSessions(ctx context.Context, store ports.SessionStore, tokens ports.TokenStore, clock ports.Clock, publicURL string) (*Sessions, error) {
+	if tokens == nil {
+		return nil, errors.New("sessions need a token store")
+	}
 	key, err := store.Key(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load session key: %w", err)
@@ -123,14 +126,18 @@ func (s *Sessions) CreateLoginLink(ctx context.Context, p domain.Principal) (por
 	if err != nil {
 		return ports.LoginLink{}, fmt.Errorf("read session epoch: %w", err)
 	}
+	now := s.clock.Now()
 	if id := p.TokenID(); id != "" {
-		if _, err := s.tokens.Get(ctx, id); errors.Is(err, domain.ErrNotFound) {
+		tok, err := s.tokens.Get(ctx, id)
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
 			return ports.LoginLink{}, domain.ErrUnauthenticated
-		} else if err != nil {
+		case err != nil:
 			return ports.LoginLink{}, fmt.Errorf("check token: %w", err)
+		case !tok.ExpiresAt.IsZero() && !now.Before(tok.ExpiresAt):
+			return ports.LoginLink{}, domain.ErrUnauthenticated
 		}
 	}
-	now := s.clock.Now()
 	exp := now.Add(LoginLinkTTL)
 
 	s.mu.Lock()

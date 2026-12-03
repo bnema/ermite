@@ -455,7 +455,7 @@ func TestSessionRefreshRacingASignOut(t *testing.T) {
 		}
 		return 6, nil
 	})
-	s, err := usecase.NewSessions(ctx, store, nil, clock, "https://forge.example")
+	s, err := usecase.NewSessions(ctx, store, mocks.NewTokenStore(t), clock, "https://forge.example")
 	require.NoError(t, err)
 	link, err := s.CreateLoginLink(ctx, domain.Root())
 	require.NoError(t, err)
@@ -490,7 +490,7 @@ func TestSessionRefreshDoesNotReviveAnExpiredToken(t *testing.T) {
 		}
 		return 0, nil
 	})
-	s, err := usecase.NewSessions(ctx, store, nil, clock, "https://forge.example")
+	s, err := usecase.NewSessions(ctx, store, mocks.NewTokenStore(t), clock, "https://forge.example")
 	require.NoError(t, err)
 	link, err := s.CreateLoginLink(ctx, domain.Root())
 	require.NoError(t, err)
@@ -498,9 +498,17 @@ func TestSessionRefreshDoesNotReviveAnExpiredToken(t *testing.T) {
 	require.NoError(t, err)
 
 	at = exp.Add(-30 * time.Second)
-	_, renewed, err := s.Refresh(ctx, token)
+	p, renewed, err := s.Refresh(ctx, token)
 	require.NoError(t, err)
+	assert.True(t, p.IsOwner(), "valid when the request was checked")
 	assert.Nil(t, renewed)
+}
+
+// The token store is required: it is what checks the token asking for a link.
+func TestNewSessionsNeedsATokenStore(t *testing.T) {
+	t.Parallel()
+	_, err := usecase.NewSessions(context.Background(), mocks.NewSessionStore(t), nil, mocks.NewClock(t), "https://forge.example")
+	assert.Error(t, err)
 }
 
 // A renewal is a new token: issued now, so the next visit within
@@ -566,6 +574,15 @@ func TestLoginLinkOfARevokedToken(t *testing.T) {
 	link, err := s.CreateLoginLink(ctx, owner)
 	require.NoError(t, err)
 	_, _, err = s.Login(ctx, strings.TrimPrefix(link.URL, "https://forge.example/-/login/"))
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+
+	// Expired since it authenticated.
+	f = newSessionFixture(t)
+	f.tokens = mocks.NewTokenStore(t)
+	f.tokens.EXPECT().Get(mock.Anything, "gone").Return(domain.Token{ID: "gone", ExpiresAt: f.clock.Now()}, nil)
+	s, err = usecase.NewSessions(ctx, f.store, f.tokens, f.clock, "https://forge.example")
+	require.NoError(t, err)
+	_, err = s.CreateLoginLink(ctx, owner)
 	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
 
 	// A store failure is not a revocation.

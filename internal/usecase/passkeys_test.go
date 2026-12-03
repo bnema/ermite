@@ -951,7 +951,7 @@ func TestRemoveReportsASignOutFailure(t *testing.T) {
 	sessionStore.EXPECT().BumpEpoch(mock.Anything).Return(0, boom)
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)).Maybe()
-	sessions, err := usecase.NewSessions(ctx, sessionStore, nil, clock, "https://forge.example")
+	sessions, err := usecase.NewSessions(ctx, sessionStore, mocks.NewTokenStore(t), clock, "https://forge.example")
 	require.NoError(t, err)
 
 	store := mocks.NewPasskeyStore(t)

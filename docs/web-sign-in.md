@@ -21,4 +21,4 @@ ermite web passkey remove <id>
 ermite web logout --all
 ```
 
-Signing out in a browser only deletes its cookie: a copy of that cookie stays usable until it expires, and renewable up to the session's 30-day end. Removing a passkey, `logout --all`, or revoking a token with every scope signs out every device and voids pending login links. Rotating `ERMITE_ADMIN_TOKEN` does not: run `ermite web logout --all` after it. If you lose every device, `ermite web login` still works.
+Signing out in a browser only deletes its cookie, and is best effort: a page loading in another tab at that moment can set it back, and a copy of the cookie stays usable until it expires, renewable up to the session's 30-day end. When it must be definitive, use `ermite web logout --all`. Removing a passkey, `logout --all`, or revoking a token with every scope signs out every device and voids pending login links. Rotating `ERMITE_ADMIN_TOKEN` does not: run `ermite web logout --all` after it. If you lose every device, `ermite web login` still works.
