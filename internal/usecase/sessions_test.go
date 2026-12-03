@@ -441,14 +441,14 @@ func TestSessionRefreshRacingASignOut(t *testing.T) {
 	clock.EXPECT().Now().RunAndReturn(func() time.Time { return at }).Maybe()
 	store := mocks.NewSessionStore(t)
 	store.EXPECT().Key(mock.Anything).Return(key, nil)
-	// Login reads epoch 0 and so does the check in Refresh; every later read
-	// answers 1, as if a sign-out everywhere had just landed.
+	// The link, the login and the check in Refresh read epoch 5; every later
+	// read answers 6, as if a sign-out everywhere had just landed.
 	var reads atomic.Int32
 	store.EXPECT().Epoch(mock.Anything).RunAndReturn(func(context.Context) (uint64, error) {
-		if reads.Add(1) <= 2 {
-			return 0, nil
+		if reads.Add(1) <= 3 {
+			return 5, nil
 		}
-		return 1, nil
+		return 6, nil
 	})
 	s, err := usecase.NewSessions(ctx, store, clock, "https://forge.example")
 	require.NoError(t, err)
@@ -461,8 +461,43 @@ func TestSessionRefreshRacingASignOut(t *testing.T) {
 	_, renewed, err := s.Refresh(ctx, token)
 	require.NoError(t, err)
 	require.NotNil(t, renewed)
-	assert.Equal(t, int32(2), reads.Load(), "the renewal reads no epoch")
+	assert.Equal(t, int32(3), reads.Load(), "the renewal reads no epoch")
+	assert.Equal(t, uint64(5), *renewedClaims(t, renewed.Token).Epoch)
 	_, err = s.Verify(ctx, renewed.Token)
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+}
+
+// A renewal is a new token: issued now, so the next visit within
+// SessionRenewAfter does not renew it again; it works like the first.
+func TestSessionRefreshIssuesAFreshToken(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newSessionFixture(t)
+	token, _, err := f.sessions.Login(ctx, f.nonce(t))
+	require.NoError(t, err)
+	f.advance(3 * time.Hour)
+	_, renewed, err := f.sessions.Refresh(ctx, token)
+	require.NoError(t, err)
+	require.NotNil(t, renewed)
+	assert.Equal(t, f.clock.Now(), renewedClaims(t, renewed.Token).IssuedAt.UTC())
+	f.advance(time.Minute)
+	p, again, err := f.sessions.Refresh(ctx, renewed.Token)
+	require.NoError(t, err)
+	assert.True(t, p.IsOwner())
+	assert.Nil(t, again)
+}
+
+// A token whose expiry passes the deadline it carries is refused, signature
+// right or not: the signer never makes one.
+func TestSessionExpiryPastTheDeadlineIsRefused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newSessionFixture(t)
+	now, zero := f.clock.Now(), uint64(0)
+	tok := sign(t, jwt.SigningMethodHS256, f.key, claims{&zero, jwt.NewNumericDate(now.Add(time.Hour)), jwt.RegisteredClaims{
+		Subject: "owner", IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(2 * time.Hour)),
+	}})
+	_, err := f.sessions.Verify(ctx, tok)
 	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
 }
 
@@ -481,8 +516,9 @@ func TestSignOutEverywhereEndsSessions(t *testing.T) {
 		_, err := f.sessions.Verify(ctx, tok)
 		assert.ErrorIs(t, err, domain.ErrUnauthenticated)
 	}
-	assert.True(t, f.sessions.LoginLinkValid(pending), "pending links are not affected")
-	c, _, err := f.sessions.Login(ctx, pending)
+	_, _, err = f.sessions.Login(ctx, pending)
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated, "a link made before is void")
+	c, _, err := f.sessions.Login(ctx, f.nonce(t))
 	require.NoError(t, err)
 	_, err = f.sessions.Verify(ctx, c)
 	assert.NoError(t, err, "a new session works")

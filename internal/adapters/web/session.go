@@ -101,12 +101,14 @@ func logPath(p string) string {
 }
 
 // withSession resolves the session of the request: the cookie, when valid,
-// makes the request the owner's, and is replaced by a renewed one when the
-// session is due for it (a visit keeps the session alive). A cookie that is
-// not valid is cleared. A request without a cookie is untouched. An answer
-// that sets or clears the cookie is never cached.
+// makes the request the owner's. On a visit (renewsSession) a session due for
+// it gets a renewed cookie, which keeps it alive. A cookie that is not valid
+// is cleared. A request without a cookie is untouched. An answer that sets or
+// clears the cookie is never cached.
 func (s *Server) withSession(w http.ResponseWriter, r *http.Request) *http.Request {
-	if s.cfg.Sessions == nil || strings.HasPrefix(r.URL.EscapedPath(), StaticPrefix) {
+	// The decoded path, as the mux routes on: an escaped spelling of the
+	// static prefix reaches the assets too.
+	if s.cfg.Sessions == nil || strings.HasPrefix(r.URL.Path, StaticPrefix) {
 		return r
 	}
 	c, err := r.Cookie(CookieName)
@@ -114,7 +116,14 @@ func (s *Server) withSession(w http.ResponseWriter, r *http.Request) *http.Reque
 		return r
 	}
 	ctx := r.Context()
-	owner, ok, renewal, err := s.cfg.Sessions.Refresh(ctx, c.Value)
+	var owner domain.Principal
+	var ok bool
+	var renewal ports.SessionRenewal
+	if renewsSession(r) {
+		owner, ok, renewal, err = s.cfg.Sessions.Refresh(ctx, c.Value)
+	} else {
+		owner, ok, err = s.cfg.Sessions.Verify(ctx, c.Value)
+	}
 	switch {
 	case err != nil:
 		// Fail closed, and keep the cookie: the failure may be passing.
@@ -140,6 +149,21 @@ func (s *Server) withSession(w http.ResponseWriter, r *http.Request) *http.Reque
 	}
 	ctx = domain.ContextWithPrincipal(ctx, owner)
 	return r.WithContext(context.WithValue(ctx, signedInKey{}, struct{}{}))
+}
+
+// renewsSession reports whether the request is a visit that may renew the
+// session: a GET that is a top-level navigation or an owner navigation of the
+// page script (X-Ermite-Nav), never a prefetch. Other fetches, event streams
+// and background requests never renew, so that an open tab alone does not
+// keep a session alive, and a request in flight while the owner signs out
+// rarely sets the cookie back. A browser that sends no Sec-Fetch-Mode renews
+// only on owner navigations.
+func renewsSession(r *http.Request) bool {
+	h := r.Header
+	return r.Method == http.MethodGet &&
+		(h.Get("Sec-Fetch-Mode") == "navigate" || h.Get("X-Ermite-Nav") == "1") &&
+		!strings.Contains(h.Get("Sec-Purpose"), "prefetch") &&
+		h.Get("Purpose") != "prefetch"
 }
 
 // principal is the caller of the request, the one every use case call carries:
@@ -280,7 +304,7 @@ func (s *Server) loginConfirm(w http.ResponseWriter, r *http.Request) {
 	l := s.stateLayout("sign in", []Crumb{{Label: "sign in", Current: true}})
 	s.secretPage(w, r, http.StatusOK, Login(l, LoginPage{
 		Title:  "signing in as the owner…",
-		Lines:  []string{"this browser stays signed in for 7 days after each visit, 30 days at most.", "if nothing happens, click the button."},
+		Lines:  []string{"this browser stays signed in up to 7 days after each visit, 30 days at most, never past the token that made this link.", "if nothing happens, click the button."},
 		Action: loginPrefix + nonce,
 		Button: "Sign in",
 	}))

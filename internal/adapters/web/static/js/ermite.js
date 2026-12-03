@@ -753,7 +753,8 @@
       const mine = ++gen;
       const fallback = () => { if (mine === gen) location.assign(href); return false; };
       try {
-        const res = await fetch(href, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
+        // X-Ermite-Nav marks a visit: like a full load, it may renew the session.
+        const res = await fetch(href, { credentials: 'same-origin', headers: { Accept: 'text/html', 'X-Ermite-Nav': '1' } });
         if (mine !== gen) return false;
         if (!res.ok || res.redirected) return fallback();
         const page = new DOMParser().parseFromString(await res.text(), 'text/html');

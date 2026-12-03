@@ -67,6 +67,9 @@ type pendingLink struct {
 	// sessionCap is the latest moment the session it opens may last until: the
 	// expiry of the token that created the link. Zero means no cap.
 	sessionCap time.Time
+	// epoch is the session epoch when the link was made: a sign-out
+	// everywhere, or revoking the token that made it, voids the link.
+	epoch uint64
 }
 
 // NewSessions builds the session use cases and loads the signing key, which
@@ -110,6 +113,10 @@ func (s *Sessions) CreateLoginLink(ctx context.Context, p domain.Principal) (por
 		return ports.LoginLink{}, fmt.Errorf("generate login link: %w", err)
 	}
 	nonce := base64.RawURLEncoding.EncodeToString(raw[:])
+	epoch, err := s.store.Epoch(ctx)
+	if err != nil {
+		return ports.LoginLink{}, fmt.Errorf("read session epoch: %w", err)
+	}
 	now := s.clock.Now()
 	exp := now.Add(LoginLinkTTL)
 
@@ -123,7 +130,7 @@ func (s *Sessions) CreateLoginLink(ctx context.Context, p domain.Principal) (por
 		s.mu.Unlock()
 		return ports.LoginLink{}, fmt.Errorf("%w: %d login links are already pending, use one or wait a minute", domain.ErrResourceExhausted, MaxPendingLoginLinks)
 	}
-	s.links[sha256.Sum256([]byte(nonce))] = pendingLink{expires: exp, sessionCap: p.ExpiresAt()}
+	s.links[sha256.Sum256([]byte(nonce))] = pendingLink{expires: exp, sessionCap: p.ExpiresAt(), epoch: epoch}
 	s.mu.Unlock()
 
 	log := zerowrap.FromCtx(ctx)
@@ -146,8 +153,9 @@ func (s *Sessions) LoginLinkValid(nonce string) bool {
 // or already used gives domain.ErrUnauthenticated, whatever the reason. The
 // nonce and the token are never logged. The session lasts SessionIdleTTL and
 // is renewed by visits (Refresh) up to SessionMaxTTL, or up to the expiry of
-// the token that created the link when that comes first; a link whose token
-// has expired since gives domain.ErrUnauthenticated.
+// the token that created the link when that comes first. A link whose token
+// has expired since, or made before a sign-out everywhere, gives
+// domain.ErrUnauthenticated.
 func (s *Sessions) Login(ctx context.Context, nonce string) (token string, expiresAt time.Time, err error) {
 	h := sha256.Sum256([]byte(nonce))
 	s.mu.Lock()
@@ -157,12 +165,19 @@ func (s *Sessions) Login(ctx context.Context, nonce string) (token string, expir
 	if !ok || !s.clock.Now().Before(l.expires) {
 		return "", time.Time{}, domain.ErrUnauthenticated
 	}
-	token, expiresAt, err = s.issue(ctx, l.sessionCap)
+	epoch, err := s.store.Epoch(ctx)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("read session epoch: %w", err)
+	}
+	if epoch != l.epoch {
+		return "", time.Time{}, domain.ErrUnauthenticated
+	}
+	token, expiresAt, deadline, err := s.sign(epoch, s.clock.Now().UTC(), s.deadline(l.sessionCap))
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	log := zerowrap.FromCtx(ctx)
-	log.Info().Time("expires_at", expiresAt).Msg("owner signed in on the web")
+	log.Info().Time("expires_at", expiresAt).Time("deadline", deadline).Msg("owner signed in on the web")
 	return token, expiresAt, nil
 }
 
@@ -176,32 +191,28 @@ type sessionClaims struct {
 	jwt.RegisteredClaims
 }
 
-// issue opens a session: its deadline is SessionMaxTTL from now, cut at capAt
-// unless that is zero.
-func (s *Sessions) issue(ctx context.Context, capAt time.Time) (string, time.Time, error) {
-	epoch, err := s.store.Epoch(ctx)
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("read session epoch: %w", err)
-	}
-	now := s.clock.Now().UTC()
-	deadline := now.Add(SessionMaxTTL)
+// deadline is the end of a session that opens now: SessionMaxTTL from now,
+// cut at capAt unless that is zero.
+func (s *Sessions) deadline(capAt time.Time) time.Time {
+	deadline := s.clock.Now().UTC().Add(SessionMaxTTL)
 	if !capAt.IsZero() && capAt.Before(deadline) {
 		deadline = capAt.UTC()
 	}
-	return s.sign(epoch, now, deadline)
+	return deadline
 }
 
 // sign signs a session token of the epoch, issued now, that expires after
-// SessionIdleTTL or at the deadline when that comes first. A token with under
-// a second left gives domain.ErrUnauthenticated.
-func (s *Sessions) sign(epoch uint64, now, deadline time.Time) (string, time.Time, error) {
+// SessionIdleTTL or at the deadline when that comes first. Both are truncated
+// to the second, as the token stores them, and returned so. A token whose
+// expiry is not after now gives domain.ErrUnauthenticated.
+func (s *Sessions) sign(epoch uint64, now, deadline time.Time) (token string, expiresAt, end time.Time, err error) {
 	deadline = deadline.UTC().Truncate(time.Second)
-	exp := now.Add(SessionIdleTTL)
+	exp := now.Add(SessionIdleTTL).Truncate(time.Second)
 	if deadline.Before(exp) {
 		exp = deadline
 	}
-	if !exp.Truncate(time.Second).After(now) {
-		return "", time.Time{}, domain.ErrUnauthenticated
+	if !exp.After(now) {
+		return "", time.Time{}, time.Time{}, domain.ErrUnauthenticated
 	}
 	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, sessionClaims{
 		Epoch:    &epoch,
@@ -213,15 +224,20 @@ func (s *Sessions) sign(epoch uint64, now, deadline time.Time) (string, time.Tim
 		},
 	}).SignedString(s.key)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("sign session: %w", err)
+		return "", time.Time{}, time.Time{}, fmt.Errorf("sign session: %w", err)
 	}
-	return tok, exp.Truncate(time.Second), nil
+	return tok, exp, deadline, nil
 }
 
-// issueOwner opens an uncapped session for the owner (a passkey login): the
-// same token a login link gives.
+// issueOwner opens a session for the owner (a passkey login): the same token
+// a link made by root gives, its deadline SessionMaxTTL from now.
 func (s *Sessions) issueOwner(ctx context.Context) (string, time.Time, error) {
-	return s.issue(ctx, time.Time{})
+	epoch, err := s.store.Epoch(ctx)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("read session epoch: %w", err)
+	}
+	tok, exp, _, err := s.sign(epoch, s.clock.Now().UTC(), s.deadline(time.Time{}))
+	return tok, exp, err
 }
 
 // bumpEpoch ends every session and returns the new epoch.
@@ -250,9 +266,9 @@ type RenewedSession struct {
 }
 
 // Refresh verifies a session token like Verify and, when the token is at least
-// SessionRenewAfter old and its expiry has not reached the session deadline,
-// renews it: the new token expires SessionIdleTTL from now, never past the
-// deadline, and keeps the epoch of the token it replaces, so that a sign-out
+// SessionRenewAfter old, still valid now and its expiry has not reached the
+// session deadline, renews it: the new token expires SessionIdleTTL from now,
+// never past the deadline, and keeps the epoch of the token it replaces, so that a sign-out
 // everywhere that lands meanwhile ends it too. renewed is nil when there is
 // nothing to renew. A renewal that fails is logged and leaves the session as
 // it is: the token given is still valid.
@@ -262,10 +278,10 @@ func (s *Sessions) Refresh(ctx context.Context, token string) (owner domain.Prin
 		return domain.Principal{}, nil, err
 	}
 	now := s.clock.Now().UTC()
-	if now.Sub(c.IssuedAt.Time) < SessionRenewAfter || !c.ExpiresAt.Before(c.Deadline.Time) {
+	if now.Sub(c.IssuedAt.Time) < SessionRenewAfter || !now.Before(c.ExpiresAt.Time) || !c.ExpiresAt.Before(c.Deadline.Time) {
 		return domain.Owner(), nil, nil
 	}
-	tok, exp, err := s.sign(*c.Epoch, now, c.Deadline.Time)
+	tok, exp, _, err := s.sign(*c.Epoch, now, c.Deadline.Time)
 	if err != nil {
 		if !errors.Is(err, domain.ErrUnauthenticated) {
 			log := zerowrap.FromCtx(ctx)
@@ -286,7 +302,7 @@ func (s *Sessions) verify(ctx context.Context, token string) (sessionClaims, err
 		jwt.WithSubject(sessionSubject),
 		jwt.WithTimeFunc(s.clock.Now),
 	)
-	if err != nil || c.Epoch == nil || c.Deadline == nil || c.IssuedAt == nil {
+	if err != nil || c.Epoch == nil || c.Deadline == nil || c.IssuedAt == nil || c.ExpiresAt.After(c.Deadline.Time) {
 		return sessionClaims{}, domain.ErrUnauthenticated
 	}
 	epoch, err := s.store.Epoch(ctx)
@@ -299,8 +315,8 @@ func (s *Sessions) verify(ctx context.Context, token string) (sessionClaims, err
 	return c, nil
 }
 
-// SignOutEverywhere ends every session by incrementing the epoch. Only the
-// owner may. Pending login links stay valid.
+// SignOutEverywhere ends every session by incrementing the epoch, which also
+// voids the pending login links. Only the owner may.
 func (s *Sessions) SignOutEverywhere(ctx context.Context, p domain.Principal) error {
 	if err := requireOwner(p); err != nil {
 		return err

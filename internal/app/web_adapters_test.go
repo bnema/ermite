@@ -22,11 +22,11 @@ import (
 // first, and no session at all when under a second is left.
 func TestCookieLifetime(t *testing.T) {
 	t.Parallel()
-	now := time.Now()
+	now := time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name    string
 		expires time.Time
-		want    time.Duration // approximate, within a second
+		want    time.Duration
 		ok      bool
 	}{
 		{"a full session", now.Add(usecase.SessionIdleTTL), usecase.SessionIdleTTL, true},
@@ -39,10 +39,10 @@ func TestCookieLifetime(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, ok := cookieLifetime(tc.expires)
+			got, ok := cookieLifetime(now, tc.expires)
 			assert.Equal(t, tc.ok, ok)
 			if tc.ok {
-				assert.InDelta(t, tc.want.Seconds(), got.Seconds(), 1.5)
+				assert.Equal(t, tc.want, got)
 			}
 		})
 	}

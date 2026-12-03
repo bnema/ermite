@@ -158,7 +158,7 @@ func TestWebLoginEndToEnd(t *testing.T) {
 	assert.Equal(t, http.SameSiteStrictMode, ck.SameSite)
 	assert.Equal(t, "/", ck.Path)
 	assert.Empty(t, ck.Domain, "no Domain: host only")
-	assert.Equal(t, 7*24*60*60, ck.MaxAge)
+	assert.InDelta(t, 7*24*60*60, ck.MaxAge, 1, "7 days, give or take the rounding to the second")
 	token := ck.Value
 	claims := jwt.MapClaims{}
 	_, _, err := jwt.NewParser().ParseUnverified(token, claims)
@@ -368,7 +368,7 @@ func TestWebRejectsForgedSessions(t *testing.T) {
 	require.Equal(t, 200, b.get("/secret", as(good)).status)
 
 	now := time.Now()
-	claims := jwt.MapClaims{"sub": "owner", "epoch": 0, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()}
+	claims := jwt.MapClaims{"sub": "owner", "epoch": 0, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "deadline": now.Add(2 * time.Hour).Unix()}
 	none, err := jwt.NewWithClaims(jwt.SigningMethodNone, claims).SignedString(jwt.UnsafeAllowNoneSignatureType)
 	require.NoError(t, err)
 	wrongKey, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("not the key of the server........"))

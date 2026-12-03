@@ -117,6 +117,9 @@ or its file, never both. Files are read once at startup; trailing CR/LF is
 removed. Empty or unreadable files fail validation. Secret contents and file
 paths are not included in file-resolution errors. No AWS credential chain is used.
 
+Rotating `ERMITE_ADMIN_TOKEN` does not end the web sessions it opened; run
+`ermite web logout --all` afterwards.
+
 ## Runtime files
 
 The hook socket and scripts git calls on each push live in `$ERMITE_DATA_DIR/run/`. The socket path must stay under about 100 bytes, so keep `ERMITE_DATA_DIR` short.

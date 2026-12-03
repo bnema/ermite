@@ -35,9 +35,9 @@ func newWebLoginCmd(env *cliEnv) *cobra.Command {
 		Use:   "login",
 		Short: "Print a one-time link that signs your browser in",
 		Long: "The command prints a one-time login link on stdout. It signs browsers in as owner\n" +
-			"(private repositories, merge requests): 7 days after each visit, 30 days at most, never past\n" +
-			"the expiry of the token that made the link. The link expires after about a minute\n" +
-			"or on server restart. It is secret: printed, never stored or logged. Keep it out of chats\n" +
+			"(private repositories, merge requests). The session ends after 7 days without a visit, and\n" +
+			"30 days after sign-in at most, or when the token that made the link expires.\n" +
+			"The link expires after about a minute or on server restart. It is secret: printed, never stored or logged. Keep it out of chats\n" +
 			"and tickets. The page signs in automatically; scriptless link previews cannot use it.\n" +
 			"\n" +
 			jsonFieldsHelp("the link", jsonLoginLink{}),
@@ -68,7 +68,7 @@ func newWebLogoutCmd(env *cliEnv) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logout --all",
 		Short: "Sign every browser out",
-		Long: "End every web session at once, on every device. Pending login links and API tokens are not affected\n" +
+		Long: "End every web session and pending login link at once, on every device. API tokens are not affected\n" +
 			"(revoke tokens with `ermite token revoke`). To sign out one browser, use the sign out button on the page.",
 		Args: cobra.NoArgs,
 	}

@@ -24,13 +24,14 @@ import (
 // nonceA is the one valid login link of the mocks.
 var nonceA = strings.Repeat("a", 43)
 
-// newVerifier is a WebSessionService that accepts the session token valid, checked
-// by verify when it is not nil, and that does not know any login link. A
-// call that is not expected fails the test.
+// newVerifier is a WebSessionService that accepts the session tokens valid
+// and renewable (which Refresh renews), checked by verify when it is not nil,
+// and that does not know any login link. A call that is not expected fails
+// the test.
 func newVerifier(t *testing.T, valid string, verify func(token string) (bool, error)) *mocks.WebSessionService {
 	t.Helper()
 	if verify == nil {
-		verify = func(token string) (bool, error) { return token == valid, nil }
+		verify = func(token string) (bool, error) { return token == valid || token == renewable, nil }
 	}
 	m := mocks.NewWebSessionService(t)
 	m.EXPECT().Verify(mock.Anything, mock.Anything).RunAndReturn(
@@ -43,12 +44,12 @@ func newVerifier(t *testing.T, valid string, verify func(token string) (bool, er
 		}).Maybe()
 	m.EXPECT().Refresh(mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, token string) (domain.Principal, bool, ports.SessionRenewal, error) {
-			if token == renewable {
-				return domain.Owner(), true, ports.SessionRenewal{Token: renewedToken, Lifetime: time.Hour}, nil
-			}
 			ok, err := verify(token)
 			if !ok || err != nil {
 				return domain.Anonymous(), false, ports.SessionRenewal{}, err
+			}
+			if token == renewable {
+				return domain.Owner(), true, ports.SessionRenewal{Token: renewedToken, Lifetime: time.Hour}, nil
 			}
 			return domain.Owner(), true, ports.SessionRenewal{}, nil
 		}).Maybe()
@@ -239,15 +240,49 @@ func TestWithSessionFailsClosed(t *testing.T) {
 	assert.Equal(t, domain.Anonymous(), principal(context.Background()), "no principal is anonymous")
 }
 
-// A session due for renewal gets a new cookie on the answer, which is then
-// never cached; sign-in and sign-out replace that cookie with their own.
+// Only a visit renews: a top-level GET navigation or an owner navigation of
+// the page script, never a prefetch, a fetch or a POST.
+func TestRenewsSession(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		method  string
+		headers map[string]string
+		want    bool
+	}{
+		"navigation":           {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate"}, true},
+		"owner navigation":     {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "cors", "X-Ermite-Nav": "1"}, true},
+		"no fetch metadata":    {http.MethodGet, nil, false},
+		"fetch":                {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "cors"}, false},
+		"speculative prefetch": {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Purpose": "prefetch;prerender"}, false},
+		"legacy prefetch":      {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate", "Purpose": "prefetch"}, false},
+		"post navigation":      {http.MethodPost, map[string]string{"Sec-Fetch-Mode": "navigate"}, false},
+		"head":                 {http.MethodHead, map[string]string{"Sec-Fetch-Mode": "navigate"}, false},
+	} {
+		req := httptest.NewRequest(tc.method, "/", nil)
+		for k, v := range tc.headers {
+			req.Header.Set(k, v)
+		}
+		assert.Equal(t, tc.want, renewsSession(req), name)
+	}
+}
+
+// A session due for renewal gets a new cookie on a visit, and the answer is
+// then never cached; other requests keep the cookie as it is. Sign-in and
+// sign-out answer only their own cookie.
 func TestWithSessionRenewsTheCookie(t *testing.T) {
 	t.Parallel()
 	srv, _ := newSessionServer(t, newSessions(t, "tok"), "https://forge.example")
 
+	// A fetch with a due cookie: signed in, nothing renewed.
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(&http.Cookie{Name: CookieName, Value: renewable})
+	req.Header.Set("Sec-Fetch-Mode", "cors")
 	rec := httptest.NewRecorder()
+	assert.True(t, SignedIn(srv.withSession(rec, req).Context()))
+	assert.Empty(t, rec.Header().Values("Set-Cookie"))
+
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	rec = httptest.NewRecorder()
 	r := srv.withSession(rec, req)
 	assert.True(t, SignedIn(r.Context()))
 	cookies := rec.Result().Cookies()
@@ -265,6 +300,14 @@ func TestWithSessionRenewsTheCookie(t *testing.T) {
 	assert.Contains(t, rec.Header().Get("Cache-Control"), "no-store")
 	require.Len(t, rec.Result().Cookies(), 1)
 	assert.Equal(t, renewedToken, rec.Result().Cookies()[0].Value)
+
+	// An escaped spelling of a static path is a static path: no session.
+	asset := httptest.NewRequest(http.MethodGet, "/%2D/static/x", nil)
+	asset.Header.Set("Sec-Fetch-Mode", "navigate")
+	asset.AddCookie(&http.Cookie{Name: CookieName, Value: renewable})
+	rec = httptest.NewRecorder()
+	srv.withSession(rec, asset)
+	assert.Empty(t, rec.Header().Values("Set-Cookie"))
 
 	// Sign-out answers one cookie: the one that deletes the session.
 	post := httptest.NewRequest(http.MethodPost, "/-/logout", nil)
@@ -289,6 +332,7 @@ func TestWithSessionRenewsTheCookie(t *testing.T) {
 
 	// A session not due for renewal sets no cookie.
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
 	req.AddCookie(&http.Cookie{Name: CookieName, Value: "tok"})
 	rec = httptest.NewRecorder()
 	srv.withSession(rec, req)

@@ -170,7 +170,7 @@ func TestPasskeyEndToEnd(t *testing.T) {
 	assert.True(t, ck.Secure)
 	assert.True(t, ck.HttpOnly)
 	assert.Equal(t, http.SameSiteStrictMode, ck.SameSite)
-	assert.Equal(t, 7*24*3600, ck.MaxAge)
+	assert.InDelta(t, 7*24*3600, ck.MaxAge, 1, "7 days, give or take the rounding to the second")
 	home := p.b.get("/", as(ck.Value))
 	assert.Contains(t, home.body, "secret", "the passkey session is the owner's")
 

@@ -157,7 +157,7 @@ func (s webSessions) Login(ctx context.Context, nonce string) (string, time.Dura
 	if err != nil {
 		return "", 0, err
 	}
-	lifetime, ok := cookieLifetime(expiresAt)
+	lifetime, ok := cookieLifetime(time.Now(), expiresAt)
 	if !ok {
 		return "", 0, ports.ErrLinkRejected
 	}
@@ -165,14 +165,15 @@ func (s webSessions) Login(ctx context.Context, nonce string) (string, time.Dura
 }
 
 // cookieLifetime is how long the session cookie lasts for a session token that
-// expires at expiresAt: as long as the token, which the session deadline may
-// cut short. The session token carries its own expiry, so a cookie that
-// outlives it by under a second is harmless. The expiry is truncated to the
-// second, hence the slack on the full idle lifetime. ok is false when under a
-// second is left: there is no session to give.
-func cookieLifetime(expiresAt time.Time) (lifetime time.Duration, ok bool) {
+// expires at expiresAt, seen at now: as long as the token, which the session
+// deadline may cut short. The session token carries its own expiry, so a
+// cookie that outlives it by under a second is harmless. The expiry is
+// truncated to the second, hence the slack on the full idle lifetime; a
+// shorter one is rounded to the second. ok is false when the rounded lifetime
+// is under a second: there is no session to give.
+func cookieLifetime(now, expiresAt time.Time) (lifetime time.Duration, ok bool) {
 	lifetime = usecase.SessionIdleTTL
-	if d := time.Until(expiresAt); d < usecase.SessionIdleTTL-time.Second {
+	if d := expiresAt.Sub(now); d < usecase.SessionIdleTTL-time.Second {
 		lifetime = d.Round(time.Second)
 	}
 	return lifetime, lifetime >= time.Second
@@ -189,7 +190,7 @@ func (s webSessions) Refresh(ctx context.Context, token string) (domain.Principa
 	if renewed == nil {
 		return p, true, ports.SessionRenewal{}, nil
 	}
-	lifetime, ok := cookieLifetime(renewed.ExpiresAt)
+	lifetime, ok := cookieLifetime(time.Now(), renewed.ExpiresAt)
 	if !ok {
 		return p, true, ports.SessionRenewal{}, nil
 	}
@@ -223,7 +224,7 @@ func (p webPasskeys) FinishLogin(ctx context.Context, ceremony string, response 
 	if err != nil {
 		return "", 0, err
 	}
-	lifetime, ok := cookieLifetime(expiresAt)
+	lifetime, ok := cookieLifetime(time.Now(), expiresAt)
 	if !ok {
 		return "", 0, ports.ErrLinkRejected
 	}
