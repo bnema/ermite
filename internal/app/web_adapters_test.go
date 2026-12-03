@@ -48,6 +48,84 @@ func TestCookieLifetime(t *testing.T) {
 	}
 }
 
+// webSessions.Refresh turns the use case's answer into the web's: a refused
+// token is not ok without an error, a store failure is passed on, a token not
+// due is kept, and a due one is replaced with a cookie of the idle lifetime.
+func TestWebSessionsRefresh(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	boom := errors.New("kv down")
+
+	// newSessions builds the use cases over mocks; the clock reads *at and the
+	// store's epoch read fails once *broken is set.
+	newSessions := func(t *testing.T, at *time.Time, broken *bool) (webSessions, string) {
+		t.Helper()
+		clock := mocks.NewClock(t)
+		clock.EXPECT().Now().RunAndReturn(func() time.Time { return *at }).Maybe()
+		store := mocks.NewSessionStore(t)
+		store.EXPECT().Key(mock.Anything).Return([]byte("0123456789abcdef0123456789abcdef"), nil)
+		store.EXPECT().Epoch(mock.Anything).RunAndReturn(func(context.Context) (uint64, error) {
+			if *broken {
+				return 0, boom
+			}
+			return 0, nil
+		}).Maybe()
+		sessions, err := usecase.NewSessions(ctx, store, clock, "https://forge.example")
+		require.NoError(t, err)
+		link, err := sessions.CreateLoginLink(ctx, domain.Root())
+		require.NoError(t, err)
+		token, _, err := sessions.Login(ctx, link.URL[len("https://forge.example/-/login/"):])
+		require.NoError(t, err)
+		return webSessions{sessions}, token
+	}
+
+	t.Run("a refused token is not ok, without an error", func(t *testing.T) {
+		t.Parallel()
+		at, broken := time.Now(), false
+		s, _ := newSessions(t, &at, &broken)
+		p, ok, renewal, err := s.Refresh(ctx, "not.a.jwt")
+		require.NoError(t, err)
+		assert.False(t, ok)
+		assert.Equal(t, domain.Anonymous(), p)
+		assert.Zero(t, renewal)
+	})
+
+	t.Run("a store failure is passed on", func(t *testing.T) {
+		t.Parallel()
+		at, broken := time.Now(), false
+		s, token := newSessions(t, &at, &broken)
+		broken = true
+		_, ok, renewal, err := s.Refresh(ctx, token)
+		require.ErrorIs(t, err, boom)
+		assert.False(t, ok)
+		assert.Zero(t, renewal)
+	})
+
+	t.Run("a token not due is kept", func(t *testing.T) {
+		t.Parallel()
+		at, broken := time.Now(), false
+		s, token := newSessions(t, &at, &broken)
+		p, ok, renewal, err := s.Refresh(ctx, token)
+		require.NoError(t, err)
+		assert.True(t, ok)
+		assert.True(t, p.IsOwner())
+		assert.Zero(t, renewal)
+	})
+
+	t.Run("a due token is replaced", func(t *testing.T) {
+		t.Parallel()
+		at, broken := time.Now().Add(-usecase.SessionRenewAfter), false
+		s, token := newSessions(t, &at, &broken)
+		at = time.Now()
+		_, ok, renewal, err := s.Refresh(ctx, token)
+		require.NoError(t, err)
+		assert.True(t, ok)
+		assert.NotEmpty(t, renewal.Token)
+		assert.NotEqual(t, token, renewal.Token)
+		assert.InDelta(t, usecase.SessionIdleTTL.Seconds(), renewal.Lifetime.Seconds(), 1.5)
+	})
+}
+
 // webPasskeys.FinishLogin turns the use case's answer into the web's: a refusal
 // is ports.ErrLinkRejected, any other failure is passed on, and a success has
 // the cookie lifetime of its session.

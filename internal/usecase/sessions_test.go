@@ -429,6 +429,43 @@ func TestSessionRefreshKeepsTheEpoch(t *testing.T) {
 	}
 }
 
+// A sign-out everywhere that lands between the check of a token and the
+// signing of its renewal still ends the renewed session: the renewal is signed
+// with the epoch of the token it replaces, never one read again.
+func TestSessionRefreshRacingASignOut(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	key := []byte("0123456789abcdef0123456789abcdef")
+	at := time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
+	clock := mocks.NewClock(t)
+	clock.EXPECT().Now().RunAndReturn(func() time.Time { return at }).Maybe()
+	store := mocks.NewSessionStore(t)
+	store.EXPECT().Key(mock.Anything).Return(key, nil)
+	// Login reads epoch 0 and so does the check in Refresh; every later read
+	// answers 1, as if a sign-out everywhere had just landed.
+	var reads atomic.Int32
+	store.EXPECT().Epoch(mock.Anything).RunAndReturn(func(context.Context) (uint64, error) {
+		if reads.Add(1) <= 2 {
+			return 0, nil
+		}
+		return 1, nil
+	})
+	s, err := usecase.NewSessions(ctx, store, clock, "https://forge.example")
+	require.NoError(t, err)
+	link, err := s.CreateLoginLink(ctx, domain.Root())
+	require.NoError(t, err)
+	token, _, err := s.Login(ctx, strings.TrimPrefix(link.URL, "https://forge.example/-/login/"))
+	require.NoError(t, err)
+
+	at = at.Add(2 * time.Hour)
+	_, renewed, err := s.Refresh(ctx, token)
+	require.NoError(t, err)
+	require.NotNil(t, renewed)
+	assert.Equal(t, int32(2), reads.Load(), "the renewal reads no epoch")
+	_, err = s.Verify(ctx, renewed.Token)
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+}
+
 func TestSignOutEverywhereEndsSessions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -277,6 +277,16 @@ func TestWithSessionRenewsTheCookie(t *testing.T) {
 	assert.Empty(t, cookies[0].Value)
 	assert.Negative(t, cookies[0].MaxAge)
 
+	// Sign-in answers one cookie: the new session's.
+	post = httptest.NewRequest(http.MethodPost, "/-/login/"+nonceA, nil)
+	post.Header.Set("Origin", "https://forge.example")
+	post.AddCookie(&http.Cookie{Name: CookieName, Value: renewable})
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, post)
+	cookies = rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, "tok", cookies[0].Value)
+
 	// A session not due for renewal sets no cookie.
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(&http.Cookie{Name: CookieName, Value: "tok"})
