@@ -249,14 +249,16 @@ func TestRenewsSession(t *testing.T) {
 		headers map[string]string
 		want    bool
 	}{
-		"navigation":           {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate"}, true},
+		"navigation":           {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, true},
+		"frame navigation":     {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}, false},
 		"owner navigation":     {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "cors", "X-Ermite-Nav": "1"}, true},
 		"no fetch metadata":    {http.MethodGet, nil, false},
 		"fetch":                {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "cors"}, false},
-		"speculative prefetch": {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Purpose": "prefetch;prerender"}, false},
-		"legacy prefetch":      {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate", "Purpose": "prefetch"}, false},
-		"post navigation":      {http.MethodPost, map[string]string{"Sec-Fetch-Mode": "navigate"}, false},
-		"head":                 {http.MethodHead, map[string]string{"Sec-Fetch-Mode": "navigate"}, false},
+		"speculative prefetch": {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Purpose": "prefetch;prerender"}, false},
+		"legacy prefetch":      {http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Purpose": "prefetch"}, false},
+		"nav prefetch":         {http.MethodGet, map[string]string{"X-Ermite-Nav": "1", "Sec-Purpose": "prefetch"}, false},
+		"post navigation":      {http.MethodPost, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, false},
+		"head":                 {http.MethodHead, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, false},
 	} {
 		req := httptest.NewRequest(tc.method, "/", nil)
 		for k, v := range tc.headers {
@@ -264,6 +266,13 @@ func TestRenewsSession(t *testing.T) {
 		}
 		assert.Equal(t, tc.want, renewsSession(req), name)
 	}
+}
+
+// navigate marks req as a top-level navigation of a browser.
+func navigate(req *http.Request) *http.Request {
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	return req
 }
 
 // A session due for renewal gets a new cookie on a visit, and the answer is
@@ -281,7 +290,7 @@ func TestWithSessionRenewsTheCookie(t *testing.T) {
 	assert.True(t, SignedIn(srv.withSession(rec, req).Context()))
 	assert.Empty(t, rec.Header().Values("Set-Cookie"))
 
-	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	navigate(req)
 	rec = httptest.NewRecorder()
 	r := srv.withSession(rec, req)
 	assert.True(t, SignedIn(r.Context()))
@@ -301,13 +310,16 @@ func TestWithSessionRenewsTheCookie(t *testing.T) {
 	require.Len(t, rec.Result().Cookies(), 1)
 	assert.Equal(t, renewedToken, rec.Result().Cookies()[0].Value)
 
-	// An escaped spelling of a static path is a static path: no session.
-	asset := httptest.NewRequest(http.MethodGet, "/%2D/static/x", nil)
-	asset.Header.Set("Sec-Fetch-Mode", "navigate")
+	// An escaped spelling of a static path is a static path: the asset is
+	// served, cacheable, and no session is renewed on it.
+	name := strings.TrimPrefix(srv.assets.urls.FileNav, StaticPrefix)
+	asset := navigate(httptest.NewRequest(http.MethodGet, "/%2D/static/"+name, nil))
 	asset.AddCookie(&http.Cookie{Name: CookieName, Value: renewable})
 	rec = httptest.NewRecorder()
-	srv.withSession(rec, asset)
+	srv.ServeHTTP(rec, asset)
+	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Empty(t, rec.Header().Values("Set-Cookie"))
+	assert.Contains(t, rec.Header().Get("Cache-Control"), "immutable")
 
 	// Sign-out answers one cookie: the one that deletes the session.
 	post := httptest.NewRequest(http.MethodPost, "/-/logout", nil)
@@ -331,8 +343,7 @@ func TestWithSessionRenewsTheCookie(t *testing.T) {
 	assert.Equal(t, "tok", cookies[0].Value)
 
 	// A session not due for renewal sets no cookie.
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req = navigate(httptest.NewRequest(http.MethodGet, "/", nil))
 	req.AddCookie(&http.Cookie{Name: CookieName, Value: "tok"})
 	rec = httptest.NewRecorder()
 	srv.withSession(rec, req)

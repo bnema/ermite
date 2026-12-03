@@ -152,16 +152,17 @@ func (s *Server) withSession(w http.ResponseWriter, r *http.Request) *http.Reque
 }
 
 // renewsSession reports whether the request is a visit that may renew the
-// session: a GET that is a top-level navigation or an owner navigation of the
-// page script (X-Ermite-Nav), never a prefetch. Other fetches, event streams
-// and background requests never renew, so that an open tab alone does not
-// keep a session alive, and a request in flight while the owner signs out
-// rarely sets the cookie back. A browser that sends no Sec-Fetch-Mode renews
-// only on owner navigations.
+// session: a GET that is a top-level navigation (not a frame) or an owner
+// navigation of the page script (X-Ermite-Nav), never a prefetch. Other
+// fetches, event streams and background requests never renew, so that an
+// open tab alone does not keep a session alive, and a request in flight while
+// the owner signs out rarely sets the cookie back (a navigation in another
+// tab still can: signing out one browser is best effort, logout --all is not).
+// A browser that sends no fetch metadata renews only on owner navigations.
 func renewsSession(r *http.Request) bool {
 	h := r.Header
 	return r.Method == http.MethodGet &&
-		(h.Get("Sec-Fetch-Mode") == "navigate" || h.Get("X-Ermite-Nav") == "1") &&
+		((h.Get("Sec-Fetch-Mode") == "navigate" && h.Get("Sec-Fetch-Dest") == "document") || h.Get("X-Ermite-Nav") == "1") &&
 		!strings.Contains(h.Get("Sec-Purpose"), "prefetch") &&
 		h.Get("Purpose") != "prefetch"
 }

@@ -51,6 +51,7 @@ const (
 // so a restart voids them; the signing key and the epoch are in the store.
 type Sessions struct {
 	store     ports.SessionStore
+	tokens    ports.TokenStore
 	clock     ports.Clock
 	publicURL string
 	key       []byte
@@ -73,14 +74,15 @@ type pendingLink struct {
 }
 
 // NewSessions builds the session use cases and loads the signing key, which
-// the store generates on first start. publicURL is the base URL the login
+// the store generates on first start. tokens is where the API tokens that
+// create login links are checked again; publicURL is the base URL the login
 // links are built on.
-func NewSessions(ctx context.Context, store ports.SessionStore, clock ports.Clock, publicURL string) (*Sessions, error) {
+func NewSessions(ctx context.Context, store ports.SessionStore, tokens ports.TokenStore, clock ports.Clock, publicURL string) (*Sessions, error) {
 	key, err := store.Key(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load session key: %w", err)
 	}
-	return &Sessions{store: store, clock: clock, publicURL: publicURL, key: key, links: map[[sha256.Size]byte]pendingLink{}}, nil
+	return &Sessions{store: store, tokens: tokens, clock: clock, publicURL: publicURL, key: key, links: map[[sha256.Size]byte]pendingLink{}}, nil
 }
 
 // requireOwner is the access rule of the session API: root, or a stored token
@@ -104,6 +106,10 @@ func requireOwnerFor(p domain.Principal, action string) error {
 // created it: it is capped at that token's expiry (no cap for root, or a token
 // that never expires). It gives domain.ErrResourceExhausted when MaxPendingLoginLinks
 // links wait. The nonce is never logged.
+//
+// The link records the session epoch, read before the token that asks is
+// checked again in the store: a token revoked before that check gets no link,
+// and one revoked after it bumps the epoch past the link's, which voids it.
 func (s *Sessions) CreateLoginLink(ctx context.Context, p domain.Principal) (ports.LoginLink, error) {
 	if err := requireOwner(p); err != nil {
 		return ports.LoginLink{}, err
@@ -117,12 +123,22 @@ func (s *Sessions) CreateLoginLink(ctx context.Context, p domain.Principal) (por
 	if err != nil {
 		return ports.LoginLink{}, fmt.Errorf("read session epoch: %w", err)
 	}
+	if id := p.TokenID(); id != "" {
+		if _, err := s.tokens.Get(ctx, id); errors.Is(err, domain.ErrNotFound) {
+			return ports.LoginLink{}, domain.ErrUnauthenticated
+		} else if err != nil {
+			return ports.LoginLink{}, fmt.Errorf("check token: %w", err)
+		}
+	}
 	now := s.clock.Now()
 	exp := now.Add(LoginLinkTTL)
 
 	s.mu.Lock()
 	for h, l := range s.links {
-		if !now.Before(l.expires) {
+		// Expired links go, and so do those of an older epoch: a sign-out
+		// everywhere voided them. A link of a newer epoch (made while this
+		// call raced a bump) stays.
+		if !now.Before(l.expires) || l.epoch < epoch {
 			delete(s.links, h)
 		}
 	}
@@ -139,7 +155,9 @@ func (s *Sessions) CreateLoginLink(ctx context.Context, p domain.Principal) (por
 }
 
 // LoginLinkValid reports whether the nonce is a pending link, without using
-// it: opening a link shows a confirmation, only confirming consumes it.
+// it: opening a link shows a confirmation, only confirming consumes it. It
+// does not read the epoch: a link a sign-out everywhere voided still shows
+// the confirmation, and Login refuses it.
 func (s *Sessions) LoginLinkValid(nonce string) bool {
 	h := sha256.Sum256([]byte(nonce))
 	s.mu.Lock()

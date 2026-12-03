@@ -477,7 +477,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	f.AutoMerge.Start()
 	log.Info().Str("fingerprint", signer.PublicKey().Fingerprint).Msg("commit signing key ready")
 
-	f.Sessions, err = usecase.NewSessions(ctx, store.Sessions(), clock, cfg.PublicURL)
+	f.Sessions, err = usecase.NewSessions(ctx, store.Sessions(), store.Tokens(), clock, cfg.PublicURL)
 	if err != nil {
 		return nil, err
 	}

@@ -49,7 +49,7 @@ function setup({ shell = false, current = ['#owner-nav', '#view', '#panel-cmd', 
       return { title: 'T ' + html, querySelector: (s) => (p.includes(s) ? el('new ' + s) : null) };
     } },
     fetch: async (href, opts) => {
-      log.push(['fetch', href, opts.headers.Accept]);
+      log.push(['fetch', href, opts.headers.Accept + (opts.headers['X-Ermite-Nav'] === '1' ? ' nav' : '')]);
       const r = g.respond(href);
       return { ok: r.ok ?? true, redirected: !!r.redirected, text: async () => { await r.wait; if (r.throw) throw new Error('x'); return r.html; } };
     },
@@ -104,7 +104,7 @@ test('a plain click swaps the regions in order, then pushes, titles, focuses and
   await flush();
   assert.equal(c.prevented(), true);
   assert.deepEqual(log, [
-    ['fetch', ORIGIN + '/-/work', 'text/html'],
+    ['fetch', ORIGIN + '/-/work', 'text/html nav'],
     ['region', 'old .hint-live', 'new .hint-live'],
     ['region', 'old #owner-nav', 'new #owner-nav'],
     ['region', 'old #view', 'new #view'],

@@ -4,6 +4,7 @@ package usecase_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,7 @@ import (
 
 type sessionFixture struct {
 	store    *mocks.SessionStore
+	tokens   *mocks.TokenStore
 	clock    *mocks.Clock
 	at       atomic.Pointer[time.Time] // what the clock reads; the test moves it
 	sessions *usecase.Sessions
@@ -37,9 +39,10 @@ func (f *sessionFixture) advance(d time.Duration) {
 func newSessionFixture(t *testing.T) *sessionFixture {
 	t.Helper()
 	f := &sessionFixture{
-		store: mocks.NewSessionStore(t),
-		clock: mocks.NewClock(t),
-		key:   []byte("0123456789abcdef0123456789abcdef"),
+		store:  mocks.NewSessionStore(t),
+		tokens: mocks.NewTokenStore(t),
+		clock:  mocks.NewClock(t),
+		key:    []byte("0123456789abcdef0123456789abcdef"),
 	}
 	start := time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
 	f.at.Store(&start)
@@ -49,8 +52,10 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 	f.store.EXPECT().Key(mock.Anything).Return(f.key, nil).Maybe()
 	f.store.EXPECT().Epoch(mock.Anything).RunAndReturn(func(context.Context) (uint64, error) { return epoch.Load(), nil }).Maybe()
 	f.store.EXPECT().BumpEpoch(mock.Anything).RunAndReturn(func(context.Context) (uint64, error) { return epoch.Add(1), nil }).Maybe()
+	// Every stored token exists, unless a test says otherwise first.
+	f.tokens.EXPECT().Get(mock.Anything, mock.Anything).Return(domain.Token{}, nil).Maybe()
 
-	s, err := usecase.NewSessions(context.Background(), f.store, f.clock, "https://forge.example")
+	s, err := usecase.NewSessions(context.Background(), f.store, f.tokens, f.clock, "https://forge.example")
 	require.NoError(t, err)
 	f.sessions = s
 	return f
@@ -450,7 +455,7 @@ func TestSessionRefreshRacingASignOut(t *testing.T) {
 		}
 		return 6, nil
 	})
-	s, err := usecase.NewSessions(ctx, store, clock, "https://forge.example")
+	s, err := usecase.NewSessions(ctx, store, nil, clock, "https://forge.example")
 	require.NoError(t, err)
 	link, err := s.CreateLoginLink(ctx, domain.Root())
 	require.NoError(t, err)
@@ -465,6 +470,37 @@ func TestSessionRefreshRacingASignOut(t *testing.T) {
 	assert.Equal(t, uint64(5), *renewedClaims(t, renewed.Token).Epoch)
 	_, err = s.Verify(ctx, renewed.Token)
 	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+}
+
+// A token that expires while its epoch is read is valid for this request but
+// never renewed: a renewal would revive a session that just ended.
+func TestSessionRefreshDoesNotReviveAnExpiredToken(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	at := time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
+	clock := mocks.NewClock(t)
+	clock.EXPECT().Now().RunAndReturn(func() time.Time { return at }).Maybe()
+	store := mocks.NewSessionStore(t)
+	store.EXPECT().Key(mock.Anything).Return([]byte("0123456789abcdef0123456789abcdef"), nil)
+	var reads atomic.Int32
+	store.EXPECT().Epoch(mock.Anything).RunAndReturn(func(context.Context) (uint64, error) {
+		// The third read is the check in Refresh: the token expires during it.
+		if reads.Add(1) == 3 {
+			at = at.Add(time.Minute)
+		}
+		return 0, nil
+	})
+	s, err := usecase.NewSessions(ctx, store, nil, clock, "https://forge.example")
+	require.NoError(t, err)
+	link, err := s.CreateLoginLink(ctx, domain.Root())
+	require.NoError(t, err)
+	token, exp, err := s.Login(ctx, strings.TrimPrefix(link.URL, "https://forge.example/-/login/"))
+	require.NoError(t, err)
+
+	at = exp.Add(-30 * time.Second)
+	_, renewed, err := s.Refresh(ctx, token)
+	require.NoError(t, err)
+	assert.Nil(t, renewed)
 }
 
 // A renewal is a new token: issued now, so the next visit within
@@ -499,6 +535,63 @@ func TestSessionExpiryPastTheDeadlineIsRefused(t *testing.T) {
 	}})
 	_, err := f.sessions.Verify(ctx, tok)
 	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+}
+
+// A token revoked while it asks for a link gets none: revoked before the
+// check, the store no longer has it; revoked after, the epoch bump voids the
+// link it got.
+func TestLoginLinkOfARevokedToken(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	owner := domain.TokenPrincipal(domain.Token{ID: "gone", Scopes: domain.AllScopes()})
+
+	// Revoked before the check.
+	f := newSessionFixture(t)
+	f.tokens = mocks.NewTokenStore(t)
+	f.tokens.EXPECT().Get(mock.Anything, "gone").Return(domain.Token{}, domain.ErrNotFound)
+	s, err := usecase.NewSessions(ctx, f.store, f.tokens, f.clock, "https://forge.example")
+	require.NoError(t, err)
+	_, err = s.CreateLoginLink(ctx, owner)
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+
+	// Revoked right after the check: the revocation bumps the epoch.
+	f = newSessionFixture(t)
+	f.tokens = mocks.NewTokenStore(t)
+	f.tokens.EXPECT().Get(mock.Anything, "gone").RunAndReturn(func(ctx context.Context, _ string) (domain.Token, error) {
+		_, err := f.store.BumpEpoch(ctx)
+		return domain.Token{}, err
+	})
+	s, err = usecase.NewSessions(ctx, f.store, f.tokens, f.clock, "https://forge.example")
+	require.NoError(t, err)
+	link, err := s.CreateLoginLink(ctx, owner)
+	require.NoError(t, err)
+	_, _, err = s.Login(ctx, strings.TrimPrefix(link.URL, "https://forge.example/-/login/"))
+	assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+
+	// A store failure is not a revocation.
+	f = newSessionFixture(t)
+	f.tokens = mocks.NewTokenStore(t)
+	boom := errors.New("kv down")
+	f.tokens.EXPECT().Get(mock.Anything, "gone").Return(domain.Token{}, boom)
+	s, err = usecase.NewSessions(ctx, f.store, f.tokens, f.clock, "https://forge.example")
+	require.NoError(t, err)
+	_, err = s.CreateLoginLink(ctx, owner)
+	require.ErrorIs(t, err, boom)
+}
+
+// Links voided by a sign-out everywhere free their place in the queue.
+func TestVoidedLinksLeaveTheQueue(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newSessionFixture(t)
+	for range usecase.MaxPendingLoginLinks {
+		f.nonce(t)
+	}
+	_, err := f.sessions.CreateLoginLink(ctx, domain.Root())
+	require.ErrorIs(t, err, domain.ErrResourceExhausted)
+	require.NoError(t, f.sessions.SignOutEverywhere(ctx, domain.Root()))
+	_, err = f.sessions.CreateLoginLink(ctx, domain.Root())
+	assert.NoError(t, err)
 }
 
 func TestSignOutEverywhereEndsSessions(t *testing.T) {
