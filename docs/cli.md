@@ -59,7 +59,7 @@ ermite mr create <repo> --source <branch> --title … | list <repo> | show <repo
 ermite mr comment <repo> <n> -m … [--path … --line N|A-B --side old|new] [--reply <id>] [--approve|--request-changes]
 ermite mr resolve <repo> <n> <comment> | edit-comment <repo> <n> <comment> -m … | delete-comment <repo> <n> <comment>
 ermite mr ready <repo> <n>                 # removes WIP:/[WIP], needs mr:write
-ermite mr merge <repo> <n> --head <id> [--mode fast-forward|squash|merge] [--delete-branch] [--ignore-checks] | merge <repo> <n> --head <id> --auto [--mode …] | merge <repo> <n> --cancel-auto | close <repo> <n>
+ermite mr merge <repo> <n> --head <id> [--expect-target <branch>] [--mode fast-forward|squash|merge] [--delete-branch] [--ignore-checks] | merge <repo> <n> --head <id> [--expect-target <branch>] --auto [--mode …] | merge <repo> <n> --cancel-auto | close <repo> <n>
 
 ermite issue create <repo> --title … [--body-file PATH|-] | list <repo> [--state open|closed|resolved|all]
 ermite issue show <repo> <n> | comment <repo> <n> -m … | close <repo> <n> | resolve <repo> <n> | reopen <repo> <n>
@@ -193,6 +193,7 @@ downloads are removed. Resume is within the command, not across invocations.
 
 - `--json` prints stable field names (listed in each `--help`) on `repo list|show|create|edit`, `issue create|list|show|comment|close|resolve|reopen`, `token create|list`, `run list|view|cancel|rerun`, `runner list`, `mirror key|config|status`, `deps`, `journal`, `release pending` and `version`.
 - `watch --json` prints one object per line. `merge_request_mergeability` events carry `mergeability` (`state`, `behind`, `conflict_paths`…) and print as `repo!n mergeability: behind by 2`.
+- For merge or `--auto`, use `--expect-target` with the `target_branch` from the same `mr show --json` as `--head`. Servers advertising `merge_requests.retarget` refuse a target mismatch; older servers ignore the field.
 - A merge needs passing checks on the head (no failed, queued or running checks); a head with no checks can merge. `mr merge --ignore-checks` bypasses this, needs `mr:force-merge`, and cannot be combined with `--auto` or `--cancel-auto`. The `cli` preset includes `mr:force-merge`; `agent` does not. Adding `--scope mr:merge` lets an agent merge only with passing checks.
 - `mr merge --mode squash|merge` creates a commit signed by the server's own key (generated on first start); the output names its fingerprint, `ermite signing-key show` prints the key. Every mode is allowed by default; `repo edit --merge-modes fast-forward,squash` disables `merge`.
 - `mr merge --auto` makes the server merge once CI passed on the head (`repo edit --allow-auto-merge` first); `--cancel-auto` cancels it; both are exclusive with each other and `--auto` with `--delete-branch`. `watch --json` adds `merge_request_auto_merge_enabled`, `merge_request_auto_merge_cancelled` (with `reason`), and `auto` (true) on `merge_request_merged` after an auto-merge. See [Merge requests](merge-requests.md#auto-merge).
@@ -206,15 +207,15 @@ merge request web URL on its own line. With `--json`, merge request objects
 `ermite issue create` prints a confirmation followed by the full issue web URL on its own line
 (`issue close` and `issue reopen` do the same). With `--json`, issue objects include `url`.
 
-### Edit issue and merge request text
+### Edit issues and merge requests
 
 ```sh
 ermite issue edit <repo> <number> [--title T] [--body-file PATH|-] [--json]
-ermite mr edit <repo> <number> [--title T] [--description-file PATH|-] [--json]
+ermite mr edit <repo> <number> [--title T] [--description-file PATH|-] [--target BRANCH] [--json]
 ```
 
-Supply at least one edit flag. Bodies and descriptions come only from files; `-` reads stdin, with a 1 MiB limit. An empty file clears the text. Omitted fields stay unchanged. Commands print “Edited” and the item URL, or the updated object with `--json`. The scopes are `issue:write` and `mr:write`; servers advertise `issues.edit` and `merge_requests.edit`.
+Supply at least one edit flag. Omitted fields stay unchanged. Commands print “Edited” and the item URL, or the updated object with `--json`. The scopes are `issue:write` and `mr:write`; servers advertise `issues.edit` and `merge_requests.edit`. `mr edit --target` requires `merge_requests.retarget`.
 
-Text edits publish dedicated `issue_edited` and `merge_request_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields` (`title`/`body` or `title`/`description`); unknown event kinds are ignored.
+Edits publish dedicated `issue_edited` and `merge_request_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields` (`title` or `body` for issues; `title`, `description` or `target_branch` for merge requests); unknown event kinds are ignored.
 
-Issue and merge request creation accept body/description text only from files: `issue create <repo> --title T [--body-file PATH|-]` and `mr create <repo> --source B --title T [--description-file PATH|-]`. Both file flags are optional; omitting them creates empty text. `-` reads stdin, with a 1 MiB limit shared with edit commands. Inline `--body` and `--description` are not accepted for these commands. Repository descriptions remain inline.
+For issue and merge request creation and editing, `--body-file` and `--description-file` read a file, or stdin with `-` (1 MiB limit). An empty file clears text on edit; omitting the flag on creation leaves the text empty. Inline `--body` and `--description` are not accepted for these commands. Repository descriptions remain inline.

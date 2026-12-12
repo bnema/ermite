@@ -12,6 +12,8 @@ const (
 	FeatureIssueEdit = "issues.edit"
 	// FeatureMREdit permits editing merge request titles and descriptions.
 	FeatureMREdit = "merge_requests.edit"
+	// FeatureMRRetarget permits changing the target of an open merge request.
+	FeatureMRRetarget = "merge_requests.retarget"
 	// FeatureMarkReady permits marking draft merge requests ready.
 	FeatureMarkReady = "merge_requests.ready"
 	// FeatureIgnoreChecks permits merging with checks bypassed.
@@ -81,7 +83,7 @@ const (
 
 // UsedFeatures lists the features the CLI uses, in the order they are reported.
 func UsedFeatures() []string {
-	return []string{FeatureIssueEdit, FeatureMREdit, FeatureReleases, FeatureRepoUpdate, FeatureEventsResume, FeatureMergeRequests, FeatureMergeDeleteBranch, FeatureIssues, FeatureMergeability, FeatureSigningKey, FeatureSession, FeatureTokenBranchPrefixes, FeatureTokenReleaseDraft, FeatureCIRuns, FeatureCIRunners, FeatureCISecrets, FeatureCIDispatch, FeatureCIWorkflows, FeatureCIArtifacts, FeaturePasskeys, FeatureCommitSignatures, FeatureAutoMerge, FeatureJournal}
+	return []string{FeatureIssueEdit, FeatureMREdit, FeatureMRRetarget, FeatureReleases, FeatureRepoUpdate, FeatureEventsResume, FeatureMergeRequests, FeatureMergeDeleteBranch, FeatureIssues, FeatureMergeability, FeatureSigningKey, FeatureSession, FeatureTokenBranchPrefixes, FeatureTokenReleaseDraft, FeatureCIRuns, FeatureCIRunners, FeatureCISecrets, FeatureCIDispatch, FeatureCIWorkflows, FeatureCIArtifacts, FeaturePasskeys, FeatureCommitSignatures, FeatureAutoMerge, FeatureJournal}
 }
 
 // MissingFeatures returns the features the CLI uses that have is lacking.

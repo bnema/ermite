@@ -213,6 +213,7 @@ func TestMergeBoxAutoMerge(t *testing.T) {
 	on := mk(true, mocks.NewRunService(t))
 	assert.True(t, on.CanAutoMerge)
 
+	on.ExpectedTarget = "main"
 	page := MRPage{Target: "main", Box: on}
 	html := renderToString(t, mergeMenu(page))
 	assert.Contains(t, html, "Merge when ready")
@@ -232,6 +233,11 @@ func TestMergeBoxAutoMerge(t *testing.T) {
 	assert.NotContains(t, autoForm, "delete_branch")
 	assert.NotContains(t, autoForm, "disabled")
 	assert.Contains(t, autoForm, `name="head_id"`)
+	assert.Contains(t, autoForm, `name="expected_target" value="main"`)
+	_, mergeForm, found := strings.Cut(html, `action="`+on.MergeAction+`"`)
+	require.True(t, found)
+	mergeForm, _, _ = strings.Cut(mergeForm, "</form>")
+	assert.Contains(t, mergeForm, `name="expected_target" value="main"`)
 	for _, mode := range on.Modes {
 		assert.Contains(t, autoForm, `value="`+mode.Value+`"`)
 	}
@@ -253,6 +259,31 @@ func autoMergeRequest(path, body string) *http.Request {
 	return r
 }
 
+func TestMergeFormsSendTheRawTarget(t *testing.T) {
+	t.Parallel()
+	v := repoWithModes(domain.MergeModes()...)
+	v.Settings.AllowAutoMerge = true
+	s := &Server{cfg: Config{Runs: mocks.NewRunService(t), Now: time.Now}}
+	const target = "ma\u200bin"
+	head, err := domain.ParseObjectID(strings.Repeat("a", domain.ObjectIDLen))
+	require.NoError(t, err)
+	box := s.mrBox(context.Background(), &repoData{repo: v}, ports.MergeRequestDetail{
+		MergeRequest: domain.MergeRequest{Number: 1, Source: "feat", Target: target, HeadID: head},
+		Mergeability: domain.Mergeability{State: domain.MergeabilityUpToDate},
+	})
+	require.True(t, box.CanAutoMerge)
+	assert.Equal(t, target, box.ExpectedTarget)
+
+	html := renderToString(t, mergeMenu(MRPage{Source: "feat", Target: visibleText(target), Box: box}))
+	assert.Contains(t, html, "Merge into ma&lt;U+200B&gt;in", "the label shows the invisible character")
+	for _, action := range []string{box.MergeAction, box.AutoAction} {
+		_, form, found := strings.Cut(html, `action="`+action+`"`)
+		require.True(t, found)
+		form, _, _ = strings.Cut(form, "</form>")
+		assert.Contains(t, form, `name="expected_target" value="`+target+`"`)
+	}
+}
+
 func TestAutoMergeHandlers(t *testing.T) {
 	t.Parallel()
 	name, err := domain.ParseRepoName("demo")
@@ -262,11 +293,11 @@ func TestAutoMergeHandlers(t *testing.T) {
 	head, err := domain.ParseObjectID(strings.Repeat("a", domain.ObjectIDLen))
 	require.NoError(t, err)
 	svc := mocks.NewMergeRequestService(t)
-	svc.EXPECT().EnableAutoMerge(mock.Anything, mock.Anything, name, int64(3), ports.EnableAutoMergeParams{Mode: domain.MergeModeSquash, HeadID: head}).
+	svc.EXPECT().EnableAutoMerge(mock.Anything, mock.Anything, name, int64(3), ports.EnableAutoMergeParams{Mode: domain.MergeModeSquash, HeadID: head, ExpectedTarget: "main"}).
 		Return(domain.MergeRequest{}, nil).Once()
 	svc.EXPECT().CancelAutoMerge(mock.Anything, mock.Anything, name, int64(3)).Return(domain.MergeRequest{}, nil).Once()
 	s := &Server{cfg: Config{MergeRequests: svc}}
-	to, err := s.mrAutoMerge(ctx, autoMergeRequest("/demo/merge-requests/3/auto-merge", "mode=squash&head_id="+head.String()))
+	to, err := s.mrAutoMerge(ctx, autoMergeRequest("/demo/merge-requests/3/auto-merge", "mode=squash&expected_target=main&head_id="+head.String()))
 	require.NoError(t, err)
 	assert.Equal(t, mrHref("demo", 3), to.Redirect)
 	to, err = s.mrCancelAutoMerge(ctx, autoMergeRequest("/demo/merge-requests/3/auto-merge/cancel", ""))
@@ -321,8 +352,8 @@ func TestMergeIgnoreChecks(t *testing.T) {
 	require.NoError(t, err)
 	for _, ignore := range []bool{false, true} {
 		svc := mocks.NewMergeRequestService(t)
-		svc.EXPECT().Merge(mock.Anything, mock.Anything, name, int64(3), ports.MergeParams{Mode: domain.MergeModeSquash, HeadID: head, IgnoreChecks: ignore}).Return(ports.MergeResult{}, nil).Once()
-		body := "mode=squash&head_id=" + head.String()
+		svc.EXPECT().Merge(mock.Anything, mock.Anything, name, int64(3), ports.MergeParams{Mode: domain.MergeModeSquash, HeadID: head, IgnoreChecks: ignore, ExpectedTarget: "main"}).Return(ports.MergeResult{}, nil).Once()
+		body := "mode=squash&expected_target=main&head_id=" + head.String()
 		if ignore {
 			body += "&ignore_checks=on"
 		}

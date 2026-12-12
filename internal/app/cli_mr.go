@@ -1104,7 +1104,7 @@ func newMRResolveCmd(env *cliEnv) *cobra.Command {
 func newMRMergeCmd(env *cliEnv) *cobra.Command {
 	var mode string
 	var deleteBranch bool
-	var head string
+	var head, expectTarget string
 	var auto, cancelAuto, ignoreChecks bool
 	cmd := &cobra.Command{
 		Use:   "merge <repo> <number>",
@@ -1123,17 +1123,24 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 			"\n" +
 			"--head requires the full reviewed head id from `ermite mr show <repo> <number>`.\n" +
 			"The server refuses the merge if the source branch moved: review again.\n" +
+			"--expect-target takes the target_branch of the same `ermite mr show --json`. A server with\n" +
+			"merge_requests.retarget refuses the merge if the target changed since: review again. Older\n" +
+			"servers ignore it. An empty value is refused.\n" +
 			"Checks must have no failures or queued/running jobs; no checks is allowed.\n" +
 			"--ignore-checks bypasses this; needs mr:force-merge (cli preset, not agent preset).\n" +
 			"\n" +
-			"The command returns once the target moves. --delete-branch deletes the source afterward, in the\n" +
-			"background. The server refuses the merge if that branch is default or used by another open merge\n" +
-			"request. If deletion fails later (the branch moved, say), the merge stands and the branch stays.\n" +
+			"The command returns once the target has moved and the server has tried to retarget the open\n" +
+			"merge requests that target the source branch to the target of this one. One whose source is\n" +
+			"that target, or that would duplicate another open merge request, is not eligible and stays.\n" +
+			"--delete-branch deletes the source afterward, in the background. The server refuses the merge\n" +
+			"if that branch is the default one or is used by another open merge request, eligible children\n" +
+			"excepted. If deletion fails later (the branch moved, say), the merge stands and the branch stays.\n" +
 			"\n" +
 			"--auto schedules --mode instead of merging now. Needs mr:merge, server CI and\n" +
 			"`ermite repo edit --allow-auto-merge` on the repository. The server waits for CI to settle with at\n" +
-			"least one successful head check and every check allowing merge. A source push, settings\n" +
-			"change or permission change cancels it. --head must still match the source branch.\n" +
+			"least one successful head check and every check allowing merge. A source push, a retarget, a\n" +
+			"settings change or a permission change cancels it. --head must still match the source branch, and\n" +
+			"--expect-target the target.\n" +
 			"--cancel-auto cancels pending auto-merge.\n" +
 			jsonFieldsHelp("a merge", jsonMerged{}) + " With --auto or --cancel-auto it prints the merge request fields only.",
 		Args:              cobra.ExactArgs(2),
@@ -1141,6 +1148,7 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&mode, "mode", modeFastForward, "merge mode: fast-forward, squash or merge (a merge commit)")
 	cmd.Flags().StringVar(&head, "head", "", "full reviewed head id from ermite mr show (required)")
+	cmd.Flags().StringVar(&expectTarget, "expect-target", "", "target_branch from the reviewed ermite mr show (optional)")
 	cmd.Flags().BoolVar(&deleteBranch, "delete-branch", false, "delete the source branch after the merge")
 	cmd.Flags().BoolVar(&auto, "auto", false, "auto-merge when checks pass (needs repo edit --allow-auto-merge)")
 	cmd.Flags().BoolVar(&cancelAuto, "cancel-auto", false, "cancel the pending auto-merge")
@@ -1150,6 +1158,7 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("auto", "cancel-auto")
 	cmd.MarkFlagsMutuallyExclusive("cancel-auto", "delete-branch")
 	cmd.MarkFlagsMutuallyExclusive("cancel-auto", "head")
+	cmd.MarkFlagsMutuallyExclusive("cancel-auto", "expect-target")
 	cmd.MarkFlagsMutuallyExclusive("auto", "delete-branch")
 	_ = cmd.RegisterFlagCompletionFunc("mode", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return []string{modeFastForward, modeSquash, modeMerge}, cobra.ShellCompDirectiveNoFileComp
@@ -1172,8 +1181,16 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 			return fmt.Errorf("--head is required: run `ermite mr show %s %d` and give the head id it prints, "+
 				"so that only the commit you reviewed is merged", args[0], n)
 		}
+		var expectedTarget *string
+		if cmd.Flags().Changed("expect-target") {
+			if strings.TrimSpace(expectTarget) == "" {
+				return fmt.Errorf("--expect-target is empty: give the target_branch `ermite mr show %s %d` prints, "+
+					"or leave the flag out to skip the check", args[0], n)
+			}
+			expectedTarget = &expectTarget
+		}
 		if auto {
-			return runMREnableAuto(env, cmd, args[0], n, pbMode, head, *asJSON)
+			return runMREnableAuto(env, cmd, args[0], n, pbMode, head, expectedTarget, *asJSON)
 		}
 		c, err := env.client(cmd)
 		if err != nil {
@@ -1191,7 +1208,7 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 			}
 		}
 		res, err := c.MergeRequests().MergeMergeRequest(ctx, &ermite.MergeMergeRequestRequest{
-			Repo: args[0], Number: n, Mode: pbMode, HeadId: head, DeleteSourceBranch: deleteBranch, IgnoreChecks: ignoreChecks,
+			Repo: args[0], Number: n, Mode: pbMode, HeadId: head, DeleteSourceBranch: deleteBranch, IgnoreChecks: ignoreChecks, ExpectedTarget: expectedTarget,
 		})
 		if err != nil {
 			return c.Describe(err)
@@ -1216,7 +1233,7 @@ func newMRMergeCmd(env *cliEnv) *cobra.Command {
 }
 
 // runMREnableAuto is `mr merge --auto`: it asks the server to merge once ready.
-func runMREnableAuto(env *cliEnv, cmd *cobra.Command, repo string, n int64, mode ermite.MergeMode, head string, asJSON bool) error {
+func runMREnableAuto(env *cliEnv, cmd *cobra.Command, repo string, n int64, mode ermite.MergeMode, head string, expectedTarget *string, asJSON bool) error {
 	c, err := env.client(cmd)
 	if err != nil {
 		return err
@@ -1225,7 +1242,7 @@ func runMREnableAuto(env *cliEnv, cmd *cobra.Command, repo string, n int64, mode
 	if err := requireFeature(ctx, c, client.FeatureAutoMerge, "cannot merge by itself (--auto)"); err != nil {
 		return err
 	}
-	res, err := c.MergeRequests().EnableAutoMerge(ctx, &ermite.EnableAutoMergeRequest{Repo: repo, Number: n, Mode: mode, HeadId: head})
+	res, err := c.MergeRequests().EnableAutoMerge(ctx, &ermite.EnableAutoMergeRequest{Repo: repo, Number: n, Mode: mode, HeadId: head, ExpectedTarget: expectedTarget})
 	if err != nil {
 		return c.Describe(err)
 	}
@@ -1274,14 +1291,30 @@ func signedNote(ctx context.Context, c *client.Client) string {
 // requireFeature refuses to go on with a server that does not list the
 // feature. A server whose features cannot be read is refused too.
 func requireFeature(ctx context.Context, c *client.Client, feature, what string) error {
+	features, err := serverFeatures(ctx, c)
+	if err != nil {
+		return err
+	}
+	return missingFeature(features, feature, what)
+}
+
+// serverFeatures reads the features the server lists, in one call: a command
+// that needs several checks them all against the same answer.
+func serverFeatures(ctx context.Context, c *client.Client) ([]string, error) {
 	res, err := c.Server().GetVersion(ctx, &ermite.GetVersionRequest{})
 	if err != nil {
-		return c.Describe(err)
+		return nil, c.Describe(err)
 	}
-	if !slices.Contains(res.GetFeatures(), feature) {
-		return fmt.Errorf("the server does not support %s, so it %s (upgrade the server, see `ermite version`)", feature, what)
+	return res.GetFeatures(), nil
+}
+
+// missingFeature is the error of a server that does not list feature, nil when
+// it does. what completes "so it ...".
+func missingFeature(features []string, feature, what string) error {
+	if slices.Contains(features, feature) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("the server does not support %s, so it %s (upgrade the server, see `ermite version`)", feature, what)
 }
 
 func newMRCloseCmd(env *cliEnv) *cobra.Command {
