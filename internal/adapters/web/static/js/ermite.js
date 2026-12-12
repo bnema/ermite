@@ -14,7 +14,7 @@
 //  7. The service worker (ermiteInstall).
 //  8. Chip lists kept on one line, with a … chip (ermiteFit).
 //  9. The wide mode: every page takes the whole width (ermiteWide).
-// 10. The theme switch of the footer (ermiteThemeSwitch).
+// 10. The theme switch of the header (ermiteThemeSwitch).
 // 11. Owner navigation without a reload (ermiteNav).
 //
 // Preferences are kept by ermiteStore (store.js, loaded first).
@@ -578,7 +578,7 @@
     return { toggle, apply };
   })();
 
-  // The theme switch: the footer button [data-theme-switch] cycles the theme
+  // The theme switch: the header button [data-theme-switch] cycles the theme
   // of ermiteTheme (store.js, which applies it before the first paint):
   // auto → light → dark → auto. Its icon, label and title say the current
   // mode and the next one; a click flashes the new mode in the hint (a live
@@ -1375,4 +1375,86 @@ window.ermiteLive = (() => {
       if (stopped) event.preventDefault();
     },
   };
+})();
+
+// Repository identity and the persistent home layout.
+(() => {
+  // A shared hue for the prefix, with offsets for the individual names.
+  function hash(text) {
+    let n = 2166136261;
+    for (const c of text) n = Math.imul(n ^ c.codePointAt(0), 16777619);
+    return n >>> 0;
+  }
+  function identity(element, name) {
+    const [family, ...parts] = name.toLowerCase().split(/[-_.]/);
+    const suffix = parts.join('-');
+    const n = hash(suffix || family);
+    const base = 205 + (hash(family) % 80);
+    const shift = [-90, -65, -39, -23, 23, 45, 65, 87][(n >>> 3) % 8];
+    const hue = base + (suffix ? shift + Math.min(7, suffix.length) : 0);
+    element.dataset.identity = name;
+    element.style.setProperty('--hue', hue);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '-24 -24 48 48');
+    svg.setAttribute('class', 'signature');
+    svg.setAttribute('aria-hidden', 'true');
+    // Nested polar contours. Vary symmetry, depth and twist independently.
+    const lobes = 3 + (n % 6);
+    const depth = 0.12 + ((n >>> 6) % 13) / 100;
+    const twist = (((n >>> 10) % 17) - 8) * 0.023;
+    const points = [];
+    for (let j = 0; j < 144; j++) {
+      const a = (2 * Math.PI * j) / 144;
+      const r = 22 * (1 - depth + depth * Math.cos(lobes * a));
+      points.push((r * Math.cos(a)).toFixed(2) + ' ' + (r * Math.sin(a)).toFixed(2));
+    }
+    const contour = 'M' + points.join('L') + 'Z';
+    for (let layer = 0; layer < 7; layer++) {
+      const path = document.createElementNS(svg.namespaceURI, 'path');
+      const scale = 1 - (layer * 2.65) / 22;
+      const angle = ((layer * twist + (n % 31)) * 180) / Math.PI;
+      path.setAttribute('d', contour);
+      path.setAttribute('transform', `rotate(${angle}) scale(${scale})`);
+      path.setAttribute('stroke-width', 1.55 / scale);
+      path.setAttribute('stroke-opacity', 1 - layer * 0.075);
+      path.setAttribute('fill-opacity', layer === 6 ? 0.75 : 0.062);
+      svg.append(path);
+    }
+    return svg;
+  }
+
+  const crumb = document.querySelector('.crumbs li:first-child a');
+  if (crumb) crumb.prepend(identity(document.body, crumb.textContent));
+
+  const list = document.querySelector('#repo-rows');
+  const picker = document.querySelector('.layout-switch');
+  if (!list || !picker) return;
+  const layout = window.ermiteStore.pref('repository-layout', { values: ['grid', 'list'], fallback: 'grid' });
+  function select(value) {
+    list.dataset.layout = value;
+    for (const button of picker.children) button.setAttribute('aria-pressed', button.value === value);
+  }
+  for (const button of picker.children) {
+    button.addEventListener('click', () => {
+      select(button.value);
+      layout.set(button.value);
+    });
+  }
+  select(layout.get());
+
+  // SSE replaces individual rows. Keep the release link when it matches the latest tag.
+  function decorate(row) {
+    const link = row.querySelector?.('.repo-name a');
+    if (!link || row.dataset.identity) return;
+    link.prepend(identity(row, link.textContent));
+    const release = row.querySelector('.repo-release');
+    const tag = row.querySelector('.repo-tag');
+    if (tag && release) tag.hidden = tag.textContent.trim() === release.textContent.trim();
+  }
+  for (const row of list.children) decorate(row);
+  const count = document.querySelector('.index-title .count');
+  new MutationObserver((records) => {
+    for (const record of records) for (const row of record.addedNodes) decorate(row);
+    count.textContent = list.childElementCount;
+  }).observe(list, { childList: true });
 })();

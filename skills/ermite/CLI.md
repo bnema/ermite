@@ -290,6 +290,8 @@ These need owner rights.
 
 Passkeys need an https (or localhost) public URL with a host name, not an IP; otherwise `passkey list` fails with "passkeys are not available on this server". Adding one needs a browser at `/-/passkeys`. Agents do not use passkeys.
 
+The web index remembers grid or list view in the browser. The eye counts unique visitors over 30 days. The CI icon links to checks for the default branch head. The theme switch is in the header.
+
 ## Server
 
 `serve` is configured by env only:

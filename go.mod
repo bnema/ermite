@@ -13,7 +13,7 @@ tool (
 
 require (
 	bnema.dev/ermite-actions v0.2.1
-	bnema.dev/ermite-api v0.29.1-0.20261127180020-817d378cffe4
+	bnema.dev/ermite-api v0.30.0
 	bnema.dev/ermite-git v0.1.1
 	bnema.dev/ermite-kv v0.2.0
 	bnema.dev/kvconf v0.2.0

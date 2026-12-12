@@ -66,7 +66,7 @@ templ HomeRowView(r HomeRow) {
 				</span>
 			}
 			if r.CI != nil {
-				<a class="repo-ci" href={ templ.SafeURL(r.CI.Href) } title={ r.CI.Label + " · " + r.CI.Title }>
+				<a class="repo-ci" href={ templ.SafeURL(r.CI.Href) } data-hint={ "CI · " + r.CI.Label + " · " + r.CI.Title }>
 					<span class={ "ck", "ck-" + r.CI.Kind } aria-hidden="true"></span>
 					<span class="sr">{ "CI: " + r.CI.Label }</span>
 				</a>

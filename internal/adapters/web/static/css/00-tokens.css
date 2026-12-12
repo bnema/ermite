@@ -1,4 +1,4 @@
-@layer reset, tokens, base, components, utilities;
+@layer reset, tokens, base, components, presentation, utilities;
 
 /* Fonts: Mona Sans for the interface, Monaspace Neon for titles, code, shas,
    refs and keys. Both are embedded (static/fonts, SIL OFL 1.1, latin subset
@@ -31,11 +31,7 @@
   font-weight: 700; font-style: normal; font-display: swap;
 }
 
-/* Palette: grays, in four surface levels, so that blocks read apart without
-   hue. Dark: each level is lighter than the one below it; light: each is
-   whiter. Hue is kept for code, diffs and verdicts, and one accent, a
-   green, marks where you are and what is alive: the current tab, the row
-   cursor, links in prose, open folders. */
+/* Cool neutral surfaces. Repository accents are derived from the name. */
 @layer tokens {
   :root {
     /* the system's scheme, unless the theme switch forces one
@@ -45,29 +41,28 @@
     &[data-theme="dark"] { color-scheme: dark; }
 
     /* surfaces, bottom to top: cool neutral grays */
-    --bg-canvas: light-dark(#f6f7f9, #07090c); /* the page */
-    --bg-inset:  light-dark(#f6f7f9, #050608); /* code, fields: sunk into a surface */
-    --bg-surface:light-dark(#ffffff, #0b0e12); /* cards, header, rail blocks */
-    --bg-raised: light-dark(#f0f2f5, #11151b); /* hover, buttons, panel rows */
-    --bg-strong: light-dark(#e4e8ed, #191e25); /* selected row, pressed button */
-    --bg-cursor: light-dark(#f2f4f7, #0a0d11); /* the keyboard cursor of a flat list */
+    --bg-canvas: light-dark(#f7f9fc, #080b11); /* the page */
+    --bg-inset: light-dark(#f3f6fb, #0b1018); /* code, fields: sunk into a surface */
+    --bg-surface: light-dark(#fff, #10151e); /* cards, header, rail blocks */
+    --bg-raised: light-dark(#edf2f9, #171f2b); /* hover, buttons, panel rows */
+    --bg-strong: light-dark(#dce5f4, #242f41); /* selected row, pressed button */
+    --bg-cursor: var(--tint); /* the keyboard cursor of a flat list */
     --bg-overlay:light-dark(#ffffff, #0f1318); /* dialogs */
     --backdrop:  light-dark(rgb(15 18 22 / .3), rgb(0 0 0 / .65));
 
-    --border:        light-dark(#e1e5ea, #1b2027);
-    --border-strong: light-dark(#cbd1d9, #29303a);
+    --border: light-dark(#dce3ed, #232c3a);
+    --border-strong: light-dark(#c5cfdf, #334054);
 
-    --ink:      light-dark(#1d2127, #d5dae1);
-    --ink-hi:   light-dark(#0b0d10, #f1f3f6);
-    --ink-dim:  light-dark(#4f5762, #9aa2ad);
-    --ink-mute: light-dark(#5a626d, #7d8591);
+    --ink: light-dark(#26344c, #d8e1ef);
+    --ink-hi: light-dark(#101b30, #f0f4fc);
+    --ink-dim: light-dark(#46556b, #b1bdcf);
+    --ink-mute: light-dark(#586980, #91a0b7);
     --focus:    light-dark(#0b0d10, #f1f3f6);
     --on-ink:   light-dark(#ffffff, #0b0d10); /* text on a filled ink button */
 
-    /* Colour, sparingly: one green accent marks where you are and what is
-       alive. Light values are the same hues darkened to AA. */
+    /* Status and syntax colours stay independent of repository identity. */
     --green:   light-dark(#186d44, #5cc98a);
-    --accent:  var(--green); /* the one accent of the interface */
+    --accent: light-dark(#285dbe, #90b8ff); /* the one accent of the interface */
     --green-2: light-dark(#2d6650, #4aa676);
     --red:     light-dark(#a52a35, #ef6a72);
     --blue:    light-dark(#3d5f8a, #9db8d9); /* strings: a cool blue */
@@ -75,7 +70,7 @@
 
     /* the filled primary button */
     --primary:    var(--accent);
-    --primary-hi: light-dark(#145c39, #74d69c);
+    --primary-hi: color-mix(in srgb, var(--accent), var(--ink) 20%);
     --on-primary: light-dark(#ffffff, #05140c);
 
     /* the activity curve of the repository list */
@@ -95,9 +90,11 @@
     --add-hi: light-dark(#c3e8d1, #153223); /* the gutter of an added line */
     --del-hi: light-dark(#f2c7ca, #3e1c22);
 
+    --tint: color-mix(in srgb, var(--accent) 9%, var(--bg-surface));
+    --display: Georgia, "Liberation Serif", serif;
     --font: "Mona Sans", system-ui, sans-serif;
     --mono: "Monaspace Neon", ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
-    --fs: 15px;
+    --fs: 14px;
     --fs-code: 13px;
     --fs-m: 14px; /* notes and comments: content, a step under the page text */
     --fs-s: 13px;
@@ -108,15 +105,15 @@
 
     /* spacing scale */
     --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
-    --r: 8px;   /* cards, dialogs */
-    --r-s: 6px; /* buttons, fields */
+    --r: 10px;   /* cards, dialogs */
+    --r-s: 7px; /* buttons, fields */
 
     --pad: var(--s5);
     --stick: 0px;     /* top offset of sticky headers inside the content */
     --note-w: 760px; /* shared width of notes and composers */
     --measure: 80ch;  /* reading width of prose */
     --rail: 340px;
-    --page: 1320px;
+    --page: 1248px;
     --shadow: 0 1px 2px rgb(0 0 0 / .06), 0 8px 32px rgb(0 0 0 / .18);
 
     /* names used by the code, diff and merge request sheets */
