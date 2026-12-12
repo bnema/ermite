@@ -5,7 +5,7 @@ A merge request proposes a branch for a target (the default branch unless set).
 ```sh
 ermite mr create myrepo --source feature --title "Add feature"
 ermite mr show myrepo 1 --diff
-ermite mr merge myrepo 1 --head <commit> [--mode fast-forward|squash|merge] [--delete-branch]
+ermite mr merge myrepo 1 --head <commit> [--expect-target <branch>] [--mode fast-forward|squash|merge] [--delete-branch]
 ```
 
 Naming an issue with `#N` links it, and `Fixes #N` resolves it on merge: see [issues](issues.md#merge-request-links).
@@ -30,9 +30,9 @@ For merge requests with changed files, the web Issues rail lists current linked 
 
 - The server never rebases. A branch behind its target merges with `squash` or `merge`, or is rebased and pushed again for a fast-forward.
 - The server checks the mode again when it merges, whatever the badge showed, and refuses with the reason (the target moved, a conflict with the paths).
-- The merge is also refused when the branch moved since the reviewed `--head`.
+- The merge is refused if the source moved since the reviewed `--head`. For an immediate merge or `--auto`, pass `--expect-target` with the `target_branch` from the same `mr show --json`; an empty value is refused. The web forms send the target their page was rendered with. Servers advertising `merge_requests.retarget` refuse a target mismatch; older servers ignore the field. Review again before retrying.
 - A merge needs passing checks on the head: no failed, queued or running checks. A head with no checks can merge. `--ignore-checks` bypasses this, needs `mr:force-merge`, and cannot be combined with `--auto` or `--cancel-auto`. The owner web merge form offers **Ignore checks** when checks fail or are pending.
-- The merge answers as soon as the target has moved. `--delete-branch` then deletes the source branch right after, in the background (unless it is the default branch or another open request uses it); if the branch moved meanwhile, it is kept.
+- `--delete-branch` requests background deletion after the merge. The default branch and source branches used by other open requests block the merge, except for [eligible children](#stacked-merge-requests). The server rechecks before deletion and keeps the branch if it moved or any open request still uses it. JSON `source_branch_deleted` acknowledges the request, not actual deletion.
 - Every mode is allowed by default, including in repositories that had only `fast-forward` and `squash` before `merge` existed: those gain `merge`. Disable a mode per repository with `ermite repo edit <repo> --merge-modes fast-forward,squash` (list the modes to keep).
 - Scopes: `mr:write` to open and comment, `mr:review` to give a verdict, `mr:merge` to merge, `mr:force-merge` to bypass checks. The `cli` preset includes the bypass scope; `agent` does not. Adding `--scope mr:merge` lets an agent merge only with passing checks.
 
@@ -53,13 +53,13 @@ A merge request can merge by itself once its checks passed.
 
 - [Archived repositories](cli.md#archived-repositories) do not accept merges, including auto-merge. Closing existing requests remains available.
 - The repository setting `allow_auto_merge` is off by default: `ermite repo edit <repo> --allow-auto-merge` (`=false` to turn it off).
-- Enable it with `ermite mr merge <repo> <n> --head <commit> --auto --mode squash` (`--head` is required, as for a plain merge; a head that moved is refused with "branch moved"), or with **Merge when ready** in the web merge box. Its separate mode choice offers every repository-allowed mode, even while the head conflicts or is behind. Auto-merge keeps the source branch; the delete-source checkbox applies only to an immediate merge. It needs `mr:merge` and a server with CI. Re-enabling replaces the previous mode and enabler.
+- Enable it with `ermite mr merge <repo> <n> --head <commit> [--expect-target <branch>] --auto --mode squash` (`--head` is required, as for a plain merge; a head that moved is refused with "branch moved"), or with **Merge when ready** in the web merge box. Its separate mode choice offers every repository-allowed mode, even while the head conflicts or is behind. Auto-merge keeps the source branch; the delete-source checkbox applies only to an immediate merge. It needs `mr:merge` and a server with CI. Re-enabling replaces the previous mode and enabler.
 - The server merges when CI has settled on the head with every run complete and at least one check passed. A failing or unfinished check always blocks. The mode must still be allowed.
 - The merge is made as the person who enabled it. Their token is checked at every evaluation, even while checks are pending, and again at merge time under the merge lock: it must still be valid and allow `mr:merge` on the repository and the target branch. A token that no longer qualifies cancels the auto-merge.
 - A pending auto-merge shows in `mr show` (`auto_merge`), in the web merge box and as `merge_request_auto_merge_enabled` in `ermite watch`. A merge request merged this way has `auto_merged` true.
 - A failing, unfinished or conflicting head waits with auto-merge still on. A re-run or a target fix can make it pass; pushing a new source head cancels the recorded intent (the reason names the new head).
 - A manual merge supersedes auto-merge and publishes `merge_request_merged` with `auto=false`, without a cancelled event. A manual close clears it and publishes `merge_request_closed` followed by `merge_request_auto_merge_cancelled` with reason `closed`.
-- Cancellation reasons are `cancelled by <author>`, `closed`, `auto-merge was turned off in the repository settings`, `the <mode> merge mode is no longer allowed`, `the source branch was deleted`, `the branch moved to <short-head>`, and `the principal that enabled auto-merge can no longer merge <target>`. If a change wins the merge lock after the evaluator's first read, the merge-time reason is instead `auto-merge is off in <repo>`, `the <mode> merge mode is not allowed in <repo>`, `the source branch "<source>" no longer exists`, or `branch moved, read again: "<source>" is at <head>, not <recorded-head>`. Other permanent merge-time preconditions report `!<n> is <state>`, `!<n> is a draft: mark it ready for review first`, `the target branch "<target>" no longer exists`, `nothing to merge, "<target>" already is at <head>`, or `nothing to merge, "<target>" already contains <head>`.
+- Cancellation reasons are `cancelled by <author>`, `closed`, `retargeted`, `auto-merge was turned off in the repository settings`, `the <mode> merge mode is no longer allowed`, `the source branch was deleted`, `the branch moved to <short-head>`, and `the principal that enabled auto-merge can no longer merge <target>`. If a change wins the merge lock after the evaluator's first read, the merge-time reason is instead `auto-merge is off in <repo>`, `the <mode> merge mode is not allowed in <repo>`, `the source branch "<source>" no longer exists`, or `branch moved, read again: "<source>" is at <head>, not <recorded-head>`. Other permanent merge-time preconditions report `!<n> is <state>`, `!<n> is a draft: mark it ready for review first`, `the target branch "<target>" no longer exists`, `nothing to merge, "<target>" already is at <head>`, or `nothing to merge, "<target>" already contains <head>`.
 - Cancel it with `ermite mr merge <repo> <n> --cancel-auto` or **Cancel auto-merge** in the web merge box.
 
 ## Mergeability
@@ -169,10 +169,16 @@ pending refresh proceed. Refresh never preserves or discards an unsent draft.
 
 Descriptions, comments, trusted issue bodies and release notes link `#N` to an existing issue or merge request, and `!N` only to an existing merge request. Commit IDs (7–40 hexadecimal characters) link to the repository commit page and display seven characters. Unknown references stay text; references inside words, URLs, code or existing links are not expanded. Commit and number lookups are cached and limited to 50 distinct values each per render. Anonymous issue bodies do not expand `!N` or commit IDs.
 
-## Edit text
+## Edit a merge request
 
-`ermite mr edit myrepo 1 --title "Revised title" --description-file mr.md` updates only supplied fields. `--description-file -` reads stdin; an empty file clears the description. At least one flag is required; inline description text is not accepted. Titles have at most 120 characters and descriptions at most 8,000. The command needs `mr:write` and supports `--json`. Open and closed requests can be edited; merged requests cannot. Identical values preserve `updated_at` and emit no event. Changes recompute issue references from the request's current text.
+`ermite mr edit myrepo 1 --title "Revised title" --description-file mr.md` updates only supplied fields. Supply at least one flag; see the [CLI text input rules](cli.md#edit-issues-and-merge-requests). Titles have at most 120 characters and descriptions at most 8,000. The command needs `mr:write` and supports `--json`. Text can be edited on open and closed requests, not merged ones. Identical values preserve `updated_at` and emit no event. Changes recompute issue references from the request's current text.
 
-Text edits publish dedicated `issue_edited` and `merge_request_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields` (`title`/`body` or `title`/`description`); unknown event kinds are ignored.
+Use `ermite mr edit myrepo 1 --target main` to retarget an open request. The target must be a valid, existing branch, differ from the source, and not duplicate another open request with the same source and target. Sending the current target is a no-op, including on a closed request.
 
-Issue and merge request creation accept body/description text only from files: `issue create <repo> --title T [--body-file PATH|-]` and `mr create <repo> --source B --title T [--description-file PATH|-]`. Both file flags are optional; omitting them creates empty text. `-` reads stdin, with a 1 MiB limit shared with edit commands. Inline `--body` and `--description` are not accepted for these commands. Repository descriptions remain inline.
+Edits publish `merge_request_edited` with `changed_fields` naming `title`, `description` and/or `target_branch`. A target change cancels an armed [auto-merge](#auto-merge).
+
+### Stacked merge requests
+
+Before A’s merge returns, the server tries to move open requests targeting A’s source to A’s target. It skips a child if the new target equals its source or the move would duplicate another open request. Retarget failures are logged and do not fail the merge. Child edit events (and any auto-merge cancellations) follow A’s merge event and precede the push event.
+
+Retargeting starts no CI run; checks are keyed on the head commit. An opening or push event still queued at that moment runs against the new target. After a parent merge, CI queues a refresh of the child’s `refs/pull/<n>/merge`. After a manual retarget, the next push to either branch or a rescan triggers a refresh. The ref updates only if the test merge is clean.

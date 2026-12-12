@@ -38,7 +38,10 @@ import (
 //     time it is handled (GitHub runs each synchronize). A run is trusted only
 //     if the head and the base of its event were pushed by trusted principals
 //     too (pullTipsTrusted, pullBaseTrusted). The merge commit of a run is computed from the head and
-//     base of its event, never from the branches as they are now.
+//     base of its event, never from the branches as they are now. A request
+//     retargeted before its event is handled is the exception: the event then
+//     runs against the tip of the new target, whose trust is checked again
+//     (rebindPull).
 //   - the refresh worker keeps refs/pull/<n>/{head,merge} at the latest branches
 //     when a source or a target branch moves; the refreshes of one merge request
 //     coalesce, and the work is bounded.
@@ -85,11 +88,17 @@ const (
 // it could be published.
 var errPullClosed = errors.New("merge request is not open")
 
+// errPullRetargeted means the computed merge, or the run made for it, is for a
+// superseded target.
+var errPullRetargeted = errors.New("merge request target changed")
+
 // pullEvent is one activity of a merge request waiting to be handled.
 type pullEvent struct {
 	repo   domain.RepoName
 	number int64
 	action string
+	// targetBranch is the merge request target when the activity happened.
+	targetBranch string
 	// head and base are the commits the activity is for; before is the head
 	// before a synchronize, zero otherwise.
 	head, base, before domain.ObjectID
@@ -204,7 +213,7 @@ func (c *CI) OnPullRequest(ctx context.Context, repo domain.RepoName, ev ports.P
 		return
 	}
 	e := pullEvent{
-		repo: repo, number: ev.Number, action: ev.Action, head: ev.Head, base: ev.Base,
+		repo: repo, number: ev.Number, action: ev.Action, targetBranch: ev.Target, head: ev.Head, base: ev.Base,
 		actor: domain.AuthorName(p), pusher: domain.PusherOf(p), run: !p.ViaJobToken(), log: zerowrap.FromCtx(ctx),
 		actorTrusted: domain.TrustedActor(p), target: c.defaultTipOf(ctx, repo),
 	}
@@ -445,7 +454,7 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, updates 
 					target = &t
 				}
 				c.queuePullEvent(pullEvent{
-					repo: repo, number: mr.Number, action: domain.PullSynchronize, head: head, base: base, before: before,
+					repo: repo, number: mr.Number, action: domain.PullSynchronize, targetBranch: mr.Target, head: head, base: base, before: before,
 					actor: actor, pusher: pusher, trusted: evTrusted, actorTrusted: trusted, target: *target, run: true, release: release, log: log,
 				})
 			}
@@ -683,7 +692,9 @@ func (c *CI) whileOpen(ctx context.Context, repo domain.RepoName, number int64, 
 }
 
 // createRun stores a run. The run of an open merge request is stored under the
-// gate, so that one that is closed meanwhile gets none (errPullClosed).
+// gate, so that one that is closed meanwhile gets none (errPullClosed), nor one
+// that was retargeted since the merge the run is for was computed
+// (errPullRetargeted).
 func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, wfPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
 	off, err := c.workflowDisabled(ctx, repo, wfPath)
 	if err != nil {
@@ -698,7 +709,13 @@ func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, w
 	}
 	var d ports.CIRunDraft
 	err = c.whileOpen(ctx, repo, f.pull.mr.Number, func() error {
-		var err error
+		fresh, err := c.cfg.MRs.Get(ctx, repo, f.pull.mr.Number)
+		if err != nil {
+			return err
+		}
+		if fresh.Target != f.pull.mr.Target {
+			return errPullRetargeted
+		}
 		d, err = c.cfg.Store.CreateRun(ctx, repo, wfPath, build)
 		return err
 	})
@@ -749,19 +766,30 @@ func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 		if !mr.IsOpen() {
 			return nil // closed meanwhile: the closed event follows
 		}
+		if e.targetBranch != mr.Target {
+			if e, err = c.rebindPull(ctx, e, mr); err != nil {
+				return ignoreNotFound(err) // the new target is gone: nothing to merge into
+			}
+		}
 		st, err := c.mergeOf(ctx, mr, e.head, e.base)
 		if err != nil {
 			return err
 		}
 		c.stage(pullStageComputed)
-		if err := c.publishPull(ctx, mr, st); err != nil || !e.run {
+		err = c.publishPull(ctx, mr, st)
+		if errors.Is(err, errPullRetargeted) {
+			return nil
+		}
+		if err != nil || !e.run {
 			return err
 		}
 		var err1 error
 		if st.clean { // a conflict makes no pull_request run, as on GitHub
 			err1 = c.startPullRuns(ctx, e, mr, st, false)
 		}
-		return errors.Join(err1, c.startPullRuns(ctx, e, mr, st, true))
+		// A retarget while the runs are created: they are for a superseded
+		// target and are not stored.
+		return errors.Join(ignoreRetargeted(err1), ignoreRetargeted(c.startPullRuns(ctx, e, mr, st, true)))
 	case domain.PullClosed:
 		if mr.IsOpen() || !e.run {
 			return nil
@@ -777,6 +805,23 @@ func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 		return errors.Join(c.startPullRuns(ctx, pe, mr, st, false), c.startPullRuns(ctx, e, mr, st, true))
 	}
 	return nil
+}
+
+// rebindPull moves an opening or a synchronize whose merge request was
+// retargeted since it happened onto the target as it is: its base is the tip of
+// that branch now, and it stays trusted only when that tip is trusted too. The
+// head, and the trust of whoever caused the event, are those of the event.
+func (c *CI) rebindPull(ctx context.Context, e pullEvent, mr domain.MergeRequest) (pullEvent, error) {
+	base, err := c.cfg.Git.BranchHead(ctx, e.repo, mr.Target)
+	if err != nil {
+		return e, err
+	}
+	ctxLog(ctx).Info().Str("repo", e.repo.String()).Int64("number", e.number).Str("action", e.action).
+		Str("target", e.targetBranch).Str("current_target", mr.Target).Str("base", base.String()).
+		Msg("ci pull request event follows the retarget: it runs against the new target")
+	e.trusted = e.trusted && c.pullBaseTrusted(ctx, e.repo, e.number, e.action, mr.Target, base)
+	e.base, e.targetBranch = base, mr.Target
+	return e, nil
 }
 
 // refreshPull brings the refs of a merge request to its branches as they are.
@@ -807,7 +852,11 @@ func (c *CI) refreshPull(ctx context.Context, k pullKey) error {
 	if err != nil {
 		return err
 	}
-	return c.publishPull(ctx, mr, st)
+	err = c.publishPull(ctx, mr, st)
+	if errors.Is(err, errPullRetargeted) {
+		return nil
+	}
+	return err
 }
 
 // mergeOf is the test merge of head into base. It computes the commit only; a
@@ -851,13 +900,21 @@ func (c *CI) mergeOf(ctx context.Context, mr domain.MergeRequest, head, base dom
 // publishPull points refs/pull/<n>/head and /merge at st, under the gate. A ref
 // moves only to the latest: the head ref when st.head is still the head of the
 // source branch, the merge ref when the target tip is st.base too, so that an
-// older event never moves a ref back. errPullClosed when the request is closed.
+// older event never moves a ref back. The gate also rejects results computed
+// for a superseded target or a request that has since closed.
 func (c *CI) publishPull(ctx context.Context, mr domain.MergeRequest, st pullState) error {
 	if st.head.IsZero() {
 		return nil
 	}
 	changed := false
 	err := c.whileOpen(ctx, mr.Repo, mr.Number, func() error {
+		fresh, err := c.cfg.MRs.Get(ctx, mr.Repo, mr.Number)
+		if err != nil {
+			return err
+		}
+		if fresh.Target != mr.Target {
+			return errPullRetargeted
+		}
 		curHead, err := c.cfg.Git.BranchHead(ctx, mr.Repo, mr.Source)
 		if err != nil || curHead != st.head {
 			return ignoreNotFound(err)
@@ -891,6 +948,13 @@ func (c *CI) publishPull(ctx context.Context, mr domain.MergeRequest, st pullSta
 	})
 	if changed && c.cfg.Fresh != nil {
 		c.cfg.Fresh.Refresh(ctx, mr.Repo)
+	}
+	return err
+}
+
+func ignoreRetargeted(err error) error {
+	if errors.Is(err, errPullRetargeted) {
+		return nil
 	}
 	return err
 }
@@ -1012,15 +1076,25 @@ func (c *CI) startPullRuns(ctx context.Context, e pullEvent, mr domain.MergeRequ
 		if len(perrs) > 0 || !matchPullRequest(wf, f.eventName(), e.action, mr.Target, f.files, f.filesTruncated) {
 			continue
 		}
+		var err error
 		if problem := c.matrixProblem(ctx, repo, t, f, file.path, wf); problem.text != "" {
 			name := file.path
 			if problem.named {
 				name = workflowName(wf, file.path)
 			}
-			errs = append(errs, c.startInvalid(ctx, repo, t, f, file.path, name, problem.text))
-			continue
+			err = c.startInvalid(ctx, repo, t, f, file.path, name, problem.text)
+		} else {
+			err = c.startRun(ctx, repo, t, f, file.path, string(file.content), wf)
 		}
-		errs = append(errs, c.startRun(ctx, repo, t, f, file.path, string(file.content), wf))
+		if errors.Is(err, errPullRetargeted) {
+			// The other workflows are for the superseded target too. The
+			// sentinel is returned alone, so that it never hides a failure.
+			if failed := errors.Join(errs...); failed != nil {
+				return failed
+			}
+			return errPullRetargeted
+		}
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

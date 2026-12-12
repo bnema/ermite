@@ -337,6 +337,37 @@ func TestPullEventKeepsTheTargetTipOfItsPush(t *testing.T) {
 	})
 }
 
+// A request retargeted before its opening is handled runs against the new
+// target as it is, not against the target it was opened into.
+func TestPullEventFollowsARetarget(t *testing.T) {
+	c, hook := newHookedHarness(t)
+	runner := c.registerRunner("alpha", "ubuntu-latest")
+	main := c.push("main", pullWF("", ""), "")
+	c.mustGit(c.wt, "checkout", "-q", "-b", "base")
+	base := c.push("base", map[string]string{"b.txt": "b\n"}, "")
+	c.mustGit(c.wt, "checkout", "-q", "-b", "feat", "main")
+	f1 := c.push("feat", map[string]string{"f.txt": "f\n"}, "")
+
+	reached, release := hook.block(t, "event")
+	n := c.openMR(c.root, "feat")
+	await(t, reached, "the opening event")
+	target := "base"
+	_, err := c.root.mr.EditMergeRequest(c.ctx, &pb.EditMergeRequestRequest{Repo: c.repo, Number: n, TargetBranch: &target})
+	require.NoError(t, err)
+	release()
+
+	job := runner.await()
+	gh := c.ghContext(job)
+	assert.Equal(t, "opened", gh["event"].(map[string]any)["action"])
+	assert.Equal(t, base+" "+f1, c.parents(gh["sha"].(string)), "the run merges the new target, not "+main)
+	assert.Equal(t, "base", gh["base_ref"])
+	assert.True(t, job.GetTrusted(), "the owner pushed the new target too")
+	runner.runJob(job, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil, "ok")
+	time.Sleep(200 * time.Millisecond)
+	assert.Len(t, c.runs(), 1, "one run for the opening")
+	assert.Equal(t, base+" "+f1, c.parents(c.ref(domain.PullMergeRef(n))))
+}
+
 // countingPull counts the test merges the CI asks of Git.
 type countingPull struct {
 	ports.PullGit

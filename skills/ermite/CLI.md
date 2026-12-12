@@ -1,6 +1,6 @@
 # ermite CLI reference
 
-`ermite <cmd> --help` is authoritative. Shared JSON field lists sit on the parent (`ermite mr --help`, `ermite run --help`). Most commands take `--json`. Errors: one line `ermite: ...` on stderr, exit 1.
+`ermite <cmd> --help` (`-h`) is authoritative. Shared JSON field lists sit on the parent (`ermite mr --help`, `ermite run --help`). Most commands take `--json`. Issue bodies and MR descriptions come only from a file or stdin (`--body-file`/`--description-file F|-`, 1 MiB); an empty file clears the text on edit ([details](../../docs/cli.md#edit-issues-and-merge-requests)). Errors: one line `ermite: ...` on stderr, exit 1.
 
 ## Connection and config
 
@@ -85,25 +85,25 @@ Named by repo and number (`mr show proj 3`). Needs the `merge_requests` feature.
 
 | Command | Scope | Notes |
 |---|---|---|
-| `mr create <repo> --source B --title T [--target B] [--description-file F\|-]` | `mr:write` | target = default branch; title ≤120; description only from file (1 MiB); refused if an open MR has the same source/target; prints URL |
+| `mr create <repo> --source B --title T [--target B] [--description-file F\|-]` | `mr:write` | target = default branch; title ≤120; refused if an open MR has the same source/target; prints URL |
 | `mr list <repo> [--state open\|merged\|closed\|all]` | none | default `open` |
 | `mr show <repo> <n> [--diff] [--since-last-read] [--mark-read]` | `mr:write` for `--mark-read` | commits, files, comments, linked issues, mergeability; `--diff` gives line numbers for comments |
 | `mr comment <repo> <n> -m TEXT\|- [--path P --line N\|A-B --side old\|new] [--reply ID] [--approve\|--request-changes]` | `mr:write`; verdicts `mr:review` | Markdown ≤8000; line must be in the diff; deleted file uses old path; `--reply` takes `12`, `#12` or `^12`, no verdict; a verdict needs no message |
-| `mr edit <repo> <n> [--title T] [--description-file F\|-]` | `mr:write` | at least one flag; open or closed, not merged; empty file clears |
+| `mr edit <repo> <n> [--title T] [--description-file F\|-] [--target B] [--json]` | `mr:write` | at least one edit flag; text: open or closed, not merged; a target change needs an open MR and `merge_requests.retarget`; it cancels auto-merge if armed |
 | `mr edit-comment <repo> <n> <id> -m TEXT\|-` | `mr:write` | own notes, open MR; verdict kept |
 | `mr delete-comment <repo> <n> <id>` | `mr:write` | own notes; verdict kept |
 | `mr resolve <repo> <n> <id> [--undo]` | `mr:write` | on a thread root; idempotent |
 | `mr ready <repo> <n>` | `mr:write` | drops `WIP:`/`[WIP]`; open drafts only |
 | `mr close <repo> <n>` | `mr:write` | cannot be reopened; prints URL |
-| `mr merge <repo> <n> --head <full-id> [--mode M] [--delete-branch] [--ignore-checks]` | `mr:merge` | see below |
-| `mr merge <repo> <n> --head <id> --auto [--mode M]` / `--cancel-auto` | `mr:merge` | needs CI and `repo edit --allow-auto-merge` |
+| `mr merge <repo> <n> --head <full-id> [--expect-target B] [--mode M] [--delete-branch] [--ignore-checks]` | `mr:merge` | see below |
+| `mr merge <repo> <n> --head <id> [--expect-target B] --auto [--mode M]` / `--cancel-auto` | `mr:merge` | needs CI and `repo edit --allow-auto-merge` |
 
 Merging:
 - **Modes.** `fast-forward` (default; target must be an ancestor of the head), `squash` (one commit, target as parent) or `merge` (two parents). Squash and merge must be conflict-free and are signed by the server key. The server never rebases.
-- **`--head`.** Must equal the current source head, else the merge is refused: review again. The command answers once the target moved.
+- **`--head`.** Must equal the current source head, else the merge is refused: review again. For merge or `--auto`, pass `--expect-target` with the `target_branch` from the same `mr show --json` (an empty value is refused). With `merge_requests.retarget`, a target mismatch also requires another review; older servers ignore the field.
 - **Checks.** None failed, queued or running; a head with no checks can merge. `--ignore-checks` needs `mr:force-merge` and cannot be combined with `--auto` or `--cancel-auto`.
-- **`--delete-branch`.** Deletes the source after the merge. Refused for the default branch or a branch used by another open MR. JSON adds `source_branch_deleted`.
-- **`--auto`.** The server merges as you once CI settles with at least one passed check and none failing; failing checks or conflicts just wait. Cancelled by a new push, a deleted source, a disallowed mode, the setting turned off or lost merge rights. A manual merge supersedes it (`auto=false`, no cancel event); a close cancels it (reason `closed`). JSON `auto_merge` is null unless pending.
+- **`--delete-branch`.** Merging tries to retarget children before returning; eligible children do not block deletion. Reverse or duplicate MRs stay. The default branch or another open MR using the source blocks deletion. The server rechecks after merging and keeps the source if it moved or is still in use. JSON `source_branch_deleted` acknowledges the request, not deletion.
+- **`--auto`.** The server merges as you once CI settles with at least one passed check and none failing; failing checks or conflicts just wait. Cancelled by a new push, a retarget, a deleted source, a disallowed mode, the setting turned off or lost merge rights. A manual merge supersedes it (`auto=false`, no cancel event); a close cancels it (reason `closed`). JSON `auto_merge` is null unless pending.
 - **Mergeability.** `state` `up_to_date`, `behind` (`behind`, `behind_capped`; use squash/merge), `conflict` (`conflict_paths`, `conflict_paths_truncated`) or `checking`. JSON `mergeability` is null unless open.
 
 Verdicts: the latest per author counts. Approvals go stale on a new head; changes requested never do. Verdicts never block a merge. `^N` in notes refers to note N.
@@ -116,11 +116,11 @@ They share numbering with MRs. Enable them with `repo edit <repo> --issues owner
 
 | Command | Scope | Notes |
 |---|---|---|
-| `issue create <repo> --title T [--body-file F\|-]` | `issue:write` | title ≤120, body Markdown ≤10000 only from file |
+| `issue create <repo> --title T [--body-file F\|-]` | `issue:write` | title ≤120, body Markdown ≤10000 |
 | `issue list <repo> [--state open\|closed\|resolved\|all]` | read | default `open` |
 | `issue show <repo> <n>` | read | body, referencing MRs, comments, history; `resolved by !N` |
 | `issue comment <repo> <n> -m TEXT\|-` | `issue:write` | plain text ≤10000 |
-| `issue edit <repo> <n> [--title T] [--body-file F\|-]` | `issue:write` | at least one flag; empty file clears; pending issues refused |
+| `issue edit <repo> <n> [--title T] [--body-file F\|-]` | `issue:write` | at least one flag; pending issues refused |
 | `issue close` / `resolve` / `reopen <repo> <n>` | `issue:write` | close = not fixed; resolve = fixed (`issues.resolve` feature); reopen works on both |
 
 Merging an MR whose text names `Fixes #N` resolves issue N. History survives removed references. Edits with identical values keep `updated_at`.

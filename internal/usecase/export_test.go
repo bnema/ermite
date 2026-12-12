@@ -285,7 +285,7 @@ var ImplicitRunConcurrency = implicitRunConcurrency
 // StartPullRunsForTest starts the pull_request runs of an activity of mr at
 // head, as the event worker does for a clean merge.
 func (c *CI) StartPullRunsForTest(ctx context.Context, mr domain.MergeRequest, action string, head domain.ObjectID) error {
-	e := pullEvent{repo: mr.Repo, number: mr.Number, action: action, head: head, run: true}
+	e := pullEvent{repo: mr.Repo, number: mr.Number, action: action, targetBranch: mr.Target, head: head, run: true}
 	return c.startPullRuns(ctx, e, mr, pullState{head: head, merge: head, clean: true}, false)
 }
 

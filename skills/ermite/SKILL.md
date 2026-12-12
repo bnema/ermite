@@ -39,10 +39,10 @@ Pushing to a missing name creates a private repository (`repo:write`). Names: lo
 ## Review a merge request
 
 1. `ermite mr list <repo> --json`
-2. `ermite mr show <repo> <n> --diff --json`: keep `head_id`, take line numbers from the hunks.
+2. `ermite mr show <repo> <n> --diff --json`: keep `head_id` and `target_branch`, take line numbers from the hunks.
 3. Line note: `ermite mr comment <repo> <n> -m "text" --path <file> --line 10[-14] --side new`. Without `--path` it is general. The line must be in the diff. Markdown; `^N` refers to note N.
 4. Verdict (`mr:review`): `--approve` or `--request-changes`, message optional. Verdicts cannot be edited; a new one replaces the old. They never block a merge.
-5. Merge only when the human asks. Draft (`WIP:`/`[WIP]`)? `ermite mr ready <repo> <n>` first. Then `ermite mr merge <repo> <n> --head <head_id> [--mode fast-forward|squash|merge] [--delete-branch]`. Squash and merge commits are signed by the server key.
+5. Merge only when the human asks. Draft (`WIP:`/`[WIP]`)? `ermite mr ready <repo> <n>` first. Then `ermite mr merge <repo> <n> --head <head_id> --expect-target <target_branch> [--mode fast-forward|squash|merge] [--delete-branch]`. Use both values from the same `mr show --json`, also with `--auto`. Squash and merge commits are signed by the server key.
 
 - Checks on the head must pass (none failed, queued or running); a head with no checks can merge. Never use `--ignore-checks` unless asked (`mr:force-merge`, not with `--auto`).
 - `--auto` merges once CI passes (needs `repo edit --allow-auto-merge`); `--cancel-auto` stops it. A new push cancels it.
@@ -54,11 +54,15 @@ Notes show as soon as they are written, so a review ends with its verdict. Act o
 
 Open one: `ermite mr create <repo> --source <branch> --title "..." [--description-file f.md|-]` (prints the MR URL). After new pushes, `mr show --since-last-read` shows only changes since `--mark-read`.
 
+### Stacked merge requests
+
+Open B with A’s source branch as its target. When A merges, the server tries to move B to A’s target, skipping reverse or duplicate requests. Confirm B’s target with `ermite mr show <repo> <n>` before updating B; retarget by hand with `ermite mr edit <repo> <n> --target <branch>` if needed. After a squash or merge-commit merge, replay only B’s commits: `git rebase --onto <new-target> <old-parent-branch-tip> <child>`. If history was rewritten and policy allows, use `git push --force-with-lease`.
+
 ## Issues
 
 Enable: `ermite repo edit <repo> --issues owner|public`. Then `issue create <repo> --title T [--body-file f|-]`, `issue list --state open|closed|resolved|all`, `issue show <repo> <n> --json`, `issue comment`, `issue close` (not fixed), `issue resolve` (fixed; `issues.resolve` feature), `issue reopen`. Writes need `issue:write`. Merging an MR with `Fixes #N` resolves issue N.
 
-Edit text with `issue edit --title/--body-file` or `mr edit --title/--description-file`. Body text comes only from files (`-` = stdin, 1 MiB, empty file clears).
+Edit text with `issue edit --title/--body-file` or `mr edit --title/--description-file`.
 
 ## Tokens
 

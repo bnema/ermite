@@ -167,6 +167,60 @@ func TestMergeRequestServiceMerge(t *testing.T) {
 	}
 }
 
+func TestMergeRequestServiceExpectedTarget(t *testing.T) {
+	t.Parallel()
+	const head = "0123456789abcdef0123456789abcdef01234567"
+	main, empty := "main", ""
+	tests := []struct {
+		name     string
+		target   *string
+		want     string
+		wantCode connect.Code
+	}{
+		{name: "absent", want: ""},
+		{name: "present", target: &main, want: "main"},
+		{name: "empty", target: &empty, wantCode: connect.CodeInvalidArgument},
+	}
+	for _, tt := range tests {
+		t.Run("merge/"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			mrs := mocks.NewMergeRequestService(t)
+			if tt.wantCode == 0 {
+				mrs.EXPECT().Merge(mock.Anything, domain.Owner(), mustRepoName(t, "demo"), int64(1),
+					ports.MergeParams{Mode: domain.MergeModeSquash, HeadID: mustObjectID(t, head), ExpectedTarget: tt.want}).
+					Return(ports.MergeResult{MergeRequest: domain.MergeRequest{Number: 1}}, nil).Once()
+			}
+			_, err := (&mergeRequestService{mrs: mrs}).MergeMergeRequest(ownerCtx(), &pb.MergeMergeRequestRequest{
+				Repo: "demo", Number: 1, Mode: pb.MergeMode_MERGE_MODE_SQUASH, HeadId: head, ExpectedTarget: tt.target,
+			})
+			if tt.wantCode != 0 {
+				requireCode(t, tt.wantCode, err)
+				assert.Contains(t, err.Error(), "expected_target")
+				return
+			}
+			require.NoError(t, err)
+		})
+		t.Run("auto-merge/"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			mrs := mocks.NewMergeRequestService(t)
+			if tt.wantCode == 0 {
+				mrs.EXPECT().EnableAutoMerge(mock.Anything, domain.Owner(), mustRepoName(t, "demo"), int64(1),
+					ports.EnableAutoMergeParams{Mode: domain.MergeModeSquash, HeadID: mustObjectID(t, head), ExpectedTarget: tt.want}).
+					Return(domain.MergeRequest{Number: 1}, nil).Once()
+			}
+			_, err := (&mergeRequestService{mrs: mrs}).EnableAutoMerge(ownerCtx(), &pb.EnableAutoMergeRequest{
+				Repo: "demo", Number: 1, Mode: pb.MergeMode_MERGE_MODE_SQUASH, HeadId: head, ExpectedTarget: tt.target,
+			})
+			if tt.wantCode != 0 {
+				requireCode(t, tt.wantCode, err)
+				assert.Contains(t, err.Error(), "expected_target")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestMergeRequestServiceCloseAndMarkRead(t *testing.T) {
 	t.Parallel()
 	t.Run("close not found", func(t *testing.T) {

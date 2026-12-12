@@ -530,3 +530,19 @@ func TestMRReadyAndIgnoreChecksCLIEndToEnd(t *testing.T) {
 	assert.Contains(t, res.stdout, "marked ready proj!2 (feat/second into main)\n"+c.url+"/proj/merge-requests/2\n")
 	c.cli(t, secret, "mr", "merge", "proj", "2", "--head", head).ok(t)
 }
+
+func TestMREditRetargetsStackedRequest(t *testing.T) {
+	c := newCLIHarness(t)
+	c.cli(t, adminToken, "repo", "create", "proj").ok(t)
+	wt := c.workTree("main", "README.md")
+	url := c.urlAuth(adminToken, "/proj.git")
+	c.mustGit(wt, "checkout", "-q", "-b", "feat")
+	c.writeFile(wt, "feat.txt", []byte("feat\n"))
+	c.mustGit(wt, "checkout", "-q", "-b", "sub")
+	c.writeFile(wt, "sub.txt", []byte("sub\n"))
+	c.mustGit(wt, "push", "-q", url, "main", "feat", "sub")
+	c.cli(t, adminToken, "mr", "create", "proj", "--source", "feat", "--title", "Parent").ok(t)
+	c.cli(t, adminToken, "mr", "create", "proj", "--source", "sub", "--target", "feat", "--title", "Child").ok(t)
+	res := c.cli(t, adminToken, "mr", "edit", "proj", "2", "--target", "main", "--json").ok(t)
+	assert.Equal(t, "main", decode[mrOut](t, res.stdout).TargetBranch)
+}

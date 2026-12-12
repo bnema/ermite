@@ -412,3 +412,28 @@ func TestMergeRequestIssueDetails(t *testing.T) {
 		})
 	}
 }
+
+func TestAddCommentRejectsStaleAnchorAfterRetarget(t *testing.T) {
+	u := newMRUnit(t)
+	repo := u.repo.Name
+	mr := domain.MergeRequest{Repo: repo, Number: 1, State: domain.MRStateOpen, Source: "feat", Target: "main"}
+	fresh := mr
+	fresh.Target = "release"
+	base, head := oid("a"), oid("b")
+	u.meta.EXPECT().Get(mock.Anything, repo).Return(u.repo, nil)
+	u.store.EXPECT().Get(mock.Anything, repo, mr.Number).Return(mr, nil).Once()
+	u.store.EXPECT().Get(mock.Anything, repo, mr.Number).Return(fresh, nil).Once()
+	u.git.EXPECT().BranchHead(mock.Anything, repo, mr.Source).Return(head, nil).Once()
+	u.git.EXPECT().BranchHead(mock.Anything, repo, mr.Target).Return(base, nil).Once()
+	u.git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(base, nil).Once()
+	diff := domain.Diff{Files: []domain.FileDiff{{NewPath: "a.txt", Hunks: []domain.Hunk{{
+		Lines: []domain.Line{{Kind: domain.LineAddition, NewNumber: 1}},
+	}}}}}
+	u.git.EXPECT().DiffCommits(mock.Anything, repo, base, head, mock.Anything).Return(domain.DiffStats{}, diff, nil).Twice()
+	u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+	_, err := u.mrs.AddComment(t.Context(), domain.Root(), repo, mr.Number, ports.AddCommentParams{
+		Path: "a.txt", Line: 1, Side: domain.SideNew, Text: "note",
+	})
+	require.ErrorIs(t, err, domain.ErrConflict)
+	require.ErrorContains(t, err, "reload the diff")
+}

@@ -51,6 +51,9 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
+		if err := checkExpectedTarget(mr, params.ExpectedTarget); err != nil {
+			return domain.MergeRequest{}, err
+		}
 		if !mr.IsOpen() {
 			return domain.MergeRequest{}, fmt.Errorf("%w: !%d is %s", domain.ErrPreconditionFailed, number, mr.State)
 		}
