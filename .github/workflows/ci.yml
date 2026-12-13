@@ -88,11 +88,13 @@ jobs:
       # The end-to-end tests (internal/app, a real server per test) run before a
       # PR is opened (README, Build) and here on main only: they are most of the
       # time of a PR run.
+      # -timeout: with -race, a slow runner can take a package past go test's
+      # 10m default.
       - name: Tests
-        run: go test -race $(go list ./... | grep -vx 'bnema.dev/ermite/internal/app')
+        run: go test -race -timeout 30m $(go list ./... | grep -vx 'bnema.dev/ermite/internal/app')
       - name: End-to-end tests
         if: github.event_name == 'push'
-        run: go test -race ./internal/app/
+        run: go test -race -timeout 30m ./internal/app/
       - name: Architecture
         run: go tool hexcheck -fail-on warn ./...
       # The core of the file finder (static/js/files.js) runs in Node.
