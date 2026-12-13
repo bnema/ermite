@@ -1,18 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <style>
-    @media (prefers-color-scheme: dark) {
-      .head { fill: #f0f4fc; }
-      .cape { fill: #b1bdcf; }
-      .graph { stroke: #d8e1ef; }
-      .tip { stroke: #90b8ff; }
-    }
-  </style>
-  <circle class="head" fill="#101b30" cx="23" cy="15" r="8"/>
-  <path class="cape" fill="#46556b" d="M1 54C9 44 6 26 19 26C26 26 26 36 38 36V43Q29 43 23 38L29 58H5L14 44Q9 52 1 54Z"/>
-  <g class="graph" fill="none" stroke="#26344c" stroke-width="4.5">
-    <path d="M38 15V47M38 38C38 27 54 35 54 23"/>
-    <circle cx="38" cy="10" r="5"/>
-    <circle class="tip" stroke="#285dbe" cx="54" cy="18" r="5"/>
-    <circle cx="38" cy="53" r="6"/>
-  </g>
+  <rect width="64" height="64" rx="12" fill="#10151e"/>
+  <circle fill="#f0f4fc" cx="24.74" cy="17.2" r="7.04"/>
+  <path fill="#b1bdcf" d="M5.38 51.52C12.42 42.72 9.78 26.88 21.22 26.88C27.38 26.88 27.38 35.68 37.94 35.68V41.84Q30.02 41.84 24.74 37.44L30.02 55.04H8.9L16.82 42.72Q12.42 49.76 5.38 51.52Z"/>
+  <path fill="none" stroke="#d8e1ef" stroke-width="4.4" d="M37.94 17.2V45.36M37.94 37.44C37.94 27.76 52.02 34.8 52.02 24.24"/>
+  <circle fill="none" stroke="#d8e1ef" stroke-width="4.4" cx="37.94" cy="12.8" r="4.4"/>
+  <circle fill="none" stroke="#d8e1ef" stroke-width="4.4" cx="37.94" cy="50.64" r="5.28"/>
+  <circle fill="none" stroke="#90b8ff" stroke-width="4.4" cx="52.02" cy="19.84" r="4.4"/>
 </svg>
