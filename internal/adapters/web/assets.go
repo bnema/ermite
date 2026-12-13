@@ -155,7 +155,7 @@ func loadAssets() (*assetSet, error) {
 	}
 
 	// The favicon omits the header tile so the graph stays legible at 16px.
-	icon, err := staticFS.ReadFile("static/icons/brand.svg")
+	icon, err := staticFS.ReadFile("static/favicon.svg")
 	if err != nil {
 		return nil, err
 	}
