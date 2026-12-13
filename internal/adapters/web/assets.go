@@ -154,7 +154,8 @@ func loadAssets() (*assetSet, error) {
 		sc.set(&s.urls, put("js", sc.file, b, "text/javascript; charset=utf-8"))
 	}
 
-	// The favicon omits the header tile so the graph stays legible at 16px.
+	// The favicon is the dark mark on an opaque tile, with fixed colours and no
+	// CSS or transforms, so that small SVG renderers draw it as browsers do.
 	icon, err := staticFS.ReadFile("static/favicon.svg")
 	if err != nil {
 		return nil, err
