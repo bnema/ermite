@@ -1385,8 +1385,58 @@ window.ermiteLive = (() => {
     for (const c of text) n = Math.imul(n ^ c.codePointAt(0), 16777619);
     return n >>> 0;
   }
-  function identity(element, name) {
-    const [family, ...parts] = name.toLowerCase().split(/[-_.]/);
+  // Independent 32-bit values from one hash, one per salt (murmur3 finalizer).
+  function mix(h, salt) {
+    let x = Math.imul(h ^ Math.imul(salt, 0x9e3779b1), 0x85ebca6b);
+    x ^= x >>> 13;
+    x = Math.imul(x, 0xc2b2ae35);
+    x ^= x >>> 16;
+    return x >>> 0;
+  }
+  const pick = (h, salt, count) => mix(h, salt) % count;
+  const unit = (h, salt) => mix(h, salt) / 4294967296;
+  function contour(lobes, depth) {
+    const points = [];
+    for (let j = 0; j < 144; j++) {
+      const a = (2 * Math.PI * j) / 144;
+      const r = 22 * (1 - depth + depth * Math.cos(lobes * a));
+      points.push((r * Math.cos(a)).toFixed(2) + ' ' + (r * Math.sin(a)).toFixed(2));
+    }
+    return 'M' + points.join('L') + 'Z';
+  }
+  // The shape of a name: one rosette family, every parameter drawn from the
+  // full name. Fewer lobes may dig deeper, so dense rosettes stay legible.
+  function signature(name) {
+    const h = hash(name);
+    const lobes = 3 + pick(h, 1, 7);
+    const depth = 0.08 + unit(h, 2) * (0.22 - (lobes - 3) * 0.025);
+    const spin = pick(h, 3, 2) ? 1 : -1;
+    const count = 5 + pick(h, 4, 4);
+    const twist = 0.05 + unit(h, 5) * 0.15;
+    const motion = pick(h, 6, 4); // spiral, vortex, zigzag, braid
+    const drift = pick(h, 7, 3) - 1; // inner contours rounder, alike or deeper
+    const offset = unit(h, 8) * 2 * Math.PI;
+    const layers = [];
+    for (let layer = 0; layer < count; layer++) {
+      const t = layer / (count - 1);
+      let angle = layer * twist;
+      if (motion === 1) angle = twist * (count - 1) * 1.5 * t * t;
+      else if (motion === 2) angle = layer % 2 ? twist * 1.6 : 0;
+      else if (motion === 3) angle = layer * twist * 0.5 + (layer % 2 ? Math.PI / lobes : 0);
+      layers.push({
+        lobes,
+        depth: Math.min(0.34, Math.max(0.04, depth * (1 + drift * 0.6 * t))),
+        scale: 1 - t * 0.72,
+        angle: spin * angle + offset,
+        opacity: 1 - t * 0.45,
+        fill: layer === count - 1 ? 0.75 : 0.062,
+      });
+    }
+    return layers;
+  }
+  function identity(element, text) {
+    const name = text.trim().toLowerCase();
+    const [family, ...parts] = name.split(/[-_.]/);
     const suffix = parts.join('-');
     const n = hash(suffix || family);
     const base = 205 + (hash(family) % 80);
@@ -1398,26 +1448,17 @@ window.ermiteLive = (() => {
     svg.setAttribute('viewBox', '-24 -24 48 48');
     svg.setAttribute('class', 'signature');
     svg.setAttribute('aria-hidden', 'true');
-    // Nested polar contours. Vary symmetry, depth and twist independently.
-    const lobes = 3 + (n % 6);
-    const depth = 0.12 + ((n >>> 6) % 13) / 100;
-    const twist = (((n >>> 10) % 17) - 8) * 0.023;
-    const points = [];
-    for (let j = 0; j < 144; j++) {
-      const a = (2 * Math.PI * j) / 144;
-      const r = 22 * (1 - depth + depth * Math.cos(lobes * a));
-      points.push((r * Math.cos(a)).toFixed(2) + ' ' + (r * Math.sin(a)).toFixed(2));
-    }
-    const contour = 'M' + points.join('L') + 'Z';
-    for (let layer = 0; layer < 7; layer++) {
+    // Layers often share a depth: draw each distinct contour once.
+    let depth, d;
+    for (const layer of signature(name)) {
+      if (layer.depth !== depth) [depth, d] = [layer.depth, contour(layer.lobes, layer.depth)];
       const path = document.createElementNS(svg.namespaceURI, 'path');
-      const scale = 1 - (layer * 2.65) / 22;
-      const angle = ((layer * twist + (n % 31)) * 180) / Math.PI;
-      path.setAttribute('d', contour);
-      path.setAttribute('transform', `rotate(${angle}) scale(${scale})`);
-      path.setAttribute('stroke-width', 1.55 / scale);
-      path.setAttribute('stroke-opacity', 1 - layer * 0.075);
-      path.setAttribute('fill-opacity', layer === 6 ? 0.75 : 0.062);
+      const angle = ((layer.angle * 180) / Math.PI).toFixed(2);
+      path.setAttribute('d', d);
+      path.setAttribute('transform', `rotate(${angle}) scale(${layer.scale.toFixed(4)})`);
+      path.setAttribute('stroke-width', (1.55 / layer.scale).toFixed(3));
+      path.setAttribute('stroke-opacity', layer.opacity.toFixed(3));
+      path.setAttribute('fill-opacity', layer.fill);
       svg.append(path);
     }
     return svg;
