@@ -154,7 +154,7 @@ func loadAssets() (*assetSet, error) {
 		sc.set(&s.urls, put("js", sc.file, b, "text/javascript; charset=utf-8"))
 	}
 
-	// The favicon is the brand picture of the header.
+	// The favicon omits the header tile so the graph stays legible at 16px.
 	icon, err := staticFS.ReadFile("static/icons/brand.svg")
 	if err != nil {
 		return nil, err
