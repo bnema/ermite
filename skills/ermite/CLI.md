@@ -73,7 +73,7 @@ Presets (add up with `--scope`): `cli` every scope, `mr:force-merge` included (o
 
 Rules:
 - A token never grants more than its creator. `--repo` limits repos (default all). Labels up to 100 bytes; `owner`/`root` reserved.
-- `--branch-prefix` (up to 8, ending with `/`) limits writes to `refs/heads/<prefix>…`, where it may push, force-push and delete. Any other ref (`main`, tags, notes) refuses the whole push, naming the ref. Such a token cannot create/delete repos, edit settings, manage secrets or get owner rights; it merges only into its prefixes and creates tokens only within them.
+- `--branch-prefix` (up to 8, ending with `/`) limits writes to `refs/heads/<prefix>…`, where it may push, force-push and delete. Any other ref (`main`, tags, notes) refuses the whole push, naming the ref. Such a token cannot create/delete repos, edit settings or mirrors, manage secrets or get owner rights; it merges only into its prefixes and creates tokens only within them.
 - Owner rights = admin token, or every scope with no `--repo` and no `--branch-prefix`.
 - Agent token: `ermite token create claude --preset agent --scope repo:read --repo <repo> --branch-prefix agent/claude/`.
 
