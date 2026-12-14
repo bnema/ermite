@@ -194,6 +194,9 @@ type CIRun struct {
 	// keeps or lowers it, never raises it (RerunTrusted). False for a run
 	// stored before the field existed: the safe reading.
 	Trusted bool
+	// TrustPolicy is the CITrustPolicy the run was created under, 0 for a run
+	// stored before it existed (TrustedNow).
+	TrustPolicy int32
 	// Concurrency is the workflow-level concurrency of the latest attempt.
 	Concurrency CIConcurrency
 	// Version is the version of the stored record, which grows at every
@@ -217,6 +220,25 @@ const (
 
 // IsDeps reports whether the run applies dependency updates for Bernard.
 func (r CIRun) IsDeps() bool { return r.Event == CIEventDependencies }
+
+// CITrustPolicy is the version of the rules that set CIRun.Trusted. Version 1
+// caps a workflow_run run by the record of the default branch tip; a
+// workflow_run run created before it may be trusted by mistake.
+const CITrustPolicy int32 = 1
+
+// CIEventWorkflowRun is the event of a run started by another run.
+const CIEventWorkflowRun = "workflow_run"
+
+// TrustedNow is the trust the run's jobs get from now on: Trusted, except for
+// a workflow_run run created under an older policy, which is not trusted.
+// Reading it rewrites nothing: Trusted stays the decision recorded for the
+// latest attempt until a re-run lowers it.
+func (r CIRun) TrustedNow() bool {
+	if r.Event == CIEventWorkflowRun && r.TrustPolicy < CITrustPolicy {
+		return false
+	}
+	return r.Trusted
+}
 
 // CheckSha is the commit the checks of the run attach to: the head of the merge
 // request for a pull_request run (as on GitHub, where the checks of the test

@@ -522,7 +522,10 @@ type CIRun struct {
 	HeadSha string `protobuf:"bytes,25,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
 	// pull_number: the merge request of a pull_request or pull_request_target
 	// run, 0 for the other events and in runs stored before it existed.
-	PullNumber    int64 `protobuf:"varint,26,opt,name=pull_number,json=pullNumber,proto3" json:"pull_number,omitempty"`
+	PullNumber int64 `protobuf:"varint,26,opt,name=pull_number,json=pullNumber,proto3" json:"pull_number,omitempty"`
+	// trust_policy: the version of the trust rules the run was created under
+	// (domain.CITrustPolicy), 0 in runs stored before it existed.
+	TrustPolicy   int32 `protobuf:"varint,27,opt,name=trust_policy,json=trustPolicy,proto3" json:"trust_policy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -721,6 +724,13 @@ func (x *CIRun) GetHeadSha() string {
 func (x *CIRun) GetPullNumber() int64 {
 	if x != nil {
 		return x.PullNumber
+	}
+	return 0
+}
+
+func (x *CIRun) GetTrustPolicy() int32 {
+	if x != nil {
+		return x.TrustPolicy
 	}
 	return 0
 }
@@ -2819,7 +2829,7 @@ var File_ermite_storage_ci_proto protoreflect.FileDescriptor
 
 const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\n" +
-	"\x17ermite/storage/ci.proto\x12\x0eermite.storage\x1a\x19ermite/storage/deps.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf6\x06\n" +
+	"\x17ermite/storage/ci.proto\x12\x0eermite.storage\x1a\x19ermite/storage/deps.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x99\a\n" +
 	"\x05CIRun\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x16\n" +
@@ -2850,7 +2860,8 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\vconcurrency\x18\x18 \x01(\v2\x1d.ermite.storage.CIConcurrencyR\vconcurrency\x12\x19\n" +
 	"\bhead_sha\x18\x19 \x01(\tR\aheadSha\x12\x1f\n" +
 	"\vpull_number\x18\x1a \x01(\x03R\n" +
-	"pullNumberJ\x04\b\x12\x10\x13J\x04\b\x13\x10\x14\"\xc7\x01\n" +
+	"pullNumber\x12!\n" +
+	"\ftrust_policy\x18\x1b \x01(\x05R\vtrustPolicyJ\x04\b\x12\x10\x13J\x04\b\x13\x10\x14\"\xc7\x01\n" +
 	"\vCIRunSource\x12\x15\n" +
 	"\x06run_id\x18\x04 \x01(\x03R\x05runId\x12#\n" +
 	"\rworkflow_yaml\x18\x01 \x01(\tR\fworkflowYaml\x12\x1f\n" +

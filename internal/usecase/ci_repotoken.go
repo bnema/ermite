@@ -58,7 +58,7 @@ func (rs *runState) issueRepoTokenFor(j *domain.CIJob, repo domain.RepoName, sha
 		// The job's own token: what it may do on the run's repository follows
 		// from the permissions of the job, lowered to read when the run is not
 		// trusted (D1, D3).
-		t.Permissions = domain.TokenPermissions(j.Permissions, rs.run.Trusted)
+		t.Permissions = domain.TokenPermissions(j.Permissions, rs.run.TrustedNow())
 	}
 	rs.tokens = append(rs.tokens, t)
 	return secret
