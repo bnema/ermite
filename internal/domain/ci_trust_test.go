@@ -46,3 +46,14 @@ func TestRerunTrustedNeverRaises(t *testing.T) {
 	assert.False(t, domain.RerunTrusted(false, domain.Owner()), "the owner re-running an agent's run does not unlock it")
 	assert.False(t, domain.RerunTrusted(false, domain.Root()), "nor does root")
 }
+
+func TestTrustedNowDropsLegacyWorkflowRunTrust(t *testing.T) {
+	t.Parallel()
+	run := func(event string, trusted bool, policy int32) domain.CIRun {
+		return domain.CIRun{Event: event, Trusted: trusted, TrustPolicy: policy}
+	}
+	assert.False(t, run(domain.CIEventWorkflowRun, true, 0).TrustedNow(), "a workflow_run run of the old policy")
+	assert.True(t, run(domain.CIEventWorkflowRun, true, domain.CITrustPolicy).TrustedNow())
+	assert.False(t, run(domain.CIEventWorkflowRun, false, domain.CITrustPolicy).TrustedNow())
+	assert.True(t, run("push", true, 0).TrustedNow(), "the other events keep their trust")
+}

@@ -289,7 +289,7 @@ func encodeRun(r domain.CIRun) ([]byte, error) {
 		Status: encodeStatus(r.Status), Conclusion: encodeConclusion(r.Conclusion), Error: r.Error,
 		CreatedAt: encodeTime(r.CreatedAt), StartedAt: encodeTime(r.StartedAt), CompletedAt: encodeTime(r.CompletedAt),
 		CancelRequested: r.CancelRequested, CancelRequestedAt: encodeTime(r.CancelRequestedAt), Trusted: r.Trusted,
-		Concurrency: encodeConcurrency(r.Concurrency),
+		TrustPolicy: r.TrustPolicy, Concurrency: encodeConcurrency(r.Concurrency),
 	}), nil
 }
 
@@ -313,7 +313,7 @@ func decodeRun(item kv.Item) (domain.CIRun, error) {
 		Status: decodeStatus(pb.GetStatus()), Conclusion: decodeConclusion(pb.GetConclusion()), Error: pb.GetError(),
 		CreatedAt: decodeTime(pb.GetCreatedAt()), StartedAt: decodeTime(pb.GetStartedAt()), CompletedAt: decodeTime(pb.GetCompletedAt()),
 		CancelRequested: pb.GetCancelRequested(), CancelRequestedAt: decodeTime(pb.GetCancelRequestedAt()),
-		Trusted: pb.GetTrusted(), Concurrency: decodeConcurrency(pb.GetConcurrency()), Version: item.Version,
+		Trusted: pb.GetTrusted(), TrustPolicy: pb.GetTrustPolicy(), Concurrency: decodeConcurrency(pb.GetConcurrency()), Version: item.Version,
 	}, nil
 }
 

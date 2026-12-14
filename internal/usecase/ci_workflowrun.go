@@ -23,9 +23,12 @@ import (
 // The triggered run is read from the default branch's latest commit and runs on
 // it. It inherits the actor, the pusher and the trusted flag of the triggering
 // run, and never gets more: an agent's untrusted run cannot launder secrets
-// through a workflow_run (D1). A job token's push starts no run, but a run
-// started by a push of anyone else triggers workflow_run workflows even when the
-// triggering run was itself a workflow_run, up to the chain limit.
+// through a workflow_run (D1). The trust is also capped by the record of the
+// default branch tip (defaultTipOf): a workflow an untrusted principal put on
+// the default branch does not run with the secrets of a trusted triggering run.
+// A job token's push starts no run, but a run started by a push of anyone else
+// triggers workflow_run workflows even when the triggering run was itself a
+// workflow_run, up to the chain limit.
 const (
 	// maxWorkflowRunDepth is the number of workflow_run levels in a chain:
 	// docs.github.com ("Events that trigger workflows", workflow_run): "You can't
@@ -189,14 +192,11 @@ func (c *CI) handleRunEvent(ctx context.Context, e runEvent) error {
 	if err != nil {
 		return nil // deleted meanwhile
 	}
-	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, repo.Name)
-	if err != nil || !exists {
-		return nil
+	dt := c.defaultTipOf(ctx, repo.Name)
+	if dt.commit.IsZero() {
+		return nil // no default branch to run from
 	}
-	tip, err := c.cfg.Git.BranchHead(ctx, repo.Name, def)
-	if err != nil {
-		return nil
-	}
+	def, tip := dt.branch, dt.commit
 	files, err := c.workflowFiles(ctx, repo.Name, tip)
 	if err != nil || len(files) == 0 {
 		return err
@@ -231,8 +231,14 @@ func (c *CI) handleRunEvent(ctx context.Context, e runEvent) error {
 		defaultBranch: def,
 		custom:        &customEvent{name: eventWorkflowRun, triggered: &workflowRunFacts{run: e.run, action: e.action, headBranch: head}},
 	}
-	// The actor, the pusher and the trust of the triggering run, never more.
-	t := ciTrigger{repo: repo.Name, actor: e.run.Actor, pusher: src.Pusher, trusted: e.run.Trusted, at: c.now(), log: e.log}
+	// The actor, the pusher and the trust of the triggering run, never more: the
+	// workflow is the default branch tip's, so it is trusted only when a trusted
+	// principal set that tip too.
+	t := ciTrigger{repo: repo.Name, actor: e.run.Actor, pusher: src.Pusher, trusted: e.run.TrustedNow() && dt.trusted, at: c.now(), log: e.log}
+	if e.run.TrustedNow() && !dt.trusted {
+		e.log.Info().Int64("run_id", e.run.ID).Str("tip", tip.String()).
+			Msg("ci workflow_run runs are not trusted: no trusted push record matches the default branch tip")
+	}
 	var errs []error
 	for i, f := range matching {
 		wf := parsed[i]

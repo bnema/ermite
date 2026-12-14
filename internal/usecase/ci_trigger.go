@@ -554,7 +554,7 @@ func (c *CI) startInvalid(ctx context.Context, repo domain.Repo, t ciTrigger, f 
 		run := domain.CIRun{
 			Repo: repo.Name, ID: id, Number: number, Attempt: 1, WorkflowPath: wfPath, WorkflowName: name, Name: name,
 			Title: f.runTitle(), Event: f.eventName(), Ref: f.update.Ref, Sha: f.commit.String(), HeadSha: f.headSha(), PullNumber: f.pullNumber(), Actor: t.actor,
-			Status: domain.CICompleted, Conclusion: domain.CIFailure, Error: cutText(problem, maxRunError), Trusted: t.trusted,
+			Status: domain.CICompleted, Conclusion: domain.CIFailure, Error: cutText(problem, maxRunError), Trusted: t.trusted, TrustPolicy: domain.CITrustPolicy,
 			CreatedAt: now, StartedAt: now, CompletedAt: now,
 		}
 		return ports.CIRunDraft{
@@ -621,7 +621,7 @@ func (c *CI) launchRun(ctx context.Context, repo domain.Repo, t ciTrigger, f pus
 		run := domain.CIRun{
 			Repo: repo.Name, ID: id, Number: number, Attempt: 1, WorkflowPath: wfPath, WorkflowName: name, Name: name,
 			Title: title, Event: f.eventName(), Ref: f.update.Ref, Sha: f.commit.String(), HeadSha: f.headSha(), PullNumber: f.pullNumber(), Actor: t.actor,
-			Status: domain.CIQueued, Trusted: t.trusted, CreatedAt: now,
+			Status: domain.CIQueued, Trusted: t.trusted, TrustPolicy: domain.CITrustPolicy, CreatedAt: now,
 		}
 		githubJSON := c.githubJSON(ctx, repo, run, f)
 		if runName, ok := c.evalRunName(ctx, wf, githubJSON, vars); ok {

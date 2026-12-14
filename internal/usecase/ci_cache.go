@@ -80,7 +80,7 @@ func (c *CI) cacheScope(run domain.CIRun, githubJSON string) ports.JobCache {
 		if ref == "" {
 			return
 		}
-		if !run.Trusted && ref != def { // never saved under the default branch
+		if !run.TrustedNow() && ref != def { // never saved under the default branch
 			sc.ReadRefs = appendNew(sc.ReadRefs, untrustedRef(ref))
 		}
 		sc.ReadRefs = appendNew(sc.ReadRefs, ref)
@@ -92,7 +92,7 @@ func (c *CI) cacheScope(run domain.CIRun, githubJSON string) ports.JobCache {
 			sc.ReadRefs = []string{def}
 		}
 		return sc
-	case run.Trusted:
+	case run.TrustedNow():
 		sc.WriteRef = run.Ref
 	case def != "" && run.Ref != def:
 		sc.WriteRef = untrustedRef(run.Ref)

@@ -31,7 +31,7 @@ var _ ports.OIDCService = (*CI)(nil)
 // server issues none. j must be assigned (its AssignedAt is set).
 func (rs *runState) issueIDTokenRequest(j *domain.CIJob) string {
 	c := rs.c
-	if !c.cfg.OIDC.Enabled() || !domain.IDTokenAllowed(j.Permissions, rs.run.Trusted) {
+	if !c.cfg.OIDC.Enabled() || !domain.IDTokenAllowed(j.Permissions, rs.run.TrustedNow()) {
 		return ""
 	}
 	now := c.now()
@@ -95,7 +95,7 @@ func (c *CI) IDToken(ctx context.Context, secret, audience string) (string, erro
 		return "", err
 	}
 	j := rs.find(t.JobID)
-	if j == nil || !j.Active() || !domain.IDTokenAllowed(j.Permissions, rs.run.Trusted) {
+	if j == nil || !j.Active() || !domain.IDTokenAllowed(j.Permissions, rs.run.TrustedNow()) {
 		return "", domain.ErrUnauthenticated
 	}
 	if audience == "" {

@@ -53,6 +53,7 @@ A run is **trusted** (secrets, write token, OIDC) only when the owner caused it 
 - ermite records who moved each branch and tag to its current commit. A ref with no record, or a record for another commit, is untrusted.
 - An agent's push or merge request gets an untrusted run: no secrets, read-only token.
 - The owner re-running or dispatching an agent's branch still gets an untrusted run.
+- A `workflow_run` run created before its trust followed the default branch tip is untrusted for its jobs not yet started and for every re-run.
 - A job token starts no run (except `workflow_dispatch` with `actions: write`).
 
 Per-event rules are in [ci-events.md](ci-events.md).

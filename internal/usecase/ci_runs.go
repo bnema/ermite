@@ -430,7 +430,7 @@ func (c *CI) RerunRun(ctx context.Context, p domain.Principal, name domain.RepoN
 		run.Concurrency = domain.CIConcurrency{} // evaluated again: the re-run joins its group again
 		// Kept or lowered, never raised: the owner who runs an agent's run
 		// again does not give it secrets (D1).
-		run.Trusted = domain.RerunTrusted(rs.run.Trusted, p)
+		run.Trusted = domain.RerunTrusted(rs.run.TrustedNow(), p)
 		w.Runs = []domain.CIRun{run}
 		rs2 := &runState{c: c, run: run, attempt: next, jobs: fresh, src: rs.src, dirty: map[string]bool{}, checks: map[string]bool{}}
 		for _, j := range fresh {

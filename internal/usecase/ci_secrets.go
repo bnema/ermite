@@ -292,11 +292,11 @@ func (c *CI) settingsOf(ctx context.Context, rs *runState, j domain.CIJob) (port
 		Repo: rs.run.Repo, Environment: j.Environment,
 		// An environment is created on first use, by a run of the owner: a run
 		// that is not trusted does not add environments to the repository.
-		CreateEnvironment: j.Environment != "" && rs.run.Trusted,
+		CreateEnvironment: j.Environment != "" && rs.run.TrustedNow(),
 	}
 	var inner secretUse
 	scoped := rs.scopeOf(j) != nil
-	if rs.run.Trusted {
+	if rs.run.TrustedNow() {
 		var use secretUse
 		if scoped {
 			// A job of a called workflow gets the secrets its caller passes
@@ -311,7 +311,7 @@ func (c *CI) settingsOf(ctx context.Context, rs *runState, j domain.CIJob) (port
 	if err != nil {
 		return ports.JobSettings{}, &settingsError{err}
 	}
-	if scoped && rs.run.Trusted {
+	if scoped && rs.run.TrustedNow() {
 		// Also when no stored secret resolved: a mapping can give a literal
 		// value. A run that is not trusted gets nothing.
 		got.Secrets = rs.mapSecrets(ctx, j, got.Secrets, inner)

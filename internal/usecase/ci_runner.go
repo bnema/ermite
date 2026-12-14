@@ -318,8 +318,8 @@ func (c *CI) runnerJob(rs *runState, j domain.CIJob, sec jobSecrets, settings po
 	out := &ports.RunnerJob{
 		Job: j, Token: sec.token, GithubToken: sec.ghToken, Repo: rs.run.Repo, Sha: rs.run.Sha, Ref: rs.run.Ref,
 		WorkflowPath: path, WorkflowYAML: yaml,
-		Environment: j.Environment, Vars: settings.Vars, Secrets: settings.Secrets, Trusted: rs.run.Trusted,
-		Permissions: domain.TokenPermissions(j.Permissions, rs.run.Trusted),
+		Environment: j.Environment, Vars: settings.Vars, Secrets: settings.Secrets, Trusted: rs.run.TrustedNow(),
+		Permissions: domain.TokenPermissions(j.Permissions, rs.run.TrustedNow()),
 		Cache:       c.cacheScope(rs.run, rs.src.GithubJSON),
 	}
 	if sec.idToken != "" && c.cfg.OIDC.Enabled() {

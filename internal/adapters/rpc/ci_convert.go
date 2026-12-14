@@ -146,12 +146,18 @@ func runName(r domain.CIRun) string {
 }
 
 func runToPB(r domain.CIRun) *pb.Run {
+	// An open run shows the trust its next jobs get; a completed one the trust
+	// its jobs had.
+	trusted := r.Trusted
+	if r.Status != domain.CICompleted {
+		trusted = r.TrustedNow()
+	}
 	return &pb.Run{
 		Repo: r.Repo.String(), Id: r.ID, Number: r.Number, Attempt: r.Attempt,
 		WorkflowPath: r.WorkflowPath, WorkflowName: r.WorkflowName, Name: runName(r), Title: r.Title, Event: r.Event,
 		Ref: r.Ref, Sha: r.Sha, Actor: r.Actor, Status: statusToPB(r.Status), Conclusion: conclusionToPB(r.Conclusion),
 		Error: r.Error, CreatedAt: timestamp(r.CreatedAt), StartedAt: timestamp(r.StartedAt), CompletedAt: timestamp(r.CompletedAt),
-		Trusted: r.Trusted,
+		Trusted: trusted,
 		Version: int64(r.Version), //nolint:gosec // a store sequence, far below 2^63
 	}
 }

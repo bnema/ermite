@@ -22,7 +22,7 @@ import (
 const (
 	eventDispatch    = "workflow_dispatch"
 	eventSchedule    = "schedule"
-	eventWorkflowRun = "workflow_run"
+	eventWorkflowRun = domain.CIEventWorkflowRun
 	eventPullTarget  = "pull_request_target"
 
 	// maxDispatchInputs is the number of top-level inputs of a workflow_dispatch
