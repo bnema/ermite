@@ -65,7 +65,7 @@ The token **can**:
 The token **cannot**:
 
 - push any other ref (`main`, other branches, tags, notes). The whole push is refused and the message names the ref;
-- create, delete or configure a repository;
+- create, delete or configure a repository, its mirror included;
 - create, edit or delete releases or upload assets;
 - open web sessions or get owner rights, even with every scope;
 - manage runners, even with `runner:register`;

@@ -81,6 +81,7 @@ func TestMirrorsWarningIsAdminOnly(t *testing.T) {
 		{"root", domain.Root(), failing, true},
 		{"repo admin", tokenPrincipal(domain.ScopeRepoAdmin, "tools"), failing, true},
 		{"admin of another repository", tokenPrincipal(domain.ScopeRepoAdmin, other.String()), failing, false},
+		{"branch-limited admin", branchLimited(domain.ScopeRepoAdmin, "tools"), failing, false},
 		{"writer", tokenPrincipal(domain.ScopeRepoWrite, "tools"), failing, false},
 		{"anonymous", domain.Anonymous(), failing, false},
 		{"admin, mirror ok", domain.Root(), domain.MirrorStatus{Repo: f.repo, State: domain.MirrorOK}, false},
@@ -273,4 +274,56 @@ func TestMirrorsNextRunIsComputedForStatusOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, view.NextRunAt.Equal(now.Add(8*time.Minute)) || !view.NextRunAt.IsZero())
 	require.Equal(t, 0, view.NextRunAt.Minute()%5)
+}
+
+// A token limited to branch prefixes administers no repository (adminAccess):
+// it may not change the mirror policy of the repository, which covers every
+// branch, nor read the administrative diagnostics.
+func TestMirrorsBranchLimitedAdminTokenAdministersNothing(t *testing.T) {
+	f := newMirrorFixture(t)
+	ctx := context.Background()
+	allBranches := true
+	limited := branchLimited(domain.ScopeRepoAdmin, "tools")
+	want := domain.MirrorRepoConfig{Repo: f.repo, URL: "git@example.com:acme/kept", Cron: "*/10 * * * *"}
+	f.setRepoConfig(want)
+	f.setStatus(domain.MirrorStatus{Repo: f.repo, State: domain.MirrorFailing, Detail: "admin detail", Reason: "admin reason"})
+
+	_, err := f.m.SetRepoMirror(ctx, limited, domain.MirrorRepoConfig{Repo: f.repo, URL: "git@evil.example:x/y", Cron: "*/5 * * * *", AllBranches: &allBranches})
+	require.ErrorIs(t, err, domain.ErrForbidden)
+	err = f.m.RemoveRepoMirror(ctx, limited, f.repo)
+	require.ErrorIs(t, err, domain.ErrForbidden)
+	_, err = f.m.SetRepoExcluded(ctx, limited, f.repo, true)
+	require.ErrorIs(t, err, domain.ErrForbidden)
+	_, err = f.m.Sync(ctx, limited, f.repo, false)
+	require.ErrorIs(t, err, domain.ErrForbidden)
+	_, err = f.m.Sync(ctx, limited, f.repo, true)
+	require.ErrorIs(t, err, domain.ErrForbidden)
+	f.drain(t)
+	f.push.AssertNotCalled(t, "Push")
+
+	f.mu.Lock()
+	got := f.cfgs[f.repo]
+	f.mu.Unlock()
+	require.Equal(t, want, got, "the configuration is unchanged")
+
+	view, err := f.m.GetStatus(ctx, limited, f.repo)
+	require.NoError(t, err)
+	require.Empty(t, view.Status.Detail)
+	require.Empty(t, view.Status.Reason)
+	require.Empty(t, view.Target.URL)
+
+	// The same scope without the branch limit still administers it.
+	unlimited := tokenPrincipal(domain.ScopeRepoAdmin, "tools")
+	_, err = f.m.SetRepoExcluded(ctx, unlimited, f.repo, true)
+	require.NoError(t, err)
+	err = f.m.RemoveRepoMirror(ctx, unlimited, f.repo)
+	require.NoError(t, err)
+	_, err = f.m.SetRepoMirror(ctx, unlimited, domain.MirrorRepoConfig{Repo: f.repo, URL: "git@example.com:acme/new", Cron: "*/5 * * * *"})
+	require.NoError(t, err)
+	f.setStatus(domain.MirrorStatus{Repo: f.repo, State: domain.MirrorFailing, Detail: "admin detail", Reason: "admin reason"})
+	view, err = f.m.GetStatus(ctx, unlimited, f.repo)
+	require.NoError(t, err)
+	require.Equal(t, "admin detail", view.Status.Detail)
+	require.Equal(t, "admin reason", view.Status.Reason)
+	require.Equal(t, "git@example.com:acme/new", view.Target.URL)
 }

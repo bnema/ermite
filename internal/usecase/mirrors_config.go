@@ -28,13 +28,7 @@ func (m *Mirrors) admin(ctx context.Context, p domain.Principal, repo domain.Rep
 	if err != nil {
 		return err
 	}
-	if !p.Allows(domain.ScopeRepoAdmin, repo) {
-		if !canRead(p, r) {
-			return domain.ErrNotFound
-		}
-		return domain.ErrForbidden
-	}
-	return nil
+	return adminAccess(p, r)
 }
 func (m *Mirrors) target(ctx context.Context, repo domain.RepoName) (domain.MirrorTarget, error) {
 	g, err := m.cfg.Store.GetGlobal(ctx)
@@ -264,6 +258,13 @@ func (m *Mirrors) statusView(ctx context.Context, p domain.Principal, repo domai
 	return m.view(p, t, s, withNext), nil
 }
 
+// seesMirrorDiagnostics reports whether p sees the remote and the failure of a
+// mirror. It follows the rule of the changes (adminAccess): a token limited to
+// branch prefixes administers no repository.
+func seesMirrorDiagnostics(p domain.Principal, repo domain.RepoName) bool {
+	return canAdmin(p, repo) && !p.IsBranchLimited()
+}
+
 func (m *Mirrors) view(p domain.Principal, t domain.MirrorTarget, s domain.MirrorStatus, withNext bool) ports.MirrorStatusView {
 	var next time.Time
 	if withNext && t.Enabled && s.State != domain.MirrorPaused {
@@ -273,7 +274,7 @@ func (m *Mirrors) view(p domain.Principal, t domain.MirrorTarget, s domain.Mirro
 			next, _ = domain.NextCron(domain.CronSchedule{Cron: t.Cron, Loc: time.UTC}, m.cfg.Clock.Now())
 		}
 	}
-	if !p.Allows(domain.ScopeRepoAdmin, t.Repo) {
+	if !seesMirrorDiagnostics(p, t.Repo) {
 		s.Detail, s.Reason = "", ""
 		t.URL = ""
 	}
@@ -331,7 +332,7 @@ func (m *Mirrors) ListStatus(ctx context.Context, p domain.Principal) ([]ports.M
 // Warning provides the post-receive diagnostic of a failing or paused mirror to the admins of
 // the repository only: it names the remote and the reason.
 func (m *Mirrors) Warning(ctx context.Context, p domain.Principal, repo domain.RepoName) string {
-	if !p.Allows(domain.ScopeRepoAdmin, repo) {
+	if !seesMirrorDiagnostics(p, repo) {
 		return ""
 	}
 	s, err := m.status(ctx, repo)
