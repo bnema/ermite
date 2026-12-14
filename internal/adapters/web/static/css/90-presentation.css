@@ -215,6 +215,9 @@
   .repo-meta {
     font-variant-numeric: tabular-nums;
   }
+  #repo-rows:not([data-layout="list"]) .repo-meta {
+    max-width: none;
+  }
   .repo-meta {
     justify-self: stretch;
     border-top: 1px solid var(--border);
