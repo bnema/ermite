@@ -7,7 +7,7 @@
 | `pull_request_target` | default branch | default branch tip | pushed the default branch tip |
 | `workflow_dispatch` | chosen ref | chosen ref | moved that ref to its commit |
 | `schedule` | default branch | default branch tip | last moved the default branch |
-| `workflow_run` | default branch | default branch tip | inherits the triggering run, never more |
+| `workflow_run` | default branch | default branch tip | caused a trusted triggering run and pushed the default branch tip |
 | `create` | created ref | created ref | pushed it |
 | `delete` | default branch | default branch tip | pushed the default branch tip |
 | `dependencies` | none (Bernard starts one job) | default branch tip | never trusted |
