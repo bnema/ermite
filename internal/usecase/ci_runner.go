@@ -50,7 +50,9 @@ func checkKinds(kinds []string) error {
 // Register adds a runner and returns its token, shown once. The principal
 // needs runner:register on a token that is not restricted to repositories, or
 // to be root. A name in use is domain.ErrAlreadyExists unless Replace is set,
-// which removes the old runner (its token stops working at once).
+// which removes the old runner (its token stops working at once). The new
+// runner keeps the replaced runner's priority: the store copies it in the same
+// batch, and the index moves to the new id.
 func (c *CI) Register(ctx context.Context, p domain.Principal, params ports.RegisterRunnerParams) (ports.RegisteredRunner, error) {
 	if err := canManageRunners(p); err != nil {
 		return ports.RegisteredRunner{}, err
@@ -93,10 +95,22 @@ func (c *CI) Register(ctx context.Context, p domain.Principal, params ports.Regi
 	if err != nil {
 		return ports.RegisteredRunner{}, err
 	}
+	if len(removed) > 0 {
+		r.Priority = removed[0].Priority
+	}
 	log := zerowrap.FromCtx(ctx)
 	log.Info().Str("runner_id", r.ID).Str("runner", r.Name).Str("isolation", string(r.Isolation)).
-		Int("replaced", len(removed)).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("runner registered")
+		Int("replaced", len(removed)).Int("priority", r.Priority).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("runner registered")
 	c.forgetRunners(removed)
+	if r.Priority != 0 {
+		c.mu.Lock()
+		if c.runnerPriorities == nil {
+			c.runnerPriorities = make(map[string]int)
+		}
+		c.runnerPriorities[r.ID] = r.Priority
+		c.priorityChangedLocked()
+		c.mu.Unlock()
+	}
 	return ports.RegisteredRunner{Runner: r, Token: token}, nil
 }
 

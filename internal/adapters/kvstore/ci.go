@@ -989,14 +989,17 @@ func runnerKey(id string) []byte               { return []byte(runnerPrefix + id
 func runnerNameKey(n string) []byte            { return []byte(runnerName + strings.ToLower(n)) }
 func runnerTokenKey(h domain.TokenHash) []byte { return []byte(runnerTokPref + h.String()) }
 
-// CreateRunner stores the runner, its name index and its token index.
+// CreateRunner stores the runner, its name index and its token index. A
+// replaced runner's priority is kept on the new record, in the same batch.
 func (c *CI) CreateRunner(ctx context.Context, r domain.CIRunner, replace bool) ([]domain.CIRunner, error) {
 	if err := domain.CheckRunnerPriority(r.Priority); err != nil {
 		return nil, err
 	}
+	priority := r.Priority
 	for range createRunTries {
 		var b kv.Batch
 		var removed []domain.CIRunner
+		r.Priority = priority
 		if idx, ok := c.db.Get(ctx, runnerNameKey(r.Name)); ok {
 			if !replace {
 				return nil, domain.ErrAlreadyExists
@@ -1008,6 +1011,7 @@ func (c *CI) CreateRunner(ctx context.Context, r domain.CIRunner, replace bool) 
 			b.RequireVersion(runnerNameKey(r.Name), idx.Version)
 			if err == nil {
 				removed = append(removed, old)
+				r.Priority = old.Priority
 				b.Delete(runnerKey(old.ID))
 				b.Delete(runnerTokenKey(old.TokenHash))
 			}

@@ -289,6 +289,7 @@ type CI struct {
 	polls            map[string]pollRecord
 	runnerPolls      map[string]*runnerPollActivity
 	runnerPriorities map[string]int // nonzero priorities; guarded by mu
+	prioritiesLoaded bool           // the index was read from the store; guarded by mu
 	priorityWaiters  int
 	priorityRevision uint64
 	priorityWake     chan struct{}

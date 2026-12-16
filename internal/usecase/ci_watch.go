@@ -64,6 +64,7 @@ func (c *CI) watchdog() {
 		case <-tick.C:
 		}
 		c.guard("watchdog", func() {
+			c.loadRunnerPriorities() // a no-op once loaded
 			c.pruneRunnerPolls(c.now())
 			c.checkActive(c.ctx)
 			c.checkQueue(c.ctx)

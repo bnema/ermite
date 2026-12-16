@@ -35,11 +35,18 @@ func (c *CI) priorityChangedLocked() {
 	}
 }
 
-// loadRunnerPriorities seeds the index before the workers start. Runner
-// mutations and assignments share c.assign so the store and index stay ordered.
+// loadRunnerPriorities seeds the index before the workers start; until it
+// succeeds, the watchdog calls it again on each tick. Runner mutations and
+// assignments share c.assign so the store and index stay ordered.
 func (c *CI) loadRunnerPriorities() {
 	c.assign.Lock()
 	defer c.assign.Unlock()
+	c.mu.Lock()
+	loaded := c.prioritiesLoaded
+	c.mu.Unlock()
+	if loaded {
+		return
+	}
 	runners, err := c.cfg.Store.ListRunners(c.ctx)
 	if err != nil {
 		ctxLog(c.ctx).Error().Err(err).Msg("ci: load runner priorities")
@@ -53,8 +60,24 @@ func (c *CI) loadRunnerPriorities() {
 	}
 	c.mu.Lock()
 	c.runnerPriorities = priorities
+	c.prioritiesLoaded = true
 	c.priorityChangedLocked()
 	c.mu.Unlock()
+}
+
+// pollMattersLocked reports whether a poll of the runner can change what a
+// deferred waiter sees: only a runner ranked above the lowest priority in use
+// (unindexed runners count as zero) can be preferred over someone. A runner
+// whose priority rises later bumps the revision in SetRunnerPriority.
+func (c *CI) pollMattersLocked(id string) bool {
+	if len(c.runnerPriorities) == 0 {
+		return false
+	}
+	lowest := 0
+	for _, p := range c.runnerPriorities {
+		lowest = min(lowest, p)
+	}
+	return c.runnerPriorities[id] > lowest
 }
 
 // SetRunnerPriority persists a scheduling preference and updates the index.
@@ -156,7 +179,8 @@ func (c *CI) beginRunnerPoll(id string, labels, kinds []string) *runnerPollActiv
 		activity = &runnerPollActivity{}
 		c.runnerPolls[id] = activity
 	}
-	if activity.open == 0 || !slices.Equal(activity.offer.labels, labels) || !slices.Equal(activity.offer.kinds, kinds) {
+	changed := activity.open == 0 || !slices.Equal(activity.offer.labels, labels) || !slices.Equal(activity.offer.kinds, kinds)
+	if changed && c.pollMattersLocked(id) {
 		c.priorityChangedLocked()
 	}
 	activity.offer = runnerOffer{slices.Clone(labels), slices.Clone(kinds)}
@@ -171,7 +195,11 @@ func (c *CI) endRunnerPoll(id string, activity *runnerPollActivity) {
 	if c.runnerPolls[id] == activity {
 		activity.open--
 		activity.ended = c.now()
-		c.priorityChangedLocked()
+		// While another poll is open the offer stays without expiry: nothing a
+		// waiter computed changes until the last one ends.
+		if activity.open == 0 && c.pollMattersLocked(id) {
+			c.priorityChangedLocked()
+		}
 	}
 }
 

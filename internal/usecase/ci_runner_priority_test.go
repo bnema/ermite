@@ -361,3 +361,42 @@ func TestRunnerPriorityWorkflowKind(t *testing.T) {
 		require.Nil(t, <-fastPoll)
 	})
 }
+
+func TestRunnerPriorityReplaceKeepsPriority(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, _ string) {
+		fast, err := r.ci.Register(r.ctx, domain.Root(), ports.RegisterRunnerParams{
+			Name: "fast", Labels: []string{depsLabel, "other"}, Isolation: domain.CIIsolationVM, Arch: "x64", OS: "linux", Replace: true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, 10, fast.Runner.Priority)
+		stored, err := r.store.CI().GetRunner(r.ctx, fast.Runner.ID)
+		require.NoError(t, err)
+		require.Equal(t, 10, stored.Priority)
+		// The index follows the new id: the replacement is still preferred.
+		require.Nil(t, priorityFetch(r, fast.Token, priorityDeps))
+		run := r.start(time.Minute)
+		slow := startPriorityPoll(t, r, r.runner, priorityDeps)
+		require.Empty(t, slow)
+		job := priorityFetch(r, fast.Token, priorityDeps)
+		require.NotNil(t, job)
+		require.Equal(t, run.ID, job.Job.RunID)
+		require.Nil(t, <-slow)
+	})
+}
+
+func TestRunnerPriorityLoweringReleasesDeferredJob(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+		require.Nil(t, priorityFetch(r, fast, priorityDeps))
+		run := r.start(time.Minute)
+		start := time.Now()
+		slow := startPriorityPoll(t, r, r.runner, priorityDeps)
+		require.Empty(t, slow)
+		runner, err := r.store.CI().FindRunnerByToken(r.ctx, domain.HashTokenSecret(fast))
+		require.NoError(t, err)
+		require.NoError(t, r.ci.SetRunnerPriority(r.ctx, domain.Root(), runner.ID, 0))
+		job := <-slow
+		require.NotNil(t, job)
+		require.Equal(t, run.ID, job.Job.RunID)
+		require.Zero(t, time.Since(start))
+	})
+}

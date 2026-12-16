@@ -199,7 +199,7 @@ type CIStore interface {
 	Sweep(ctx context.Context, before time.Time) ([]int64, error)
 	// CreateRunner stores the runner and the index of its token. A name in use
 	// is domain.ErrAlreadyExists, or with replace the old runner is removed in
-	// the same batch and returned.
+	// the same batch and returned, and the new record keeps its priority.
 	CreateRunner(ctx context.Context, r domain.CIRunner, replace bool) (removed []domain.CIRunner, err error)
 	// GetRunner returns the runner, or domain.ErrNotFound.
 	GetRunner(ctx context.Context, id string) (domain.CIRunner, error)
