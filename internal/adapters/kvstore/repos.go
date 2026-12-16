@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -197,19 +198,131 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
 	return fmt.Errorf("delete repository %q: %w", name, domain.ErrConflict)
 }
 
+// repoKeyShape tells how the keys of a family name their repository.
+type repoKeyShape uint8
+
+const (
+	repoKeyAlone  repoKeyShape = iota // <prefix><name>: one key per repository
+	repoKeyNested                     // <prefix><name>/<rest>
+)
+
+// repoDataFamily is one family of per-repository keys, which Delete removes
+// with the repository.
+type repoDataFamily struct {
+	prefix string
+	shape  repoKeyShape
+	// globals are the prefixes of the keys named by a global ID (run, job,
+	// token, artifact, release) that go with a record of the family, and
+	// dependents lists them for one record.
+	globals    []string
+	dependents func(ctx context.Context, snap *kv.Snapshot, item kv.Item) [][]byte
+}
+
+// repoDataScan is a family of keys named by a global ID whose records name
+// their repository in the value only: Delete scans it whole.
+type repoDataScan struct {
+	prefix string
+	owns   func(item kv.Item, name domain.RepoName) bool
+}
+
+// repoDataFamilies is the inventory of the per-repository keys, in the order
+// Delete removes them. The traffic unique keys come before the aggregates, so
+// that a chunked delete interrupted half way never leaves unique markers
+// without their aggregates.
+var repoDataFamilies = []repoDataFamily{
+	// Merge requests.
+	{prefix: mrPrefix, shape: repoKeyNested},
+	{prefix: commentPrefix, shape: repoKeyNested},
+	{prefix: readPrefix, shape: repoKeyNested},
+	{prefix: mrOpenPrefix, shape: repoKeyNested},
+	{prefix: mrTargetPrefix, shape: repoKeyNested},
+	{prefix: mrRefPrefix, shape: repoKeyNested},
+	{prefix: mergePrefix, shape: repoKeyNested},
+	{prefix: seqPrefix, shape: repoKeyAlone},
+	// Issues.
+	{prefix: issueEventPrefix, shape: repoKeyNested},
+	{prefix: mrEventPrefix, shape: repoKeyNested},
+	{prefix: issuePrefix, shape: repoKeyNested},
+	{prefix: issueCommentPrefix, shape: repoKeyNested},
+	{prefix: issueOpenPrefix, shape: repoKeyNested},
+	{prefix: issueRefPrefix, shape: repoKeyNested},
+	{prefix: pendingPrefix, shape: repoKeyNested},
+	// CI.
+	{prefix: runPrefix, shape: repoKeyNested, globals: runGlobals, dependents: runDependents},
+	{prefix: repoTokenRepoPrefix, shape: repoKeyNested, globals: repoTokenGlobals, dependents: repoTokenDependents},
+	{prefix: artifactPrefix, shape: repoKeyNested, globals: []string{artifactIDPrefix, artifactBlkPrefix}, dependents: artifactDependents},
+	{prefix: artifactUsePrefix, shape: repoKeyAlone},
+	{prefix: checkPrefix, shape: repoKeyNested},
+	{prefix: runNumPrefix, shape: repoKeyNested},
+	{prefix: implicitConcurPrefix, shape: repoKeyNested},
+	{prefix: implicitMarkPrefix, shape: repoKeyNested},
+	{prefix: concurPrefix, shape: repoKeyNested},
+	{prefix: concurMarkPrefixAll, shape: repoKeyNested},
+	{prefix: refTipPrefix, shape: repoKeyNested},
+	{prefix: workflowOffPrefix, shape: repoKeyNested},
+	// Releases.
+	{prefix: "reluse/", shape: repoKeyAlone},
+	{prefix: "rellatest/", shape: repoKeyAlone},
+	{prefix: "rel/", shape: repoKeyNested, globals: []string{"relid/"}, dependents: releaseDependents},
+	{prefix: "reltag/", shape: repoKeyNested},
+	{prefix: "relassets/", shape: repoKeyNested},
+	// CI settings: the repository's own and its environments'.
+	{prefix: secretPrefix + "r/", shape: repoKeyNested},
+	{prefix: variablePrefix + "r/", shape: repoKeyNested},
+	{prefix: secretPrefix + "e/", shape: repoKeyNested},
+	{prefix: variablePrefix + "e/", shape: repoKeyNested},
+	{prefix: envPrefix, shape: repoKeyNested},
+	// Mirror, dependencies (dseen/ is global and stays), languages, traffic.
+	{prefix: mirrorRepoPrefix, shape: repoKeyAlone},
+	{prefix: mirrorStatePrefix, shape: repoKeyAlone},
+	{prefix: mirrorSnapshotPrefix, shape: repoKeyAlone},
+	{prefix: depsPendPrefix, shape: repoKeyAlone},
+	{prefix: depsIgnPrefix, shape: repoKeyNested},
+	{prefix: languagesPrefix, shape: repoKeyAlone},
+	{prefix: trafficUniquePrefix, shape: repoKeyNested},
+	{prefix: trafficAggPrefix, shape: repoKeyNested},
+}
+
+// repoDataScans are the scanned families of Delete.
+var repoDataScans = []repoDataScan{
+	{prefix: "relasset/", owns: releaseAssetOf},
+}
+
+// records yields the keys of the family that belong to the repository.
+func (f repoDataFamily) records(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) iter.Seq2[[]byte, kv.Item] {
+	if f.shape == repoKeyAlone {
+		return func(yield func([]byte, kv.Item) bool) {
+			key := []byte(f.prefix + name.String())
+			if item, ok := snap.Get(ctx, key); ok {
+				yield(key, item)
+			}
+		}
+	}
+	return snap.Prefix(ctx, []byte(f.prefix+name.String()+"/"))
+}
+
 // repoDataKeys lists every key of snap that belongs to the repository, except
-// its repo/<name> record: the inventory of Delete, which the re-key
-// completeness test also reads.
+// its repo/<name> record: the inventory of Delete, read from repoDataFamilies
+// and repoDataScans. The dependents of a record come before it: a chunked
+// delete interrupted half way keeps the record that lists them again.
 func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) [][]byte {
-	keys := append(mergeRequestKeys(ctx, snap, name), issueKeys(ctx, snap, name)...)
-	keys = append(keys, pendingKeys(ctx, snap, name)...)
-	keys = append(keys, ciKeys(ctx, snap, name)...)
-	keys = append(keys, releaseKeys(ctx, snap, name)...)
-	keys = append(keys, settingsKeys(ctx, snap, name)...)
-	keys = append(keys, mirrorKeys(ctx, snap, name)...)
-	keys = append(keys, depsKeys(ctx, snap, name)...)
-	keys = append(keys, languageKeys(ctx, snap, name)...)
-	return append(keys, trafficKeys(ctx, snap, name)...)
+	var keys [][]byte
+	for _, f := range repoDataFamilies {
+		for key, item := range f.records(ctx, snap, name) {
+			if f.dependents != nil {
+				keys = append(keys, f.dependents(ctx, snap, item)...)
+			}
+			keys = append(keys, slices.Clone(key))
+		}
+	}
+	for _, sc := range repoDataScans {
+		for key, item := range snap.Prefix(ctx, []byte(sc.prefix)) {
+			if sc.owns(item, name) {
+				keys = append(keys, slices.Clone(key))
+			}
+		}
+	}
+	return keys
 }
 
 func encodeRepo(r domain.Repo) ([]byte, error) {

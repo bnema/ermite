@@ -25,7 +25,7 @@ import (
 //
 // <workflow path> is ".github/workflows/<file>", whether or not the file exists.
 // Written under the guard of the repository key, deleted with the repository
-// (ciKeys).
+// (repoDataFamilies).
 const workflowOffPrefix = "ciwfoff/"
 
 var _ ports.CIWorkflowStore = (*CI)(nil)

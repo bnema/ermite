@@ -33,14 +33,6 @@ const languagesPrefix = "lang/"
 
 func languagesKey(repo domain.RepoName) []byte { return []byte(languagesPrefix + repo.String()) }
 
-// languageKeys lists the language key of repo, for Delete.
-func languageKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	if _, ok := snap.Get(ctx, languagesKey(repo)); ok {
-		return [][]byte{languagesKey(repo)}
-	}
-	return nil
-}
-
 // Get returns the record of repo; ok is false when there is none.
 func (l *Languages) Get(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error) {
 	if err := ctx.Err(); err != nil {

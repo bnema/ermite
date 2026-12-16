@@ -49,16 +49,6 @@ func pendingKey(repo domain.RepoName, id domain.PendingIssueID) []byte {
 	return []byte(pendingRepoPrefix(repo) + id.String())
 }
 
-// pendingKeys lists every key of the snapshot that holds a pending issue of
-// the repository.
-func pendingKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for k := range snap.Prefix(ctx, []byte(pendingRepoPrefix(repo))) {
-		keys = append(keys, slices.Clone(k))
-	}
-	return keys
-}
-
 // Put stores the pending issue under a new key. The repository must exist (see
 // guardRepoKey): domain.ErrNotFound otherwise.
 func (s *PendingIssues) Put(ctx context.Context, p domain.PendingIssue) error {

@@ -31,7 +31,7 @@ import (
 //
 // Every write of the artifacts of a repository requires and rewrites its
 // usage record (ports.CIArtifactWrite). The records of a repository go with it
-// (ciKeys); those of a run that retention removed are deleted by the sweep of
+// (repoDataFamilies); those of a run that retention removed are deleted by the sweep of
 // the artifacts, which refunds them.
 const (
 	artifactPrefix    = "artifact/"
@@ -339,18 +339,16 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 	return nil
 }
 
-// artifactKeys lists every key of the snapshot that belongs to the artifacts
-// of the repository: records, their id index and blocks, and the usage record.
-func artifactKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	keys := [][]byte{artifactUseKey(repo)}
-	for key, item := range snap.Prefix(ctx, []byte(artifactPrefix+repo.String()+"/")) {
-		keys = append(keys, slices.Clone(key))
-		if a, err := decodeArtifact(item); err == nil {
-			keys = append(keys, artifactIDKey(a.ID))
-			for k := range snap.Prefix(ctx, []byte(artifactBlocksPrefix(a.ID))) {
-				keys = append(keys, slices.Clone(k))
-			}
-		}
+// artifactDependents lists the id index and the blocks of an artifact record,
+// for Delete (repoDataFamilies).
+func artifactDependents(ctx context.Context, snap *kv.Snapshot, item kv.Item) [][]byte {
+	a, err := decodeArtifact(item)
+	if err != nil {
+		return nil
+	}
+	keys := [][]byte{artifactIDKey(a.ID)}
+	for k := range snap.Prefix(ctx, []byte(artifactBlocksPrefix(a.ID))) {
+		keys = append(keys, slices.Clone(k))
 	}
 	return keys
 }

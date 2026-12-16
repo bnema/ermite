@@ -67,22 +67,6 @@ func envKey(repo domain.RepoName, name string) []byte {
 }
 func envRepoPrefix(repo domain.RepoName) string { return envPrefix + repo.String() + "/" }
 
-// settingsKeys lists every key of the snapshot that belongs to the secrets,
-// variables and environments of the repository: its own and its environments'.
-func settingsKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for _, p := range []string{
-		secretPrefix + "r/" + repo.String() + "/", variablePrefix + "r/" + repo.String() + "/",
-		secretPrefix + "e/" + repo.String() + "/", variablePrefix + "e/" + repo.String() + "/",
-		envRepoPrefix(repo),
-	} {
-		for k := range snap.Prefix(ctx, []byte(p)) {
-			keys = append(keys, slices.Clone(k))
-		}
-	}
-	return keys
-}
-
 // BindSecretsKey stores the key check when there is none and compares it
 // otherwise.
 //

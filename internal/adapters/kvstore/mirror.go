@@ -25,17 +25,6 @@ const mirrorRepoPrefix = "mirror/repo/"
 const mirrorStatePrefix = "mirror/state/"
 const mirrorSnapshotPrefix = "mirror/snapshot/"
 
-func mirrorKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for _, prefix := range []string{mirrorRepoPrefix, mirrorStatePrefix, mirrorSnapshotPrefix} {
-		key := []byte(prefix + repo.String())
-		if _, ok := snap.Get(ctx, key); ok {
-			keys = append(keys, key)
-		}
-	}
-	return keys
-}
-
 func (s *Store) readMirror(ctx context.Context, key string, pb proto.Message) error {
 	item, ok := s.db.Get(ctx, []byte(key))
 	if !ok {

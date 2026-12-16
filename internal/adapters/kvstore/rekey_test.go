@@ -181,6 +181,99 @@ func TestRekeyReposFromAFreshStore(t *testing.T) {
 	assert.Equal(t, uint32(schemaRekeyed), v)
 }
 
+// rekeyConflictStore opens a store with one registered test family and the
+// repository proj holding tx/proj/1, at schemaTokenRepoIDs.
+func rekeyConflictStore(t *testing.T) (*Store, repoScope) {
+	t.Helper()
+	ctx := context.Background()
+	restore := rekeyFamilies
+	t.Cleanup(func() { rekeyFamilies = restore })
+	rekeyFamilies = []rekeyFamily{prefixFamily("test", "tx/")}
+	s := openInternal(t)
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: mustRepoName(t, "proj"), Visibility: domain.VisibilityPrivate}))
+	var b kv.Batch
+	b.Put([]byte("tx/proj/1"), []byte("src"))
+	_, err := s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+	return s, scopeOf(id)
+}
+
+func rawValue(t *testing.T, s *Store, key string) (string, bool) {
+	t.Helper()
+	item, ok := s.db.Get(context.Background(), []byte(key))
+	return string(item.Value), ok
+}
+
+// A destination that already holds a key stops the re-key: neither value is
+// touched and the schema stays at schemaRekeyStarted. Once the conflict is
+// gone, the re-key runs again to the end.
+func TestRekeyReposStopsOnATakenDestination(t *testing.T) {
+	ctx := context.Background()
+	s, sc := rekeyConflictStore(t)
+	dst := "tx/" + string(sc) + "/1"
+	var b kv.Batch
+	b.Put([]byte(dst), []byte("squatter"))
+	_, err := s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+
+	v, item := readSchemaInternal(t, s)
+	err = s.rekeyRepos(ctx, item, v)
+	require.ErrorContains(t, err, "already exists")
+	v, item = readSchemaInternal(t, s)
+	assert.Equal(t, uint32(schemaRekeyStarted), v)
+	got, ok := rawValue(t, s, "tx/proj/1")
+	assert.True(t, ok)
+	assert.Equal(t, "src", got)
+	got, _ = rawValue(t, s, dst)
+	assert.Equal(t, "squatter", got)
+
+	b.Reset()
+	b.Delete([]byte(dst))
+	_, err = s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+	require.NoError(t, s.rekeyRepos(ctx, item, v))
+	v, _ = readSchemaInternal(t, s)
+	assert.Equal(t, uint32(schemaRekeyed), v)
+	_, ok = rawValue(t, s, "tx/proj/1")
+	assert.False(t, ok)
+	got, _ = rawValue(t, s, dst)
+	assert.Equal(t, "src", got)
+}
+
+// A source written after the snapshot fails its chunk with kv.ErrConflict:
+// the new value stays at the source, nothing reaches the destination and the
+// schema stays at schemaRekeyStarted. The next run moves the new value.
+func TestRekeyReposStopsOnAStaleSource(t *testing.T) {
+	ctx := context.Background()
+	s, sc := rekeyConflictStore(t)
+	dst := "tx/" + string(sc) + "/1"
+	afterRekeySnapshot = func() {
+		var b kv.Batch
+		b.Put([]byte("tx/proj/1"), []byte("newer"))
+		_, err := s.db.Apply(ctx, &b)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() { afterRekeySnapshot = nil })
+
+	v, item := readSchemaInternal(t, s)
+	err := s.rekeyRepos(ctx, item, v)
+	require.ErrorIs(t, err, kv.ErrConflict)
+	afterRekeySnapshot = nil
+	v, item = readSchemaInternal(t, s)
+	assert.Equal(t, uint32(schemaRekeyStarted), v)
+	got, _ := rawValue(t, s, "tx/proj/1")
+	assert.Equal(t, "newer", got)
+	_, ok := rawValue(t, s, dst)
+	assert.False(t, ok)
+
+	require.NoError(t, s.rekeyRepos(ctx, item, v))
+	v, _ = readSchemaInternal(t, s)
+	assert.Equal(t, uint32(schemaRekeyed), v)
+	got, _ = rawValue(t, s, dst)
+	assert.Equal(t, "newer", got)
+}
+
 func TestRekeyReposRefusesAnEmptyRegistry(t *testing.T) {
 	restore := rekeyFamilies
 	t.Cleanup(func() { rekeyFamilies = restore })

@@ -226,16 +226,15 @@ func repoTokenKeys(ctx context.Context, snap *kv.Snapshot, runID int64) [][]byte
 	return keys
 }
 
-// repoReaderKeys lists the keys of every repository token that reads the
-// repository, whichever job holds it: the archive tokens given to the jobs of
-// other repositories go with the repository they read.
-func repoReaderKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for key, item := range snap.Prefix(ctx, []byte(repoTokenRepoPrefixOf(repo))) {
-		keys = append(keys, append([]byte(nil), key...))
-		keys = append(keys, tokenKeys(ctx, snap, string(item.Value))...)
-	}
-	return keys
+// repoTokenGlobals are the prefixes of the keys of a repository token.
+var repoTokenGlobals = []string{repoTokenPrefix, repoTokenHashPrefix, repoTokenJobPrefix}
+
+// repoTokenDependents lists the keys of the token that a ghtokenrepo/ entry
+// names, for Delete (repoDataFamilies): every repository token that reads the
+// repository, whichever job holds it, so the archive tokens given to the jobs
+// of other repositories go with the repository they read.
+func repoTokenDependents(ctx context.Context, snap *kv.Snapshot, item kv.Item) [][]byte {
+	return tokenKeys(ctx, snap, string(item.Value))
 }
 
 // CountRepoTokens counts the job repository tokens that read the repository

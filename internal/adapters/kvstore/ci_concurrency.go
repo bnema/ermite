@@ -27,7 +27,7 @@ import (
 //	                               CIConcurrencyMark, written in the same batch
 //
 // The group key disappears only when both the record and its marks are empty.
-// Both prefixes are removed with their repository (ciKeys).
+// Both prefixes are removed with their repository (repoDataFamilies).
 const (
 	implicitConcurPrefix = "autoconcur/"
 	implicitMarkPrefix   = "autoconcurmark/"

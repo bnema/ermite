@@ -20,7 +20,7 @@ import (
 //	cireftip/<repo>/<full ref name>      CIRefTip
 //
 // Written under the guard of the repository key, deleted with the repository
-// (ciKeys). Ref names hold '/', so the key is split at the first '/' after the
+// (repoDataFamilies). Ref names hold '/', so the key is split at the first '/' after the
 // repository, whose name holds none.
 const refTipPrefix = "cireftip/"
 
@@ -29,8 +29,6 @@ var _ ports.CIRefTipStore = (*CI)(nil)
 func refTipKey(repo domain.RepoName, ref string) []byte {
 	return []byte(refTipPrefix + repo.String() + "/" + ref)
 }
-
-func refTipsPrefix(repo domain.RepoName) string { return refTipPrefix + repo.String() + "/" }
 
 // updateAttemptsTip bounds the retries of a write that conflicts with another
 // write of the repository.

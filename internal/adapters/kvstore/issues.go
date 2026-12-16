@@ -69,21 +69,6 @@ func indexOpenIssue(b *kv.Batch, issue domain.Issue) {
 	b.Delete(issueOpenKey(issue.Repo, issue.Number))
 }
 
-// issueKeys lists every key of the snapshot that belongs to the repository's
-// issues.
-func issueKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for _, p := range []string{
-		issueEventPrefix + repo.String() + "/", mrEventPrefix + repo.String() + "/",
-		issueRepoPrefix(repo), issueCommentPrefix + repo.String() + "/", issueOpenRepoPrefix(repo), issueRefPrefix + repo.String() + "/",
-	} {
-		for k := range snap.Prefix(ctx, []byte(p)) {
-			keys = append(keys, slices.Clone(k))
-		}
-	}
-	return keys
-}
-
 // Create takes the next number of the repository from mrseq/<repo>, the
 // sequence of the merge requests, and stores the issue under it; see
 // createNumbered. A missing repository gives domain.ErrNotFound.

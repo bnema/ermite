@@ -133,19 +133,6 @@ func parseTrafficAggKey(key string) (domain.RepoName, string, time.Time, error) 
 	return repo, parts[1], start, nil
 }
 
-// trafficKeys lists unique keys before aggregates so interrupted chunked repository
-// deletion cannot leave unique markers without their aggregates. Snapshot keys
-// are immutable and Batch.Delete copies them.
-func trafficKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for _, prefix := range []string{trafficUniqueRepoPrefix(repo), trafficAggRepoPrefix(repo)} {
-		for key := range snap.Prefix(ctx, []byte(prefix)) {
-			keys = append(keys, key)
-		}
-	}
-	return keys
-}
-
 // Record merges hits into UTC daily and hourly buckets. Hits for missing
 // repositories are discarded, and so are hits admitted before the current
 // repository record was created (At before its CreatedAt): they belong to a

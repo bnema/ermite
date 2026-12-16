@@ -921,25 +921,22 @@ func (c *CI) runKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoNam
 	return keys
 }
 
-// ciKeys lists every key of the snapshot that belongs to the repository's CI
-// runs, checks, numbers and artifacts.
-func ciKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	c := &CI{}
-	var keys [][]byte
-	for key, item := range snap.Prefix(ctx, []byte(runsPrefix(repo))) {
-		if r, err := decodeRun(item); err == nil {
-			keys = append(keys, c.runKeys(ctx, snap, repo, r.ID)...)
-		}
-		keys = append(keys, slices.Clone(key))
+// runGlobals are the prefixes of the keys of a run named by its run or job
+// ID, which runDependents lists.
+var runGlobals = []string{
+	runSrcPrefix, openPrefix, jobPrefix, jobCtxPrefix, readyPrefix, activePrefix, jobTokPrefix, annotPrefix,
+	repoTokenJobPrefix, resolutionPrefix, repoTokenPrefix, repoTokenHashPrefix,
+}
+
+// runDependents lists the keys of a run record other than the record itself,
+// for Delete (repoDataFamilies).
+func runDependents(ctx context.Context, snap *kv.Snapshot, item kv.Item) [][]byte {
+	r, err := decodeRun(item)
+	if err != nil {
+		return nil
 	}
-	keys = append(keys, repoReaderKeys(ctx, snap, repo)...)
-	keys = append(keys, artifactKeys(ctx, snap, repo)...)
-	for _, p := range []string{checkPrefix + repo.String() + "/", runNumPrefix + repo.String() + "/", implicitConcurPrefix + repo.String() + "/", implicitMarkPrefix + repo.String() + "/", concurPrefix + repo.String() + "/", concurMarkPrefixAll + repo.String() + "/", refTipsPrefix(repo), workflowOffPrefixOf(repo)} {
-		for k := range snap.Prefix(ctx, []byte(p)) {
-			keys = append(keys, slices.Clone(k))
-		}
-	}
-	return keys
+	// runKeys lists the record too: drop it, the family lists it.
+	return (&CI{}).runKeys(ctx, snap, r.Repo, r.ID)[1:]
 }
 
 const sweepChunk = 500

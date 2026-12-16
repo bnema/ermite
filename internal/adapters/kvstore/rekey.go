@@ -33,11 +33,22 @@ import (
 //     whole chunks; the next start lists the keys still under a name.
 //  3. The last batch writes schemaRekeyed, once nothing is left to move.
 //
+// A destination that already holds a key stops the re-key with an error
+// (nothing is overwritten); a source written meanwhile fails its chunk with
+// kv.ErrConflict, and checkSchema reads the schema again and resumes.
+//
 // Families move one at a time: each one registers in rekeyFamilies together
 // with the adapter change that reads and writes it by scope. While
 // rekeyFamilies is empty the step is dormant and SchemaVersion stays
 // schemaTokenRepoIDs; the first registered family raises SchemaVersion to
 // schemaRekeyed (TestRekeyRegistryMatchesSchema).
+//
+// The re-key ships as one release. schemaRekeyed means "every family moved",
+// but a store re-keyed by an intermediate build of the branch that registers
+// only some families would also read 18, and a later build would never move
+// the others. So the intermediate commits that register some families are
+// not deployable to a persistent store; the task that registers the last
+// family also removes the rekeyPending allowlist of the tests.
 const (
 	// schemaRekeyStarted marks a store whose keys may be partly moved.
 	schemaRekeyStarted = 17
@@ -46,13 +57,15 @@ const (
 )
 
 // rekeyFamily is a family of per-repository keys that moves from the name to
-// the scope. keys lists the keys of the repository that are still under its
-// name in snap; rekey returns the key one of them moves to. Most families are
-// plain prefixes: see prefixFamily.
+// the scope. prefixes are the repoDataFamilies prefixes it owns; keys lists
+// the keys of the repository that are still under its name in snap; rekey
+// returns the key one of them moves to. Most families are plain prefixes: see
+// prefixFamily.
 type rekeyFamily struct {
-	name  string
-	keys  func(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) iter.Seq2[[]byte, kv.Item]
-	rekey func(key []byte, name domain.RepoName, scope repoScope) ([]byte, error)
+	name     string
+	prefixes []string
+	keys     func(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) iter.Seq2[[]byte, kv.Item]
+	rekey    func(key []byte, name domain.RepoName, scope repoScope) ([]byte, error)
 }
 
 // prefixFamily is the family of the keys <prefix><name> and
@@ -60,7 +73,8 @@ type rekeyFamily struct {
 // <prefix><scope>/<rest>.
 func prefixFamily(name string, prefixes ...string) rekeyFamily {
 	return rekeyFamily{
-		name: name,
+		name:     name,
+		prefixes: prefixes,
 		keys: func(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) iter.Seq2[[]byte, kv.Item] {
 			return func(yield func([]byte, kv.Item) bool) {
 				for _, p := range prefixes {
@@ -86,6 +100,10 @@ func prefixFamily(name string, prefixes ...string) rekeyFamily {
 // rekeyFamilies are the families the re-key moves. Empty until the first
 // family moves; see the package comment above schemaRekeyStarted.
 var rekeyFamilies []rekeyFamily
+
+// afterRekeySnapshot is a test hook: it runs after rekeyRepos took its
+// snapshot. Nil outside tests.
+var afterRekeySnapshot func()
 
 // repoScopeMarker starts the scope segment. Names never contain it, so a
 // scope never equals a name, not even one that looks like an ID, and the two
@@ -180,6 +198,9 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 		log.Info().Uint32("from", from).Uint32("schema", schemaRekeyStarted).Msg("storage schema upgraded")
 	}
 	snap := s.db.Snapshot(ctx)
+	if afterRekeySnapshot != nil {
+		afterRekeySnapshot()
+	}
 	c := upgradeChunks{db: s.db}
 	moved := 0
 	for rk, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
@@ -196,6 +217,9 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 				dst, err := f.rekey(src, repo.Name, scope)
 				if err != nil {
 					return err
+				}
+				if _, taken := snap.Get(ctx, dst); taken {
+					return fmt.Errorf("re-key %s: destination %s already exists", src, dst)
 				}
 				c.move(slices.Clone(src), it.Version, dst, it.Value)
 				moved++

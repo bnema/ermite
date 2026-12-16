@@ -414,23 +414,18 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 	return nil
 }
 
-// releaseKeys collects all repository-owned release keys, including global indexes.
-func releaseKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	keys := [][]byte{relUseKey(repo), relLatestKey(repo)}
-	for _, prefix := range []string{"rel/", "reltag/", "relassets/"} {
-		for key, item := range snap.Prefix(ctx, []byte(prefix+repo.String()+"/")) {
-			keys = append(keys, slices.Clone(key))
-			if prefix == "rel/" {
-				if r, err := decodeRelease(item); err == nil {
-					keys = append(keys, relIDKey(r.ID))
-				}
-			}
-		}
+// releaseDependents lists the relid/ index of a release record, for Delete
+// (repoDataFamilies).
+func releaseDependents(_ context.Context, _ *kv.Snapshot, item kv.Item) [][]byte {
+	if r, err := decodeRelease(item); err == nil {
+		return [][]byte{relIDKey(r.ID)}
 	}
-	for key, item := range snap.Prefix(ctx, []byte("relasset/")) {
-		if a, err := decodeReleaseAsset(item); err == nil && a.Repo == repo {
-			keys = append(keys, slices.Clone(key))
-		}
-	}
-	return keys
+	return nil
+}
+
+// releaseAssetOf reports whether the relasset/ record belongs to the
+// repository, for Delete (repoDataScans).
+func releaseAssetOf(item kv.Item, repo domain.RepoName) bool {
+	a, err := decodeReleaseAsset(item)
+	return err == nil && a.Repo == repo
 }

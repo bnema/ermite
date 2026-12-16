@@ -88,19 +88,6 @@ func escapeDepsPart(s string) string {
 	return b.String()
 }
 
-// depsKeys lists the per-repository Bernard keys, for Delete. dseen/ is global
-// and stays.
-func depsKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	if _, ok := snap.Get(ctx, depsPendKey(repo)); ok {
-		keys = append(keys, depsPendKey(repo))
-	}
-	for key := range snap.Prefix(ctx, []byte(depsIgnoreRepoPrefix(repo))) {
-		keys = append(keys, key)
-	}
-	return keys
-}
-
 // Get returns the record of repo, with an empty base batch when absent.
 func (d *Deps) Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, error) {
 	item, ok := d.db.Get(ctx, depsPendKey(repo))

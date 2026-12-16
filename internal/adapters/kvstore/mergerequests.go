@@ -175,25 +175,6 @@ func (s *Store) BuildOpenIndex(ctx context.Context) error {
 	return nil
 }
 
-// mergeRequestKeys lists every key of the snapshot that belongs to the
-// repository's merge requests.
-func mergeRequestKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for _, p := range []string{
-		mrRepoPrefix(repo), commentPrefix + repo.String() + "/", readPrefix + repo.String() + "/",
-		mrOpenRepoPrefix(repo), mrTargetPrefix + repo.String() + "/", mrRefPrefix + repo.String() + "/",
-		mergePrefix + repo.String() + "/",
-	} {
-		for k := range snap.Prefix(ctx, []byte(p)) {
-			keys = append(keys, slices.Clone(k))
-		}
-	}
-	if _, ok := snap.Get(ctx, seqKey(repo)); ok {
-		keys = append(keys, seqKey(repo))
-	}
-	return keys
-}
-
 // guardRepo is guardRepoKey on the database of the merge requests; see there.
 func (m *MergeRequests) guardRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName) error {
 	return guardRepoKey(ctx, m.db, b, repo)
