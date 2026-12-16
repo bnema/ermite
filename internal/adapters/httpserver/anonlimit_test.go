@@ -113,7 +113,12 @@ func TestAnonLimitThrottlesAnonymousRequests(t *testing.T) {
 		s.get("/repo", "198.51.100.7", nil)
 	}
 	assert.Equal(t, 1, strings.Count(s.logs.String(), "anonymous requests over the rate limit refused"))
-	assert.Contains(t, s.logs.String(), `"client":"198.51.100.7"`)
+	for line := range strings.SplitSeq(s.logs.String(), "\n") {
+		if strings.Contains(line, "anonymous requests over the rate limit refused") {
+			assert.NotContains(t, line, "198.51.100.7")
+			assert.Contains(t, line, `"refused":1`)
+		}
+	}
 }
 
 func TestAnonLimitLetsValidCredentialsThrough(t *testing.T) {

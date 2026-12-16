@@ -117,12 +117,17 @@ func TestLoadProblems(t *testing.T) {
 		{"bad level", map[string]string{config.EnvLogLevel: "loud"}, config.EnvLogLevel, "trace, debug"},
 		{"bad format", map[string]string{config.EnvLogFormat: "xml"}, config.EnvLogFormat, "json or console"},
 		{"anon rate not a number", map[string]string{config.EnvAnonRateLimit: "fast"}, config.EnvAnonRateLimit, "requests per second"},
-		{"anon rate negative", map[string]string{config.EnvAnonRateLimit: "-1"}, config.EnvAnonRateLimit, "from 0 (off)"},
+		{"anon rate negative", map[string]string{config.EnvAnonRateLimit: "-1"}, config.EnvAnonRateLimit, "1/3600"},
 		{"anon rate NaN", map[string]string{config.EnvAnonRateLimit: "NaN"}, config.EnvAnonRateLimit, `"NaN"`},
 		{"anon rate too high", map[string]string{config.EnvAnonRateLimit: "1e9"}, config.EnvAnonRateLimit, "10000"},
+		{"anon rate too low", map[string]string{config.EnvAnonRateLimit: "0.00027"}, config.EnvAnonRateLimit, "1/3600"},
+		{"anon rate underflow", map[string]string{config.EnvAnonRateLimit: "1e-9999"}, config.EnvAnonRateLimit, "1/3600"},
+		{"anon rate hex underflow", map[string]string{config.EnvAnonRateLimit: "0xep-9999"}, config.EnvAnonRateLimit, "1/3600"},
+		{"anon rate infinite", map[string]string{config.EnvAnonRateLimit: "+Inf"}, config.EnvAnonRateLimit, "10000"},
+		{"anon watch above general cap", map[string]string{config.EnvAnonWatchMax: "17"}, config.EnvAnonWatchMax, "16"},
 		{"anon burst zero", map[string]string{config.EnvAnonRateBurst: "0"}, config.EnvAnonRateBurst, "from 1"},
 		{"anon burst fraction", map[string]string{config.EnvAnonRateBurst: "1.5"}, config.EnvAnonRateBurst, "whole number"},
-		{"anon watch negative", map[string]string{config.EnvAnonWatchMax: "-1"}, config.EnvAnonWatchMax, "nonnegative"},
+		{"anon watch negative", map[string]string{config.EnvAnonWatchMax: "-1"}, config.EnvAnonWatchMax, "from 0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -151,6 +156,12 @@ func TestLoadAnonRate(t *testing.T) {
 	c, err = config.Load(lookup(valid(map[string]string{config.EnvAnonRateLimit: "0"})))
 	require.NoError(t, err)
 	assert.Zero(t, c.AnonRateLimit, "0 turns the limit off")
+	for raw, want := range map[string]float64{"0.0002777777777777778": config.MinAnonRateLimit, "10000": config.MaxAnonRateLimit, "0.00e-9999": 0} {
+		c, err := config.Load(lookup(valid(map[string]string{config.EnvAnonRateLimit: raw, config.EnvAnonWatchMax: "16"})))
+		require.NoError(t, err)
+		assert.Equal(t, want, c.AnonRateLimit)
+		assert.Equal(t, 16, c.AnonWatchMax)
+	}
 }
 
 func TestLoadReportsEveryProblemTogether(t *testing.T) {

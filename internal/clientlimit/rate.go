@@ -3,9 +3,9 @@
 package clientlimit
 
 import (
+	"container/list"
 	"context"
 	"math"
-	"slices"
 	"sync"
 	"time"
 
@@ -20,9 +20,6 @@ const (
 	// rateReportInterval is the least time between two reports of the
 	// requests refused for one client.
 	rateReportInterval = time.Minute
-	// maxBuckets bounds memory: when the table reaches it, the full buckets
-	// are dropped and then the least recently seen tenth of the rest.
-	maxBuckets = 100_000
 	// maxRetryAfter bounds Retry-After, in seconds, whatever the rate.
 	maxRetryAfter = 3600.0
 )
@@ -37,17 +34,20 @@ type RateLimiter struct {
 	burst float64
 
 	mu        sync.Mutex
-	buckets   map[string]*bucket
+	buckets   map[string]*list.Element
 	lastSweep time.Time
+	recency   list.List // most recently used first
 }
 
 type bucket struct {
+	key    string
 	tokens float64
 	last   time.Time // when tokens was computed
 	// refused counts the requests refused since the last report, reported
 	// the time of that report.
-	refused  int
-	reported time.Time
+	refused     int
+	reported    time.Time
+	lastRefusal time.Time
 }
 
 var _ ports.RequestLimiter = (*RateLimiter)(nil)
@@ -59,7 +59,7 @@ func NewRateLimiter(rate float64, burst int, now func() time.Time) *RateLimiter 
 	if now == nil {
 		now = time.Now
 	}
-	return &RateLimiter{now: now, rate: rate, burst: float64(max(burst, 1)), buckets: make(map[string]*bucket)}
+	return &RateLimiter{now: now, rate: rate, burst: float64(max(burst, 1)), buckets: make(map[string]*list.Element)}
 }
 
 // Allow takes one request from the bucket of addr. When the bucket is empty
@@ -69,27 +69,44 @@ func NewRateLimiter(rate float64, burst int, now func() time.Time) *RateLimiter 
 // rateReportInterval and client), zero otherwise.
 func (l *RateLimiter) Allow(_ context.Context, addr string) ports.RateDecision {
 	key := Key(addr)
-	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	b := l.buckets[key]
-	if b == nil {
-		l.maintain(now)
-		b = &bucket{tokens: l.burst, last: now}
-		l.buckets[key] = b
-	} else {
+	now := l.now()
+	if now.Sub(l.lastSweep) >= rateSweepInterval {
+		l.sweep(now)
+	}
+	elem := l.buckets[key]
+	var b *bucket
+	if elem != nil {
+		b = elem.Value.(*bucket)
 		l.refill(b, now)
+		l.recency.MoveToFront(elem)
+	} else if len(l.buckets) == maxTracked {
+		// Reuse the oldest bucket and its list element at capacity.
+		elem = l.recency.Back()
+		b = elem.Value.(*bucket)
+		delete(l.buckets, b.key)
+		*b = bucket{key: key, tokens: l.burst, last: now}
+		l.recency.MoveToFront(elem)
+		l.buckets[key] = elem
+	} else {
+		b = &bucket{key: key, tokens: l.burst, last: now}
+		l.buckets[key] = l.recency.PushFront(b)
 	}
 	if b.tokens >= 1 {
 		b.tokens--
 		return ports.RateDecision{Allowed: true}
 	}
+	b.expireRefusals(now)
 	b.refused++
+	if now.After(b.lastRefusal) || b.lastRefusal.IsZero() {
+		b.lastRefusal = now
+	}
 	d := ports.RateDecision{
 		RetryAfter: time.Duration(math.Ceil(min(max((1-b.tokens)/l.rate, 1), maxRetryAfter))) * time.Second,
 		Key:        key,
 	}
-	if now.Sub(b.reported) >= rateReportInterval {
+	if b.reported.IsZero() || now.Sub(b.reported) >= rateReportInterval {
 		d.Refused, b.refused, b.reported = b.refused, 0, now
 	}
 	return d
@@ -104,48 +121,26 @@ func (l *RateLimiter) refill(b *bucket, now time.Time) {
 	}
 }
 
-// maintain keeps the table small without a pass per call: full buckets go at
-// most once per rateSweepInterval, and a table at its bound is trimmed. The
-// caller holds mu.
-func (l *RateLimiter) maintain(now time.Time) {
-	if now.Sub(l.lastSweep) >= rateSweepInterval {
-		l.sweep(now)
-	}
-	if len(l.buckets) >= maxBuckets {
-		l.sweep(now)
-		l.evictOldest()
+// expireRefusals drops counts after a full reporting interval of inactivity.
+func (b *bucket) expireRefusals(now time.Time) {
+	if now.Sub(b.lastRefusal) >= rateReportInterval {
+		b.refused = 0
 	}
 }
 
-// sweep drops the buckets that are full again: a new bucket is the same.
-// It leaves the others as they are, so that evictOldest still sees when
-// each was last used. The caller holds mu.
+// sweep drops full buckets that carry no live reporting state. The caller holds mu.
 func (l *RateLimiter) sweep(now time.Time) {
 	l.lastSweep = now
-	for key, b := range l.buckets {
-		if b.tokens+now.Sub(b.last).Seconds()*l.rate >= l.burst {
-			delete(l.buckets, key)
+	for key, elem := range l.buckets {
+		b := elem.Value.(*bucket)
+		b.expireRefusals(now)
+		if b.refused != 0 || (!b.reported.IsZero() && now.Sub(b.reported) < rateReportInterval) {
+			continue
 		}
-	}
-}
-
-// evictOldest drops the least recently seen buckets, enough to leave the
-// table a tenth under maxBuckets. The caller holds mu.
-func (l *RateLimiter) evictOldest() {
-	drop := len(l.buckets) - (maxBuckets - maxBuckets/evictFraction)
-	if drop <= 0 {
-		return
-	}
-	type entry struct {
-		key  string
-		last time.Time
-	}
-	all := make([]entry, 0, len(l.buckets))
-	for key, b := range l.buckets {
-		all = append(all, entry{key, b.last})
-	}
-	slices.SortFunc(all, func(a, b entry) int { return a.last.Compare(b.last) })
-	for _, e := range all[:drop] {
-		delete(l.buckets, e.key)
+		elapsed := max(now.Sub(b.last), 0)
+		if b.tokens+elapsed.Seconds()*l.rate >= l.burst {
+			delete(l.buckets, key)
+			l.recency.Remove(elem)
+		}
 	}
 }

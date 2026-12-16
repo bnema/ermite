@@ -12,9 +12,6 @@ func (l *Limiter) Tracked() int {
 	return len(l.failures)
 }
 
-// MaxBuckets is the bound on the clients a RateLimiter remembers.
-const MaxBuckets = maxBuckets
-
 // Tracked returns how many clients have a bucket.
 func (l *RateLimiter) Tracked() int {
 	l.mu.Lock()

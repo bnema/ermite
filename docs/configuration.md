@@ -30,20 +30,20 @@ ermite serve
 | `ERMITE_ROBOTS_TXT_FILE` | empty | file served as `/robots.txt` instead of the default, read once at startup. A missing, unreadable, empty or over 500 KiB file stops startup. See below |
 | `ERMITE_LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
 | `ERMITE_LOG_FORMAT` | `json` | `json` or `console` |
-| `ERMITE_ANON_RATE_LIMIT` | `2` | sustained requests per second per client without a valid credential; `0` turns the limit off. See below |
+| `ERMITE_ANON_RATE_LIMIT` | `2` | sustained requests per second per client without a valid credential, from one request per hour (`0.0002777777777777778`) to `10000`; `0` turns the limit off. See below |
 | `ERMITE_ANON_RATE_BURST` | `60` | requests such a client may make at once, `1` to `100000` |
-| `ERMITE_ANON_WATCH_MAX` | `4` | concurrent anonymous event streams per client; `0` turns this cap off |
+| `ERMITE_ANON_WATCH_MAX` | `4` | concurrent anonymous event streams per client, `0` to `16`; `0` turns this cap off |
 
 ### Anonymous rate limit
 
-Requests without a valid token, Git password or web session share one token bucket per client: an IPv4 address or an IPv6 /64, taken from `X-Forwarded-For` only behind `ERMITE_TRUSTED_PROXIES`. Over the limit, the server answers `429 Too Many Requests` with `Retry-After`, and logs one warning per client per minute with the number of refused requests.
+Requests without a valid token, Git password or web session share one token bucket per client: an IPv4 address or an IPv6 /64, taken from `X-Forwarded-For` only behind `ERMITE_TRUSTED_PROXIES`. Over the limit, the server answers `429 Too Many Requests` with `Retry-After`, and logs one warning per client per minute with the number of refused requests, without the client address.
 
-- Valid tokens and sessions bypass the request-rate limit. Runner and job-artifact RPCs and the CI OIDC token endpoint use their own authentication checks, not the anonymous rate limit.
-- A credential that is not valid counts as none. Refused requests that carry one count as failed authentications.
-- `/-/health`, `/-/static/` and `/robots.txt` are never limited.
+- Valid tokens and sessions bypass the request-rate limit. Runner and job-artifact RPCs that use machine secrets, and the CI OIDC token endpoint, bypass the request-rate limit when they carry a bearer credential and validate it themselves.
+- A request counts as one failed authentication if a credential it carries is checked and found invalid, even if the request is admitted. Store errors and unchecked credentials do not count.
+- GET and HEAD requests to `/-/health`, `/-/static/` and `/robots.txt` are exempt from the request-rate limit.
 - The defaults leave room for a person browsing and for `git clone` (two or three requests), and hold a crawler to 2 requests per second.
 
-Anonymous `EventService/Watch` RPCs and `GET /-/events` streams share one concurrent-stream cap per client, independent of the request-rate limit. At the cap, RPCs return `resource_exhausted` and web streams get HTTP 429 with `Retry-After`. Authenticated streams still count toward the general stream limits.
+Anonymous `EventService/Watch` RPCs and `GET /-/events` streams share one concurrent-stream cap per client, independent of the request-rate limit. At the cap, RPCs return `resource_exhausted` and web streams get HTTP 429 with `Retry-After`. General stream limits also apply to authenticated streams; they return HTTP 503 for web streams, rather than the anonymous cap’s 429.
 
 ### Trusted proxies
 

@@ -115,7 +115,7 @@ func withAnonLimit(next http.Handler, cfg AnonLimit) http.Handler {
 		}
 		if d.Refused > 0 {
 			log := zerowrap.FromCtx(ctx)
-			log.Warn().Str("client", d.Key).Int("refused", d.Refused).Msg("anonymous requests over the rate limit refused")
+			log.Warn().Int("refused", d.Refused).Msg("anonymous requests over the rate limit refused")
 		}
 		h := w.Header()
 		h.Set("Retry-After", strconv.Itoa(int(math.Ceil(d.RetryAfter.Seconds()))))

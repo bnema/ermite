@@ -145,8 +145,11 @@ const (
 
 // Bounds of ERMITE_ANON_RATE_LIMIT and ERMITE_ANON_RATE_BURST.
 const (
+	MinAnonRateLimit = 1.0 / 3600
 	MaxAnonRateLimit = 10_000.0
 	MaxAnonRateBurst = 100_000
+	// MaxAnonWatchMax matches the general per-client watch limit.
+	MaxAnonWatchMax = 16
 )
 
 // Values of ERMITE_GIT_READER.
@@ -589,8 +592,8 @@ func loadAnonRate(get func(string) string, c *Config, bad func(key, format strin
 	c.AnonRateLimit, c.AnonRateBurst = DefaultAnonRateLimit, DefaultAnonRateBurst
 	if raw := strings.TrimSpace(get(EnvAnonRateLimit)); raw != "" {
 		r, err := strconv.ParseFloat(raw, 64)
-		if err != nil || r < 0 || r > MaxAnonRateLimit || math.IsNaN(r) {
-			bad(EnvAnonRateLimit, "must be a number of requests per second from 0 (off) to %g, such as 2 or 0.5 (got %q)", MaxAnonRateLimit, raw)
+		if err != nil || math.IsNaN(r) || r > MaxAnonRateLimit || (r < MinAnonRateLimit && !(r == 0 && zeroRateLiteral(raw))) {
+			bad(EnvAnonRateLimit, "must be 0 (off) or a number of requests per second from 1/3600 to %g (got %q)", MaxAnonRateLimit, raw)
 		} else {
 			c.AnonRateLimit = r
 		}
@@ -606,12 +609,27 @@ func loadAnonRate(get func(string) string, c *Config, bad func(key, format strin
 	c.AnonWatchMax = DefaultAnonWatchMax
 	if raw := strings.TrimSpace(get(EnvAnonWatchMax)); raw != "" {
 		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 {
-			bad(EnvAnonWatchMax, "must be a nonnegative whole number (got %q)", raw)
+		if err != nil || n < 0 || n > MaxAnonWatchMax {
+			bad(EnvAnonWatchMax, "must be a whole number from 0 (off) to %d (got %q)", MaxAnonWatchMax, raw)
 		} else {
 			c.AnonWatchMax = n
 		}
 	}
+}
+
+// zeroRateLiteral distinguishes a syntactic zero from a nonzero number that
+// ParseFloat rounded to zero. Call only after ParseFloat accepts the syntax.
+func zeroRateLiteral(raw string) bool {
+	raw = strings.TrimLeft(raw, "+-")
+	exp := "eE"
+	if strings.HasPrefix(raw, "0x") || strings.HasPrefix(raw, "0X") {
+		raw = raw[2:]
+		exp = "pP"
+	}
+	if i := strings.IndexAny(raw, exp); i >= 0 {
+		raw = raw[:i]
+	}
+	return strings.Trim(raw, "0._") == ""
 }
 
 // resolveFiles resolves only the four supported secrets, once at startup.
