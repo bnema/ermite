@@ -4,12 +4,17 @@ package kvstore
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	kv "bnema.dev/ermite-kv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
 )
 
 // existingDataKeys is the Delete inventory of the probe repository, without the
@@ -60,6 +65,82 @@ func TestDeleteInventoryResumesAtEveryCut(t *testing.T) {
 			}
 		}
 	}
+}
+
+// An archive token that a job of another repository holds to read this one is
+// found only through ghtokenrepo/: Delete removes all its keys, whether it
+// runs whole or stops right after the token record, and the foreign run and
+// job stay.
+func TestDeleteRemovesForeignReaderTokens(t *testing.T) {
+	ctx := context.Background()
+	for _, cutAfterRecord := range []bool{false, true} {
+		s := openInternal(t)
+		repo := mustRepoName(t, rekeyProbe)
+		fr := fillEveryFamily(t, s, repo)
+		for _, k := range readerTokenKeys(fr) {
+			_, ok := s.db.Get(ctx, []byte(k))
+			require.True(t, ok, "fixture stores %q", k)
+		}
+		if cutAfterRecord {
+			order := existingDataKeys(t, s)
+			record := slices.Index(order, string(repoTokenKey(fr.token.ID)))
+			require.GreaterOrEqual(t, record, 0, "the reader token is in the inventory")
+			deleteRaw(t, s, order[:record+1])
+		}
+		require.NoError(t, s.Delete(ctx, repo))
+		for _, k := range readerTokenKeys(fr) {
+			_, ok := s.db.Get(ctx, []byte(k))
+			assert.False(t, ok, "cut=%v: %q survives", cutAfterRecord, k)
+		}
+		ci := s.CI()
+		_, err := ci.GetRun(ctx, mustRepoName(t, rekeyForeign), fr.runID)
+		assert.NoError(t, err, "the foreign run stays")
+		_, err = ci.GetJob(ctx, fr.runID, 1, fr.jobID)
+		assert.NoError(t, err, "the foreign job stays")
+	}
+}
+
+// Sweep stopped right after a run record, then run again, leaves none of the
+// checks the run owns: they are listed before the record that finds them.
+func TestSweepAfterAnInterruptedChunkLeavesNoCheck(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	repo := mustRepoName(t, "proj")
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+	ci := s.CI()
+	sha := strings.Repeat("a", 40)
+	d, err := ci.CreateRun(ctx, repo, "w.yml", func(id, number int64) ports.CIRunDraft {
+		var draft ports.CIRunDraft
+		draft.Run = domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", WorkflowName: "ci", Event: "push", Ref: "refs/heads/main", Sha: sha, Status: domain.CIQueued, CreatedAt: rekeyCreated}
+		for i := range 2 {
+			j := domain.CIJob{ID: domain.NewJobID(id, i, 0), RunID: id, Attempt: 1, RunAttempt: 1, Repo: repo, Key: "build", Name: "build", Phase: domain.CIPhaseReady, ReadyAt: rekeyCreated, CreatedAt: rekeyCreated, Index: i, Planned: true}
+			draft.Jobs = append(draft.Jobs, j)
+			draft.Checks = append(draft.Checks, domain.CICheck{ID: j.ID, Repo: repo, Sha: sha, Name: j.Name, Status: domain.CIQueued, RunID: id, JobID: j.ID, Attempt: 1, WorkflowName: "ci", CreatedAt: rekeyCreated})
+		}
+		draft.Source = domain.CIRunSource{WorkflowYAML: "on: push", GithubJSON: "{}"}
+		return draft
+	})
+	require.NoError(t, err)
+	run, err := ci.GetRun(ctx, repo, d.Run.ID)
+	require.NoError(t, err)
+	run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, rekeyCreated
+	_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}})
+	require.NoError(t, err)
+	before := rekeyCreated.Add(time.Hour)
+
+	_, keys, err := ci.sweepKeys(ctx, s.db.Snapshot(ctx), before)
+	require.NoError(t, err)
+	record := slices.IndexFunc(keys, func(k []byte) bool { return string(k) == string(runKey(repo, d.Run.ID)) })
+	require.GreaterOrEqual(t, record, 0)
+	var cut []string
+	for _, k := range keys[:record+1] {
+		cut = append(cut, string(k))
+	}
+	deleteRaw(t, s, cut) // the chunks committed before the stop
+
+	_, err = ci.Sweep(ctx, before)
+	require.NoError(t, err)
+	assert.Zero(t, s.CountKeysForTest(ctx, checksPrefix(repo, sha)), "no check of the swept run survives")
 }
 
 // The cases of GO-004: Delete stopped right after a job record or a token

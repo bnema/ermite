@@ -17,9 +17,62 @@ import (
 
 var rekeyCreated = time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
 
+// rekeyForeign names the repository whose job holds an archive token that
+// reads the probe repository: that token is found only through ghtokenrepo/.
+const rekeyForeign = "foreign"
+
+// foreignReader is the run of rekeyForeign and the archive token its job holds.
+type foreignReader struct {
+	runID int64
+	jobID string
+	token domain.CIRepoToken
+}
+
+// fillForeignReader stores a run of rekeyForeign whose job holds an archive
+// token reading repo.
+func fillForeignReader(t *testing.T, s *Store, repo domain.RepoName) foreignReader {
+	t.Helper()
+	ctx := context.Background()
+	at := rekeyCreated
+	foreign, err := domain.ParseRepoName(rekeyForeign)
+	require.NoError(t, err)
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: foreign, Visibility: domain.VisibilityPrivate, CreatedAt: at}))
+	ci := s.CI()
+	d, err := ci.CreateRun(ctx, foreign, ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
+		return ports.CIRunDraft{
+			Run: domain.CIRun{
+				Repo: foreign, ID: id, Number: number, Attempt: 1, WorkflowPath: ".github/workflows/ci.yml", WorkflowName: "ci",
+				Event: "push", Ref: "refs/heads/main", Sha: strings.Repeat("b", 40), Status: domain.CIQueued, CreatedAt: at,
+			},
+			Jobs: []domain.CIJob{{
+				ID: domain.NewJobID(id, 0, 0), RunID: id, Attempt: 1, RunAttempt: 1, Repo: foreign, Key: "build", Name: "build",
+				Phase: domain.CIPhaseReady, ReadyAt: at, CreatedAt: at, Labels: []string{"self-hosted"}, TimeoutMinutes: 60, Planned: true,
+			}},
+			Source: domain.CIRunSource{WorkflowYAML: "on: push", GithubJSON: "{}"},
+		}
+	})
+	require.NoError(t, err)
+	tok := domain.CIRepoToken{
+		ID: "reader", Hash: domain.HashTokenSecret("ermitegh_reader"), Repo: repo, RunID: d.Run.ID, RunAttempt: 1,
+		JobID: d.Jobs[0].ID, Archive: true, Sha: strings.Repeat("1", 40), ExpiresAt: at.Add(time.Hour), CreatedAt: at,
+	}
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{tok}})
+	require.NoError(t, err)
+	return foreignReader{runID: d.Run.ID, jobID: d.Jobs[0].ID, token: tok}
+}
+
+// readerTokenKeys are the keys of the archive token of fr.
+func readerTokenKeys(fr foreignReader) []string {
+	return []string{
+		string(repoTokenKey(fr.token.ID)), string(repoTokenHashKey(fr.token.Hash)),
+		string(repoTokenJobKey(fr.token)), string(repoTokenRepoKey(fr.token.Repo, fr.token.ID)),
+	}
+}
+
 // fillEveryFamily stores at least one record of every family of the Delete
-// inventory for the repository, through the store's own writers.
-func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) {
+// inventory for the repository, through the store's own writers, plus the
+// archive token of a foreign job that reads it, which it returns.
+func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) foreignReader {
 	t.Helper()
 	ctx := context.Background()
 	at := rekeyCreated
@@ -61,6 +114,7 @@ func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) {
 	require.NoError(t, s.PendingIssues().Put(ctx, domain.PendingIssue{ID: pid, Repo: repo, Title: ititle, Body: body, Author: "a", CreatedAt: at, IPHash: bytes.Repeat([]byte{7}, domain.IPHashLen)}))
 
 	fillCI(t, s, repo, at)
+	reader := fillForeignReader(t, s, repo)
 
 	// Releases.
 	rels := s.Releases()
@@ -96,6 +150,7 @@ func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) {
 		Languages: []domain.LanguageBytes{{Name: "Go", Bytes: 1}},
 	}))
 	require.NoError(t, s.Traffic().Record(ctx, []domain.TrafficHit{{Repo: repo, Kind: domain.TrafficView, At: at.Add(time.Hour)}}))
+	return reader
 }
 
 // fillCI stores a run with a ready job and an active job holding a token, a

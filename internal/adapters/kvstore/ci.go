@@ -948,32 +948,40 @@ func runDependents(ctx context.Context, snap *kv.Snapshot, _ []byte, item kv.Ite
 
 const sweepChunk = 500
 
+// sweepKeys lists the runs completed before the time and their keys, in the
+// order Sweep deletes them. A run's checks are found through its record, so
+// they come before runKeys, whose last key is that record: a sweep stopped
+// between two chunks keeps the record that finds the rest again.
+func (c *CI) sweepKeys(ctx context.Context, snap *kv.Snapshot, before time.Time) ([]int64, [][]byte, error) {
+	var ids []int64
+	var keys [][]byte
+	for _, item := range snap.Prefix(ctx, []byte(runPrefix)) {
+		r, err := decodeRun(item)
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.Status != domain.CICompleted || r.CompletedAt.IsZero() || !r.CompletedAt.Before(before) {
+			continue
+		}
+		ids = append(ids, r.ID)
+		for ck, it := range snap.Prefix(ctx, []byte(checksPrefix(r.Repo, r.CheckSha()))) {
+			// A check belongs to the run only while it is the latest one
+			// for its job: leave it when another run replaced it.
+			if chk, err := decodeCheck(it); err == nil && chk.RunID == r.ID {
+				keys = append(keys, slices.Clone(ck))
+			}
+		}
+		keys = append(keys, c.runKeys(ctx, snap, r.Repo, r.ID)...)
+	}
+	return ids, keys, nil
+}
+
 // Sweep removes the runs completed before the time.
 func (c *CI) Sweep(ctx context.Context, before time.Time) ([]int64, error) {
 	snap := c.db.Snapshot(ctx)
-	var ids []int64
-	var keys [][]byte
-	for _, rp := range []string{runPrefix} {
-		for _, item := range snap.Prefix(ctx, []byte(rp)) {
-			r, err := decodeRun(item)
-			if err != nil {
-				return nil, err
-			}
-			if r.Status != domain.CICompleted || r.CompletedAt.IsZero() || !r.CompletedAt.Before(before) {
-				continue
-			}
-			ids = append(ids, r.ID)
-			keys = append(keys, c.runKeys(ctx, snap, r.Repo, r.ID)...)
-			for ck := range snap.Prefix(ctx, []byte(checkPrefix+r.Repo.String()+"/"+r.CheckSha()+"/")) {
-				// A check belongs to the run only while it is the latest one
-				// for its job: leave it when another run replaced it.
-				if it, ok := snap.Get(ctx, ck); ok {
-					if chk, err := decodeCheck(it); err == nil && chk.RunID == r.ID {
-						keys = append(keys, slices.Clone(ck))
-					}
-				}
-			}
-		}
+	ids, keys, err := c.sweepKeys(ctx, snap, before)
+	if err != nil {
+		return nil, err
 	}
 	for len(keys) > 0 {
 		n := min(sweepChunk, len(keys))
