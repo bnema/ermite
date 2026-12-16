@@ -94,10 +94,11 @@ func RepoTokenPrincipal(t CIRepoToken) Principal {
 	}
 	p := TokenPrincipal(Token{
 		ID: repoTokenIDPrefix + t.ID, Label: "ci job", Scopes: RepoTokenScopes(t.Permissions),
-		Repos: []RepoName{t.Repo}, ExpiresAt: t.ExpiresAt, CreatedAt: t.CreatedAt,
+		ReposRestricted: true, ExpiresAt: t.ExpiresAt, CreatedAt: t.CreatedAt,
 	})
+	// Bound to the repository's ID; a token without one reaches no repository.
 	if t.RepoID != "" {
-		p.repoIDs, p.reposRestricted = []RepoID{t.RepoID}, true
+		p.repoIDs = []RepoID{t.RepoID}
 	}
 	p.jobPerms = maps.Clone(t.Permissions)
 	if len(p.jobPerms) == 0 {
@@ -133,7 +134,7 @@ type CIPusher struct {
 func PusherOf(p Principal) CIPusher {
 	switch {
 	case p.kind == kindBot:
-		return CIPusher{Kind: CIPusherBot, TokenID: p.botRepo().String()}
+		return CIPusher{Kind: CIPusherBot, TokenID: p.botRepo.String()}
 	case p.IsOwner():
 		return CIPusher{Kind: CIPusherOwner}
 	case p.IsRoot():

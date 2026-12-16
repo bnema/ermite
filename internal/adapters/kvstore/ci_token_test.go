@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storagepb "bnema.dev/ermite/gen/ermite/storage"
+	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 )
@@ -258,4 +259,32 @@ func TestCIRepoTokenBindsToTheRepositoryID(t *testing.T) {
 		_, err = ci.GetRepoToken(ctx, tok.ID)
 		assert.ErrorIs(t, err, domain.ErrNotFound, tok.ID)
 	}
+}
+
+// A metadata write to the repository between the snapshot and the batch of a
+// token flush (activity, settings) does not fail the flush: the token is bound
+// to the ID, not to the version of the repository record.
+func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
+	ctx := context.Background()
+	s, ci, n := ciRepo(t)
+	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	require.NoError(t, err)
+	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
+	restore := kvstore.SetAfterRepoTokenSnapshot(func() {
+		_, merr := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+			r.ActiveAt = r.ActiveAt.Add(time.Minute)
+			return true, nil
+		})
+		require.NoError(t, merr)
+	})
+	defer restore()
+	own := repoToken("own", "ermitegh_own", ref, n, false)
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{own}})
+	require.NoError(t, err)
+	restore()
+	got, err := ci.FindRepoTokenByHash(ctx, own.Hash)
+	require.NoError(t, err)
+	repo, err := s.Get(ctx, n)
+	require.NoError(t, err)
+	assert.Equal(t, repo.ID, got.RepoID)
 }

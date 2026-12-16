@@ -21,7 +21,7 @@ import (
 )
 
 func journalToken(scopes []domain.Scope, repos ...domain.RepoName) domain.Principal {
-	return domain.TokenPrincipal(domain.Token{ID: "t", Label: "agent", Scopes: scopes, Repos: repos})
+	return domain.TokenPrincipal(domain.Token{ID: "t", Label: "agent", Scopes: scopes, RepoIDs: idsOf(repos)})
 }
 
 func journalID(n int) string { return strings.Repeat("0", 31) + string(rune('0'+n)) }
@@ -108,7 +108,7 @@ func TestJournalAPISinceBeforeUnixEpochOverStore(t *testing.T) {
 		Meta: s, MergeRequests: mocks.NewMergeRequestStore(t), Issues: mocks.NewIssueStore(t), Clock: clock, Journal: s.Journal(),
 	})
 	proj := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: proj, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-48 * time.Hour)}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: proj, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-48 * time.Hour)}))
 	for i, ref := range []string{"v1", "v2"} {
 		require.NoError(t, s.Journal().Append(ctx, domain.JournalEntry{At: now.Add(time.Duration(i-2) * time.Hour), Repo: proj, Kind: domain.JournalTagCreated, Ref: ref}))
 	}
@@ -174,7 +174,7 @@ func TestJournalAPIListUnreleased(t *testing.T) {
 	ctx := context.Background()
 	r := newInboxJournalRig(t)
 	a, b := name(t, "aaa"), name(t, "bbb")
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: a}, {Name: b}}, nil)
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{ID: testRepoID("aaa"), Name: a}, {ID: testRepoID("bbb"), Name: b}}, nil)
 	four := domain.TagDistance{Commits: 4, Tag: domain.TagInfo{Name: "v1"}}
 	for _, n := range []domain.RepoName{a, b} {
 		r.repos.EXPECT().HeadBranch(mock.Anything, n).Return("main", nil)

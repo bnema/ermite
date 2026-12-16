@@ -17,9 +17,9 @@ func canRead(p domain.Principal, repo domain.Repo) bool {
 	return canReadAs(p, repo.Name, repo.Visibility, repo.ID)
 }
 
-// canReadAs is canRead for a repository known by its name and visibility only,
-// such as one that no longer exists.
-func canReadAs(p domain.Principal, name domain.RepoName, vis domain.Visibility, id ...domain.RepoID) bool {
+// canReadAs is canRead for a repository known by its name, visibility and ID
+// only, such as one that no longer exists.
+func canReadAs(p domain.Principal, name domain.RepoName, vis domain.Visibility, id domain.RepoID) bool {
 	if _, _, archive := p.ArchiveGrant(); archive {
 		// The holder of an archive token downloads one commit through the
 		// archive endpoint, which checks its grant; everywhere else it reads
@@ -29,7 +29,7 @@ func canReadAs(p domain.Principal, name domain.RepoName, vis domain.Visibility, 
 	if vis == domain.VisibilityPublic {
 		return true
 	}
-	return p.Allows(domain.ScopeRepoRead, name, id...)
+	return p.Allows(domain.ScopeRepoRead, name, id)
 }
 
 // adminAccess is the access rule for changing or deleting a repository:
@@ -42,9 +42,9 @@ func canReadAs(p domain.Principal, name domain.RepoName, vis domain.Visibility, 
 // unauthenticated when it is anonymous, forbidden otherwise.
 func adminAccess(p domain.Principal, repo domain.Repo) error {
 	switch {
-	case canAdmin(p, repo.Name, repo.ID) && p.IsBranchLimited():
+	case canAdmin(p, repo) && p.IsBranchLimited():
 		return fmt.Errorf("%w: a token limited to branch prefixes may not administer a repository", domain.ErrForbidden)
-	case canAdmin(p, repo.Name, repo.ID):
+	case canAdmin(p, repo):
 		return nil
 	case !canRead(p, repo):
 		return domain.ErrNotFound
@@ -55,15 +55,16 @@ func adminAccess(p domain.Principal, repo domain.Repo) error {
 }
 
 // canWrite is the access rule for pushing to a repository: repo:write on it.
-func canWrite(p domain.Principal, name domain.RepoName, id ...domain.RepoID) bool {
-	return p.Allows(domain.ScopeRepoWrite, name, id...)
+func canWrite(p domain.Principal, repo domain.Repo) bool {
+	return p.Allows(domain.ScopeRepoWrite, repo.Name, repo.ID)
 }
 
 // canCreateRepo is the access rule for creating a repository, by the API or on
-// first push: repo:write on the name, and no branch prefixes. A token limited
-// to some branches may push to a repository that exists; it never makes one.
-func canCreateRepo(p domain.Principal, name domain.RepoName) bool {
-	return !p.IsRepoRestricted() && canWrite(p, name) && !p.IsBranchLimited() && !p.ViaJobToken()
+// first push: repo:write, no repository restriction and no branch prefixes. A
+// token limited to some repositories or branches may push to a repository that
+// exists; it never makes one.
+func canCreateRepo(p domain.Principal) bool {
+	return p.HasScope(domain.ScopeRepoWrite) && !p.IsRepoRestricted() && !p.IsBranchLimited() && !p.ViaJobToken()
 }
 
 // canManageTokens is the access rule for creating, listing and revoking
@@ -74,8 +75,8 @@ func canManageTokens(p domain.Principal) bool {
 
 // canAdmin is the access rule for deleting a repository and changing its
 // visibility, description or default branch: repo:admin on it.
-func canAdmin(p domain.Principal, name domain.RepoName, id ...domain.RepoID) bool {
-	return p.Allows(domain.ScopeRepoAdmin, name, id...)
+func canAdmin(p domain.Principal, repo domain.Repo) bool {
+	return p.Allows(domain.ScopeRepoAdmin, repo.Name, repo.ID)
 }
 
 // scopeAccess is the access rule for an action that needs a scope on a

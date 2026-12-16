@@ -89,7 +89,7 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 	if p.IsAnonymous() {
 		return domain.Repo{}, domain.ErrUnauthenticated
 	}
-	if !canCreateRepo(p, params.Name) {
+	if !canCreateRepo(p) {
 		return domain.Repo{}, domain.ErrForbidden
 	}
 	if err := validateDescription(params.Description); err != nil {

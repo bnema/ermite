@@ -16,7 +16,7 @@ func TestRepoArchivedRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	s := openStore(t, t.TempDir())
 	n := name(t, "archived")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, Archived: true}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, Archived: true}))
 	got, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	require.True(t, got.Archived)
@@ -39,7 +39,7 @@ func TestRepoMutateInterleavedWrites(t *testing.T) {
 	ctx := t.Context()
 	s := openStore(t, t.TempDir())
 	n := name(t, "proj")
-	original := domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: created}
+	original := domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: created}
 	require.NoError(t, s.Create(ctx, original))
 	later := created.Add(2 * time.Hour)
 	calls := 0
@@ -80,7 +80,7 @@ func TestRepoMutateContracts(t *testing.T) {
 	ctx := t.Context()
 	s := openStore(t, t.TempDir())
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: created}))
 	original, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	boom := errors.New("callback failed")

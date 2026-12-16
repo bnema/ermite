@@ -58,7 +58,7 @@ func TestTokenExpired(t *testing.T) {
 func TestPrincipalScopes(t *testing.T) {
 	t.Parallel()
 	a, b := mustName(t, "a"), mustName(t, "b")
-	tok := domain.Token{ID: "t1", Scopes: []domain.Scope{domain.ScopeRepoRead, domain.ScopeRepoWrite}, Repos: []domain.RepoName{a}}
+	tok := domain.Token{ID: "t1", Scopes: []domain.Scope{domain.ScopeRepoRead, domain.ScopeRepoWrite}, RepoIDs: []domain.RepoID{"ida"}}
 	p := domain.TokenPrincipal(tok)
 
 	assert.Equal(t, "token", p.Label())
@@ -67,14 +67,14 @@ func TestPrincipalScopes(t *testing.T) {
 	assert.False(t, p.IsAnonymous())
 	assert.True(t, p.HasScope(domain.ScopeRepoWrite))
 	assert.False(t, p.HasScope(domain.ScopeTokenAdmin))
-	assert.True(t, p.Allows(domain.ScopeRepoWrite, a))
-	assert.False(t, p.Allows(domain.ScopeRepoWrite, b), "outside the repository list")
-	assert.False(t, p.Allows(domain.ScopeRepoAdmin, a), "scope not held")
+	assert.True(t, p.Allows(domain.ScopeRepoWrite, a, "ida"))
+	assert.False(t, p.Allows(domain.ScopeRepoWrite, b, "idb"), "outside the repository list")
+	assert.False(t, p.Allows(domain.ScopeRepoAdmin, a, "ida"), "scope not held")
 
 	// Without a list, every repository.
 	all := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeRepoRead}})
-	assert.True(t, all.Allows(domain.ScopeRepoRead, a))
-	assert.True(t, all.Allows(domain.ScopeRepoRead, b))
+	assert.True(t, all.Allows(domain.ScopeRepoRead, a, "ida"))
+	assert.True(t, all.Allows(domain.ScopeRepoRead, b, "idb"))
 
 	// The principal owns copies.
 	tok.Scopes[0] = domain.ScopeTokenAdmin
@@ -82,9 +82,9 @@ func TestPrincipalScopes(t *testing.T) {
 	p.Scopes()[0] = domain.ScopeTokenAdmin
 	assert.True(t, p.HasScope(domain.ScopeRepoRead))
 
-	assert.True(t, domain.Root().Allows(domain.ScopeTokenAdmin, a))
+	assert.True(t, domain.Root().Allows(domain.ScopeTokenAdmin, a, "ida"))
 	assert.False(t, domain.Anonymous().HasScope(domain.ScopeRepoRead))
-	assert.False(t, domain.Anonymous().Allows(domain.ScopeRepoRead, a))
+	assert.False(t, domain.Anonymous().Allows(domain.ScopeRepoRead, a, "ida"))
 	assert.Equal(t, "root", domain.Root().Label())
 	assert.Equal(t, "anonymous", domain.Anonymous().Label())
 }
@@ -104,14 +104,13 @@ func TestOwnerPrincipal(t *testing.T) {
 	assert.False(t, domain.Root().IsOwner())
 	assert.True(t, o.IsRoot(), "the owner has the rights of root")
 	assert.True(t, o.HasScope(domain.ScopeMRMerge))
-	assert.True(t, o.Allows(domain.ScopeRepoRead, mustName(t, "any")))
+	assert.True(t, o.Allows(domain.ScopeRepoRead, mustName(t, "any"), "id"))
 	assert.False(t, o.IsAnonymous())
 	assert.Empty(t, o.TokenID())
 }
 
 func TestHasOwnerRights(t *testing.T) {
 	t.Parallel()
-	a := mustName(t, "a")
 	all := domain.AllScopes()
 	assert.True(t, domain.Root().HasOwnerRights())
 	assert.True(t, domain.Owner().HasOwnerRights())
@@ -119,14 +118,15 @@ func TestHasOwnerRights(t *testing.T) {
 	assert.True(t, domain.TokenPrincipal(domain.Token{Scopes: all}).HasOwnerRights())
 	assert.False(t, domain.TokenPrincipal(domain.Token{Scopes: all[1:]}).HasOwnerRights(), "a scope short")
 	assert.False(t, domain.TokenPrincipal(domain.Token{Scopes: all[:9]}).HasOwnerRights(), "without issue:write")
-	assert.False(t, domain.TokenPrincipal(domain.Token{Scopes: all, Repos: []domain.RepoName{a}}).HasOwnerRights(), "limited to a repository")
+	assert.False(t, domain.TokenPrincipal(domain.Token{Scopes: all, RepoIDs: []domain.RepoID{"ida"}}).HasOwnerRights(), "limited to a repository")
+	assert.False(t, domain.TokenPrincipal(domain.Token{Scopes: all, ReposRestricted: true}).HasOwnerRights(), "limited to no repository")
 }
 
 func TestReadsJournal(t *testing.T) {
 	t.Parallel()
 	a, b := mustName(t, "a"), mustName(t, "b")
 	reader := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeJournalRead}})
-	limited := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeJournalRead}, Repos: []domain.RepoName{a}})
+	limited := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeJournalRead}, RepoIDs: []domain.RepoID{"ida"}})
 	branches := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeJournalRead}, BranchPrefixes: []string{"bot/"}})
 	other := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeRepoRead, domain.ScopeReleaseWrite}})
 	for _, tc := range []struct {
@@ -145,8 +145,8 @@ func TestReadsJournal(t *testing.T) {
 		{"bot", domain.Bot(a), false, false, false},
 	} {
 		assert.Equal(t, tc.any, tc.p.ReadsJournal(), tc.name)
-		assert.Equal(t, tc.a, tc.p.ReadsJournalOf(a), tc.name)
-		assert.Equal(t, tc.b, tc.p.ReadsJournalOf(b), tc.name)
+		assert.Equal(t, tc.a, tc.p.ReadsJournalOf(a, "ida"), tc.name)
+		assert.Equal(t, tc.b, tc.p.ReadsJournalOf(b, "idb"), tc.name)
 	}
 }
 
@@ -286,8 +286,8 @@ func TestBotPrincipal(t *testing.T) {
 
 	for _, s := range domain.AllScopes() {
 		granted := s == domain.ScopeRepoRead || s == domain.ScopeRepoWrite || s == domain.ScopeMRWrite
-		assert.Equal(t, granted, b.Allows(s, home), "%s on the bound repository", s)
-		assert.False(t, b.Allows(s, other), "%s on another repository", s)
+		assert.Equal(t, granted, b.Allows(s, home, "any"), "%s on the bound repository", s)
+		assert.False(t, b.Allows(s, other, "any"), "%s on another repository", s)
 	}
 	for ref, want := range map[string]bool{
 		"refs/heads/bernard/x": true,
@@ -305,7 +305,7 @@ func TestBotPrincipal(t *testing.T) {
 	assert.False(t, b.IsOwner())
 	assert.False(t, b.IsAnonymous())
 	assert.False(t, b.ViaJobToken())
-	assert.False(t, b.JobPermits("contents", domain.PermissionRead, home))
+	assert.False(t, b.JobPermits("contents", domain.PermissionRead, home, "any"))
 	assert.True(t, b.IsBranchLimited())
 	assert.Empty(t, b.TokenID())
 	assert.Equal(t, "bot", b.Label())
@@ -325,7 +325,10 @@ func TestTokenRepoLimitBindsToIDs(t *testing.T) {
 	assert.True(t, p.IsRepoRestricted())
 	assert.True(t, p.Allows(domain.ScopeRepoRead, proj, live))
 	assert.False(t, p.Allows(domain.ScopeRepoRead, proj, dead), "same name, another repository")
-	assert.False(t, p.Allows(domain.ScopeRepoRead, proj), "a name without an ID is never enough")
+	assert.False(t, p.Allows(domain.ScopeRepoRead, proj, ""), "a name without an ID is never enough")
+	legacy := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeRepoRead}, Repos: []domain.RepoName{proj}})
+	assert.True(t, legacy.IsRepoRestricted(), "display names alone restrict to nothing")
+	assert.False(t, legacy.Allows(domain.ScopeRepoRead, proj, live))
 
 	none := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeRepoRead}, ReposRestricted: true})
 	assert.True(t, none.IsRepoRestricted(), "an empty restricted grant is not unrestricted")
@@ -357,4 +360,11 @@ func TestCIRepoTokenBindsToRepoID(t *testing.T) {
 	assert.True(t, arch.AllowsArchive(domain.Repo{Name: proj, ID: id}))
 	assert.False(t, arch.AllowsArchive(domain.Repo{Name: proj, ID: other}))
 	assert.False(t, job.AllowsArchive(domain.Repo{Name: proj, ID: id}), "only an archive token holds a grant")
+
+	unbound := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "u", Repo: proj})
+	assert.True(t, unbound.IsRepoRestricted())
+	assert.False(t, unbound.Allows(domain.ScopeRepoRead, proj, id), "no ID, no repository")
+	assert.False(t, unbound.Allows(domain.ScopeRepoRead, proj, ""))
+	unboundArch := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "ua", Repo: proj, Archive: true, Sha: strings.Repeat("a", 40)})
+	assert.False(t, unboundArch.AllowsArchive(domain.Repo{Name: proj}), "no ID, no archive")
 }

@@ -259,7 +259,7 @@ func (g *ReleasesGitHub) ListReleases(ctx context.Context, p domain.Principal, o
 	if err != nil {
 		return nil, "", err
 	}
-	all = slices.DeleteFunc(all, func(r domain.Release) bool { return r.Draft && !releaseWriter(p, rn, meta.ID) })
+	all = slices.DeleteFunc(all, func(r domain.Release) bool { return r.Draft && !releaseWriter(p, meta) })
 	slices.SortFunc(all, func(a, b domain.Release) int {
 		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
 			return c

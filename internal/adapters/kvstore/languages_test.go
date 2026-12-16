@@ -33,7 +33,7 @@ func TestLanguagesRoundTrip(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	l := s.Languages()
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 
 	_, ok, err := l.Get(ctx, n)
 	require.NoError(t, err)
@@ -61,7 +61,7 @@ func TestLanguagesPutRefusesMissingOrRecreatedRepo(t *testing.T) {
 
 	require.ErrorIs(t, l.Put(ctx, fullLanguages(t, n)), domain.ErrNotFound)
 
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created.Add(time.Minute)}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created.Add(time.Minute)}))
 	require.ErrorIs(t, l.Put(ctx, fullLanguages(t, n)), domain.ErrNotFound)
 	_, ok, err := l.Get(ctx, n)
 	require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestLanguagesDeletedWithRepository(t *testing.T) {
 	l := s.Languages()
 	n, keep := name(t, "proj"), name(t, "keep")
 	for _, r := range []domain.RepoName{n, keep} {
-		require.NoError(t, s.Create(ctx, domain.Repo{Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 		require.NoError(t, l.Put(ctx, fullLanguages(t, r)))
 	}
 	require.NoError(t, s.Delete(ctx, n))
@@ -91,7 +91,7 @@ func TestLanguagesPutRetriesAgainstConcurrentMutate(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	l := s.Languages()
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 
 	var wg sync.WaitGroup
 	wg.Add(2)

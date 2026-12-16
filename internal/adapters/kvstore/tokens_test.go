@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	storagepb "bnema.dev/ermite/gen/ermite/storage"
 	"bnema.dev/ermite/internal/domain"
@@ -262,8 +263,15 @@ func TestSchema16BindsTokenRepoLimits(t *testing.T) {
 	mixed, err := s.Tokens().Get(ctx, "mixed")
 	require.NoError(t, err)
 	assert.Equal(t, []domain.RepoID{id}, mixed.RepoIDs)
-	assert.Equal(t, []domain.RepoName{name(t, "live")}, mixed.Repos)
+	assert.Empty(t, mixed.Repos, "Get returns IDs only")
 	assert.True(t, mixed.ReposRestricted)
+	listed, err := s.Tokens().List(ctx)
+	require.NoError(t, err)
+	for _, tok := range listed {
+		if tok.ID == "mixed" {
+			assert.Equal(t, []domain.RepoName{name(t, "live")}, tok.Repos, "List resolves current names")
+		}
+	}
 	dead, err := s.Tokens().Get(ctx, "dead")
 	require.NoError(t, err)
 	assert.True(t, dead.ReposRestricted)
@@ -291,7 +299,13 @@ func TestSchema16BindsTokenRepoLimits(t *testing.T) {
 	after, err = reopened.Tokens().Get(ctx, "mixed")
 	require.NoError(t, err)
 	assert.Equal(t, mixed.RepoIDs, after.RepoIDs, "dead ID stays stored")
-	assert.Empty(t, after.Repos)
+	listed, err = reopened.Tokens().List(ctx)
+	require.NoError(t, err)
+	for _, tok := range listed {
+		if tok.ID == "mixed" {
+			assert.Empty(t, tok.Repos, "a dead ID shows no name")
+		}
+	}
 	_, err = reopened.CI().GetRepoToken(ctx, "ci")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
@@ -333,4 +347,32 @@ func TestSchema16IsIdempotent(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, first, second)
 	assert.Equal(t, uint32(16), readSchema(t, dir))
+}
+
+// A job token older than the repository now under its name belonged to a
+// repository deleted since: the upgrade deletes it instead of binding it.
+func TestSchema16DropsCITokensOlderThanTheirRepository(t *testing.T) {
+	dir := t.TempDir()
+	id := domain.NewRepoID()
+	repoCreated := time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 15}))
+	putRaw(t, dir, "repo/live", mustProto(t, &storagepb.Repo{Name: "live", Id: string(id), CreatedAt: timestamppb.New(repoCreated)}))
+	for key, at := range map[string]time.Time{"old": repoCreated.Add(-time.Hour), "new": repoCreated.Add(time.Hour)} {
+		h := domain.HashTokenSecret("ermitegh_" + key)
+		putRaw(t, dir, "ghtoken/"+key, mustProto(t, &storagepb.CIRepoToken{Id: key, Repo: "live", Hash: h[:], CreatedAt: timestamppb.New(at)}))
+		putRaw(t, dir, "ghtokenhash/"+h.String(), []byte(key))
+		putRaw(t, dir, "ghtokenrepo/live/"+key, []byte(key))
+	}
+	s := openStore(t, dir)
+	got, err := s.CI().GetRepoToken(t.Context(), "new")
+	require.NoError(t, err)
+	assert.Equal(t, id, got.RepoID)
+	_, err = s.CI().GetRepoToken(t.Context(), "old")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	require.NoError(t, s.Close(t.Context()))
+	oh := domain.HashTokenSecret("ermitegh_old")
+	for _, key := range []string{"ghtoken/old", "ghtokenhash/" + oh.String(), "ghtokenrepo/live/old"} {
+		_, ok := rawGet(t, dir, key)
+		assert.False(t, ok, key)
+	}
 }

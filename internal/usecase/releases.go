@@ -62,13 +62,13 @@ func (r *Releases) readable(ctx context.Context, p domain.Principal, name domain
 }
 
 // releaseFullWriter may change every release of name.
-func releaseFullWriter(p domain.Principal, name domain.RepoName, id ...domain.RepoID) bool {
-	return !p.IsBranchLimited() && (p.Allows(domain.ScopeReleaseWrite, name, id...) || p.JobPermits(domain.PermContents, domain.PermissionWrite, name, id...))
+func releaseFullWriter(p domain.Principal, repo domain.Repo) bool {
+	return !p.IsBranchLimited() && (p.Allows(domain.ScopeReleaseWrite, repo.Name, repo.ID) || p.JobPermits(domain.PermContents, domain.PermissionWrite, repo.Name, repo.ID))
 }
 
 // releaseWriter may change some releases of name, so it sees drafts.
-func releaseWriter(p domain.Principal, name domain.RepoName, id ...domain.RepoID) bool {
-	return releaseFullWriter(p, name, id...) || (!p.IsBranchLimited() && p.Allows(domain.ScopeReleaseDraft, name, id...))
+func releaseWriter(p domain.Principal, repo domain.Repo) bool {
+	return releaseFullWriter(p, repo) || (!p.IsBranchLimited() && p.Allows(domain.ScopeReleaseDraft, repo.Name, repo.ID))
 }
 
 // releaseAccess says what a writer may change: every release, or drafts only
@@ -100,11 +100,11 @@ func (r *Releases) writable(ctx context.Context, p domain.Principal, name domain
 	if p.IsBranchLimited() {
 		return repo, releaseAccess{}, fmt.Errorf("%w: a branch-limited token cannot manage releases", domain.ErrForbidden)
 	}
-	if releaseWriter(p, name, repo.ID) {
+	if releaseWriter(p, repo) {
 		if repo.Archived {
 			return repo, releaseAccess{}, domain.ErrArchived
 		}
-		return repo, releaseAccess{draftOnly: !releaseFullWriter(p, name, repo.ID)}, nil
+		return repo, releaseAccess{draftOnly: !releaseFullWriter(p, repo)}, nil
 	}
 	if p.IsAnonymous() {
 		return repo, releaseAccess{}, domain.ErrUnauthenticated
@@ -346,7 +346,7 @@ func (r *Releases) GetRelease(ctx context.Context, p domain.Principal, name doma
 	default:
 		rel, err = r.store.GetLatestRelease(ctx, name)
 	}
-	if err == nil && rel.Draft && !releaseWriter(p, name, repo.ID) {
+	if err == nil && rel.Draft && !releaseWriter(p, repo) {
 		err = domain.ErrNotFound
 	}
 	return rel, err
@@ -390,7 +390,7 @@ func (r *Releases) ListReleases(ctx context.Context, p domain.Principal, name do
 		return 0
 	})
 	start := token == ""
-	writer := releaseWriter(p, name, repo.ID)
+	writer := releaseWriter(p, repo)
 	for _, rel := range all {
 		if rel.Draft && !writer {
 			continue // a hidden draft is not even a valid cursor

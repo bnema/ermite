@@ -105,7 +105,7 @@ func TestOpenMergeRequestIndexFollowsTheWrites(t *testing.T) {
 
 	// Another repository has its own.
 	other := name(t, "other")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	_, err = mrs.Create(ctx, mrOn(t, other, "feat/moved"))
 	require.NoError(t, err)
 	assert.Equal(t, []int64{b.Number}, bySource(t, mrs, n, "feat/moved"))

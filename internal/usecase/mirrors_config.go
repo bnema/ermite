@@ -262,7 +262,7 @@ func (m *Mirrors) statusView(ctx context.Context, p domain.Principal, repo domai
 // mirror. It follows the rule of the changes (adminAccess): a token limited to
 // branch prefixes administers no repository.
 func seesMirrorDiagnostics(p domain.Principal, repo domain.Repo) bool {
-	return canAdmin(p, repo.Name, repo.ID) && !p.IsBranchLimited()
+	return canAdmin(p, repo) && !p.IsBranchLimited()
 }
 
 func (m *Mirrors) view(p domain.Principal, repo domain.Repo, t domain.MirrorTarget, s domain.MirrorStatus, withNext bool) ports.MirrorStatusView {

@@ -33,7 +33,7 @@ func TestMirrorRoundTripsAndDelete(t *testing.T) {
 	require.ErrorIs(t, s.PutRepoConfig(ctx, domain.MirrorRepoConfig{Repo: repo}), domain.ErrNotFound)
 	require.ErrorIs(t, s.PutStatus(ctx, domain.MirrorStatus{Repo: repo}), domain.ErrNotFound)
 	require.ErrorIs(t, s.PutSnapshot(ctx, repo, domain.MirrorSnapshot{}), domain.ErrNotFound)
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate}))
 	g = domain.MirrorGlobalConfig{Enabled: true, URLTemplate: "git@example.org:{repo}", Cron: "*/5 * * * *", AllBranches: true, UpdatedAt: created}
 	require.NoError(t, s.PutGlobal(ctx, g))
 	gg, err := s.GetGlobal(ctx)
@@ -94,7 +94,7 @@ func TestMirrorRoundTripsAndDelete(t *testing.T) {
 	gg, err = s.GetGlobal(ctx)
 	require.NoError(t, err)
 	require.Equal(t, g, gg)
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate}))
 	_, err = s.GetStatus(ctx, repo)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
@@ -103,7 +103,7 @@ func TestMirrorStatusInvalidUTF8IsRepairedNotPanicking(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t, t.TempDir())
 	repo := name(t, "mirror")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate}))
 	detail := strings.Repeat("é", 2048) + "\xff tail"
 	require.NotPanics(t, func() {
 		require.NoError(t, s.PutStatus(ctx, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Detail: detail, Reason: "bad \xfe"}))

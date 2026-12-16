@@ -44,18 +44,18 @@ func mustID(t *testing.T, c string) domain.ObjectID {
 func TestJobPermits(t *testing.T) {
 	repo, other := mustRepo(t, "proj"), mustRepo(t, "other")
 	tok := func(perms map[string]string) domain.Principal {
-		return domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "a", Repo: repo, Permissions: perms})
+		return domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "a", Repo: repo, RepoID: "rid", Permissions: perms})
 	}
 	read := map[string]string{domain.PermPullRequests: domain.PermissionRead}
 	write := map[string]string{domain.PermPullRequests: domain.PermissionWrite}
-	assert.True(t, tok(read).JobPermits(domain.PermPullRequests, domain.PermissionRead, repo))
-	assert.False(t, tok(read).JobPermits(domain.PermPullRequests, domain.PermissionWrite, repo))
-	assert.True(t, tok(write).JobPermits(domain.PermPullRequests, domain.PermissionRead, repo), "write includes read")
-	assert.False(t, tok(read).JobPermits(domain.PermPullRequests, domain.PermissionRead, other), "another repository")
-	assert.False(t, tok(nil).JobPermits(domain.PermPullRequests, domain.PermissionRead, repo), "the default has no pull-requests")
-	assert.False(t, tok(map[string]string{domain.PermContents: domain.PermissionWrite}).JobPermits(domain.PermPullRequests, domain.PermissionRead, repo))
-	assert.False(t, domain.Root().JobPermits(domain.PermPullRequests, domain.PermissionRead, repo), "only job tokens")
-	assert.False(t, domain.Anonymous().JobPermits(domain.PermPullRequests, domain.PermissionRead, repo))
+	assert.True(t, tok(read).JobPermits(domain.PermPullRequests, domain.PermissionRead, repo, "rid"))
+	assert.False(t, tok(read).JobPermits(domain.PermPullRequests, domain.PermissionWrite, repo, "rid"))
+	assert.True(t, tok(write).JobPermits(domain.PermPullRequests, domain.PermissionRead, repo, "rid"), "write includes read")
+	assert.False(t, tok(read).JobPermits(domain.PermPullRequests, domain.PermissionRead, other, "other"), "another repository")
+	assert.False(t, tok(nil).JobPermits(domain.PermPullRequests, domain.PermissionRead, repo, "rid"), "the default has no pull-requests")
+	assert.False(t, tok(map[string]string{domain.PermContents: domain.PermissionWrite}).JobPermits(domain.PermPullRequests, domain.PermissionRead, repo, "rid"))
+	assert.False(t, domain.Root().JobPermits(domain.PermPullRequests, domain.PermissionRead, repo, "rid"), "only job tokens")
+	assert.False(t, domain.Anonymous().JobPermits(domain.PermPullRequests, domain.PermissionRead, repo, "rid"))
 }
 
 func mustRepo(t *testing.T, name string) domain.RepoName {

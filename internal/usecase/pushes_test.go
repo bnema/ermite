@@ -58,8 +58,8 @@ func TestPushesOpen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
-	priv := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate}
-	pub := domain.Repo{Name: n, Visibility: domain.VisibilityPublic}
+	priv := domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPrivate}
+	pub := domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPublic}
 
 	tests := []struct {
 		name   string
@@ -156,7 +156,7 @@ func TestPushesCheck(t *testing.T) {
 	ctx := context.Background()
 	n := name(t, "tools")
 	ups := []domain.RefUpdate{{Old: domain.ZeroOID, New: oidA, Ref: "refs/heads/main"}}
-	writer := domain.TokenPrincipal(domain.Token{ID: "w1", Scopes: scopes(domain.ScopeRepoWrite), Repos: names(t, "tools")})
+	writer := domain.TokenPrincipal(domain.Token{ID: "w1", Scopes: scopes(domain.ScopeRepoWrite), RepoIDs: idsOf(names(t, "tools"))})
 	reader := domain.TokenPrincipal(domain.Token{ID: "r1", Scopes: scopes(domain.ScopeRepoRead)})
 
 	t.Run("root is always valid and needs no lookup", func(t *testing.T) {
@@ -451,7 +451,7 @@ var mockAny = mock.Anything
 
 // check is Pushes.Check for a push with nothing in quarantine.
 func (f *pushFixture) check(ctx context.Context, p domain.Principal, n domain.RepoName, ups []domain.RefUpdate) error {
-	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{Name: n}, nil).Maybe()
+	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n}, nil).Maybe()
 	return f.pushes.Check(ctx, p, n, ups, ports.PushObjects{})
 }
 
@@ -501,12 +501,12 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 	ups := []domain.RefUpdate{{Old: oidA, New: oidB, Ref: "refs/heads/main"}, {Old: domain.ZeroOID, New: oidB, Ref: "refs/tags/v1"}}
 	objs := ports.PushObjects{Dir: "/d/repos/tools.git/objects/incoming-1"}
 	exp := now.Add(time.Hour)
-	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j1", Repo: n, ExpiresAt: exp, Permissions: map[string]string{"contents": "write"}})
-	readOnlyJob := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j2", Repo: n, ExpiresAt: exp})
+	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j1", Repo: n, RepoID: testRepoID("tools"), ExpiresAt: exp, Permissions: map[string]string{"contents": "write"}})
+	readOnlyJob := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j2", Repo: n, RepoID: testRepoID("tools"), ExpiresAt: exp})
 
 	build := func(t *testing.T, g *fakePushTrees) *pushFixture {
 		f := newPushFixture(t)
-		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{Name: n}, nil).Maybe()
+		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil).Maybe()
 		if g != nil {
 			f.pushes.WithPushTreeReader(g)
 		}

@@ -23,7 +23,7 @@ func TestCIJobContextsStorage(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, s.Close(ctx)) })
 	repo, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate}))
 	ci := s.CI()
 	payload := `{"event":"` + strings.Repeat("payload", 3500) + `"}`
 	j := domain.CIJob{ID: "build", Repo: repo, RunID: 1, RunAttempt: 1, Attempt: 1, Phase: domain.CIPhaseReady, ContextsJSON: payload}

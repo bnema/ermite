@@ -42,7 +42,7 @@ func newInboxUnit(t *testing.T) (*usecase.Inbox, *mocks.MergeRequestStore, *mock
 func repoWithIssues(t *testing.T, n string, mode domain.IssuesMode) domain.Repo {
 	s := domain.DefaultRepoSettings()
 	s.Issues = mode
-	return domain.Repo{Name: name(t, n), Visibility: domain.VisibilityPrivate, Settings: s}
+	return domain.Repo{ID: testRepoID(n), Name: name(t, n), Visibility: domain.VisibilityPrivate, Settings: s}
 }
 
 func TestInboxWorkSortsAndSkipsIssuesOff(t *testing.T) {

@@ -209,6 +209,9 @@ func encodeRepo(r domain.Repo) ([]byte, error) {
 	if r.Name.IsZero() {
 		return nil, fmt.Errorf("%w: empty name", domain.ErrInvalidName)
 	}
+	if r.ID == "" {
+		return nil, fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, r.Name)
+	}
 	if !utf8.ValidString(r.Description) {
 		return nil, errors.New("repository description is not valid UTF-8")
 	}

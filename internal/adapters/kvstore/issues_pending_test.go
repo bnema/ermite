@@ -34,7 +34,7 @@ func TestPendingIssuePutGetListCount(t *testing.T) {
 	ctx := context.Background()
 	s, _, n := repoWithMRs(t)
 	other := name(t, "other")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	ps := s.PendingIssues()
 
 	a := newPending(t, n, "a", "Alex", created.Add(time.Minute))
@@ -205,7 +205,7 @@ func TestRepoDeleteRemovesPendingIssues(t *testing.T) {
 	ctx := context.Background()
 	s, _, n := repoWithMRs(t)
 	other := name(t, "other")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	ps := s.PendingIssues()
 	require.NoError(t, ps.Put(ctx, newPending(t, n, "t", "", created)))
 	require.NoError(t, ps.Put(ctx, newPending(t, n, "u", "", created)))

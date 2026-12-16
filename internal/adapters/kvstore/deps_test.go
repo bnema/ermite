@@ -270,7 +270,7 @@ func TestDepsDeletedWithRepository(t *testing.T) {
 	keep := name(t, "keep")
 	ref := domain.DepRef{Ecosystem: domain.EcosystemGoMod, Name: "a/b", Version: "v1.0.0"}
 	for _, r := range []domain.RepoName{n, keep} {
-		require.NoError(t, s.Create(ctx, domain.Repo{Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 		_, err := d.Mutate(ctx, r, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })
 		require.NoError(t, err)
 		require.NoError(t, d.Ignore(ctx, r, []domain.DepRef{ref}))

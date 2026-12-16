@@ -16,11 +16,11 @@ import (
 
 func TestArchivedReleaseWrites(t *testing.T) {
 	n := name(t, "proj")
-	job := domain.RepoTokenPrincipal(domain.CIRepoToken{Repo: n, Permissions: map[string]string{"contents": "write"}})
+	job := domain.RepoTokenPrincipal(domain.CIRepoToken{Repo: n, RepoID: "rid", Permissions: map[string]string{"contents": "write"}})
 	for _, p := range []domain.Principal{root, job} {
 		t.Run(p.Label(), func(t *testing.T) {
 			meta := mocks.NewRepoMetaStore(t)
-			meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{Name: n, Visibility: domain.VisibilityPublic, Archived: true}, nil)
+			meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: "rid", Name: n, Visibility: domain.VisibilityPublic, Archived: true}, nil)
 			svc := usecase.NewReleases(mocks.NewReleaseStore(t), mocks.NewBlobStore(t), meta, mocks.NewRepoReader(t), mocks.NewReleaseTagWriter(t), mocks.NewReleaseTagPushes(t), mocks.NewEventBus(t), fixedClock{}, ports.ReleaseLimits{})
 			_, err := svc.CreateRelease(t.Context(), p, n, ports.CreateReleaseParams{})
 			require.ErrorIs(t, err, domain.ErrArchived)
@@ -38,11 +38,11 @@ func TestArchivedReleaseWrites(t *testing.T) {
 
 func TestArchivedDispatchAndRerun(t *testing.T) {
 	n := name(t, "proj")
-	job := domain.RepoTokenPrincipal(domain.CIRepoToken{Repo: n, Permissions: map[string]string{"actions": "write"}})
+	job := domain.RepoTokenPrincipal(domain.CIRepoToken{Repo: n, RepoID: "rid", Permissions: map[string]string{"actions": "write"}})
 	for _, p := range []domain.Principal{root, job} {
 		t.Run(p.Label(), func(t *testing.T) {
 			u := newCIUnit(t, nil)
-			u.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{Name: n, Visibility: domain.VisibilityPublic, Archived: true}, nil)
+			u.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: "rid", Name: n, Visibility: domain.VisibilityPublic, Archived: true}, nil)
 			_, err := u.ci.DispatchWorkflow(t.Context(), p, n, ports.DispatchParams{})
 			require.ErrorIs(t, err, domain.ErrArchived)
 			if !p.ViaJobToken() {

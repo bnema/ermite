@@ -280,8 +280,8 @@ func TestRepoStatsDoesNotKeepAFailure(t *testing.T) {
 func TestBrowseAccess(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	pub := domain.Repo{Name: name(t, "pub"), Visibility: domain.VisibilityPublic}
-	priv := domain.Repo{Name: name(t, "priv"), Visibility: domain.VisibilityPrivate}
+	pub := domain.Repo{ID: testRepoID("pub"), Name: name(t, "pub"), Visibility: domain.VisibilityPublic}
+	priv := domain.Repo{ID: testRepoID("priv"), Name: name(t, "priv"), Visibility: domain.VisibilityPrivate}
 
 	principals := []struct {
 		name string

@@ -84,10 +84,23 @@ func decodeRepoToken(val []byte) (domain.CIRepoToken, error) {
 	return t, nil
 }
 
+// afterRepoTokenSnapshot is a test hook: it runs after stageRepoTokens took
+// its snapshot. Nil outside tests.
+var afterRepoTokenSnapshot func()
+
 // stageRepoTokens stages the creation of the tokens, the deletion of the
 // tokens of the jobs to revoke, and the resolutions to keep.
+//
+// A new token is bound to the ID of its repository as read here. No version of
+// the repository record is required for it: the repository is guarded like the
+// other CI records (guarded, then guardRepo), and a token whose ID no longer
+// matches the current repository is refused when read (liveCIRepoToken), so a
+// concurrent metadata write (activity, settings) does not fail the flush.
 func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, w ports.CIWrite, guarded map[domain.RepoName]bool) error {
 	snap := c.db.Snapshot(ctx)
+	if afterRepoTokenSnapshot != nil {
+		afterRepoTokenSnapshot()
+	}
 	for _, ref := range w.RevokeJobs {
 		for key, item := range snap.Prefix(ctx, []byte(repoTokenJobPrefixOf(ref.RunID, ref.RunAttempt, ref.JobID))) {
 			b.Delete(append([]byte(nil), key...))
@@ -117,7 +130,6 @@ func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, w ports.CIWrite, 
 			return domain.ErrConflict
 		}
 		t.RepoID = repo.ID
-		b.RequireVersion(repoKey(t.Repo), item.Version)
 		b.RequireAbsent(repoTokenKey(t.ID))
 		b.RequireAbsent(repoTokenHashKey(t.Hash))
 		b.Put(repoTokenKey(t.ID), encodeRepoToken(t))
@@ -245,7 +257,11 @@ func liveCIRepoToken(ctx context.Context, snap *kv.Snapshot, token domain.CIRepo
 	return err == nil && repo.ID == token.RepoID
 }
 
-func (s *Store) upgradeCIRepoTokenLimits(ctx context.Context, b *kv.Batch, snap *kv.Snapshot, ids map[string]string) error {
+// upgradeCIRepoTokenLimits binds each job repository token to the ID of the
+// repository it names. A token whose repository is missing, or older than the
+// token (created again under the name since), is deleted with its indexes
+// instead: it belonged to a repository that no longer exists.
+func (s *Store) upgradeCIRepoTokenLimits(ctx context.Context, b *kv.Batch, snap *kv.Snapshot, repos map[string]*storagepb.Repo) error {
 	for key, item := range snap.Prefix(ctx, []byte(repoTokenPrefix)) {
 		var pb storagepb.CIRepoToken
 		if err := proto.Unmarshal(item.Value, &pb); err != nil {
@@ -255,8 +271,9 @@ func (s *Store) upgradeCIRepoTokenLimits(ctx context.Context, b *kv.Batch, snap 
 			continue
 		}
 		b.RequireVersion(key, item.Version)
-		if id := ids[pb.GetRepo()]; id != "" {
-			pb.RepoId = id
+		repo := repos[pb.GetRepo()]
+		if repo.GetId() != "" && !decodeTime(pb.GetCreatedAt()).Before(decodeTime(repo.GetCreatedAt())) {
+			pb.RepoId = repo.GetId()
 			b.Put(key, mustMarshal(&pb))
 		} else {
 			for _, k := range tokenKeys(ctx, snap, pb.GetId()) {

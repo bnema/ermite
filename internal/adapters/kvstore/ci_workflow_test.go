@@ -21,7 +21,7 @@ func TestCIWorkflowDisabledState(t *testing.T) {
 	ci := s.CI()
 	a, b := name(t, "a"), name(t, "b")
 	for _, n := range []domain.RepoName{a, b} {
-		require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
 	}
 
 	got, err := ci.DisabledWorkflows(ctx, a)
@@ -46,7 +46,7 @@ func TestCIWorkflowDisabledState(t *testing.T) {
 
 	// The state goes with the repository: a new one under the same name starts enabled.
 	require.NoError(t, s.Delete(ctx, a))
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: a, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: a, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
 	got, _ = ci.DisabledWorkflows(ctx, a)
 	assert.Empty(t, got)
 }
@@ -59,7 +59,7 @@ func TestCreateRunRefusesAWorkflowDisabledMeanwhile(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	ci := s.CI()
 	n := name(t, "a")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
 	draft := func(id, number int64) ports.CIRunDraft {
 		return ports.CIRunDraft{Run: domain.CIRun{Repo: n, ID: id, Number: number, Attempt: 1, WorkflowPath: wfRelease, Status: domain.CIQueued, CreatedAt: created}}
 	}

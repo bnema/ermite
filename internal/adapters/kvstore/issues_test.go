@@ -175,7 +175,7 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 	ctx := context.Background()
 	s, _, n := repoWithMRs(t)
 	sib := name(t, "proj-2")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: sib, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: sib, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	is := s.Issues()
 
 	for _, repo := range []domain.RepoName{n, sib} {
@@ -203,7 +203,7 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, comments, 1)
 
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	again, err := is.Create(ctx, newIssue(t, n, "fresh"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), again.Number)
@@ -252,7 +252,7 @@ func TestRepoSettingsKeepTheIssuesMode(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t, t.TempDir())
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	got, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	assert.Equal(t, domain.IssuesOff, got.Settings.Issues)
@@ -403,7 +403,7 @@ func TestListOpenAllSpansRepositoriesThroughTheIndex(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
 	other := name(t, "other")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	is := s.Issues()
 
 	i1, err := is.Create(ctx, newIssue(t, n, "one"))

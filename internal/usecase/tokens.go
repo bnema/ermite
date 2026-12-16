@@ -75,16 +75,11 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, params ports.Cr
 	}
 	for _, name := range tok.Repos {
 		repo, err := t.meta.Get(ctx, name)
-		if errors.Is(err, domain.ErrNotFound) && !p.IsRoot() && p.IsRepoRestricted() {
-			// An unknown name is outside a limited creator's grant: answer as
-			// for an existing repository outside it, so private names do not leak.
-			return ports.CreatedToken{}, fmt.Errorf("%w: repository grant exceeds the creating token", domain.ErrForbidden)
+		if errors.Is(err, domain.ErrNotFound) || (err == nil && !seesRepo(p, repo)) {
+			return ports.CreatedToken{}, unknownRepo(p, name)
 		}
 		if err != nil {
 			return ports.CreatedToken{}, err
-		}
-		if repo.ID == "" {
-			return ports.CreatedToken{}, fmt.Errorf("repository %s has no ID: %w", name, domain.ErrNotFound)
 		}
 		tok.RepoIDs = append(tok.RepoIDs, repo.ID)
 	}
@@ -112,6 +107,26 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, params ports.Cr
 		return ports.CreatedToken{Token: tok, Secret: secret}, nil
 	}
 	return ports.CreatedToken{}, errors.New("store token: could not find a free id")
+}
+
+// seesRepo reports whether the creator of a token may learn that repo exists:
+// it can read it, or it lies within the creator's own repository grant.
+func seesRepo(p domain.Principal, repo domain.Repo) bool {
+	if canRead(p, repo) {
+		return true
+	}
+	return p.IsRepoRestricted() && p.CoversRepoLimit(domain.Token{ReposRestricted: true, RepoIDs: []domain.RepoID{repo.ID}})
+}
+
+// unknownRepo is the answer for a --repo name that does not exist or that the
+// creator may not see, the same in both cases so that private names do not
+// leak: forbidden for a creator limited to repositories (as for an existing
+// repository outside its grant), not found otherwise.
+func unknownRepo(p domain.Principal, name domain.RepoName) error {
+	if !p.IsRoot() && p.IsRepoRestricted() {
+		return fmt.Errorf("%w: repository grant exceeds the creating token", domain.ErrForbidden)
+	}
+	return fmt.Errorf("repository %s: %w", name, domain.ErrNotFound)
 }
 
 // buildToken validates the settings and returns the token without id and hash.

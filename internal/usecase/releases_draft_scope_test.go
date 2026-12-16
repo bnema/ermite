@@ -24,7 +24,7 @@ func TestReleaseDraftScopeMatrix(t *testing.T) {
 			return domain.TokenPrincipal(domain.Token{ID: "w", Scopes: []domain.Scope{domain.ScopeRepoRead, domain.ScopeReleaseWrite}})
 		},
 		"job": func(n domain.RepoName) domain.Principal {
-			return domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: n, Permissions: map[string]string{"contents": "write"}})
+			return domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: n, RepoID: testRepoID("releases"), Permissions: map[string]string{"contents": "write"}})
 		},
 	}
 	no, yes, title := false, true, "changed"
@@ -191,7 +191,7 @@ func TestReleaseDraftScopeAssetRename(t *testing.T) {
 func TestReleaseDraftScopeOtherRepo(t *testing.T) {
 	r := newReleaseRig(t, ports.ReleaseLimits{AssetMax: 100, AssetsMax: 10, Quota: 1000})
 	other := name(t, "elsewhere")
-	require.NoError(t, r.store.Create(r.ctx, domain.Repo{Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
+	require.NoError(t, r.store.Create(r.ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
 	p := draftToken(other)
 	r.resolve(t, "d1", nil)
 	_, err := r.svc.CreateRelease(r.ctx, p, r.repo, ports.CreateReleaseParams{Tag: "d1", Draft: true})

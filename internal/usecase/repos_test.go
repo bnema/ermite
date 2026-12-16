@@ -246,14 +246,17 @@ func TestCreate(t *testing.T) {
 func scopedToken(s domain.Scope, prefixes []string, repos ...string) domain.Principal {
 	tok := domain.Token{ID: "t", Scopes: []domain.Scope{s}, BranchPrefixes: prefixes}
 	for _, r := range repos {
-		n, err := domain.ParseRepoName(r)
-		if err != nil {
+		if _, err := domain.ParseRepoName(r); err != nil {
 			panic(err)
 		}
-		tok.Repos = append(tok.Repos, n)
+		tok.RepoIDs = append(tok.RepoIDs, testRepoID(r))
 	}
 	return domain.TokenPrincipal(tok)
 }
+
+// testRepoID is the ID the unit tests give the repository named n, so that a
+// token limited by name in a test reaches the repository of that name.
+func testRepoID(n string) domain.RepoID { return domain.RepoID("id-" + n) }
 
 func tokenPrincipal(s domain.Scope, repos ...string) domain.Principal {
 	return scopedToken(s, nil, repos...)
@@ -268,8 +271,8 @@ func branchLimited(s domain.Scope, repos ...string) domain.Principal {
 func TestGetAndListAccess(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	pub := domain.Repo{Name: name(t, "pub"), Visibility: domain.VisibilityPublic}
-	priv := domain.Repo{Name: name(t, "priv"), Visibility: domain.VisibilityPrivate}
+	pub := domain.Repo{ID: testRepoID("pub"), Name: name(t, "pub"), Visibility: domain.VisibilityPublic}
+	priv := domain.Repo{ID: testRepoID("priv"), Name: name(t, "priv"), Visibility: domain.VisibilityPrivate}
 
 	tests := []struct {
 		name      string

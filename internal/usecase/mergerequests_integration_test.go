@@ -71,6 +71,14 @@ var (
 	author = domain.Identity{Name: "Ada Lovelace", Email: "ada@example.org"}
 )
 
+// repoID is the stored ID of the rig's repository.
+func (r *mrRig) repoID(t *testing.T) domain.RepoID {
+	t.Helper()
+	repo, err := r.store.Get(r.ctx, r.repo)
+	require.NoError(t, err)
+	return repo.ID
+}
+
 func newMRRig(t *testing.T) *mrRig {
 	t.Helper()
 	ctx := context.Background()

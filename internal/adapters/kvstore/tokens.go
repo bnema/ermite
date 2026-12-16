@@ -69,23 +69,17 @@ func (s *Tokens) Create(ctx context.Context, t domain.Token) error {
 	return nil
 }
 
-// Get reads token/<id>.
+// Get reads token/<id>. Its repository grant is RepoIDs; Repos, the display
+// names, stay empty (List fills them).
 func (s *Tokens) Get(ctx context.Context, id string) (domain.Token, error) {
 	if !validTokenID(id) {
 		return domain.Token{}, domain.ErrNotFound
 	}
-	snap := s.db.Snapshot(ctx)
-	item, ok := snap.Get(ctx, tokenKey(id))
+	item, ok := s.db.Get(ctx, tokenKey(id))
 	if !ok {
 		return domain.Token{}, domain.ErrNotFound
 	}
-	t, err := decodeToken(item.Value)
-	if err != nil || len(t.RepoIDs) == 0 {
-		return t, err
-	}
-	names, err := repoNamesByID(ctx, snap)
-	resolveTokenNames(&t, names)
-	return t, err
+	return decodeToken(item.Value)
 }
 
 // FindByHash resolves the hash index, then reads the token.
@@ -109,7 +103,8 @@ func (s *Tokens) FindByHash(ctx context.Context, hash domain.TokenHash) (domain.
 	return t, nil
 }
 
-// List returns every token ordered by creation time, then id.
+// List returns every token ordered by creation time, then id, with Repos set
+// to the names of the repositories of RepoIDs that still exist.
 func (s *Tokens) List(ctx context.Context) ([]domain.Token, error) {
 	var out []domain.Token
 	snap := s.db.Snapshot(ctx)
@@ -307,12 +302,14 @@ func resolveTokenNames(t *domain.Token, names map[domain.RepoID]domain.RepoName)
 func (s *Store) upgradeTokenRepoLimits(ctx context.Context, b *kv.Batch) error {
 	snap := s.db.Snapshot(ctx)
 	ids := make(map[string]string)
+	repos := make(map[string]*storagepb.Repo)
 	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
 		var pb storagepb.Repo
 		if err := proto.Unmarshal(item.Value, &pb); err != nil {
 			return fmt.Errorf("decode %s: %w", key, err)
 		}
-		ids[strings.TrimPrefix(string(key), repoPrefix)] = pb.GetId()
+		n := strings.TrimPrefix(string(key), repoPrefix)
+		ids[n], repos[n] = pb.GetId(), &pb
 	}
 	for key, item := range snap.Prefix(ctx, []byte(tokenPrefix)) {
 		var pb storagepb.Token
@@ -334,5 +331,5 @@ func (s *Store) upgradeTokenRepoLimits(ctx context.Context, b *kv.Batch) error {
 		b.RequireVersion(key, item.Version)
 		b.Put(key, mustMarshal(&pb))
 	}
-	return s.upgradeCIRepoTokenLimits(ctx, b, snap, ids)
+	return s.upgradeCIRepoTokenLimits(ctx, b, snap, repos)
 }

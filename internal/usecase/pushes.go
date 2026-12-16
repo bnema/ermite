@@ -140,7 +140,7 @@ func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoN
 		return fmt.Errorf("get repository %q: %w", name, err)
 	}
 
-	if !create || !canCreateRepo(p, name) {
+	if !create || !canCreateRepo(p) {
 		return domain.ErrNotFound
 	}
 	_, err = u.repos.Create(ctx, p, ports.CreateRepoParams{Name: name, Visibility: domain.VisibilityPrivate})
@@ -160,7 +160,7 @@ func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoN
 
 func openExisting(p domain.Principal, repo domain.Repo) error {
 	switch {
-	case canWrite(p, repo.Name, repo.ID):
+	case canWrite(p, repo):
 		return nil
 	case canRead(p, repo):
 		return domain.ErrForbidden
@@ -204,7 +204,7 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 	if err != nil {
 		return err
 	}
-	if !canWrite(p, name, repo.ID) {
+	if !canWrite(p, repo) {
 		return fmt.Errorf("%w: no write access to %s", domain.ErrRejected, name)
 	}
 	if repo.Archived {

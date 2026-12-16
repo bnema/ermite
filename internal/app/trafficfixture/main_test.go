@@ -29,7 +29,7 @@ func TestFixture(t *testing.T) {
 	b, _ := domain.ParseRepoName("beta")
 	now := time.Now().UTC()
 	for _, name := range []domain.RepoName{a, b} {
-		if err := s.Create(ctx, domain.Repo{Name: name, CreatedAt: now, Visibility: domain.VisibilityPrivate}); err != nil {
+		if err := s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: name, CreatedAt: now, Visibility: domain.VisibilityPrivate}); err != nil {
 			t.Fatal(err)
 		}
 	}

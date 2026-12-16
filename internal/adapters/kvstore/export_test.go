@@ -17,6 +17,13 @@ func SetAfterSettingsSnapshot(f func()) (restore func()) {
 	return func() { afterSettingsSnapshot = nil }
 }
 
+// SetAfterRepoTokenSnapshot installs the hook that runs after the snapshot of
+// stageRepoTokens, and returns the function that removes it.
+func SetAfterRepoTokenSnapshot(f func()) (restore func()) {
+	afterRepoTokenSnapshot = f
+	return func() { afterRepoTokenSnapshot = nil }
+}
+
 // DecodeConcurrencyRecord, EncodeConcurrencyRecord and EncodeConcurrencyMark
 // expose the stored layout of a concurrency group to the tests.
 var (

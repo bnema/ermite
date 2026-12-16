@@ -321,7 +321,7 @@ func TestLanguagesDefaultBranchChangeNotifies(t *testing.T) {
 	trigger := mocks.NewLanguageTrigger(t)
 	trigger.EXPECT().OnRepoChanged(mock.Anything, n).Return().Once()
 	f.repos.WithLanguages(trigger, nil)
-	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{Name: n, Visibility: domain.VisibilityPrivate}, nil)
+	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPrivate}, nil)
 	f.git.EXPECT().HasBranch(ctx, n, "dev").Return(true, nil)
 	f.git.EXPECT().SetDefaultBranch(ctx, n, "dev").Return(nil)
 	f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()

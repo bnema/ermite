@@ -64,7 +64,7 @@ func TestEnableAutoMergeNeedsSettingScopeAndRef(t *testing.T) {
 				p = tokenPrincipal(domain.ScopeMRWrite, r.repo.String())
 				want = domain.ErrNotFound
 			case "ref":
-				p = domain.TokenPrincipal(domain.Token{ID: "limited", Scopes: []domain.Scope{domain.ScopeMRMerge}, Repos: []domain.RepoName{r.repo}, BranchPrefixes: []string{"feat"}})
+				p = domain.TokenPrincipal(domain.Token{ID: "limited", Scopes: []domain.Scope{domain.ScopeMRMerge}, RepoIDs: []domain.RepoID{r.repoID(t)}, BranchPrefixes: []string{"feat"}})
 				want = domain.ErrForbidden
 			case "draft":
 				mr.Title, _ = domain.ParseMRTitle("WIP: work")
@@ -415,7 +415,7 @@ func TestAutoMergeResolvesEnablerAfterMergeGate(t *testing.T) {
 	tokens := mocks.NewTokenStore(t)
 	// Valid when the evaluator looks before CI, revoked by the time it holds the
 	// merge lock: the merge must use the fresh answer.
-	validTok := domain.Token{ID: "revoked", Scopes: []domain.Scope{domain.ScopeMRMerge}, Repos: []domain.RepoName{r.repo}}
+	validTok := domain.Token{ID: "revoked", Scopes: []domain.Scope{domain.ScopeMRMerge}, RepoIDs: []domain.RepoID{r.repoID(t)}}
 	tokens.EXPECT().Get(mock.Anything, "revoked").Return(validTok, nil).Once()
 	tokens.EXPECT().Get(mock.Anything, "revoked").Return(domain.Token{}, domain.ErrNotFound).Once()
 	reached := make(chan struct{})

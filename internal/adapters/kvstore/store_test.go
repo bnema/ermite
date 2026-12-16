@@ -44,7 +44,7 @@ func TestCreateGetListUpdateDelete(t *testing.T) {
 	s := openStore(t, t.TempDir())
 
 	b := domain.Repo{ID: domain.NewRepoID(), Name: name(t, "b"), Description: "second", Topics: []string{"cli", "go"}, Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}
-	a := domain.Repo{Name: name(t, "a"), Visibility: domain.VisibilityPrivate, CreatedAt: created, PushedAt: created.Add(time.Hour), ActiveAt: created.Add(2 * time.Hour), Settings: domain.DefaultRepoSettings()}
+	a := domain.Repo{ID: domain.NewRepoID(), Name: name(t, "a"), Visibility: domain.VisibilityPrivate, CreatedAt: created, PushedAt: created.Add(time.Hour), ActiveAt: created.Add(2 * time.Hour), Settings: domain.DefaultRepoSettings()}
 	require.NoError(t, s.Create(ctx, b))
 	require.NoError(t, s.Create(ctx, a))
 
@@ -114,9 +114,9 @@ func TestCreateRejectsInvalidValues(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	n := name(t, "x")
 
-	assert.ErrorIs(t, s.Create(ctx, domain.Repo{Name: n, Visibility: "secret"}), domain.ErrInvalidVisibility)
-	assert.ErrorIs(t, s.Create(ctx, domain.Repo{Visibility: domain.VisibilityPublic}), domain.ErrInvalidName)
-	assert.Error(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPublic, Description: "\xff"}))
+	assert.ErrorIs(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: "secret"}), domain.ErrInvalidVisibility)
+	assert.ErrorIs(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Visibility: domain.VisibilityPublic}), domain.ErrInvalidName)
+	assert.Error(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPublic, Description: "\xff"}))
 	list, err := s.List(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, list)
@@ -134,7 +134,7 @@ func TestConcurrentCreateSameName(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs <- s.Create(ctx, domain.Repo{Name: n, Description: fmt.Sprint(i), Visibility: domain.VisibilityPrivate, CreatedAt: created})
+			errs <- s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Description: fmt.Sprint(i), Visibility: domain.VisibilityPrivate, CreatedAt: created})
 		}()
 	}
 	wg.Wait()
@@ -159,7 +159,7 @@ func TestPersistsAcrossReopen(t *testing.T) {
 	dir := t.TempDir()
 	s, err := kvstore.Open(ctx, dir)
 	require.NoError(t, err)
-	r := domain.Repo{Name: name(t, "keep"), Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}
+	r := domain.Repo{ID: domain.NewRepoID(), Name: name(t, "keep"), Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}
 	require.NoError(t, s.Create(ctx, r))
 	require.NoError(t, s.Close(ctx))
 
@@ -638,4 +638,13 @@ func TestUpgradeDepsFamilies(t *testing.T) {
 	assert.Zero(t, charm.MR)
 	assert.Len(t, charm.Updates, 2)
 	assert.Equal(t, domain.DepBatchKey(oldKey("", "github.com/charmbracelet/bubbletea")).Branch(), charm.Branch)
+}
+
+// Every stored repository has an ID: one without is refused.
+func TestCreateRefusesARepositoryWithoutID(t *testing.T) {
+	s := openStore(t, t.TempDir())
+	err := s.Create(context.Background(), domain.Repo{Name: name(t, "noid"), Visibility: domain.VisibilityPrivate, CreatedAt: created})
+	assert.ErrorIs(t, err, domain.ErrInvalid)
+	_, err = s.Get(context.Background(), name(t, "noid"))
+	assert.ErrorIs(t, err, domain.ErrNotFound)
 }

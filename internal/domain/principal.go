@@ -29,12 +29,15 @@ const (
 // token, the owner signed in on the web, or a stored token with its scopes
 // and repositories.
 type Principal struct {
-	kind            principalKind
-	tokenID         string
-	scopes          []Scope
-	repos           []RepoName
+	kind    principalKind
+	tokenID string
+	scopes  []Scope
+	// repoIDs is the repository grant of a restricted token
+	// (reposRestricted); an empty restricted grant reaches no repository.
 	repoIDs         []RepoID
 	reposRestricted bool
+	// botRepo is the one repository a kindBot principal is bound to.
+	botRepo RepoName
 	// branchPrefixes limits the branches a token may write; empty = all.
 	branchPrefixes []string
 	expiresAt      time.Time
@@ -77,21 +80,22 @@ func Bot(repo RepoName) Principal {
 	return Principal{
 		kind:           kindBot,
 		scopes:         slices.Clone(botScopes),
-		repos:          []RepoName{repo},
+		botRepo:        repo,
 		branchPrefixes: []string{botBranchPrefix},
 		label:          "bernard",
 	}
 }
 
-// TokenPrincipal returns the principal of the holder of a stored token.
+// TokenPrincipal returns the principal of the holder of a stored token. Its
+// repository grant is RepoIDs; Repos, the display names, grant nothing, and a
+// token that has some without IDs is restricted to none (fail closed).
 func TokenPrincipal(t Token) Principal {
 	return Principal{
 		kind:            kindToken,
 		tokenID:         t.ID,
 		scopes:          slices.Clone(t.Scopes),
-		repos:           slices.Clone(t.Repos),
 		repoIDs:         slices.Clone(t.RepoIDs),
-		reposRestricted: t.ReposRestricted || len(t.RepoIDs) != 0,
+		reposRestricted: t.ReposRestricted || len(t.RepoIDs) != 0 || len(t.Repos) != 0,
 		branchPrefixes:  slices.Clone(t.BranchPrefixes),
 		expiresAt:       t.ExpiresAt,
 		label:           t.Label,
@@ -150,30 +154,26 @@ func (p Principal) TokenID() string { return p.tokenID }
 // Scopes returns the scopes of a stored token; nil for other principals.
 func (p Principal) Scopes() []Scope { return slices.Clone(p.scopes) }
 
-// Repos returns the repository list of a stored token; empty means every
-// repository.
-func (p Principal) Repos() []RepoName { return slices.Clone(p.repos) }
+// IsRepoRestricted reports whether the principal lacks an unrestricted
+// repository grant: a restricted token, a job token, or the bot.
+func (p Principal) IsRepoRestricted() bool { return p.reposRestricted || p.kind == kindBot }
 
-// IsRepoRestricted reports whether the principal lacks an unrestricted repository grant.
-func (p Principal) IsRepoRestricted() bool { return p.reposRestricted || len(p.repos) > 0 }
-
-// CoversRepoLimit reports whether a token's repository grant is within p's.
+// CoversRepoLimit reports whether a token's repository grant is within p's:
+// p is unrestricted, or the token is restricted to IDs that p holds.
 func (p Principal) CoversRepoLimit(t Token) bool {
 	if !p.IsRepoRestricted() {
 		return true
 	}
-	if p.reposRestricted {
-		if !t.ReposRestricted {
+	restricted := t.ReposRestricted || len(t.RepoIDs) != 0 || len(t.Repos) != 0
+	if p.kind == kindBot || !restricted {
+		return false
+	}
+	for _, id := range t.RepoIDs {
+		if !slices.Contains(p.repoIDs, id) {
 			return false
 		}
-		for _, id := range t.RepoIDs {
-			if !slices.Contains(p.repoIDs, id) {
-				return false
-			}
-		}
-		return true
 	}
-	return len(t.Repos) > 0 && !slices.ContainsFunc(t.Repos, func(n RepoName) bool { return !slices.Contains(p.repos, n) })
+	return true
 }
 
 // BranchPrefixes returns the branch prefixes of a stored token; empty means
@@ -229,7 +229,7 @@ func (p Principal) AllowsRef(ref string) bool {
 // It is how an endpoint that GitHub gates on a permission with no ermite scope
 // (pull-requests: read) checks a job token; every other principal answers
 // false and is judged by its scopes.
-func (p Principal) JobPermits(key, level string, repo RepoName, id ...RepoID) bool {
+func (p Principal) JobPermits(key, level string, repo RepoName, id RepoID) bool {
 	if p.kind != kindToken || !IsRepoTokenID(p.tokenID) || !p.allowsRepo(repo, id) {
 		return false
 	}
@@ -259,18 +259,19 @@ func (p Principal) HasScope(s Scope) bool {
 	return false
 }
 
-// Allows reports whether p holds the scope on the repository: the scope, and
-// the repository within the token's list when it has one.
-func (p Principal) Allows(s Scope, repo RepoName, id ...RepoID) bool {
+// Allows reports whether p holds the scope on the repository, named with its
+// ID: the scope, and the ID within the grant of a restricted token. The bot is
+// bound to its repository by name. An empty ID matches no restricted grant.
+func (p Principal) Allows(s Scope, repo RepoName, id RepoID) bool {
 	return p.HasScope(s) && p.allowsRepo(repo, id)
 }
 
-func (p Principal) allowsRepo(repo RepoName, id []RepoID) bool {
-	if p.reposRestricted {
-		return len(id) == 1 && id[0] != "" && slices.Contains(p.repoIDs, id[0])
-	}
-	if p.IsRepoRestricted() {
-		return slices.Contains(p.repos, repo)
+func (p Principal) allowsRepo(repo RepoName, id RepoID) bool {
+	switch {
+	case p.kind == kindBot:
+		return !repo.IsZero() && repo == p.botRepo
+	case p.reposRestricted:
+		return id != "" && slices.Contains(p.repoIDs, id)
 	}
 	return true
 }
@@ -283,8 +284,8 @@ func (p Principal) ReadsJournal() bool {
 
 // ReadsJournalOf reports whether p may read the journal of the repository:
 // owner rights, or journal:read with the repository within the token's list.
-func (p Principal) ReadsJournalOf(repo RepoName, id ...RepoID) bool {
-	return p.HasOwnerRights() || p.Allows(ScopeJournalRead, repo, id...)
+func (p Principal) ReadsJournalOf(repo RepoName, id RepoID) bool {
+	return p.HasOwnerRights() || p.Allows(ScopeJournalRead, repo, id)
 }
 
 // TokenLabel returns the label of the stored token, or "" for other
@@ -304,7 +305,7 @@ func (p Principal) ArchiveGrant() (repo RepoName, sha string, ok bool) {
 
 // AllowsArchive checks that a current repository matches the archive grant.
 func (p Principal) AllowsArchive(repo Repo) bool {
-	return p.kind == kindArchive && p.archiveRepo == repo.Name && p.archiveRepoID == repo.ID
+	return p.kind == kindArchive && p.archiveRepoID != "" && p.archiveRepo == repo.Name && p.archiveRepoID == repo.ID
 }
 
 // AuthorName names who acts, for the author of a merge request or a comment: the
@@ -322,12 +323,4 @@ func AuthorName(p Principal) string {
 		return p.TokenLabel()
 	}
 	return "owner"
-}
-
-// botRepo returns the repository a bot principal is bound to.
-func (p Principal) botRepo() RepoName {
-	if len(p.repos) == 0 {
-		return RepoName{}
-	}
-	return p.repos[0]
 }

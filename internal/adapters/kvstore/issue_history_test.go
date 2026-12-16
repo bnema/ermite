@@ -185,7 +185,7 @@ func TestIssueEventSequenceSurvivesRestart(t *testing.T) {
 		s, err := kvstore.Open(ctx, dir)
 		require.NoError(t, err)
 		if pass == 0 {
-			require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPrivate}))
+			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate}))
 			_, err := s.Issues().Create(ctx, newIssue(t, repo, "restart"))
 			require.NoError(t, err)
 		}

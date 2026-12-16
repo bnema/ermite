@@ -80,8 +80,8 @@ func (c *CI) GetRepo(ctx context.Context, p domain.Principal, owner, name string
 		obj[k] = v
 	}
 	if !p.IsAnonymous() {
-		write := canWrite(p, repo.Name, repo.ID)
-		obj["permissions"] = map[string]bool{"admin": canAdmin(p, repo.Name, repo.ID), "maintain": write, "push": write, "triage": write, "pull": true}
+		write := canWrite(p, repo)
+		obj["permissions"] = map[string]bool{"admin": canAdmin(p, repo), "maintain": write, "push": write, "triage": write, "pull": true}
 	}
 	return json.Marshal(obj)
 }

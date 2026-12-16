@@ -39,7 +39,7 @@ func newReleaseRig(t *testing.T, limits ports.ReleaseLimits) *releaseRig {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 	n := name(t, "releases")
-	require.NoError(t, store.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now}))
+	require.NoError(t, store.Create(ctx, domain.Repo{ID: testRepoID("releases"), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now}))
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(now).Maybe()
 	reader := mocks.NewRepoReader(t)
@@ -89,8 +89,8 @@ func TestReleaseAccessMatrix(t *testing.T) {
 				{"writer", token([]domain.Scope{domain.ScopeRepoRead, domain.ScopeReleaseWrite}), true, true},
 				{"write-only", token([]domain.Scope{domain.ScopeReleaseWrite}), !private, !private},
 				{"branch", token([]domain.Scope{domain.ScopeRepoRead, domain.ScopeReleaseWrite}, "x/"), true, false},
-				{"job-read", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: r.repo, Permissions: map[string]string{"contents": "read"}}), true, false},
-				{"job-write", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: r.repo, Permissions: map[string]string{"contents": "write"}}), true, true},
+				{"job-read", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: r.repo, RepoID: testRepoID("releases"), Permissions: map[string]string{"contents": "read"}}), true, false},
+				{"job-write", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: r.repo, RepoID: testRepoID("releases"), Permissions: map[string]string{"contents": "write"}}), true, true},
 				{"owner", domain.Owner(), true, true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
