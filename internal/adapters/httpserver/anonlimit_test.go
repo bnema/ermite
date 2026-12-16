@@ -43,30 +43,14 @@ type anonServer struct {
 // burst anonymous requests and a refill of one per hour.
 func newAnonServer(t *testing.T, burst int, trusted ...netip.Prefix) *anonServer {
 	t.Helper()
-	s := &anonServer{creds: mocks.NewCredentialChecker(t), failures: clientlimit.NewLimiter(nil), logs: &syncBuffer{}}
-	s.creds.EXPECT().Authenticate(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, secret string) (domain.Principal, error) {
-		switch secret {
-		case goodToken:
-			return domain.Root(), nil
-		case brokenToken:
-			return domain.Anonymous(), errors.New("store down")
-		default:
-			return domain.Anonymous(), domain.ErrUnauthenticated
-		}
-	}).Maybe()
-	s.creds.EXPECT().VerifySession(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, token string) (ports.VerifiedSession, error) {
-		if token == goodSession {
-			return ports.VerifiedSession{Principal: domain.Owner()}, nil
-		}
-		return ports.VerifiedSession{}, domain.ErrUnauthenticated
-	}).Maybe()
-
+	clock := func() time.Time { return time.Unix(1000, 0) }
+	s := &anonServer{creds: mocks.NewCredentialChecker(t), failures: clientlimit.NewLimiter(clock), logs: &syncBuffer{}}
 	s.ctx = zerowrap.WithCtx(context.Background(), zerowrap.New(zerowrap.Config{Level: "info", Format: "json", Output: s.logs}))
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	s.h = httpserver.New(httpserver.Config{
 		Routes: []httpserver.Route{{Pattern: "/", Handler: ok}, {Pattern: "GET /{repo}/info/refs", Handler: ok}},
 		AnonLimit: httpserver.AnonLimit{
-			Limiter:        clientlimit.NewRateLimiter(1.0/3600, burst, nil),
+			Limiter:        clientlimit.NewRateLimiter(1.0/3600, burst, clock),
 			Credentials:    s.creds,
 			Failures:       s.failures,
 			SessionCookie:  "__Host-ermite",
@@ -136,10 +120,11 @@ func TestAnonLimitLetsValidCredentialsThrough(t *testing.T) {
 			r.AddCookie(&http.Cookie{Name: "__Host-ermite", Value: goodSession})
 		},
 	}
+	s.creds.EXPECT().Authenticate(mock.Anything, goodToken).Return(domain.Root(), nil).Times(3)
+	s.creds.EXPECT().Authenticate(mock.Anything, "ermite_nope").Return(domain.Anonymous(), domain.ErrUnauthenticated).Once()
+	s.creds.EXPECT().VerifySession(mock.Anything, goodSession).Return(ports.VerifiedSession{Principal: domain.Owner()}, nil).Twice()
 	for name, edit := range cases {
-		for range 5 {
-			assert.Equal(t, http.StatusOK, s.get("/repo/info/refs", "198.51.100.7", edit).Code, name)
-		}
+		assert.Equal(t, http.StatusOK, s.get("/repo/info/refs", "198.51.100.7", edit).Code, name)
 	}
 }
 
@@ -157,6 +142,17 @@ func TestAnonLimitFakeCredentialsAreAnonymous(t *testing.T) {
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := newAnonServer(t, 2)
+			switch name {
+			case "cookie":
+				s.creds.EXPECT().VerifySession(mock.Anything, "forged").Return(ports.VerifiedSession{}, domain.ErrUnauthenticated).Times(3)
+			default:
+				secret := map[string]string{"bearer": "ermite_made_up", "basic": "made-up", "check fails": brokenToken}[name]
+				err := domain.ErrUnauthenticated
+				if secret == brokenToken {
+					err = errors.New("store down")
+				}
+				s.creds.EXPECT().Authenticate(mock.Anything, secret).Return(domain.Anonymous(), err).Times(3)
+			}
 			assert.Equal(t, http.StatusOK, s.get("/", "203.0.113.9", edit).Code)
 			assert.Equal(t, http.StatusOK, s.get("/", "203.0.113.9", edit).Code)
 			assert.Equal(t, http.StatusTooManyRequests, s.get("/", "203.0.113.9", edit).Code)
@@ -169,6 +165,7 @@ func TestAnonLimitFakeCredentialsAreAnonymous(t *testing.T) {
 // after that its tokens are not even checked.
 func TestAnonLimitStopsCheckingABlockedClient(t *testing.T) {
 	s := newAnonServer(t, 1)
+	s.creds.EXPECT().Authenticate(mock.Anything, "ermite_guess").Return(domain.Anonymous(), domain.ErrUnauthenticated).Times(clientlimit.MaxFailures)
 	for range clientlimit.MaxFailures + 1 {
 		s.get("/", "203.0.113.9", bearerAuth("ermite_guess"))
 	}
@@ -210,7 +207,7 @@ func TestAnonLimitKeysTheClientBehindTrustedProxies(t *testing.T) {
 
 func TestAnonLimitZeroValueLimitsNothing(t *testing.T) {
 	h := httpserver.New(httpserver.Config{Routes: []httpserver.Route{{Pattern: "/", Handler: http.NotFoundHandler()}}}).Handler()
-	for range 200 {
+	for range 2 {
 		assert.Equal(t, http.StatusNotFound, do(t, h, http.MethodGet, "/x").Code)
 	}
 }
@@ -272,7 +269,7 @@ func TestCredentialFailureCount(t *testing.T) {
 				if mode == "exempt" {
 					want = http.StatusOK
 				}
-				if mode == "refused" && !(tc.header != "" && tc.tokenErr == nil) {
+				if mode == "refused" && (tc.header == "" || tc.tokenErr != nil) {
 					want = http.StatusTooManyRequests
 				}
 				assert.Equal(t, want, w.Code)

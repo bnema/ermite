@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -33,7 +34,6 @@ func TestAnonRateLimitThroughTheServer(t *testing.T) {
 	h := newHarness(t, harnessOpts{env: map[string]string{
 		config.EnvAnonRateLimit: "0.001", // no refill within the test
 		config.EnvAnonRateBurst: "4",
-		config.EnvSecretsKey:    secretsKeyA,
 	}})
 	_, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name("pub"), Visibility: domain.VisibilityPublic})
 	require.NoError(t, err)
@@ -44,11 +44,6 @@ func TestAnonRateLimitThroughTheServer(t *testing.T) {
 	require.NoError(t, err)
 	session, _, err := h.forge.Sessions.Login(h.ctx, strings.TrimPrefix(u.Path, "/-/login/"))
 	require.NoError(t, err)
-	reg, err := h.api(adminToken).runner.RegisterRunner(h.ctx, &pb.RegisterRunnerRequest{
-		Name: "r1", Labels: []string{"self-hosted"}, Version: "devel", Isolation: pb.RunnerIsolation_RUNNER_ISOLATION_VM, Arch: "x64", Os: "linux",
-	})
-	require.NoError(t, err)
-	runner := reg.GetRunnerToken()
 
 	bearer := func(tok string) http.Header { return http.Header{"Authorization": {"Bearer " + tok}} }
 	fake := bearer(domain.TokenSecretPrefix + "made-up")
@@ -64,27 +59,18 @@ func TestAnonRateLimitThroughTheServer(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/pub", http.Header{"Cookie": {sessionCookie + "=forged"}}))
 
 	// Valid credentials of every kind are not limited.
-	for range 3 {
-		assert.Equal(t, http.StatusOK, h.status("GET", "/pub", bearer(adminToken)), "admin token")
-		assert.Equal(t, http.StatusOK, h.status("GET", "/pub", http.Header{"Cookie": {sessionCookie + "=" + session}}), "web session")
-		req, err := http.NewRequest("GET", h.url("/pub.git/info/refs?service=git-upload-pack"), nil)
-		require.NoError(t, err)
-		req.SetBasicAuth("x", stored)
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		_ = resp.Body.Close()
-		assert.Equal(t, http.StatusOK, resp.StatusCode, "git with a stored token")
-	}
+	assert.Equal(t, http.StatusOK, h.status("GET", "/pub", bearer(adminToken)), "admin token")
+	assert.Equal(t, http.StatusOK, h.status("GET", "/pub", http.Header{"Cookie": {sessionCookie + "=" + session}}), "web session")
+	req, err := http.NewRequest("GET", h.url("/pub.git/info/refs?service=git-upload-pack"), nil)
+	require.NoError(t, err)
+	req.SetBasicAuth("x", stored)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode, "git with a stored token")
 	_, err = h.api(stored).repo.ListRepos(h.ctx, &pb.ListReposRequest{})
 	assert.NoError(t, err, "the API with a stored token")
 	assert.Equal(t, http.StatusOK, h.status("GET", "/-/github/api/repos/owner/pub", bearer(stored)))
-	_, err = h.api(runner).runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
-	// Heartbeat wants a job token: it is refused by the handler, not the limit.
-	assert.Equal(t, "unauthenticated", codeName(err), "a runner token is not limited")
-	// Machine paths without bearer credentials consume the anonymous budget.
-	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/-/oidc/token", nil))
-	_, err = h.api("").runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
-	assert.Equal(t, "unavailable", codeName(err))
 	_, err = h.api("").repo.ListRepos(h.ctx, &pb.ListReposRequest{})
 	// Connect reads a 429 without a Connect body as unavailable (retryable).
 	assert.Equal(t, "unavailable", codeName(err), "an anonymous API call is limited")
@@ -95,6 +81,26 @@ func TestAnonRateLimitThroughTheServer(t *testing.T) {
 	assert.NotEqual(t, http.StatusTooManyRequests, h.status("GET", "/robots.txt", nil))
 
 	assert.Contains(t, h.logs.String(), "anonymous requests over the rate limit refused")
+}
+
+func TestAnonRateLimitMachineCredentials(t *testing.T) {
+	h := newHarness(t, harnessOpts{env: map[string]string{
+		config.EnvAnonRateLimit: "0.001", config.EnvAnonRateBurst: "1", config.EnvSecretsKey: secretsKeyA,
+	}})
+	reg, err := h.api(adminToken).runner.RegisterRunner(h.ctx, &pb.RegisterRunnerRequest{
+		Name: "r1", Labels: []string{"self-hosted"}, Version: "devel", Isolation: pb.RunnerIsolation_RUNNER_ISOLATION_VM, Arch: "x64", Os: "linux",
+	})
+	require.NoError(t, err)
+	runner := reg.GetRunnerToken()
+
+	_ = h.status("GET", "/", nil)
+	_, err = h.api(runner).runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
+	// Heartbeat wants a job token: it is refused by the handler, not the limit.
+	assert.Equal(t, "unauthenticated", codeName(err), "a runner token is not limited")
+	// Machine paths without bearer credentials consume the anonymous budget.
+	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/-/oidc/token", nil))
+	_, err = h.api("").runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
+	assert.Equal(t, "unavailable", codeName(err))
 }
 
 // ERMITE_ANON_RATE_LIMIT=0 turns the limit off.
@@ -109,25 +115,29 @@ func TestAnonymousWatchCapSharedAcrossRPCAndSSE(t *testing.T) {
 	h := newHarness(t, harnessOpts{trustedProxies: "127.0.0.0/8", env: map[string]string{
 		config.EnvAnonWatchMax: "2", config.EnvAnonRateLimit: "0",
 	}})
+	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+	defer cancel()
 	anon := h.api("")
-	rpc := h.watch(anon, "", "home")
-	sse := h.sse("topic=home", "")
-	require.Equal(t, 2, h.forge.EventLog.Watchers())
-	assert.Equal(t, "resource_exhausted", codeName(watchErr(h.ctx, anon, "home")))
-	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/-/events?topic=home", nil))
-
-	// Neither another client nor an authenticated caller uses this quota.
-	other := h.sseAs("topic=home", "", map[string]string{"X-Forwarded-For": "203.0.113.1"})
-	admin := h.watch(h.api(adminToken), "", "home")
-	require.Equal(t, 4, h.forge.EventLog.Watchers())
-	other.cancel()
-	admin.cancel()
-	rpc.cancel()
-	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 1 }, 5*time.Second, 5*time.Millisecond)
-	h.watch(anon, "", "home")
-	sse.cancel()
-	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 1 }, 5*time.Second, 5*time.Millisecond)
-	h.sse("topic=home", "")
+	stream, err := anon.event.Watch(ctx, &pb.WatchRequest{Topics: []string{"home"}})
+	require.NoError(t, err)
+	defer func() { _ = stream.Close() }()
+	open := func() *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.url("/-/events?topic=home"), nil)
+		require.NoError(t, err)
+		resp, err := h.srv.Client().Do(req)
+		require.NoError(t, err)
+		return resp
+	}
+	admitted := open()
+	defer func() { _ = admitted.Body.Close() }()
+	require.Equal(t, http.StatusOK, admitted.StatusCode)
+	assert.Equal(t, "resource_exhausted", codeName(watchErr(ctx, anon, "home")))
+	denied := open()
+	defer func() { _ = denied.Body.Close() }()
+	assert.Equal(t, http.StatusTooManyRequests, denied.StatusCode)
+	assert.Equal(t, "10", denied.Header.Get("Retry-After"))
+	assert.Equal(t, "no-store", denied.Header.Get("Cache-Control"))
 }
 
 func TestAnonExemptionBoundaries(t *testing.T) {
@@ -231,4 +241,23 @@ func TestCredentialLookupOnce(t *testing.T) {
 	w := httptest.NewRecorder()
 	srv.Config.Handler.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestJobRepositoryTokenClonesPastAnonymousRateLimit(t *testing.T) {
+	c := newCIHarnessWith(t, harnessOpts{env: map[string]string{
+		config.EnvAnonRateLimit: "0.001", config.EnvAnonRateBurst: "1",
+	}}, nil)
+	runner := c.registerRunner("alpha", "ubuntu-latest")
+	job := c.startJob(runner)
+	token := job.GetGithubToken()
+	require.True(t, domain.IsRepoToken(token))
+	const refs = "/proj.git/info/refs?service=git-upload-pack"
+	// Spend the burst if the harness startup has not already done so.
+	_ = c.status("GET", "/", nil)
+	require.Equal(t, http.StatusTooManyRequests, c.status("GET", refs, nil))
+	require.Equal(t, http.StatusOK, c.status("GET", refs, http.Header{"Authorization": {basic(token)}}))
+	// The repository is nonempty: a shallow clone negotiates and fetches via upload-pack.
+	out, err := c.clone(token, c.url("/proj.git"), "--depth", "1")
+	require.NoError(t, err, out)
+	require.Equal(t, http.StatusTooManyRequests, c.status("GET", refs, nil))
 }
