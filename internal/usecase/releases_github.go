@@ -251,14 +251,15 @@ func (g *ReleasesGitHub) ListReleases(ctx context.Context, p domain.Principal, o
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err = g.rel.readable(ctx, p, rn); err != nil {
+	meta, err := g.rel.readable(ctx, p, rn)
+	if err != nil {
 		return nil, "", err
 	}
 	all, err := g.rel.store.ListReleases(ctx, rn)
 	if err != nil {
 		return nil, "", err
 	}
-	all = slices.DeleteFunc(all, func(r domain.Release) bool { return r.Draft && !releaseWriter(p, rn) })
+	all = slices.DeleteFunc(all, func(r domain.Release) bool { return r.Draft && !releaseWriter(p, rn, meta.ID) })
 	slices.SortFunc(all, func(a, b domain.Release) int {
 		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
 			return c

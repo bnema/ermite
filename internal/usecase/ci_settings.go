@@ -69,7 +69,7 @@ func (s *CISettings) settingsAccess(ctx context.Context, p domain.Principal, sco
 		return fmt.Errorf("%w: a token limited to branch prefixes may not manage secrets and variables", domain.ErrForbidden)
 	}
 	if scope.Kind == domain.ScopeKindInstance {
-		if !p.HasScope(domain.ScopeSecretsWrite) || len(p.Repos()) > 0 {
+		if !p.HasScope(domain.ScopeSecretsWrite) || p.IsRepoRestricted() {
 			return fmt.Errorf("%w: the instance scope needs the %s scope on a token that is not limited to some repositories", domain.ErrForbidden, domain.ScopeSecretsWrite)
 		}
 		return nil
@@ -88,7 +88,7 @@ func (s *CISettings) repoAccess(ctx context.Context, p domain.Principal, name do
 	if err != nil {
 		return err
 	}
-	if p.Allows(domain.ScopeSecretsWrite, name) {
+	if p.Allows(domain.ScopeSecretsWrite, name, repo.ID) {
 		return nil
 	}
 	if !canRead(p, repo) {

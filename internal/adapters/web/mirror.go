@@ -14,9 +14,9 @@ type MirrorBadge struct{ State, Reason, Command string }
 // mirrorBadge selects presentation only; the source authorizes the lookup and reason.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter controls visibility of an administrative UI indicator
-func (s *Server) mirrorBadge(ctx context.Context, repo domain.RepoName) *MirrorBadge {
+func (s *Server) mirrorBadge(ctx context.Context, repo domain.RepoName, id ...domain.RepoID) *MirrorBadge {
 	p := principal(ctx)
-	if s.cfg.Mirrors == nil || !p.Allows(domain.ScopeRepoAdmin, repo) {
+	if s.cfg.Mirrors == nil || !p.Allows(domain.ScopeRepoAdmin, repo, id...) {
 		return nil
 	}
 	state, reason := s.cfg.Mirrors.Badge(ctx, p, repo)

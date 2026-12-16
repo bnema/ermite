@@ -2004,7 +2004,9 @@ type CIRepoToken struct {
 	// the OIDC token endpoint accepts. A binary that predates the field reads it
 	// as a job's own token, but never looks it up: it only resolves secrets with
 	// the "ermitegh_" prefix, whose hashes are not those of these tokens.
-	Oidc          bool `protobuf:"varint,12,opt,name=oidc,proto3" json:"oidc,omitempty"`
+	Oidc bool `protobuf:"varint,12,opt,name=oidc,proto3" json:"oidc,omitempty"`
+	// The repository identity; repo above is retained for cleanup.
+	RepoId        string `protobuf:"bytes,13,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2121,6 +2123,13 @@ func (x *CIRepoToken) GetOidc() bool {
 		return x.Oidc
 	}
 	return false
+}
+
+func (x *CIRepoToken) GetRepoId() string {
+	if x != nil {
+		return x.RepoId
+	}
+	return ""
 }
 
 // CIActionResolution is the resolution of an action reference for a run
@@ -3017,7 +3026,7 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\n" +
 	"token_hash\x18\t \x01(\fR\ttokenHash\x12\x14\n" +
 	"\x05kinds\x18\n" +
-	" \x03(\tR\x05kinds\"\xda\x03\n" +
+	" \x03(\tR\x05kinds\"\xf3\x03\n" +
 	"\vCIRepoToken\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04hash\x18\x02 \x01(\fR\x04hash\x12\x12\n" +
@@ -3034,7 +3043,8 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\x03sha\x18\n" +
 	" \x01(\tR\x03sha\x12N\n" +
 	"\vpermissions\x18\v \x03(\v2,.ermite.storage.CIRepoToken.PermissionsEntryR\vpermissions\x12\x12\n" +
-	"\x04oidc\x18\f \x01(\bR\x04oidc\x1a>\n" +
+	"\x04oidc\x18\f \x01(\bR\x04oidc\x12\x17\n" +
+	"\arepo_id\x18\r \x01(\tR\x06repoId\x1a>\n" +
 	"\x10PermissionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x89\x01\n" +

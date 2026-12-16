@@ -22,6 +22,7 @@ import (
 
 type tokenFixture struct {
 	store    *mocks.TokenStore
+	meta     *mocks.RepoMetaStore
 	clock    *mocks.Clock
 	sessions *mocks.SessionStore
 	tokens   *usecase.Tokens
@@ -34,9 +35,15 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 	t.Helper()
 	f := &tokenFixture{store: mocks.NewTokenStore(t), clock: mocks.NewClock(t), sessions: mocks.NewSessionStore(t)}
 	f.clock.EXPECT().Now().Return(now).Maybe()
-	f.tokens = usecase.NewTokens(f.store, f.clock, f.sessions)
+	f.meta = mocks.NewRepoMetaStore(t)
+	f.tokens = usecase.NewTokens(f.store, f.clock, f.sessions, f.meta)
 	f.auth = usecase.NewAuth(domain.HashTokenSecret(rootSecret), f.store, f.clock)
 	return f
+}
+
+func (f *tokenFixture) expectRepo(t *testing.T, ctx context.Context, n domain.RepoName) {
+	t.Helper()
+	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{Name: n, ID: domain.RepoID(n.String())}, nil).Once()
 }
 
 func scopes(s ...domain.Scope) []domain.Scope { return s }
@@ -82,6 +89,9 @@ func TestTokensCreate(t *testing.T) {
 		var stored domain.Token
 		f.store.EXPECT().Create(ctx, mock.Anything).Run(func(_ context.Context, tok domain.Token) { stored = tok }).Return(nil)
 
+		for _, n := range names(t, "a", "b") {
+			f.expectRepo(t, ctx, n)
+		}
 		exp := now.Add(48 * time.Hour)
 		got, err := f.tokens.Create(ctx, domain.Root(), ports.CreateTokenParams{
 			Label:     "ci",
@@ -244,6 +254,9 @@ func TestTokensCreateNoEscalation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newTokenFixture(t)
+			for _, n := range tt.params.Repos {
+				f.expectRepo(t, ctx, n)
+			}
 			if tt.want == nil {
 				f.store.EXPECT().Create(ctx, mock.Anything).Return(nil)
 			}

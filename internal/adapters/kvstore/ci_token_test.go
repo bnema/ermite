@@ -147,7 +147,7 @@ func TestCIArchiveTokensGoWithTheRepositoryTheyRead(t *testing.T) {
 	ctx := context.Background()
 	s, ci, run := ciRepo(t)
 	target := name(t, "action")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: target, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: target, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	d, err := ci.CreateRun(ctx, run, "w.yml", draftOf(run, "w.yml", 1))
 	require.NoError(t, err)
 	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}

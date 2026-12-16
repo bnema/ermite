@@ -67,6 +67,7 @@ Edit text with `issue edit --title/--body-file` or `mr edit --title/--descriptio
 ## Tokens
 
 ```sh
+ermite repo create <repo>  # with an unrestricted credential, if it does not exist
 ermite token create my-agent --preset agent --repo <repo> --expires 30d
 ```
 

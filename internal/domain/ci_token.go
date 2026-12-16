@@ -32,7 +32,8 @@ type CIRepoToken struct {
 	ID   string
 	Hash TokenHash
 	// Repo is the one repository the token reads.
-	Repo RepoName
+	Repo   RepoName
+	RepoID RepoID
 	// RunID, RunAttempt and JobID name the job it belongs to.
 	RunID      int64
 	RunAttempt int32
@@ -88,13 +89,16 @@ func RepoTokenPrincipal(t CIRepoToken) Principal {
 	if t.Archive {
 		return Principal{
 			kind: kindArchive, tokenID: repoTokenIDPrefix + t.ID, label: "ci archive", expiresAt: t.ExpiresAt,
-			archiveRepo: t.Repo, archiveSha: t.Sha,
+			archiveRepo: t.Repo, archiveRepoID: t.RepoID, archiveSha: t.Sha,
 		}
 	}
 	p := TokenPrincipal(Token{
 		ID: repoTokenIDPrefix + t.ID, Label: "ci job", Scopes: RepoTokenScopes(t.Permissions),
 		Repos: []RepoName{t.Repo}, ExpiresAt: t.ExpiresAt, CreatedAt: t.CreatedAt,
 	})
+	if t.RepoID != "" {
+		p.repoIDs, p.reposRestricted = []RepoID{t.RepoID}, true
+	}
 	p.jobPerms = maps.Clone(t.Permissions)
 	if len(p.jobPerms) == 0 {
 		p.jobPerms = DefaultTokenPermissions()

@@ -47,13 +47,13 @@ type accessRig struct {
 	who map[string]*clients
 }
 
-func newAccessRig(t *testing.T) *accessRig {
+func newAccessRig(t *testing.T, extra ...string) *accessRig {
 	t.Helper()
 	h := newHarness(t, harnessOpts{trustedProxies: "127.0.0.0/8"})
-	// The limited token may touch "mine" and the fresh repositories m1…m99.
-	listed := []string{"mine"}
-	for i := 1; i < 100; i++ {
-		listed = append(listed, fmt.Sprintf("m%d", i))
+	listed := append([]string{"mine"}, extra...)
+	for _, n := range listed {
+		_, err := h.forge.Repos.Create(h.ctx, domain.Root(), createParams(h, n, domain.VisibilityPrivate))
+		require.NoError(t, err)
 	}
 	r := &accessRig{harness: h, who: map[string]*clients{
 		pAnon:   h.api(""),
@@ -110,7 +110,7 @@ func TestAC2ReadAccess(t *testing.T) {
 	r := newAccessRig(t)
 	r.seed("pub", domain.VisibilityPublic, "README.md", "docs/a.txt")
 	r.seed("priv", domain.VisibilityPrivate, "README.md")
-	r.seed("mine", domain.VisibilityPrivate, "README.md")
+	r.mustGit(r.workTree("main", "README.md"), "push", "-q", r.urlAuth(adminToken, "/mine.git"), "main")
 	ctx := r.ctx
 
 	rpcs := map[string]func(c *clients, repo string) error{
@@ -217,7 +217,7 @@ type writeCell struct {
 
 // TestAC2WriteAccess: the mutating RPCs for every principal.
 func TestAC2WriteAccess(t *testing.T) {
-	r := newAccessRig(t)
+	r := newAccessRig(t, "m1")
 	ctx := r.ctx
 
 	desc := func(c *clients, repo string) error {
@@ -251,7 +251,7 @@ func TestAC2WriteAccess(t *testing.T) {
 
 	ok, nf, denied, unauth := "ok", "not_found", "permission_denied", "unauthenticated"
 	cells := []writeCell{
-		{"CreateRepo", "", "m", create, map[string]string{pAnon: unauth, pRoot: ok, pReader: denied, pLimited: ok, pNoScope: denied, pBad: unauth}},
+		{"CreateRepo", "", "m", create, map[string]string{pAnon: unauth, pRoot: ok, pReader: denied, pLimited: denied, pNoScope: denied, pBad: unauth}},
 		{"CreateRepo outside the list", "", "x", create, map[string]string{pAnon: unauth, pRoot: ok, pReader: denied, pLimited: denied, pNoScope: denied, pBad: unauth}},
 		{"UpdateRepo private in list", domain.VisibilityPrivate, "m", desc, map[string]string{pAnon: nf, pRoot: ok, pReader: denied, pLimited: ok, pNoScope: nf, pBad: unauth}},
 		{"UpdateRepo private outside the list", domain.VisibilityPrivate, "x", desc, map[string]string{pAnon: nf, pRoot: ok, pReader: denied, pLimited: nf, pNoScope: nf, pBad: unauth}},
@@ -267,9 +267,17 @@ func TestAC2WriteAccess(t *testing.T) {
 	for _, cell := range cells {
 		for _, who := range allPrincipals {
 			counter++
-			repo := fmt.Sprintf("%s%d", cell.prefix, counter%99+1)
+			repo := fmt.Sprintf("%s%d", cell.prefix, counter%99+2)
 			if cell.prefix == "x" {
 				repo = fmt.Sprintf("x%d", counter)
+			}
+			if cell.vis != "" && cell.prefix == "m" && who == pLimited {
+				_, err := r.forge.Repos.Create(ctx, domain.Root(), createParams(r.harness, repo, cell.vis))
+				require.NoError(t, err)
+				limited := r.api(r.token(scopes(domain.ScopeRepoRead, domain.ScopeRepoAdmin), repo))
+				err = cell.call(limited, repo)
+				assert.Equal(t, cell.want[who], codeName(err), "%s as %s", cell.name, who)
+				continue
 			}
 			if cell.vis != "" {
 				_, err := r.forge.Repos.Create(ctx, domain.Root(), createParams(r.harness, repo, cell.vis))
@@ -284,9 +292,14 @@ func TestAC2WriteAccess(t *testing.T) {
 // TestTokenRPCs: the secret is returned once, listed tokens never carry it,
 // and a limited token cannot create a stronger one.
 func TestTokenRPCs(t *testing.T) {
-	r := newAccessRig(t)
+	r := newAccessRig(t, "m1")
 	ctx := r.ctx
 	root := r.who[pRoot]
+
+	for _, n := range []string{"a", "b", "other"} {
+		_, err := r.forge.Repos.Create(ctx, domain.Root(), createParams(r.harness, n, domain.VisibilityPrivate))
+		require.NoError(t, err)
+	}
 
 	exp := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	created, err := root.token.CreateToken(ctx, &pb.CreateTokenRequest{
@@ -843,4 +856,48 @@ func TestNetworkRequestsIgnoreAPrincipalInTheContext(t *testing.T) {
 	assert.Equal(t, []string{"priv", "pub"}, list(adminToken))
 	_, err := newClients(srv.URL, "").repo.CreateRepo(h.ctx, &pb.CreateRepoRequest{Name: "nope"})
 	assert.Equal(t, "unauthenticated", codeName(err))
+}
+
+func TestTokenRepoLimitSurvivesNameReuse(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	ctx := h.ctx
+	root := h.api(adminToken)
+	h.seed("project", domain.VisibilityPrivate)
+	req := &pb.CreateTokenRequest{Label: "reader", Scopes: []pb.Scope{pb.Scope_SCOPE_REPO_READ, pb.Scope_SCOPE_REPO_WRITE}, Repos: []string{"missing"}}
+	_, err := root.token.CreateToken(ctx, req)
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	req.Repos = []string{"project"}
+	created, err := root.token.CreateToken(ctx, req)
+	require.NoError(t, err)
+	limited := h.api(created.GetSecret())
+	get := &pb.GetRepoRequest{Repo: "project"}
+	_, err = limited.repo.GetRepo(ctx, get)
+	require.NoError(t, err)
+	checkList := func(want []string) {
+		list, err := root.token.ListTokens(ctx, &pb.ListTokensRequest{})
+		require.NoError(t, err)
+		for _, tok := range list.GetTokens() {
+			if tok.GetId() == created.GetToken().GetId() {
+				assert.ElementsMatch(t, want, tok.GetRepos())
+				return
+			}
+		}
+		t.Fatal("token missing from list")
+	}
+	checkList([]string{"project"})
+	_, err = root.repo.DeleteRepo(ctx, &pb.DeleteRepoRequest{Repo: "project"})
+	require.NoError(t, err)
+	wt := h.workTree("main", "file")
+	_, err = h.git(wt, "push", "-q", h.urlAuth(created.GetSecret(), "/project.git"), "main")
+	require.Error(t, err, "limited token cannot recreate the repository")
+	h.seed("project", domain.VisibilityPrivate)
+	_, err = limited.repo.GetRepo(ctx, get)
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	checkList(nil)
+	_, err = h.forge.Repos.Update(ctx, domain.Root(), h.name("project"), ports.UpdateRepoParams{Visibility: new(domain.VisibilityPublic)})
+	require.NoError(t, err)
+	_, err = limited.repo.GetRepo(ctx, get)
+	require.NoError(t, err, "public read still works")
+	_, err = h.git(wt, "push", "-q", h.urlAuth(created.GetSecret(), "/project.git"), "main")
+	require.Error(t, err, "public visibility does not grant writes")
 }

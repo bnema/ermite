@@ -69,7 +69,8 @@ import (
 // upgradeReleaseDraftTokens), and marks every existing release as
 // ever published (see upgradeReleasesEverPublished).
 // Version 15 assigns an immutable ID to each repository.
-const SchemaVersion = 15
+// Version 16 binds repository token restrictions to repository IDs.
+const SchemaVersion = 16
 
 const schemaKey = "meta/schema"
 
@@ -142,7 +143,7 @@ func (s *Store) Check(ctx context.Context) error {
 func (s *Store) checkSchema(ctx context.Context) error {
 	log := zerowrap.FromCtx(ctx)
 	key := []byte(schemaKey)
-	for range 5 {
+	for range 6 {
 		item, ok := s.db.Get(ctx, key)
 		if !ok {
 			var b kv.Batch
@@ -150,7 +151,7 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			if err := s.upgradeRepoIDs(ctx, &b); err != nil {
 				return err
 			}
-			b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: SchemaVersion}))
+			b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: 15}))
 			_, err := s.db.Apply(ctx, &b)
 			if errors.Is(err, kv.ErrConflict) {
 				continue // written meanwhile: read it
@@ -158,8 +159,8 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("write storage schema: %w", err)
 			}
-			log.Info().Uint32("schema", SchemaVersion).Msg("storage schema initialized")
-			return nil
+			log.Info().Uint32("schema", 15).Msg("storage schema initialized")
+			continue
 		}
 		var sv storagepb.SchemaVersion
 		if err := proto.Unmarshal(item.Value, &sv); err != nil {
@@ -186,6 +187,8 @@ func (s *Store) checkSchema(ctx context.Context) error {
 				// Its own batch: the journal:read upgrade must read the
 				// tokens with release:write already granted.
 				target = 6
+			case sv.GetVersion() < 15:
+				target = 15
 			}
 			var b kv.Batch
 			b.RequireVersion(key, item.Version)
@@ -204,12 +207,12 @@ func (s *Store) checkSchema(ctx context.Context) error {
 					return err
 				}
 			}
-			if target == SchemaVersion && sv.GetVersion() < 13 {
+			if target == 15 && sv.GetVersion() < 13 {
 				if err := s.upgradeDepsRecords(ctx, &b, sv.GetVersion()); err != nil {
 					return err
 				}
 			}
-			if target == SchemaVersion && sv.GetVersion() < 8 {
+			if target == 15 && sv.GetVersion() < 8 {
 				if err := s.upgradeResolvedIssues(ctx, &b); err != nil {
 					return err
 				}
@@ -224,13 +227,18 @@ func (s *Store) checkSchema(ctx context.Context) error {
 					return err
 				}
 			}
-			if target == SchemaVersion && sv.GetVersion() >= 6 && sv.GetVersion() < 14 {
+			if target == 15 && sv.GetVersion() >= 6 && sv.GetVersion() < 14 {
 				if err := s.upgradeReleasesEverPublished(ctx, &b); err != nil {
 					return err
 				}
 			}
-			if target == SchemaVersion {
+			if target == 15 {
 				if err := s.upgradeRepoIDs(ctx, &b); err != nil {
+					return err
+				}
+			}
+			if target == 16 {
+				if err := s.upgradeTokenRepoLimits(ctx, &b); err != nil {
 					return err
 				}
 			}

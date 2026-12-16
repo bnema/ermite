@@ -115,7 +115,7 @@ func TestPushesOpen(t *testing.T) {
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return()
 
-		require.NoError(t, f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite, "tools"), n, true))
+		require.NoError(t, f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true))
 	})
 
 	t.Run("a concurrent first push wins: this one pushes to its repository", func(t *testing.T) {

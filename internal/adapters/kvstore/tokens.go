@@ -74,11 +74,18 @@ func (s *Tokens) Get(ctx context.Context, id string) (domain.Token, error) {
 	if !validTokenID(id) {
 		return domain.Token{}, domain.ErrNotFound
 	}
-	item, ok := s.db.Get(ctx, tokenKey(id))
+	snap := s.db.Snapshot(ctx)
+	item, ok := snap.Get(ctx, tokenKey(id))
 	if !ok {
 		return domain.Token{}, domain.ErrNotFound
 	}
-	return decodeToken(item.Value)
+	t, err := decodeToken(item.Value)
+	if err != nil || len(t.RepoIDs) == 0 {
+		return t, err
+	}
+	names, err := repoNamesByID(ctx, snap)
+	resolveTokenNames(&t, names)
+	return t, err
 }
 
 // FindByHash resolves the hash index, then reads the token.
@@ -105,11 +112,17 @@ func (s *Tokens) FindByHash(ctx context.Context, hash domain.TokenHash) (domain.
 // List returns every token ordered by creation time, then id.
 func (s *Tokens) List(ctx context.Context) ([]domain.Token, error) {
 	var out []domain.Token
-	for key, item := range s.db.Snapshot(ctx).Prefix(ctx, []byte(tokenPrefix)) {
+	snap := s.db.Snapshot(ctx)
+	names, err := repoNamesByID(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	for key, item := range snap.Prefix(ctx, []byte(tokenPrefix)) {
 		t, err := decodeToken(item.Value)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
+		resolveTokenNames(&t, names)
 		out = append(out, t)
 	}
 	slices.SortStableFunc(out, func(a, b domain.Token) int {
@@ -216,11 +229,15 @@ func encodeToken(t domain.Token) ([]byte, error) {
 		}
 		pb.Scopes = append(pb.Scopes, sc.String())
 	}
-	for _, r := range t.Repos {
-		if r.IsZero() {
-			return nil, fmt.Errorf("%w: empty repository name", domain.ErrInvalidName)
+	pb.ReposRestricted = t.ReposRestricted || len(t.RepoIDs) > 0
+	if len(t.Repos) > 0 && !pb.ReposRestricted {
+		return nil, fmt.Errorf("%w: unresolved repository limit", domain.ErrInvalidToken)
+	}
+	for _, id := range t.RepoIDs {
+		if id == "" || !utf8.ValidString(string(id)) {
+			return nil, fmt.Errorf("%w: invalid repository ID", domain.ErrInvalidToken)
 		}
-		pb.Repos = append(pb.Repos, r.String())
+		pb.RepoIds = append(pb.RepoIds, string(id))
 	}
 	for _, bp := range t.BranchPrefixes {
 		if _, err := domain.ParseBranchPrefix(bp); err != nil {
@@ -254,14 +271,68 @@ func decodeToken(val []byte) (domain.Token, error) {
 			t.Scopes = append(t.Scopes, sc)
 		}
 	}
-	for _, r := range pb.GetRepos() {
-		name, err := domain.ParseRepoName(r)
-		if err != nil {
-			return domain.Token{}, fmt.Errorf("decode token %q: %w", t.ID, err)
-		}
-		t.Repos = append(t.Repos, name)
+	t.ReposRestricted = pb.GetReposRestricted() || len(pb.GetRepoIds()) > 0 || len(pb.GetRepos()) > 0
+	for _, id := range pb.GetRepoIds() {
+		t.RepoIDs = append(t.RepoIDs, domain.RepoID(id))
 	}
 	// Kept as stored: a token with prefixes stays limited, whatever they say.
 	t.BranchPrefixes = slices.Clone(pb.GetBranchPrefixes())
 	return t, nil
+}
+
+func repoNamesByID(ctx context.Context, snap *kv.Snapshot) (map[domain.RepoID]domain.RepoName, error) {
+	names := make(map[domain.RepoID]domain.RepoName)
+	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+		repo, err := decodeRepo(item.Value)
+		if err != nil {
+			return nil, fmt.Errorf("decode %s: %w", key, err)
+		}
+		if repo.ID != "" {
+			names[repo.ID] = repo.Name
+		}
+	}
+	return names, nil
+}
+
+func resolveTokenNames(t *domain.Token, names map[domain.RepoID]domain.RepoName) {
+	for _, id := range t.RepoIDs {
+		if name, ok := names[id]; ok {
+			t.Repos = append(t.Repos, name)
+		}
+	}
+	slices.SortFunc(t.Repos, func(a, b domain.RepoName) int { return strings.Compare(a.String(), b.String()) })
+}
+
+// upgradeTokenRepoLimits binds name limits to repositories from the schema 15 snapshot.
+func (s *Store) upgradeTokenRepoLimits(ctx context.Context, b *kv.Batch) error {
+	snap := s.db.Snapshot(ctx)
+	ids := make(map[string]string)
+	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+		var pb storagepb.Repo
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return fmt.Errorf("decode %s: %w", key, err)
+		}
+		ids[strings.TrimPrefix(string(key), repoPrefix)] = pb.GetId()
+	}
+	for key, item := range snap.Prefix(ctx, []byte(tokenPrefix)) {
+		var pb storagepb.Token
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return fmt.Errorf("decode %s: %w", key, err)
+		}
+		if len(pb.GetRepos()) == 0 {
+			continue
+		}
+		if !pb.GetReposRestricted() && len(pb.GetRepoIds()) == 0 {
+			for _, name := range pb.GetRepos() {
+				if id := ids[name]; id != "" && !slices.Contains(pb.RepoIds, id) {
+					pb.RepoIds = append(pb.RepoIds, id)
+				}
+			}
+		}
+		pb.ReposRestricted = true
+		pb.Repos = nil
+		b.RequireVersion(key, item.Version)
+		b.Put(key, mustMarshal(&pb))
+	}
+	return s.upgradeCIRepoTokenLimits(ctx, b, snap, ids)
 }

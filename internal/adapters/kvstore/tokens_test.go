@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	storagepb "bnema.dev/ermite/gen/ermite/storage"
 	"bnema.dev/ermite/internal/domain"
@@ -23,7 +24,6 @@ func newToken(t *testing.T, id, secret string) domain.Token {
 		Label:     "label " + id,
 		Hash:      domain.HashTokenSecret(secret),
 		Scopes:    []domain.Scope{domain.ScopeRepoRead, domain.ScopeRepoWrite},
-		Repos:     []domain.RepoName{name(t, "a"), name(t, "b")},
 		ExpiresAt: created.Add(24 * time.Hour),
 		CreatedAt: created,
 	}
@@ -244,4 +244,54 @@ func TestTokensBranchPrefixes(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"agent/"}, got.BranchPrefixes)
 	})
+}
+
+func TestSchema16BindsTokenRepoLimits(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	id := domain.NewRepoID()
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 15}))
+	putRaw(t, dir, "repo/live", mustProto(t, &storagepb.Repo{Name: "live", Id: string(id)}))
+	for key, names := range map[string][]string{"mixed": {"live", "gone"}, "dead": {"gone"}, "all": nil} {
+		h := domain.HashTokenSecret(key)
+		putRaw(t, dir, "token/"+key, mustProto(t, &storagepb.Token{Id: key, Hash: h[:], Scopes: []string{"repo:read"}, Repos: names}))
+	}
+	h := domain.HashTokenSecret("ci")
+	putRaw(t, dir, "ghtoken/ci", mustProto(t, &storagepb.CIRepoToken{Id: "ci", Repo: "live", Hash: h[:], Archive: true}))
+	s := openStore(t, dir)
+	mixed, err := s.Tokens().Get(ctx, "mixed")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.RepoID{id}, mixed.RepoIDs)
+	assert.Equal(t, []domain.RepoName{name(t, "live")}, mixed.Repos)
+	assert.True(t, mixed.ReposRestricted)
+	dead, err := s.Tokens().Get(ctx, "dead")
+	require.NoError(t, err)
+	assert.True(t, dead.ReposRestricted)
+	assert.Empty(t, dead.RepoIDs)
+	assert.False(t, domain.TokenPrincipal(dead).Allows(domain.ScopeRepoRead, name(t, "live"), id))
+	all, err := s.Tokens().Get(ctx, "all")
+	require.NoError(t, err)
+	assert.False(t, all.ReposRestricted)
+	ci, err := s.CI().GetRepoToken(ctx, "ci")
+	require.NoError(t, err)
+	assert.Equal(t, id, ci.RepoID)
+	require.NoError(t, s.Close(ctx))
+	assert.Equal(t, uint32(16), readSchema(t, dir))
+	first, ok := rawGet(t, dir, "token/mixed")
+	require.True(t, ok)
+	var pb storagepb.Token
+	require.NoError(t, proto.Unmarshal(first, &pb))
+	assert.Empty(t, pb.GetRepos(), "only IDs are stored")
+	reopened := openStore(t, dir)
+	after, err := reopened.Tokens().Get(ctx, "mixed")
+	require.NoError(t, err)
+	assert.Equal(t, mixed, after)
+	require.NoError(t, reopened.Delete(ctx, name(t, "live")))
+	require.NoError(t, reopened.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: name(t, "live"), Visibility: domain.VisibilityPrivate}))
+	after, err = reopened.Tokens().Get(ctx, "mixed")
+	require.NoError(t, err)
+	assert.Equal(t, mixed.RepoIDs, after.RepoIDs, "dead ID stays stored")
+	assert.Empty(t, after.Repos)
+	_, err = reopened.CI().GetRepoToken(ctx, "ci")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
 }

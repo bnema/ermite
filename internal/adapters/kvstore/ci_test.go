@@ -23,7 +23,7 @@ func ciRepo(t *testing.T) (*kvstore.Store, *kvstore.CI, domain.RepoName) {
 	t.Helper()
 	s := openStore(t, t.TempDir())
 	n := name(t, "proj")
-	require.NoError(t, s.Create(context.Background(), domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(context.Background(), domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	return s, s.CI(), n
 }
 
@@ -192,7 +192,7 @@ func TestCIListRunsNewestFirstAndBounded(t *testing.T) {
 	ctx := context.Background()
 	s, ci, n := ciRepo(t)
 	other := name(t, "other")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: other, Visibility: domain.VisibilityPublic, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPublic, CreatedAt: created}))
 	_, err := ci.CreateRun(ctx, other, "w.yml", draftOf(other, "w.yml", 0))
 	require.NoError(t, err)
 	for range 5 {
@@ -347,7 +347,7 @@ func TestCIRepositoryDeletionRemovesEverythingAndRestartsNumbers(t *testing.T) {
 
 	// A repository created again under the name starts its run numbers at 1,
 	// while ids are never reused.
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	again, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 0))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), again.Run.Number)
@@ -360,7 +360,7 @@ func TestCIStateSurvivesARestart(t *testing.T) {
 	s, err := kvstore.Open(ctx, dir)
 	require.NoError(t, err)
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	ci := s.CI()
 	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)

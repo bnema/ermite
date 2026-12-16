@@ -254,7 +254,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		Int("invalid_dirs", len(report.InvalidDirs)).
 		Msg("repositories reconciled")
 
-	f.Tokens = usecase.NewTokens(store.Tokens(), clock, store.Sessions())
+	f.Tokens = usecase.NewTokens(store.Tokens(), clock, store.Sessions(), store)
 	f.Auth = usecase.NewAuth(cfg.AdminTokenHash, store.Tokens(), clock).WithRepoTokens(store.CI())
 	f.maint = usecase.NewMaintainer(ctx, git, opts.maintenanceDelay)
 	f.Pushes = usecase.NewPushes(store, f.Repos, git, f.Bus, clock, f.maint, f.Auth)

@@ -82,6 +82,7 @@ func (RepoUpdated) EventKind() string { return "repo.updated" }
 // RepoDeleted is published after a repository was deleted. It records the
 // visibility the repository had, which decides who may be told.
 type RepoDeleted struct {
+	RepoID     RepoID
 	Repo       RepoName
 	Visibility Visibility
 	At         time.Time

@@ -36,6 +36,7 @@ const touchInterval = time.Minute
 // Tokens are the use cases that manage stored tokens.
 type Tokens struct {
 	store    ports.TokenStore
+	meta     ports.RepoMetaStore
 	clock    ports.Clock
 	sessions ports.SessionStore
 }
@@ -44,8 +45,8 @@ var _ ports.TokenService = (*Tokens)(nil)
 
 // NewTokens builds the token use cases over their ports. sessions is where
 // revoking a token with owner rights ends every web session (see Revoke).
-func NewTokens(store ports.TokenStore, clock ports.Clock, sessions ports.SessionStore) *Tokens {
-	return &Tokens{store: store, clock: clock, sessions: sessions}
+func NewTokens(store ports.TokenStore, clock ports.Clock, sessions ports.SessionStore, meta ports.RepoMetaStore) *Tokens {
+	return &Tokens{store: store, clock: clock, sessions: sessions, meta: meta}
 }
 
 // Create makes a stored token and returns it with its secret.
@@ -72,6 +73,17 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, params ports.Cr
 	if err != nil {
 		return ports.CreatedToken{}, err
 	}
+	for _, name := range tok.Repos {
+		repo, err := t.meta.Get(ctx, name)
+		if err != nil {
+			return ports.CreatedToken{}, err
+		}
+		if repo.ID == "" {
+			return ports.CreatedToken{}, fmt.Errorf("repository %s has no ID: %w", name, domain.ErrNotFound)
+		}
+		tok.RepoIDs = append(tok.RepoIDs, repo.ID)
+	}
+	tok.ReposRestricted = len(tok.Repos) > 0
 	if err := checkNoEscalation(p, tok); err != nil {
 		return ports.CreatedToken{}, err
 	}
@@ -162,15 +174,8 @@ func checkNoEscalation(p domain.Principal, tok domain.Token) error {
 			return fmt.Errorf("%w: scope %s exceeds the creating token", domain.ErrForbidden, s)
 		}
 	}
-	if own := p.Repos(); len(own) > 0 {
-		if len(tok.Repos) == 0 {
-			return fmt.Errorf("%w: the creating token is limited to a repository list, so the new token must be too", domain.ErrForbidden)
-		}
-		for _, r := range tok.Repos {
-			if !slices.Contains(own, r) {
-				return fmt.Errorf("%w: repository %s is outside the creating token", domain.ErrForbidden, r)
-			}
-		}
+	if !p.CoversRepoLimit(tok) {
+		return fmt.Errorf("%w: repository grant exceeds the creating token", domain.ErrForbidden)
 	}
 	if p.IsBranchLimited() {
 		if len(tok.BranchPrefixes) == 0 {

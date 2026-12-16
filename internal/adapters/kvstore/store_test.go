@@ -252,7 +252,7 @@ func TestSchema15BackfillsRepoIDs(t *testing.T) {
 		ids[repo.ID] = true
 	}
 	require.NoError(t, s.Close(ctx))
-	assert.Equal(t, uint32(15), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
 
 	reopened := openStore(t, dir)
 	after, err := reopened.List(ctx)

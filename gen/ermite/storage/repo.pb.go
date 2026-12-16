@@ -255,7 +255,7 @@ type Token struct {
 	Hash []byte `protobuf:"bytes,3,opt,name=hash,proto3" json:"hash,omitempty"`
 	// Scopes in their text form, such as "repo:read". Never empty.
 	Scopes []string `protobuf:"bytes,4,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	// Repository names the token is limited to; empty means every repository.
+	// Legacy repository names; cleared by schema 16.
 	Repos []string `protobuf:"bytes,5,rep,name=repos,proto3" json:"repos,omitempty"`
 	// Unset for a token that never expires.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
@@ -265,8 +265,11 @@ type Token struct {
 	// Branch prefixes, each ending with "/", that the token may write; empty
 	// means every branch. Added in storage schema 2.
 	BranchPrefixes []string `protobuf:"bytes,9,rep,name=branch_prefixes,json=branchPrefixes,proto3" json:"branch_prefixes,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	RepoIds        []string `protobuf:"bytes,10,rep,name=repo_ids,json=repoIds,proto3" json:"repo_ids,omitempty"`
+	// True even when no repository IDs survive migration.
+	ReposRestricted bool `protobuf:"varint,11,opt,name=repos_restricted,json=reposRestricted,proto3" json:"repos_restricted,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Token) Reset() {
@@ -362,6 +365,20 @@ func (x *Token) GetBranchPrefixes() []string {
 	return nil
 }
 
+func (x *Token) GetRepoIds() []string {
+	if x != nil {
+		return x.RepoIds
+	}
+	return nil
+}
+
+func (x *Token) GetReposRestricted() bool {
+	if x != nil {
+		return x.ReposRestricted
+	}
+	return false
+}
+
 var File_ermite_storage_repo_proto protoreflect.FileDescriptor
 
 const file_ermite_storage_repo_proto_rawDesc = "" +
@@ -383,7 +400,7 @@ const file_ermite_storage_repo_proto_rawDesc = "" +
 	"\x02id\x18\n" +
 	" \x01(\tR\x02id\")\n" +
 	"\rSchemaVersion\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\rR\aversion\"\xcc\x02\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\"\x92\x03\n" +
 	"\x05Token\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -396,7 +413,10 @@ const file_ermite_storage_repo_proto_rawDesc = "" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12<\n" +
 	"\flast_used_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"lastUsedAt\x12'\n" +
-	"\x0fbranch_prefixes\x18\t \x03(\tR\x0ebranchPrefixes*W\n" +
+	"\x0fbranch_prefixes\x18\t \x03(\tR\x0ebranchPrefixes\x12\x19\n" +
+	"\brepo_ids\x18\n" +
+	" \x03(\tR\arepoIds\x12)\n" +
+	"\x10repos_restricted\x18\v \x01(\bR\x0freposRestricted*W\n" +
 	"\n" +
 	"Visibility\x12\x1a\n" +
 	"\x16VISIBILITY_UNSPECIFIED\x10\x00\x12\x16\n" +

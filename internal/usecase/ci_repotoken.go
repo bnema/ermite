@@ -37,13 +37,13 @@ func (c *CI) repoTokenExpiry(j domain.CIJob) (expires domain.CIRepoToken) {
 // issueRepoToken adds a repository token for j to the next flush and returns
 // its secret. j must be assigned (its AssignedAt is set).
 func (rs *runState) issueRepoToken(j *domain.CIJob) string {
-	return rs.issueRepoTokenFor(j, rs.run.Repo, "")
+	return rs.issueRepoTokenFor(j, rs.run.Repo, "", "")
 }
 
 // issueRepoTokenFor is issueRepoToken for a token that reads repo. A sha makes
 // it the archive token of that commit of repo, which downloads that archive and
 // nothing else.
-func (rs *runState) issueRepoTokenFor(j *domain.CIJob, repo domain.RepoName, sha string) string {
+func (rs *runState) issueRepoTokenFor(j *domain.CIJob, repo domain.RepoName, id domain.RepoID, sha string) string {
 	c := rs.c
 	now := c.now()
 	at := *j
@@ -53,6 +53,7 @@ func (rs *runState) issueRepoTokenFor(j *domain.CIJob, repo domain.RepoName, sha
 	secret := newToken(domain.RepoTokenPrefix)
 	t := c.repoTokenExpiry(at)
 	t.ID, t.Hash, t.Repo = newRepoTokenID(), domain.HashTokenSecret(secret), repo
+	t.RepoID = id
 	t.RunID, t.RunAttempt, t.JobID, t.Archive, t.Sha, t.CreatedAt = j.RunID, j.RunAttempt, j.ID, sha != "", sha, now
 	if sha == "" {
 		// The job's own token: what it may do on the run's repository follows

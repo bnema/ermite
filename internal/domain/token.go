@@ -97,8 +97,12 @@ type Token struct {
 	Hash  TokenHash
 	// Scopes is never empty.
 	Scopes []Scope
-	// Repos limits the token to these repositories; empty means every one.
+	// Repos is the display list of surviving repository names.
 	Repos []RepoName
+	// RepoIDs is the authorization list, including deleted repositories.
+	RepoIDs []RepoID `json:"-"`
+	// ReposRestricted distinguishes an empty grant from unrestricted access.
+	ReposRestricted bool `json:"-"`
 	// BranchPrefixes limits the branches the token may write to those under
 	// one of these prefixes (each ends with "/"); empty means every branch.
 	// A limited token cannot write tags or other refs, nor create repositories.

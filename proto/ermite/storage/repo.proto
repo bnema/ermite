@@ -53,7 +53,7 @@ message Token {
   bytes hash = 3;
   // Scopes in their text form, such as "repo:read". Never empty.
   repeated string scopes = 4;
-  // Repository names the token is limited to; empty means every repository.
+  // Legacy repository names; cleared by schema 16.
   repeated string repos = 5;
   // Unset for a token that never expires.
   google.protobuf.Timestamp expires_at = 6;
@@ -63,4 +63,7 @@ message Token {
   // Branch prefixes, each ending with "/", that the token may write; empty
   // means every branch. Added in storage schema 2.
   repeated string branch_prefixes = 9;
+  repeated string repo_ids = 10;
+  // True even when no repository IDs survive migration.
+  bool repos_restricted = 11;
 }

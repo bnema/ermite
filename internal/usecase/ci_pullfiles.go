@@ -101,7 +101,7 @@ func (c *CI) pullFilesRepo(ctx context.Context, p domain.Principal, owner, name 
 		return domain.Repo{}, err
 	}
 	switch {
-	case p.JobPermits(domain.PermPullRequests, domain.PermissionRead, rn):
+	case p.JobPermits(domain.PermPullRequests, domain.PermissionRead, rn, repo.ID):
 		return repo, nil
 	case repo.Visibility == domain.VisibilityPublic:
 		return repo, nil

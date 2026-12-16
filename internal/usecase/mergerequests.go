@@ -223,7 +223,7 @@ func (m *MergeRequests) writeAccess(ctx context.Context, p domain.Principal, nam
 	if err != nil {
 		return domain.Repo{}, err
 	}
-	if !canRead(p, repo) && !p.Allows(scope, name) {
+	if !canRead(p, repo) && !p.Allows(scope, name, repo.ID) {
 		return domain.Repo{}, domain.ErrNotFound
 	}
 	if err := scopeAccess(p, repo, scope); err != nil {
@@ -1196,7 +1196,11 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		return domain.MergeRequest{}, errAutoMergeWait
 	}
 	if opts.auto != nil {
-		p, err = enablerCanMerge(ctx, opts.auto.tokens, opts.auto.intent, mr, m.clock.Now())
+		repo, err := lookupRepo(ctx, m.meta, name)
+		if err != nil {
+			return domain.MergeRequest{}, err
+		}
+		p, err = enablerCanMerge(ctx, opts.auto.tokens, opts.auto.intent, mr, repo.ID, m.clock.Now())
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}

@@ -61,7 +61,7 @@ func resolutionKey(runID int64, attempt int32, key string) []byte {
 
 func encodeRepoToken(t domain.CIRepoToken) []byte {
 	return mustMarshal(&storagepb.CIRepoToken{
-		Id: t.ID, Hash: t.Hash[:], Repo: t.Repo.String(), RunId: t.RunID, RunAttempt: t.RunAttempt, JobId: t.JobID,
+		Id: t.ID, Hash: t.Hash[:], Repo: t.Repo.String(), RepoId: string(t.RepoID), RunId: t.RunID, RunAttempt: t.RunAttempt, JobId: t.JobID,
 		Archive: t.Archive, ExpiresAt: encodeTime(t.ExpiresAt), CreatedAt: encodeTime(t.CreatedAt), Sha: t.Sha, Permissions: t.Permissions, Oidc: t.OIDC,
 	})
 }
@@ -76,7 +76,7 @@ func decodeRepoToken(val []byte) (domain.CIRepoToken, error) {
 		return domain.CIRepoToken{}, fmt.Errorf("decode repo token: %w", err)
 	}
 	t := domain.CIRepoToken{
-		ID: pb.GetId(), Repo: repo, RunID: pb.GetRunId(), RunAttempt: pb.GetRunAttempt(), JobID: pb.GetJobId(),
+		ID: pb.GetId(), Repo: repo, RepoID: domain.RepoID(pb.GetRepoId()), RunID: pb.GetRunId(), RunAttempt: pb.GetRunAttempt(), JobID: pb.GetJobId(),
 		Archive: pb.GetArchive(), ExpiresAt: decodeTime(pb.GetExpiresAt()), CreatedAt: decodeTime(pb.GetCreatedAt()),
 		Sha: pb.GetSha(), Permissions: pb.GetPermissions(), OIDC: pb.GetOidc(),
 	}
@@ -86,7 +86,7 @@ func decodeRepoToken(val []byte) (domain.CIRepoToken, error) {
 
 // stageRepoTokens stages the creation of the tokens, the deletion of the
 // tokens of the jobs to revoke, and the resolutions to keep.
-func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, w ports.CIWrite, guarded map[domain.RepoName]bool) {
+func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, w ports.CIWrite, guarded map[domain.RepoName]bool) error {
 	snap := c.db.Snapshot(ctx)
 	for _, ref := range w.RevokeJobs {
 		for key, item := range snap.Prefix(ctx, []byte(repoTokenJobPrefixOf(ref.RunID, ref.RunAttempt, ref.JobID))) {
@@ -105,6 +105,19 @@ func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, w ports.CIWrite, 
 		}
 	}
 	for _, t := range w.RepoTokens {
+		item, ok := snap.Get(ctx, repoKey(t.Repo))
+		if !ok {
+			return domain.ErrNotFound
+		}
+		repo, err := decodeRepo(item.Value)
+		if err != nil {
+			return err
+		}
+		if t.RepoID != "" && repo.ID != t.RepoID {
+			return domain.ErrConflict
+		}
+		t.RepoID = repo.ID
+		b.RequireVersion(repoKey(t.Repo), item.Version)
 		b.RequireAbsent(repoTokenKey(t.ID))
 		b.RequireAbsent(repoTokenHashKey(t.Hash))
 		b.Put(repoTokenKey(t.ID), encodeRepoToken(t))
@@ -118,6 +131,7 @@ func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, w ports.CIWrite, 
 			Key: r.Key, NameWithOwner: r.NameWithOwner, ResolvedSha: r.ResolvedSHA, Source: int32(r.Source), //nolint:gosec // 1 or 2
 		}))
 	}
+	return nil
 }
 
 // FindRepoTokenByHash resolves the hash index, then reads the token.
@@ -135,7 +149,7 @@ func (c *CI) FindRepoTokenByHash(ctx context.Context, hash domain.TokenHash) (do
 	if err != nil {
 		return domain.CIRepoToken{}, err
 	}
-	if t.Hash != hash {
+	if t.Hash != hash || !liveCIRepoToken(ctx, snap, t) {
 		return domain.CIRepoToken{}, domain.ErrNotFound
 	}
 	return t, nil
@@ -146,11 +160,16 @@ func (c *CI) GetRepoToken(ctx context.Context, id string) (domain.CIRepoToken, e
 	if !validTokenID(id) {
 		return domain.CIRepoToken{}, domain.ErrNotFound
 	}
-	it, ok := c.db.Get(ctx, repoTokenKey(id))
+	snap := c.db.Snapshot(ctx)
+	it, ok := snap.Get(ctx, repoTokenKey(id))
 	if !ok {
 		return domain.CIRepoToken{}, domain.ErrNotFound
 	}
-	return decodeRepoToken(it.Value)
+	t, err := decodeRepoToken(it.Value)
+	if err == nil && !liveCIRepoToken(ctx, snap, t) {
+		return domain.CIRepoToken{}, domain.ErrNotFound
+	}
+	return t, err
 }
 
 // GetActionResolution reads the resolution kept for the key.
@@ -215,4 +234,35 @@ func (c *CI) CountRepoTokens(ctx context.Context, repo domain.RepoName) (int, er
 		n++
 	}
 	return n, nil
+}
+
+func liveCIRepoToken(ctx context.Context, snap *kv.Snapshot, token domain.CIRepoToken) bool {
+	item, ok := snap.Get(ctx, repoKey(token.Repo))
+	if !ok || token.RepoID == "" {
+		return false
+	}
+	repo, err := decodeRepo(item.Value)
+	return err == nil && repo.ID == token.RepoID
+}
+
+func (s *Store) upgradeCIRepoTokenLimits(ctx context.Context, b *kv.Batch, snap *kv.Snapshot, ids map[string]string) error {
+	for key, item := range snap.Prefix(ctx, []byte(repoTokenPrefix)) {
+		var pb storagepb.CIRepoToken
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return fmt.Errorf("decode %s: %w", key, err)
+		}
+		if pb.GetRepoId() != "" {
+			continue
+		}
+		b.RequireVersion(key, item.Version)
+		if id := ids[pb.GetRepo()]; id != "" {
+			pb.RepoId = id
+			b.Put(key, mustMarshal(&pb))
+		} else {
+			for _, k := range tokenKeys(ctx, snap, pb.GetId()) {
+				b.Delete(k)
+			}
+		}
+	}
+	return nil
 }

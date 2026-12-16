@@ -160,7 +160,7 @@ func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoN
 
 func openExisting(p domain.Principal, repo domain.Repo) error {
 	switch {
-	case canWrite(p, repo.Name):
+	case canWrite(p, repo.Name, repo.ID):
 		return nil
 	case canRead(p, repo):
 		return domain.ErrForbidden
@@ -200,12 +200,12 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 		}
 		return fmt.Errorf("revalidate token: %w", err)
 	}
-	if !canWrite(p, name) {
-		return fmt.Errorf("%w: no write access to %s", domain.ErrRejected, name)
-	}
 	repo, err := lookupRepo(ctx, u.meta, name)
 	if err != nil {
 		return err
+	}
+	if !canWrite(p, name, repo.ID) {
+		return fmt.Errorf("%w: no write access to %s", domain.ErrRejected, name)
 	}
 	if repo.Archived {
 		return fmt.Errorf("%w: %w", domain.ErrRejected, domain.ErrArchived)

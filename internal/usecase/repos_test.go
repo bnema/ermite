@@ -156,7 +156,7 @@ func TestCreate(t *testing.T) {
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
-		_, err := f.repos.Create(ctx, tokenPrincipal(domain.ScopeRepoWrite, "tools"), ports.CreateRepoParams{Name: n})
+		_, err := f.repos.Create(ctx, tokenPrincipal(domain.ScopeRepoWrite), ports.CreateRepoParams{Name: n})
 		require.NoError(t, err)
 	})
 

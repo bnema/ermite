@@ -694,7 +694,7 @@ func (c *CI) writableRepo(ctx context.Context, p domain.Principal, name domain.R
 	if err != nil {
 		return domain.Repo{}, err
 	}
-	if !canRead(p, repo) && !p.Allows(domain.ScopeCIWrite, name) {
+	if !canRead(p, repo) && !p.Allows(domain.ScopeCIWrite, name, repo.ID) {
 		return domain.Repo{}, domain.ErrNotFound
 	}
 	if err := scopeAccess(p, repo, domain.ScopeCIWrite); err != nil {
@@ -735,7 +735,7 @@ func canManageRunners(p domain.Principal) error {
 		return domain.ErrUnauthenticated
 	case !p.HasScope(domain.ScopeRunnerRegister):
 		return fmt.Errorf("%w: this needs the %s scope", domain.ErrForbidden, domain.ScopeRunnerRegister)
-	case len(p.Repos()) > 0:
+	case p.IsRepoRestricted():
 		return fmt.Errorf("%w: a runner serves every repository: the token must not be restricted to some", domain.ErrForbidden)
 	case p.IsBranchLimited():
 		return fmt.Errorf("%w: a token limited to branch prefixes may not manage runners", domain.ErrForbidden)

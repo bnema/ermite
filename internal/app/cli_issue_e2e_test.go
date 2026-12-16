@@ -40,12 +40,12 @@ type issueCommentOut struct {
 // merge requests.
 func TestIssuesCLIEndToEnd(t *testing.T) {
 	c := newCLIHarness(t)
+	c.cli(t, adminToken, "repo", "create", "proj").ok(t)
 	agent := strings.TrimSpace(func() string {
 		out, errOut, code := c.bin(t, adminToken, "token", "create", "agent-7", "--preset", "agent", "--scope", "issue:write", "--repo", "proj")
 		require.Equal(t, 0, code, errOut)
 		return out
 	}())
-	c.cli(t, adminToken, "repo", "create", "proj").ok(t)
 
 	// Issues are off by default.
 	res := c.cli(t, adminToken, "repo", "show", "proj", "--json").ok(t)

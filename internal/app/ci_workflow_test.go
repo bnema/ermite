@@ -206,6 +206,7 @@ func TestWorkflowStateAccessAndValidation(t *testing.T) {
 	admin := c.api(c.token(scopes(domain.ScopeRepoRead, domain.ScopeRepoAdmin), "proj"))
 	writer := c.api(c.token(scopes(domain.ScopeRepoRead, domain.ScopeRepoWrite, domain.ScopeCIWrite), "proj"))
 	reader := c.api(c.token(scopes(domain.ScopeRepoRead), "proj"))
+	c.seed("other", domain.VisibilityPrivate)
 	stranger := c.api(c.token(scopes(domain.ScopeRepoAdmin), "other"))
 	limited, _ := c.branchToken(scopes(domain.ScopeRepoRead, domain.ScopeRepoAdmin), []string{"agent/"}, "proj")
 
