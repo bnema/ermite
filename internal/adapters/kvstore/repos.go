@@ -164,15 +164,7 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
 	for range deleteTries {
 		snap := s.db.Snapshot(ctx)
 		repoItem, repoOK := snap.Get(ctx, repoKey(name))
-		keys := append(mergeRequestKeys(ctx, snap, name), issueKeys(ctx, snap, name)...)
-		keys = append(keys, pendingKeys(ctx, snap, name)...)
-		keys = append(keys, ciKeys(ctx, snap, name)...)
-		keys = append(keys, releaseKeys(ctx, snap, name)...)
-		keys = append(keys, settingsKeys(ctx, snap, name)...)
-		keys = append(keys, mirrorKeys(ctx, snap, name)...)
-		keys = append(keys, depsKeys(ctx, snap, name)...)
-		keys = append(keys, languageKeys(ctx, snap, name)...)
-		keys = append(keys, trafficKeys(ctx, snap, name)...)
+		keys := repoDataKeys(ctx, snap, name)
 		for len(keys) > deleteChunk {
 			var b kv.Batch
 			for _, k := range keys[:deleteChunk] {
@@ -203,6 +195,21 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
 		return nil
 	}
 	return fmt.Errorf("delete repository %q: %w", name, domain.ErrConflict)
+}
+
+// repoDataKeys lists every key of snap that belongs to the repository, except
+// its repo/<name> record: the inventory of Delete, which the re-key
+// completeness test also reads.
+func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) [][]byte {
+	keys := append(mergeRequestKeys(ctx, snap, name), issueKeys(ctx, snap, name)...)
+	keys = append(keys, pendingKeys(ctx, snap, name)...)
+	keys = append(keys, ciKeys(ctx, snap, name)...)
+	keys = append(keys, releaseKeys(ctx, snap, name)...)
+	keys = append(keys, settingsKeys(ctx, snap, name)...)
+	keys = append(keys, mirrorKeys(ctx, snap, name)...)
+	keys = append(keys, depsKeys(ctx, snap, name)...)
+	keys = append(keys, languageKeys(ctx, snap, name)...)
+	return append(keys, trafficKeys(ctx, snap, name)...)
 }
 
 func encodeRepo(r domain.Repo) ([]byte, error) {
