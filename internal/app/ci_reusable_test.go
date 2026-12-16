@@ -95,10 +95,51 @@ func awaitRecord(c *ciHarness, r *fakeRunner, runID int64, key string) *pb.Job {
 
 func (c *ciHarness) waitRunDone(runID int64) *pb.Run {
 	c.t.Helper()
-	c.waitFor("the run completes", func() bool {
-		return c.getRun(runID).GetRun().GetStatus() == pb.CiStatus_CI_STATUS_COMPLETED
-	})
-	return c.getRun(runID).GetRun()
+	ctx, cancel := c.waitContext()
+	defer cancel()
+	// Subscribe before reading the current state so completion cannot fall
+	// between the snapshot and the subscription.
+	events := c.forge.Bus.Subscribe(ctx)
+	var status pb.CiStatus
+	for ctx.Err() == nil {
+		res, err := c.root.run.GetRun(ctx, &pb.GetRunRequest{Repo: c.repo, RunId: runID})
+		if ctx.Err() != nil {
+			break
+		}
+		require.NoError(c.t, err, "reading run %d while waiting for completion", runID)
+		run := res.GetRun()
+		status = run.GetStatus()
+		if status == pb.CiStatus_CI_STATUS_COMPLETED {
+			return run
+		}
+		if !waitRunUpdate(ctx, events, c.repo, runID) {
+			break
+		}
+	}
+	c.t.Fatalf("waiting for run %d to complete (last status %s): %v", runID, status, ctx.Err())
+	return nil
+}
+
+// A gap can hide the completion event, so refresh the snapshot in that case.
+func waitRunUpdate(ctx context.Context, events <-chan domain.Event, repo string, runID int64) bool {
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case event, ok := <-events:
+			if !ok {
+				return false
+			}
+			switch event := event.(type) {
+			case domain.EventGap:
+				return true
+			case domain.RunUpdated:
+				if event.Run.Repo.String() == repo && event.Run.ID == runID && event.Run.Status == domain.CICompleted {
+					return true
+				}
+			}
+		}
+	}
 }
 
 const localCaller = `name: caller
