@@ -296,8 +296,11 @@ func decodeTime(ts *timestamppb.Timestamp) time.Time {
 	return ts.AsTime()
 }
 
-// upgradeRepoIDs adds IDs without changing any other stored repository fields.
-func (s *Store) upgradeRepoIDs(ctx context.Context, b *kv.Batch) error {
+// upgradeRepoIDs adds IDs without changing any other stored repository
+// fields. It commits in chunks (upgradeChunks) and skips the repositories that
+// already have an ID, so it resumes after a crash.
+func (s *Store) upgradeRepoIDs(ctx context.Context) error {
+	c := upgradeChunks{db: s.db}
 	for key, item := range s.db.Snapshot(ctx).Prefix(ctx, []byte(repoPrefix)) {
 		var repo storagepb.Repo
 		if err := proto.Unmarshal(item.Value, &repo); err != nil {
@@ -307,8 +310,10 @@ func (s *Store) upgradeRepoIDs(ctx context.Context, b *kv.Batch) error {
 			continue
 		}
 		repo.Id = string(domain.NewRepoID())
-		b.RequireVersion(key, item.Version)
-		b.Put(key, mustMarshal(&repo))
+		c.put(key, item.Version, mustMarshal(&repo))
+		if err := c.next(ctx); err != nil {
+			return err
+		}
 	}
-	return nil
+	return c.flush(ctx)
 }

@@ -298,8 +298,11 @@ func resolveTokenNames(t *domain.Token, names map[domain.RepoID]domain.RepoName)
 	slices.SortFunc(t.Repos, func(a, b domain.RepoName) int { return strings.Compare(a.String(), b.String()) })
 }
 
-// upgradeTokenRepoLimits binds name limits to repositories from the schema 15 snapshot.
-func (s *Store) upgradeTokenRepoLimits(ctx context.Context, b *kv.Batch) error {
+// upgradeTokenRepoLimits binds name limits to repositories from the schema 15
+// snapshot. It commits in chunks (upgradeChunks) and skips the tokens already
+// converted (no names left), so it resumes after a crash.
+func (s *Store) upgradeTokenRepoLimits(ctx context.Context) error {
+	c := upgradeChunks{db: s.db}
 	snap := s.db.Snapshot(ctx)
 	ids := make(map[string]string)
 	repos := make(map[string]*storagepb.Repo)
@@ -328,8 +331,13 @@ func (s *Store) upgradeTokenRepoLimits(ctx context.Context, b *kv.Batch) error {
 		}
 		pb.ReposRestricted = true
 		pb.Repos = nil
-		b.RequireVersion(key, item.Version)
-		b.Put(key, mustMarshal(&pb))
+		c.put(key, item.Version, mustMarshal(&pb))
+		if err := c.next(ctx); err != nil {
+			return err
+		}
 	}
-	return s.upgradeCIRepoTokenLimits(ctx, b, snap, repos)
+	if err := upgradeCIRepoTokenLimits(ctx, &c, snap, repos); err != nil {
+		return err
+	}
+	return c.flush(ctx)
 }

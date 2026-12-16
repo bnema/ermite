@@ -260,7 +260,9 @@ func TestSchema15BackfillsRepoIDs(t *testing.T) {
 	assert.Equal(t, before, after)
 }
 
-func TestSchema15RepoIDBackfillIsAtomic(t *testing.T) {
+// A corrupt repository stops the backfill before the schema moves; a small
+// store fits one chunk, so nothing is written.
+func TestSchema15RepoIDBackfillStopsOnCorruptRecord(t *testing.T) {
 	dir := t.TempDir()
 	legacy := mustProto(t, &storagepb.Repo{Name: "old"})
 	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 14}))

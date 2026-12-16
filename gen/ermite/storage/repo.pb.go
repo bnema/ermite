@@ -265,7 +265,11 @@ type Token struct {
 	// Branch prefixes, each ending with "/", that the token may write; empty
 	// means every branch. Added in storage schema 2.
 	BranchPrefixes []string `protobuf:"bytes,9,rep,name=branch_prefixes,json=branchPrefixes,proto3" json:"branch_prefixes,omitempty"`
-	RepoIds        []string `protobuf:"bytes,10,rep,name=repo_ids,json=repoIds,proto3" json:"repo_ids,omitempty"`
+	// IDs (Repo.id) of the repositories the token may reach; empty with
+	// repos_restricted unset means every repository. An ID whose repository
+	// was deleted grants nothing, even if a new one takes its name. Added in
+	// storage schema 16.
+	RepoIds []string `protobuf:"bytes,10,rep,name=repo_ids,json=repoIds,proto3" json:"repo_ids,omitempty"`
 	// True even when no repository IDs survive migration.
 	ReposRestricted bool `protobuf:"varint,11,opt,name=repos_restricted,json=reposRestricted,proto3" json:"repos_restricted,omitempty"`
 	unknownFields   protoimpl.UnknownFields

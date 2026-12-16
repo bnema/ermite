@@ -24,6 +24,15 @@ func SetAfterRepoTokenSnapshot(f func()) (restore func()) {
 	return func() { afterRepoTokenSnapshot = nil }
 }
 
+// SetUpgradeLimitsForTest lowers ermite-kv's batch limit and the upgrade chunk
+// size of Open, and returns the function that restores them.
+func SetUpgradeLimitsForTest(maxBatchBytes, chunkBytes int) (restore func()) {
+	oldOpts, oldChunk := kvOptions, upgradeChunkBytes
+	kvOptions = kv.Options{MaxBatchBytes: maxBatchBytes}
+	upgradeChunkBytes = chunkBytes
+	return func() { kvOptions, upgradeChunkBytes = oldOpts, oldChunk }
+}
+
 // DecodeConcurrencyRecord, EncodeConcurrencyRecord and EncodeConcurrencyMark
 // expose the stored layout of a concurrency group to the tests.
 var (

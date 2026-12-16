@@ -260,8 +260,9 @@ func liveCIRepoToken(ctx context.Context, snap *kv.Snapshot, token domain.CIRepo
 // upgradeCIRepoTokenLimits binds each job repository token to the ID of the
 // repository it names. A token whose repository is missing, or older than the
 // token (created again under the name since), is deleted with its indexes
-// instead: it belonged to a repository that no longer exists.
-func (s *Store) upgradeCIRepoTokenLimits(ctx context.Context, b *kv.Batch, snap *kv.Snapshot, repos map[string]*storagepb.Repo) error {
+// instead: it belonged to a repository that no longer exists. Bound tokens
+// are skipped, so it resumes after a crash.
+func upgradeCIRepoTokenLimits(ctx context.Context, c *upgradeChunks, snap *kv.Snapshot, repos map[string]*storagepb.Repo) error {
 	for key, item := range snap.Prefix(ctx, []byte(repoTokenPrefix)) {
 		var pb storagepb.CIRepoToken
 		if err := proto.Unmarshal(item.Value, &pb); err != nil {
@@ -270,15 +271,18 @@ func (s *Store) upgradeCIRepoTokenLimits(ctx context.Context, b *kv.Batch, snap 
 		if pb.GetRepoId() != "" {
 			continue
 		}
-		b.RequireVersion(key, item.Version)
 		repo := repos[pb.GetRepo()]
 		if repo.GetId() != "" && !decodeTime(pb.GetCreatedAt()).Before(decodeTime(repo.GetCreatedAt())) {
 			pb.RepoId = repo.GetId()
-			b.Put(key, mustMarshal(&pb))
+			c.put(key, item.Version, mustMarshal(&pb))
 		} else {
+			c.require(key, item.Version)
 			for _, k := range tokenKeys(ctx, snap, pb.GetId()) {
-				b.Delete(k)
+				c.delete(k)
 			}
+		}
+		if err := c.next(ctx); err != nil {
+			return err
 		}
 	}
 	return nil

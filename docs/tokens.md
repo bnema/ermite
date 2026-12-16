@@ -8,7 +8,7 @@ ermite token revoke <id>
 
 The secret is printed once. Presets and `--scope` add up (`issue:write` lets a token write issues). The full scope list is in [`skills/ermite/CLI.md`](../skills/ermite/CLI.md). `mr:review` lets a token give a merge request verdict (`--approve`, `--request-changes`); the `cli` preset includes it, the `agent` preset does not. A token created before `mr:review` existed lacks it: recreate it with `--preset cli` using the root token or from a signed-in owner web session (an old token lacking `mr:review` cannot grant it), then replace the stored CLI secret and revoke the old token to keep the owner's rights.
 
-`--repo` names must already exist. Create repositories with an unrestricted credential before issuing a repository-limited token. A token grants access to the repository itself, not to another repository created later under the same name. When upgrading older storage, limits for missing repositories are dropped; if none survive, the token grants access to no repositories (public reads remain available).
+`--repo` names must already exist. Create repositories with an unrestricted credential before issuing a repository-limited token. A token grants access to the repository itself, not to another repository created later under the same name. A limit on a deleted repository grants nothing; a token whose limits are all deleted reaches no repository (public reads remain).
 
 | Preset | For |
 |---|---|
