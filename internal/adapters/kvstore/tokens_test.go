@@ -5,6 +5,7 @@ package kvstore_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -289,7 +290,7 @@ func TestSchema16BindsTokenRepoLimits(t *testing.T) {
 	require.True(t, ok)
 	var pb storagepb.Token
 	require.NoError(t, proto.Unmarshal(first, &pb))
-	assert.Empty(t, pb.GetRepos(), "only IDs are stored")
+	assert.ElementsMatch(t, []string{"live", "gone"}, pb.GetRepos(), "names kept for a schema 15 build")
 	reopened := openStore(t, dir)
 	after, err := reopened.Tokens().Get(ctx, "mixed")
 	require.NoError(t, err)
@@ -333,7 +334,7 @@ func TestSchema16IsIdempotent(t *testing.T) {
 	require.NoError(t, proto.Unmarshal(first, &pb))
 	assert.Equal(t, []string{string(id)}, pb.GetRepoIds(), "deduplicated, missing name dropped")
 	assert.True(t, pb.GetReposRestricted())
-	assert.Empty(t, pb.GetRepos())
+	assert.Equal(t, []string{"live", "gone", "live"}, pb.GetRepos(), "names kept as stored")
 	for _, key := range []string{"ghtoken/gone", "ghtokenhash/" + gh.String(), "ghtokenrepo/gone/gone"} {
 		_, ok := rawGet(t, dir, key)
 		assert.False(t, ok, key)
@@ -375,4 +376,82 @@ func TestSchema16DropsCITokensOlderThanTheirRepository(t *testing.T) {
 		_, ok := rawGet(t, dir, key)
 		assert.False(t, ok, key)
 	}
+}
+
+// schema15Allows is the repository check of a schema 15 build, which reads
+// only the legacy names.
+func schema15Allows(pb *storagepb.Token, repo string) bool {
+	return len(pb.GetRepos()) == 0 || slices.Contains(pb.GetRepos(), repo)
+}
+
+// A schema 15 build that opens the store mid-upgrade still limits a converted
+// token to its names, even when none of them resolved to an ID.
+func TestSchema16KeepsNamesForSchema15Builds(t *testing.T) {
+	dir := t.TempDir()
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 15}))
+	putRaw(t, dir, "repo/live", mustProto(t, &storagepb.Repo{Name: "live", Id: string(domain.NewRepoID())}))
+	h := domain.HashTokenSecret("dead")
+	putRaw(t, dir, "token/dead", mustProto(t, &storagepb.Token{Id: "dead", Hash: h[:], Scopes: []string{"repo:read"}, Repos: []string{"gone"}}))
+	s := openStore(t, dir)
+	require.NoError(t, s.Close(t.Context()))
+
+	val, ok := rawGet(t, dir, "token/dead")
+	require.True(t, ok)
+	var pb storagepb.Token
+	require.NoError(t, proto.Unmarshal(val, &pb))
+	assert.True(t, pb.GetReposRestricted())
+	assert.Empty(t, pb.GetRepoIds())
+	assert.True(t, schema15Allows(&pb, "gone"))
+	assert.False(t, schema15Allows(&pb, "live"), "an empty ID list stays restricted for schema 15")
+}
+
+// A token converted by an interrupted run is skipped: its IDs are not
+// recomputed from the names, which may now belong to other repositories.
+func TestSchema16SkipsConvertedTokens(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	oldID, newID := domain.NewRepoID(), domain.NewRepoID()
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 15}))
+	putRaw(t, dir, "repo/live", mustProto(t, &storagepb.Repo{Name: "live", Id: string(newID)}))
+	h := domain.HashTokenSecret("done")
+	done := mustProto(t, &storagepb.Token{Id: "done", Hash: h[:], Scopes: []string{"repo:read"}, Repos: []string{"live"}, RepoIds: []string{string(oldID)}, ReposRestricted: true})
+	putRaw(t, dir, "token/done", done)
+	s := openStore(t, dir)
+	require.NoError(t, s.Close(ctx))
+	val, ok := rawGet(t, dir, "token/done")
+	require.True(t, ok)
+	assert.Equal(t, done, val, "left as the earlier run wrote it")
+}
+
+// Once repos_restricted is set the names never grant: a repository created
+// again under a listed name has a new ID and stays out of reach. The next
+// write of the token drops the names.
+func TestTokenNamesNeverGrant(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	oldID, newID := domain.NewRepoID(), domain.NewRepoID()
+	putRaw(t, dir, "repo/live", mustProto(t, &storagepb.Repo{Name: "live", Id: string(newID)}))
+	h := domain.HashTokenSecret("tok")
+	putRaw(t, dir, "token/tok", mustProto(t, &storagepb.Token{
+		Id: "tok", Hash: h[:], Scopes: []string{"repo:read"}, CreatedAt: timestamppb.New(created),
+		Repos: []string{"live"}, RepoIds: []string{string(oldID)}, ReposRestricted: true,
+	}))
+	s := openStore(t, dir)
+	tok, err := s.Tokens().Get(ctx, "tok")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.RepoID{oldID}, tok.RepoIDs)
+	assert.Empty(t, tok.Repos)
+	p := domain.TokenPrincipal(tok)
+	assert.False(t, p.Allows(domain.ScopeRepoRead, name(t, "live"), newID), "same name, new ID")
+	assert.True(t, p.Allows(domain.ScopeRepoRead, name(t, "live"), oldID))
+
+	require.NoError(t, s.Tokens().Touch(ctx, "tok", created.Add(time.Hour)))
+	require.NoError(t, s.Close(ctx))
+	val, ok := rawGet(t, dir, "token/tok")
+	require.True(t, ok)
+	var pb storagepb.Token
+	require.NoError(t, proto.Unmarshal(val, &pb))
+	assert.Empty(t, pb.GetRepos(), "new writes store IDs only")
+	assert.Equal(t, []string{string(oldID)}, pb.GetRepoIds())
+	assert.True(t, pb.GetReposRestricted())
 }

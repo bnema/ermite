@@ -76,7 +76,7 @@ func TestUpgradeEndsAtCurrentSchema(t *testing.T) {
 		var pb storagepb.Token
 		require.NoError(t, proto.Unmarshal(val, &pb))
 		assert.Equal(t, []string{rawRepoID(t, dir, "old")}, pb.GetRepoIds())
-		assert.Empty(t, pb.GetRepos())
+		assert.Equal(t, []string{"old"}, pb.GetRepos(), "names kept for a schema 15 build")
 	})
 
 	t.Run("fresh install", func(t *testing.T) {
@@ -108,7 +108,8 @@ func TestUpgradeFrom14BindsTokensToBackfilledIDs(t *testing.T) {
 		"repo/alpha":  mustProto(t, &storagepb.Repo{Name: "alpha", CreatedAt: timestamppb.New(recreated.Add(-48 * time.Hour))}),
 		"repo/beta":   mustProto(t, &storagepb.Repo{Name: "beta", CreatedAt: timestamppb.New(recreated)}),
 	}
-	for id, names := range map[string][]string{"both": {"alpha", "beta"}, "partial": {"alpha", "gone"}, "dead": {"gone"}} {
+	limits := map[string][]string{"both": {"alpha", "beta"}, "partial": {"alpha", "gone"}, "dead": {"gone"}}
+	for id, names := range limits {
 		h := domain.HashTokenSecret(id)
 		vals["token/"+id] = mustProto(t, &storagepb.Token{Id: id, Hash: h[:], Scopes: []string{"repo:read"}, Repos: names})
 	}
@@ -141,7 +142,7 @@ func TestUpgradeFrom14BindsTokensToBackfilledIDs(t *testing.T) {
 		var pb storagepb.Token
 		require.NoError(t, proto.Unmarshal(val, &pb))
 		assert.Equal(t, want, pb.GetRepoIds(), id)
-		assert.Empty(t, pb.GetRepos(), id)
+		assert.Equal(t, limits[id], pb.GetRepos(), id)
 		assert.True(t, pb.GetReposRestricted(), id)
 	}
 
@@ -219,7 +220,8 @@ func assertLargeUpgraded(t *testing.T, dir string, n int) {
 		require.NoError(t, proto.Unmarshal(val, &pb))
 		repo := "repo-" + key[len("token/tok-"):]
 		require.Equal(t, []string{ids[repo]}, pb.GetRepoIds(), key)
-		require.Empty(t, pb.GetRepos(), key)
+		require.Equal(t, []string{repo}, pb.GetRepos(), key)
+		require.True(t, pb.GetReposRestricted(), key)
 	}
 	ci := rawPrefix(t, dir, "ghtoken/")
 	require.Len(t, ci, n-n/10, "the tokens of deleted repositories are gone")
@@ -265,7 +267,8 @@ func TestChunkedUpgradeResumesAfterFailure(t *testing.T) {
 	for _, val := range rawPrefix(t, dir, "token/tok-") {
 		var pb storagepb.Token
 		require.NoError(t, proto.Unmarshal(val, &pb))
-		if len(pb.GetRepos()) == 0 {
+		require.NotEmpty(t, pb.GetRepos(), "a schema 15 build still limits every token")
+		if pb.GetReposRestricted() {
 			converted++
 		}
 	}

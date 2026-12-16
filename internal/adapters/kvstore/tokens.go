@@ -266,6 +266,8 @@ func decodeToken(val []byte) (domain.Token, error) {
 			t.Scopes = append(t.Scopes, sc)
 		}
 	}
+	// The legacy names only restrict: they never grant (a repository created
+	// again under a name has a new ID), so only repo_ids is read.
 	t.ReposRestricted = pb.GetReposRestricted() || len(pb.GetRepoIds()) > 0 || len(pb.GetRepos()) > 0
 	for _, id := range pb.GetRepoIds() {
 		t.RepoIDs = append(t.RepoIDs, domain.RepoID(id))
@@ -300,7 +302,13 @@ func resolveTokenNames(t *domain.Token, names map[domain.RepoID]domain.RepoName)
 
 // upgradeTokenRepoLimits binds name limits to repositories from the schema 15
 // snapshot. It commits in chunks (upgradeChunks) and skips the tokens already
-// converted (no names left), so it resumes after a crash.
+// converted (repos_restricted set), so it resumes after a crash.
+//
+// It adds repo_ids and repos_restricted and keeps the names: until the schema
+// key reads 16, a schema 15 build may still open the store, and it reads only
+// the names, so a converted token must stay limited to them there. The new
+// decoder ignores the names; the next write of the token (encodeToken, after
+// the store reached 16) drops them.
 func (s *Store) upgradeTokenRepoLimits(ctx context.Context) error {
 	c := upgradeChunks{db: s.db}
 	snap := s.db.Snapshot(ctx)
@@ -319,18 +327,16 @@ func (s *Store) upgradeTokenRepoLimits(ctx context.Context) error {
 		if err := proto.Unmarshal(item.Value, &pb); err != nil {
 			return fmt.Errorf("decode %s: %w", key, err)
 		}
-		if len(pb.GetRepos()) == 0 {
-			continue
+		if pb.GetReposRestricted() || len(pb.GetRepos()) == 0 {
+			continue // converted, or not limited to repositories
 		}
-		if !pb.GetReposRestricted() && len(pb.GetRepoIds()) == 0 {
-			for _, name := range pb.GetRepos() {
-				if id := ids[name]; id != "" && !slices.Contains(pb.RepoIds, id) {
-					pb.RepoIds = append(pb.RepoIds, id)
-				}
+		pb.RepoIds = nil
+		for _, name := range pb.GetRepos() {
+			if id := ids[name]; id != "" && !slices.Contains(pb.RepoIds, id) {
+				pb.RepoIds = append(pb.RepoIds, id)
 			}
 		}
 		pb.ReposRestricted = true
-		pb.Repos = nil
 		c.put(key, item.Version, mustMarshal(&pb))
 		if err := c.next(ctx); err != nil {
 			return err

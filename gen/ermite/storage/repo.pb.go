@@ -255,7 +255,10 @@ type Token struct {
 	Hash []byte `protobuf:"bytes,3,opt,name=hash,proto3" json:"hash,omitempty"`
 	// Scopes in their text form, such as "repo:read". Never empty.
 	Scopes []string `protobuf:"bytes,4,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	// Legacy repository names; cleared by schema 16.
+	// Legacy repository names, read by schema 15 and earlier. Schema 16 keeps
+	// them on the tokens it converts (a schema 15 build may still open the
+	// store mid-upgrade) and drops them on the next write; they never grant
+	// once repos_restricted is set.
 	Repos []string `protobuf:"bytes,5,rep,name=repos,proto3" json:"repos,omitempty"`
 	// Unset for a token that never expires.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`

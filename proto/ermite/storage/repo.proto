@@ -53,7 +53,10 @@ message Token {
   bytes hash = 3;
   // Scopes in their text form, such as "repo:read". Never empty.
   repeated string scopes = 4;
-  // Legacy repository names; cleared by schema 16.
+  // Legacy repository names, read by schema 15 and earlier. Schema 16 keeps
+  // them on the tokens it converts (a schema 15 build may still open the
+  // store mid-upgrade) and drops them on the next write; they never grant
+  // once repos_restricted is set.
   repeated string repos = 5;
   // Unset for a token that never expires.
   google.protobuf.Timestamp expires_at = 6;

@@ -200,7 +200,10 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			// The tokens are upgraded in the same batch, so that a crash
 			// leaves the old version and the upgrade runs again. The
 			// per-record rewrites of schemas 15 and 16 can outgrow one batch:
-			// they commit in chunks before it, each safe to run again.
+			// they commit in chunks before it, each safe to run again and
+			// each readable by the previous build, which may open the store
+			// until the new version is recorded (schema 16 keeps the token
+			// names that a schema 15 build limits by).
 			target := uint32(SchemaVersion)
 			switch {
 			case sv.GetVersion() < 4:
@@ -426,7 +429,7 @@ func (s *Store) upgradeTokenScopes(ctx context.Context, b *kv.Batch, required, a
 		if err := proto.Unmarshal(item.Value, pb); err != nil {
 			return fmt.Errorf("upgrade token %s: %w", key, err)
 		}
-		if len(pb.GetRepos()) > 0 || len(pb.GetBranchPrefixes()) > 0 {
+		if len(pb.GetRepos()) > 0 || pb.GetReposRestricted() || len(pb.GetRepoIds()) > 0 || len(pb.GetBranchPrefixes()) > 0 {
 			continue
 		}
 		full := true
