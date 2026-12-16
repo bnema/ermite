@@ -105,6 +105,8 @@ const (
 	// once.
 	EnvAnonRateLimit = "ERMITE_ANON_RATE_LIMIT"
 	EnvAnonRateBurst = "ERMITE_ANON_RATE_BURST"
+	// EnvAnonWatchMax caps concurrent anonymous event streams per client.
+	EnvAnonWatchMax = "ERMITE_ANON_WATCH_MAX"
 )
 
 // MaxRobotsTxtSize is the largest robots.txt file accepted. Google reads the
@@ -138,6 +140,7 @@ const (
 	// counted, a clone is two or three) and hold a crawler to 2 requests/s.
 	DefaultAnonRateLimit = 2.0
 	DefaultAnonRateBurst = 60
+	DefaultAnonWatchMax  = 4
 )
 
 // Bounds of ERMITE_ANON_RATE_LIMIT and ERMITE_ANON_RATE_BURST.
@@ -244,6 +247,8 @@ type Config struct {
 	// per second; 0 turns the limit off. AnonRateBurst is the burst.
 	AnonRateLimit float64
 	AnonRateBurst int
+	// AnonWatchMax is the per-client anonymous stream cap; zero disables it.
+	AnonWatchMax int
 }
 
 // Error lists every configuration problem found, in variable order.
@@ -596,6 +601,15 @@ func loadAnonRate(get func(string) string, c *Config, bad func(key, format strin
 			bad(EnvAnonRateBurst, "must be a whole number of requests from 1 to %d (got %q)", MaxAnonRateBurst, raw)
 		} else {
 			c.AnonRateBurst = n
+		}
+	}
+	c.AnonWatchMax = DefaultAnonWatchMax
+	if raw := strings.TrimSpace(get(EnvAnonWatchMax)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			bad(EnvAnonWatchMax, "must be a nonnegative whole number (got %q)", raw)
+		} else {
+			c.AnonWatchMax = n
 		}
 	}
 }

@@ -388,6 +388,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	f.CI.Start()
 	f.EventLog = usecase.NewEvents(ctx, f.Repos, f.Bus, clock, usecase.EventsConfig{
 		Size: opts.eventBuffer, Auth: f.Auth, RevalidateEvery: opts.revalidateEvery,
+		AnonWatchMax: cfg.AnonWatchMax,
 	})
 
 	// The instance signing key (ADR 0022): generated on the first start.

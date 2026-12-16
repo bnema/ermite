@@ -122,6 +122,7 @@ func TestLoadProblems(t *testing.T) {
 		{"anon rate too high", map[string]string{config.EnvAnonRateLimit: "1e9"}, config.EnvAnonRateLimit, "10000"},
 		{"anon burst zero", map[string]string{config.EnvAnonRateBurst: "0"}, config.EnvAnonRateBurst, "from 1"},
 		{"anon burst fraction", map[string]string{config.EnvAnonRateBurst: "1.5"}, config.EnvAnonRateBurst, "whole number"},
+		{"anon watch negative", map[string]string{config.EnvAnonWatchMax: "-1"}, config.EnvAnonWatchMax, "nonnegative"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

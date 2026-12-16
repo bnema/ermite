@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -108,4 +109,29 @@ func TestAnonRateLimitOff(t *testing.T) {
 	for range 10 {
 		assert.Equal(t, http.StatusOK, h.status("GET", "/", nil))
 	}
+}
+
+func TestAnonymousWatchCapSharedAcrossRPCAndSSE(t *testing.T) {
+	h := newHarness(t, harnessOpts{trustedProxies: "127.0.0.0/8", env: map[string]string{
+		config.EnvAnonWatchMax: "2", config.EnvAnonRateLimit: "0",
+	}})
+	anon := h.api("")
+	rpc := h.watch(anon, "", "home")
+	sse := h.sse("topic=home", "")
+	require.Equal(t, 2, h.forge.EventLog.Watchers())
+	assert.Equal(t, "resource_exhausted", codeName(watchErr(h.ctx, anon, "home")))
+	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/-/events?topic=home", nil))
+
+	// Neither another client nor an authenticated caller uses this quota.
+	other := h.sseAs("topic=home", "", map[string]string{"X-Forwarded-For": "203.0.113.1"})
+	admin := h.watch(h.api(adminToken), "", "home")
+	require.Equal(t, 4, h.forge.EventLog.Watchers())
+	other.cancel()
+	admin.cancel()
+	rpc.cancel()
+	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 1 }, 5*time.Second, 5*time.Millisecond)
+	h.watch(anon, "", "home")
+	sse.cancel()
+	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 1 }, 5*time.Second, 5*time.Millisecond)
+	h.sse("topic=home", "")
 }
