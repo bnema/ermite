@@ -198,8 +198,7 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 	defer deadline.Stop()
 	for {
 		wake := c.pending.wait(queueKey) // before looking: a job made meanwhile wakes us
-		var retryAt time.Time
-		job, err := c.assignTo(ctx, runner, offered, params.Kinds, params.PollID, &retryAt)
+		job, retry, err := c.assignTo(ctx, runner, offered, params.Kinds, params.PollID)
 		switch {
 		case err == nil:
 			c.markSeen(runner.ID)
@@ -207,7 +206,7 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 		case !errors.Is(err, errNoJob):
 			return ports.FetchJobResult{}, err
 		}
-		switch c.waitForQueue(ctx, wake, deadline.C, retryAt) {
+		switch c.waitForQueue(ctx, wake, deadline.C, retry) {
 		case pollTimedOut:
 			c.markSeen(runner.ID)
 			return ports.FetchJobResult{}, nil
@@ -370,41 +369,29 @@ func wantsKind(kinds []string, kind string) bool {
 }
 
 // assignTo gives the oldest eligible job not reserved by runner priority,
-// or errNoJob and the earliest grace expiry among jobs skipped for priority.
+// or errNoJob and the earliest time to reconsider jobs skipped for priority.
 // The assignment lock makes the choice and the write one step.
-func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kinds []string, pollID string, retryAt *time.Time) (*ports.RunnerJob, error) {
+func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kinds []string, pollID string) (*ports.RunnerJob, priorityRetry, error) {
 	c.assign.Lock()
 	defer c.assign.Unlock()
 	ready, err := c.cfg.Store.ListReadyJobs(ctx, 0)
 	if err != nil {
-		return nil, err
+		return nil, priorityRetry{}, err
 	}
-	var preferred []runnerOffer
-	checkedPriority := false
-	now := c.now()
+	priority := c.assignmentPriority(runner)
 	for _, cand := range ready {
 		if !matchesRunner(cand, offered, kinds) {
 			continue
 		}
-		// The job is protected through the end of grace (strictly older jobs can go).
-		expires := cand.ReadyAt.Add(c.cfg.RunnerPriorityGrace).Add(time.Nanosecond)
-		if now.Before(expires) {
-			if !checkedPriority {
-				checkedPriority = true
-				preferred, err = c.preferredRunnerOffers(ctx, runner, now)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if slices.ContainsFunc(preferred, func(r runnerOffer) bool { return matchesRunner(cand, r.labels, r.kinds) }) {
-				if retryAt.IsZero() || expires.Before(*retryAt) {
-					*retryAt = expires
-				}
-				continue
-			}
+		skip, err := priority.skip(ctx, cand)
+		if err != nil {
+			return nil, priorityRetry{}, err
+		}
+		if skip {
+			continue
 		}
 		var out *ports.RunnerJob
-		err := c.withRun(ctx, cand.RunID, cand.RunAttempt, func(rs *runState) error {
+		err = c.withRun(ctx, cand.RunID, cand.RunAttempt, func(rs *runState) error {
 			j := rs.find(cand.ID)
 			if j == nil || j.Phase != domain.CIPhaseReady || rs.run.CancelRequested {
 				return errNoJob
@@ -440,16 +427,19 @@ func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kind
 		case err == nil:
 			log := zerowrap.FromCtx(ctx)
 			log.Info().Str("runner", runner.Name).Str("job_id", out.Job.ID).Int64("run_id", out.Job.RunID).Msg("job assigned")
-			return out, nil
+			c.mu.Lock()
+			c.priorityChangedLocked()
+			c.mu.Unlock()
+			return out, priorityRetry{}, nil
 		case isSettingsError(err):
-			return nil, err // the job stays ready; the runner polls again
+			return nil, priorityRetry{}, err // the job stays ready; the runner polls again
 		case errors.Is(err, errNoJob), errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict):
 			continue // taken or gone meanwhile
 		default:
-			return nil, err
+			return nil, priorityRetry{}, err
 		}
 	}
-	return nil, errNoJob
+	return nil, priority.retry, errNoJob
 }
 
 // --- the calls of a job token ---

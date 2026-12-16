@@ -280,14 +280,17 @@ type CI struct {
 	pending     notifier // woken when a job may be ready or a runner was removed
 	flows       *wfCache
 
-	pushes      map[domain.RepoName]int
-	pulls       map[pullKey]int
-	autoMerge   ports.AutoMergeTrigger
-	mu          sync.Mutex
-	heartbeats  map[string]time.Time // job reference -> last heartbeat
-	seen        map[string]time.Time // runner id -> last seen
-	polls       map[string]pollRecord
-	runnerPolls map[string]*runnerPollActivity
+	pushes           map[domain.RepoName]int
+	pulls            map[pullKey]int
+	autoMerge        ports.AutoMergeTrigger
+	mu               sync.Mutex
+	heartbeats       map[string]time.Time // job reference -> last heartbeat
+	seen             map[string]time.Time // runner id -> last seen
+	polls            map[string]pollRecord
+	runnerPolls      map[string]*runnerPollActivity
+	priorityWaiters  int
+	priorityRevision uint64
+	priorityWake     chan struct{}
 	// archiveTokens are the secrets of the tokens given for the archives of
 	// ermite actions, per job reference then "<repository>@<sha>", so that a job
 	// that resolves the same commit twice gets one token (memory only: a
