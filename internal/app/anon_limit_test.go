@@ -94,9 +94,8 @@ func TestAnonRateLimitMachineCredentials(t *testing.T) {
 	runner := reg.GetRunnerToken()
 
 	_ = h.status("GET", "/", nil)
-	_, err = h.api(runner).runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
-	// Heartbeat wants a job token: it is refused by the handler, not the limit.
-	assert.Equal(t, "unauthenticated", codeName(err), "a runner token is not limited")
+	_, err = h.api(runner).runner.FetchJob(h.ctx, &pb.FetchJobRequest{Version: strings.Repeat("x", 1000)})
+	assert.Equal(t, "invalid_argument", codeName(err), "runner fetch is not anonymously limited")
 	// Machine paths without bearer credentials consume the anonymous budget.
 	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/-/oidc/token", nil))
 	_, err = h.api("").runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
@@ -144,7 +143,8 @@ func TestAnonExemptionBoundaries(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	heartbeat := httpserver.APIPrefix + ermiteconnect.RunnerServiceHeartbeatProcedure
 	artifact := httpserver.APIPrefix + ermiteconnect.JobArtifactServiceListJobArtifactsProcedure
-	const bearer = "Bearer not-a-token"
+	bearer := "Bearer " + domain.JobTokenPrefix + strings.Repeat("a", domain.CITokenRandomLen)
+	oidcBearer := "Bearer " + domain.OIDCRequestTokenPrefix + strings.Repeat("a", domain.CITokenRandomLen)
 	for _, tc := range []struct {
 		method, path, auth string
 		exempt             bool
@@ -165,6 +165,8 @@ func TestAnonExemptionBoundaries(t *testing.T) {
 		{"GET", "/-/static/x%2Fy.css", "", false},
 		{"GET", "/-/static%2fsite.css", "", false},
 		{"POST", heartbeat, bearer, true},
+		{"POST", heartbeat, "Bearer malformed", false},
+		{"POST", heartbeat, oidcBearer, false},
 		{"POST", artifact, bearer, true},
 		{"GET", heartbeat, bearer, false},
 		{"POST", heartbeat, "", false},
@@ -174,10 +176,10 @@ func TestAnonExemptionBoundaries(t *testing.T) {
 		{"POST", httpserver.APIPrefix + "/ermite.RunnerServiceLookalike/Heartbeat", bearer, false},
 		{"POST", httpserver.APIPrefix + "/ermite.RunnerService/Unknown", bearer, false},
 		{"POST", httpserver.APIPrefix + ermiteconnect.RunnerServiceRegisterRunnerProcedure, bearer, false},
-		{"GET", "/-/oidc/token", bearer, true},
-		{"HEAD", "/-/oidc/token", bearer, true},
+		{"GET", "/-/oidc/token", oidcBearer, true},
+		{"HEAD", "/-/oidc/token", oidcBearer, true},
 		{"GET", "/-/oidc/token", "", false},
-		{"POST", "/-/oidc/token", bearer, false},
+		{"POST", "/-/oidc/token", oidcBearer, false},
 		{"GET", "/-/oidc/token/extra", bearer, false},
 		{"GET", "/-/oidc/%74oken", bearer, false},
 	} {

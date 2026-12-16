@@ -22,8 +22,8 @@ import (
 // AnonLimit limits the requests that carry no valid credential, per client
 // address.
 type AnonLimit struct {
-	// Exempt identifies machine-only endpoints that enforce authentication themselves.
-	Exempt func(method, escapedPath string) bool
+	// Exempt recognizes the credential shape of machine endpoints that authenticate themselves.
+	Exempt func(method, escapedPath, bearer string) bool
 
 	// Limiter counts the anonymous requests per client. Nil turns the limit
 	// off.
@@ -32,10 +32,10 @@ type AnonLimit struct {
 	// credential is valid is not limited; one whose credential is not valid
 	// is anonymous. Required with Limiter.
 	Credentials ports.CredentialChecker
-	// Failures is the budget of failed authentications the handlers share.
-	// A client that used it up is not checked (its requests are anonymous),
-	// and a refused request with a credential that is not valid counts as a
-	// failure, since no handler sees it. Required with Limiter.
+	// Failures is the shared failed-auth budget. An unblocked request counts
+	// at most once if a checked credential is invalid; store errors do not
+	// count. Already blocked requests skip ordinary token checks and never
+	// extend the block. Session checks may still be needed by the web handler.
 	Failures ports.FailureLimiter
 	// SessionCookie is the name of the web session cookie.
 	SessionCookie string
@@ -67,12 +67,9 @@ func anonExempt(method, p string) bool {
 	return false
 }
 
-func machineExempt(r *http.Request, p string, machine func(method, escapedPath string) bool) bool {
-	if machine == nil || !machine(r.Method, p) {
-		return false
-	}
+func machineExempt(r *http.Request, p string, machine func(method, escapedPath, bearer string) bool) bool {
 	scheme, secret, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	return ok && strings.EqualFold(scheme, "Bearer") && strings.TrimSpace(secret) != ""
+	return machine != nil && ok && strings.EqualFold(scheme, "Bearer") && machine(r.Method, p, strings.TrimSpace(secret))
 }
 
 // Exact route matches cannot contain ambiguous segments. The static prefix
@@ -97,14 +94,13 @@ func withAnonLimit(next http.Handler, cfg AnonLimit) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
 		addr := clientlimit.ClientAddr(r, cfg.TrustedProxies)
 		p := r.URL.EscapedPath()
 		machine := machineExempt(r, p, cfg.Exempt)
-		ctx = httpauth.WithFailureRecorder(ctx, func(failCtx context.Context) { cfg.Failures.Fail(failCtx, addr) })
-		ctx, valid := resolveCredentials(r.WithContext(ctx), addr, machine, cfg)
+		public := anonExempt(r.Method, p)
+		ctx, valid := resolveCredentials(r, addr, machine, public, cfg)
 		r = r.WithContext(ctx)
-		if cfg.Limiter == nil || valid || machine || anonExempt(r.Method, p) {
+		if cfg.Limiter == nil || valid || machine || public {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -130,30 +126,39 @@ func withAnonLimit(next http.Handler, cfg AnonLimit) http.Handler {
 // A blocked client cannot trigger lookups of ordinary header credentials.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter resolves inbound HTTP credential kinds and accounts for failures without authorizing the route
-func resolveCredentials(r *http.Request, addr string, machine bool, cfg AnonLimit) (context.Context, bool) {
+func resolveCredentials(r *http.Request, addr string, machine, public bool, cfg AnonLimit) (context.Context, bool) {
 	ctx := r.Context()
+	secret, present := httpauth.Credentials(r)
+	var cookie *http.Cookie
+	if !public && cfg.SessionCookie != "" {
+		cookie, _ = r.Cookie(cfg.SessionCookie)
+	}
+	if !present && cookie == nil {
+		return ctx, false
+	}
+	blocked, wait := cfg.Failures.Blocked(ctx, addr)
+	ctx = httpauth.WithBlockCheck(ctx, addr, blocked, wait)
+	ctx = httpauth.WithFailureRecorder(ctx, func(failCtx context.Context) {
+		if !blocked {
+			cfg.Failures.Fail(failCtx, addr)
+		}
+	})
 	check := func(err error) bool {
-		if errors.Is(err, domain.ErrUnauthenticated) {
-			httpauth.RecordFailure(ctx, func() { cfg.Failures.Fail(ctx, addr) })
+		if !blocked && errors.Is(err, domain.ErrUnauthenticated) {
+			httpauth.RecordFailure(ctx, func() {})
 		}
 		return err == nil
 	}
 	valid := false
-	if secret, present := httpauth.Credentials(r); present && !machine {
-		blocked, wait := cfg.Failures.Blocked(ctx, addr)
-		ctx = httpauth.WithBlockCheck(ctx, addr, blocked, wait)
-		if !blocked {
-			p, err := cfg.Credentials.Authenticate(ctx, secret)
-			ctx = httpauth.WithResolution(ctx, httpauth.Token, secret, p, err)
-			valid = check(err)
-		}
+	if present && !machine && !blocked {
+		p, err := cfg.Credentials.Authenticate(ctx, secret)
+		ctx = httpauth.WithResolution(ctx, httpauth.Token, secret, p, err)
+		valid = check(err)
 	}
-	if cfg.SessionCookie != "" {
-		if c, err := r.Cookie(cfg.SessionCookie); err == nil {
-			session, err := cfg.Credentials.VerifySession(ctx, c.Value)
-			ctx = httpauth.WithResolution(ctx, httpauth.Session, c.Value, session, err)
-			valid = check(err) || valid
-		}
+	if cookie != nil {
+		session, err := cfg.Credentials.VerifySession(ctx, cookie.Value)
+		ctx = httpauth.WithResolution(ctx, httpauth.Session, cookie.Value, session, err)
+		valid = check(err) || valid
 	}
 	return ctx, valid
 }

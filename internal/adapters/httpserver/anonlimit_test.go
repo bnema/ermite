@@ -232,14 +232,16 @@ func TestCredentialFailureCount(t *testing.T) {
 			t.Run(tc.name+"/"+mode, func(t *testing.T) {
 				creds := mocks.NewCredentialChecker(t)
 				failures := mocks.NewFailureLimiter(t)
-				if tc.header != "" {
+				if tc.header != "" || (tc.cookie != "" && mode != "exempt") {
 					failures.EXPECT().Blocked(mock.Anything, "192.0.2.1").Return(false, time.Duration(0)).Once()
+				}
+				if tc.header != "" {
 					creds.EXPECT().Authenticate(mock.Anything, tc.secret).Return(domain.Root(), tc.tokenErr).Once()
 				}
-				if tc.cookie != "" {
+				if tc.cookie != "" && mode != "exempt" {
 					creds.EXPECT().VerifySession(mock.Anything, tc.cookie).Return(ports.VerifiedSession{}, tc.sessionErr).Once()
 				}
-				if tc.fail {
+				if tc.fail && (mode != "exempt" || errors.Is(tc.tokenErr, domain.ErrUnauthenticated)) {
 					failures.EXPECT().Fail(mock.Anything, "192.0.2.1").Once()
 				}
 				handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -276,4 +278,28 @@ func TestCredentialFailureCount(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestBlockedClientCookiesDoNotExtendBlock(t *testing.T) {
+	now := time.Unix(1000, 0)
+	limiter := clientlimit.NewLimiter(func() time.Time { return now })
+	const addr = "192.0.2.1"
+	for range clientlimit.MaxFailures {
+		limiter.Fail(t.Context(), addr)
+	}
+	creds := mocks.NewCredentialChecker(t)
+	creds.EXPECT().VerifySession(mock.Anything, "forged").Return(ports.VerifiedSession{}, domain.ErrUnauthenticated).Times(3)
+	h := httpserver.New(httpserver.Config{AnonLimit: httpserver.AnonLimit{Credentials: creds, Failures: limiter, SessionCookie: "session"}}).Handler()
+	for range 3 {
+		now = now.Add(clientlimit.Window / 4)
+		req := httptest.NewRequest("GET", "/", nil)
+		req.AddCookie(&http.Cookie{Name: "session", Value: "forged"})
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		blocked, wait := limiter.Blocked(t.Context(), addr)
+		require.True(t, blocked)
+		assert.Equal(t, time.Unix(1000, 0).Add(clientlimit.Window).Sub(now), wait)
+	}
+	now = now.Add(clientlimit.Window/4 + time.Second)
+	blocked, _ := limiter.Blocked(t.Context(), addr)
+	assert.False(t, blocked)
 }

@@ -112,7 +112,7 @@ func (h *Handler) token(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
 	addr := clientlimit.ClientAddr(r, h.cfg.TrustedProxies)
-	if blocked, _ := h.limiter.Blocked(ctx, addr); blocked {
+	if blocked, _ := httpauth.Blocked(ctx, addr, h.limiter.Blocked); blocked {
 		jsonError(w, http.StatusTooManyRequests, "Too many failed authentications")
 		return
 	}
