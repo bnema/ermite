@@ -35,6 +35,8 @@ message Repo {
   // Latest push, merge request or issue activity; unset until recorded.
   google.protobuf.Timestamp active_at = 8;
   bool archived = 9;
+  // Immutable repository identity, backfilled in storage schema 15.
+  string id = 10;
 }
 
 // SchemaVersion is stored under the key "meta/schema".

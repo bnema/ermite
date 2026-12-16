@@ -25,7 +25,7 @@ func TestUpdate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
-	priv := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, Description: "old"}
+	priv := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, Description: "old"}
 	admin := tokenPrincipal(domain.ScopeRepoAdmin, "tools")
 
 	t.Run("auto-merge setting is stored and kicks evaluator", func(t *testing.T) {
@@ -48,7 +48,7 @@ func TestUpdate(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil).Once()
-		want := domain.Repo{Name: n, Visibility: domain.VisibilityPublic, Description: "new", Settings: domain.DefaultRepoSettings()}
+		want := domain.Repo{ID: priv.ID, Name: n, Visibility: domain.VisibilityPublic, Description: "new", Settings: domain.DefaultRepoSettings()}
 		expectRepoMutation(t, f.meta, priv, want)
 		f.bus.EXPECT().Publish(ctx, domain.RepoUpdated{
 			Repo: n, At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPrivate,

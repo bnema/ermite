@@ -3,6 +3,8 @@
 package domain
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -32,9 +34,20 @@ func ParseVisibility(s string) (Visibility, error) {
 // String returns the visibility as text.
 func (v Visibility) String() string { return string(v) }
 
+// RepoID is the opaque, immutable identity of a repository.
+type RepoID string
+
+// NewRepoID generates an ID from 128 bits of cryptographic randomness.
+func NewRepoID() RepoID {
+	var raw [16]byte
+	_, _ = rand.Read(raw[:])
+	return RepoID(hex.EncodeToString(raw[:]))
+}
+
 // Repo is the metadata ermite owns about a repository. Git-owned state (refs,
 // HEAD) stays in Git.
 type Repo struct {
+	ID          RepoID `json:"-"`
 	Name        RepoName
 	Description string
 	// Topics are the normalized topics (see NormalizeTopics); nil for none.

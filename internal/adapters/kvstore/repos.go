@@ -81,12 +81,16 @@ func (s *Store) Mutate(ctx context.Context, name domain.RepoName, fn func(*domai
 		if err != nil {
 			return domain.Repo{}, err
 		}
+		id := repo.ID
 		changed, err := fn(&repo)
 		if err != nil {
 			return domain.Repo{}, err
 		}
 		if repo.Name != name {
 			return domain.Repo{}, fmt.Errorf("mutate repository name: %w", domain.ErrInvalidName)
+		}
+		if repo.ID != id {
+			return domain.Repo{}, fmt.Errorf("mutate repository ID: %w", domain.ErrInvalid)
 		}
 		if !changed {
 			return decodeRepo(item.Value)
@@ -220,6 +224,7 @@ func encodeRepo(r domain.Repo) ([]byte, error) {
 	}
 	pb := &storagepb.Repo{
 		Name:        r.Name.String(),
+		Id:          string(r.ID),
 		Description: r.Description,
 		Topics:      r.Topics,
 		Visibility:  vis,
@@ -243,6 +248,7 @@ func decodeRepo(val []byte) (domain.Repo, error) {
 	}
 	return domain.Repo{
 		Name:        name,
+		ID:          domain.RepoID(pb.GetId()),
 		Description: pb.GetDescription(),
 		Topics:      slices.Clone(pb.GetTopics()),
 		Visibility:  decodeVisibility(pb.GetVisibility()),
@@ -285,4 +291,21 @@ func decodeTime(ts *timestamppb.Timestamp) time.Time {
 		return time.Time{}
 	}
 	return ts.AsTime()
+}
+
+// upgradeRepoIDs adds IDs without changing any other stored repository fields.
+func (s *Store) upgradeRepoIDs(ctx context.Context, b *kv.Batch) error {
+	for key, item := range s.db.Snapshot(ctx).Prefix(ctx, []byte(repoPrefix)) {
+		var repo storagepb.Repo
+		if err := proto.Unmarshal(item.Value, &repo); err != nil {
+			return fmt.Errorf("decode %s for repository ID upgrade: %w", key, err)
+		}
+		if repo.GetId() != "" {
+			continue
+		}
+		repo.Id = string(domain.NewRepoID())
+		b.RequireVersion(key, item.Version)
+		b.Put(key, mustMarshal(&repo))
+	}
+	return nil
 }

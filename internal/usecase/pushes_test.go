@@ -43,7 +43,7 @@ func newPushFixture(t *testing.T) *pushFixture {
 		sched:  mocks.NewMaintenanceScheduler(t),
 	}
 	f.clock.EXPECT().Now().Return(now).Maybe()
-	repos := usecase.NewRepos(f.meta, f.git, f.bus, f.clock)
+	repos := usecase.NewRepos(f.meta, f.git, f.bus, f.clock).WithRepoIDSource(fixedRepoID)
 	auth := usecase.NewAuth(domain.HashTokenSecret(rootSecret), f.tokens, f.clock).WithRepoTokens(f.cirepo)
 	f.pushes = usecase.NewPushes(f.meta, repos, f.git, f.bus, f.clock, f.sched, auth)
 	return f
@@ -110,7 +110,7 @@ func TestPushesOpen(t *testing.T) {
 		f := newPushFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
-		want := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
+		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return()

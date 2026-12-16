@@ -68,7 +68,8 @@ import (
 // previous scopes get it, so they keep the owner rights (see
 // upgradeReleaseDraftTokens), and marks every existing release as
 // ever published (see upgradeReleasesEverPublished).
-const SchemaVersion = 14
+// Version 15 assigns an immutable ID to each repository.
+const SchemaVersion = 15
 
 const schemaKey = "meta/schema"
 
@@ -146,6 +147,9 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		if !ok {
 			var b kv.Batch
 			b.RequireAbsent(key)
+			if err := s.upgradeRepoIDs(ctx, &b); err != nil {
+				return err
+			}
 			b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: SchemaVersion}))
 			_, err := s.db.Apply(ctx, &b)
 			if errors.Is(err, kv.ErrConflict) {
@@ -222,6 +226,11 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			}
 			if target == SchemaVersion && sv.GetVersion() >= 6 && sv.GetVersion() < 14 {
 				if err := s.upgradeReleasesEverPublished(ctx, &b); err != nil {
+					return err
+				}
+			}
+			if target == SchemaVersion {
+				if err := s.upgradeRepoIDs(ctx, &b); err != nil {
 					return err
 				}
 			}

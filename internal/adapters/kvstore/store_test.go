@@ -43,7 +43,7 @@ func TestCreateGetListUpdateDelete(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t, t.TempDir())
 
-	b := domain.Repo{Name: name(t, "b"), Description: "second", Topics: []string{"cli", "go"}, Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}
+	b := domain.Repo{ID: domain.NewRepoID(), Name: name(t, "b"), Description: "second", Topics: []string{"cli", "go"}, Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}
 	a := domain.Repo{Name: name(t, "a"), Visibility: domain.VisibilityPrivate, CreatedAt: created, PushedAt: created.Add(time.Hour), ActiveAt: created.Add(2 * time.Hour), Settings: domain.DefaultRepoSettings()}
 	require.NoError(t, s.Create(ctx, b))
 	require.NoError(t, s.Create(ctx, a))
@@ -89,6 +89,24 @@ func TestCreateGetListUpdateDelete(t *testing.T) {
 
 	_, err = s.Get(ctx, name(t, "never"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestMutateRejectsRepoIDChange(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t, t.TempDir())
+	r := domain.Repo{ID: domain.NewRepoID(), Name: name(t, "tools"), Visibility: domain.VisibilityPrivate, Settings: domain.DefaultRepoSettings()}
+	require.NoError(t, s.Create(ctx, r))
+
+	for _, changed := range []bool{true, false} {
+		_, err := s.Mutate(ctx, r.Name, func(repo *domain.Repo) (bool, error) {
+			repo.ID = ""
+			return changed, nil
+		})
+		require.ErrorIs(t, err, domain.ErrInvalid)
+	}
+	got, err := s.Get(ctx, r.Name)
+	require.NoError(t, err)
+	assert.Equal(t, r, got)
 }
 
 func TestCreateRejectsInvalidValues(t *testing.T) {
@@ -208,6 +226,53 @@ func readSchema(t *testing.T, dir string) uint32 {
 	var sv storagepb.SchemaVersion
 	require.NoError(t, proto.Unmarshal(item.Value, &sv))
 	return sv.GetVersion()
+}
+
+func TestSchema15BackfillsRepoIDs(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 14}))
+	putRaw(t, dir, "repo/old", mustProto(t, &storagepb.Repo{Name: "old", Description: "legacy metadata"}))
+	putRaw(t, dir, "repo/other", mustProto(t, &storagepb.Repo{Name: "other"}))
+	id := domain.NewRepoID()
+	putRaw(t, dir, "repo/assigned", mustProto(t, &storagepb.Repo{Name: "assigned", Id: string(id)}))
+
+	s, err := kvstore.Open(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close(ctx) })
+	before, err := s.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, before, 3)
+	assert.Equal(t, id, before[0].ID, "an existing ID is not migrated")
+	assert.Equal(t, "legacy metadata", before[1].Description)
+	ids := make(map[domain.RepoID]bool)
+	for _, repo := range before {
+		assert.Regexp(t, `^[0-9a-f]{32}$`, string(repo.ID))
+		assert.False(t, ids[repo.ID], "each repo gets its own ID")
+		ids[repo.ID] = true
+	}
+	require.NoError(t, s.Close(ctx))
+	assert.Equal(t, uint32(15), readSchema(t, dir))
+
+	reopened := openStore(t, dir)
+	after, err := reopened.List(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+func TestSchema15RepoIDBackfillIsAtomic(t *testing.T) {
+	dir := t.TempDir()
+	legacy := mustProto(t, &storagepb.Repo{Name: "old"})
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 14}))
+	putRaw(t, dir, "repo/old", legacy)
+	putRaw(t, dir, "repo/z-corrupt", []byte{0xff})
+
+	_, err := kvstore.Open(context.Background(), dir)
+	require.ErrorContains(t, err, "repo/z-corrupt")
+	assert.Equal(t, uint32(14), readSchema(t, dir))
+	got, ok := rawGet(t, dir, "repo/old")
+	require.True(t, ok)
+	assert.Equal(t, legacy, got)
 }
 
 func TestSchema(t *testing.T) {
@@ -348,6 +413,7 @@ func TestUnspecifiedVisibilityReadsPrivate(t *testing.T) {
 func TestCorruptRepoValue(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: kvstore.SchemaVersion}))
 	putRaw(t, dir, "repo/bad", []byte{0xff, 0xff})
 	putRaw(t, dir, "repo/mismatch", mustProto(t, &storagepb.Repo{Name: "Not Valid"}))
 	s := openStore(t, dir)

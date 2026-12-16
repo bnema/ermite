@@ -21,6 +21,7 @@ type Repos struct {
 	git       ports.GitRepos
 	bus       ports.EventBus
 	clock     ports.Clock
+	newRepoID func() domain.RepoID
 	ci        ports.CIRunCleaner // nil: no CI logs to remove
 	autoMerge ports.AutoMergeTrigger
 	mergeGate ports.MergeGate
@@ -35,7 +36,13 @@ var _ ports.RepoService = (*Repos)(nil)
 // NewRepos builds the repository use cases over their ports. Changes are
 // published on bus.
 func NewRepos(meta ports.RepoMetaStore, git ports.GitRepos, bus ports.EventBus, clock ports.Clock) *Repos {
-	return &Repos{meta: meta, git: git, bus: bus, clock: clock}
+	return &Repos{meta: meta, git: git, bus: bus, clock: clock, newRepoID: domain.NewRepoID}
+}
+
+// WithRepoIDSource overrides the repository ID generator. Call it before serving requests.
+func (r *Repos) WithRepoIDSource(generate func() domain.RepoID) *Repos {
+	r.newRepoID = generate
+	return r
 }
 
 // WithMirror makes a default-branch change notify outbound mirrors. Call it
@@ -100,6 +107,7 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 		return domain.Repo{}, err
 	}
 	repo := domain.Repo{
+		ID:          r.newRepoID(),
 		Name:        params.Name,
 		Description: params.Description,
 		Topics:      topics,
@@ -233,6 +241,7 @@ func (r *Repos) Reconcile(ctx context.Context) (ReconcileReport, error) {
 			continue
 		}
 		repo := domain.Repo{
+			ID:         r.newRepoID(),
 			Name:       name,
 			Visibility: domain.VisibilityPrivate,
 			CreatedAt:  r.clock.Now().UTC(),
