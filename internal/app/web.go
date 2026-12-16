@@ -242,46 +242,41 @@ type credentialChecker struct {
 
 var _ ports.CredentialChecker = credentialChecker{}
 
-func (c credentialChecker) ValidToken(ctx context.Context, secret string) (bool, error) {
-	_, err := c.auth.Authenticate(ctx, secret)
-	switch {
-	case errors.Is(err, domain.ErrUnauthenticated):
-		return false, nil
-	case err != nil:
-		return false, err
-	}
-	return true, nil
+func (c credentialChecker) Authenticate(ctx context.Context, secret string) (domain.Principal, error) {
+	return c.auth.Authenticate(ctx, secret)
 }
 
-func (c credentialChecker) ValidSession(ctx context.Context, token string) (bool, error) {
+//hexcheck:ignore suspicious-business-logic-in-adapter bridges session verification and renewal to the HTTP credential result
+func (c credentialChecker) VerifySession(ctx context.Context, token string) (ports.VerifiedSession, error) {
 	if c.sessions == nil {
-		return false, nil
+		return ports.VerifiedSession{}, domain.ErrUnauthenticated
 	}
-	_, err := c.sessions.Verify(ctx, token)
-	switch {
-	case errors.Is(err, domain.ErrUnauthenticated):
-		return false, nil
-	case err != nil:
-		return false, err
+	p, renew, err := c.sessions.VerifyForRequest(ctx, token)
+	if err != nil {
+		return ports.VerifiedSession{}, err
 	}
-	return true, nil
+	return ports.VerifiedSession{Principal: p, Renew: func(ctx context.Context) ports.SessionRenewal {
+		renewed := renew(ctx)
+		if renewed != nil {
+			if lifetime, ok := cookieLifetime(time.Now(), renewed.ExpiresAt); ok {
+				return ports.SessionRenewal{Token: renewed.Token, Lifetime: lifetime}
+			}
+		}
+		return ports.SessionRenewal{}
+	}}, nil
 }
 
-// anonLimit builds the limit of anonymous requests of the configuration; the
-// zero value (no limit) when ERMITE_ANON_RATE_LIMIT is 0.
+// anonLimit configures request credential resolution and the optional rate bucket.
 func anonLimit(cfg config.Config, f *forge, failures ports.FailureLimiter) httpserver.AnonLimit {
-	if cfg.AnonRateLimit <= 0 {
-		return httpserver.AnonLimit{}
+	limit := httpserver.AnonLimit{
+		Exempt:      machineAuthPath,
+		Credentials: credentialChecker{auth: f.Auth, sessions: f.Sessions},
+		Failures:    failures, SessionCookie: web.CookieName, TrustedProxies: cfg.TrustedProxies,
 	}
-	creds := credentialChecker{auth: f.Auth, sessions: f.Sessions}
-	return httpserver.AnonLimit{
-		Exempt:         machineAuthPath,
-		Limiter:        clientlimit.NewRateLimiter(cfg.AnonRateLimit, cfg.AnonRateBurst, nil),
-		Credentials:    creds,
-		Failures:       failures,
-		SessionCookie:  web.CookieName,
-		TrustedProxies: cfg.TrustedProxies,
+	if cfg.AnonRateLimit > 0 {
+		limit.Limiter = clientlimit.NewRateLimiter(cfg.AnonRateLimit, cfg.AnonRateBurst, nil)
 	}
+	return limit
 }
 
 // Machine-only endpoints keep their own authentication and failed-auth budget;

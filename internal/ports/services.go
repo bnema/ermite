@@ -414,16 +414,19 @@ type RateDecision struct {
 	Refused int
 }
 
-// CredentialChecker tells whether the credential of a request is valid,
-// without serving it: the HTTP server lets requests with a valid credential
-// past the limit of anonymous requests. A credential that is not valid is
-// (false, nil); an error means the check could not be made.
+// VerifiedSession resolves the caller and can renew the same verified claims
+// without checking the credential again. Renew is optional and request-scoped.
+type VerifiedSession struct {
+	Principal domain.Principal
+	Renew     func(context.Context) SessionRenewal
+}
+
+// CredentialChecker resolves request credentials without authorizing a route.
+// Invalid credentials return domain.ErrUnauthenticated; other errors mean the
+// check could not be made.
 type CredentialChecker interface {
-	// ValidToken checks the secret of an Authorization header: an API token,
-	// the admin token, or a CI job repository token.
-	ValidToken(ctx context.Context, secret string) (bool, error)
-	// ValidSession checks the token of a web session cookie.
-	ValidSession(ctx context.Context, token string) (bool, error)
+	Authenticate(ctx context.Context, secret string) (domain.Principal, error)
+	VerifySession(ctx context.Context, token string) (VerifiedSession, error)
 }
 
 // SubmissionLimiter limits the submissions of the public issue form per

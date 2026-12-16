@@ -3,6 +3,8 @@
 package httpserver
 
 import (
+	"context"
+	"errors"
 	"math"
 	"net/http"
 	"net/netip"
@@ -12,6 +14,7 @@ import (
 	"bnema.dev/zerowrap"
 
 	"bnema.dev/ermite/internal/clientlimit"
+	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/httpauth"
 	"bnema.dev/ermite/internal/ports"
 )
@@ -52,9 +55,8 @@ var anonExemptPaths = map[string]bool{
 const anonExemptPrefix = "/-/static/"
 
 // anonExempt checks the wire path before ServeMux can redirect or decode it.
-func anonExempt(r *http.Request, machine func(method, escapedPath string) bool) bool {
-	p := r.URL.EscapedPath()
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+func anonExempt(method, p string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
 		if anonExemptPaths[p] {
 			return true
 		}
@@ -62,6 +64,10 @@ func anonExempt(r *http.Request, machine func(method, escapedPath string) bool) 
 			return unambiguousStaticPath(p)
 		}
 	}
+	return false
+}
+
+func machineExempt(r *http.Request, p string, machine func(method, escapedPath string) bool) bool {
 	if machine == nil || !machine(r.Method, p) {
 		return false
 	}
@@ -84,30 +90,21 @@ func unambiguousStaticPath(p string) bool {
 	return true
 }
 
-// withAnonLimit refuses with 429 the requests of a client that has used up
-// its budget of anonymous requests. A request with a valid credential (an
-// Authorization header with a valid token, or a valid session cookie) is not
-// counted. A credential that is not valid, or that cannot be checked, counts
-// as none: adding a made-up header does not get past the limit. The
-// handlers still authenticate the request themselves and count failures.
-// Checking a token costs a store lookup, so a client out of failed
-// authentications is not checked at all.
-//
-// Refused requests are logged at most once a minute per client, with their
-// number.
+// withAnonLimit resolves ordinary request credentials before applying the rate
+// limit. Exempt machine handlers still validate their own bearer secrets.
 func withAnonLimit(next http.Handler, cfg AnonLimit) http.Handler {
-	if cfg.Limiter == nil || cfg.Credentials == nil || cfg.Failures == nil {
+	if cfg.Credentials == nil || cfg.Failures == nil {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if anonExempt(r, cfg.Exempt) {
-			next.ServeHTTP(w, r)
-			return
-		}
 		ctx := r.Context()
 		addr := clientlimit.ClientAddr(r, cfg.TrustedProxies)
-		ok, badToken := authenticated(r, addr, cfg)
-		if ok {
+		p := r.URL.EscapedPath()
+		machine := machineExempt(r, p, cfg.Exempt)
+		ctx = httpauth.WithFailureRecorder(ctx, func(failCtx context.Context) { cfg.Failures.Fail(failCtx, addr) })
+		ctx, valid := resolveCredentials(r.WithContext(ctx), addr, machine, cfg)
+		r = r.WithContext(ctx)
+		if cfg.Limiter == nil || valid || machine || anonExempt(r.Method, p) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -115,9 +112,6 @@ func withAnonLimit(next http.Handler, cfg AnonLimit) http.Handler {
 		if d.Allowed {
 			next.ServeHTTP(w, r)
 			return
-		}
-		if badToken {
-			cfg.Failures.Fail(ctx, addr)
 		}
 		if d.Refused > 0 {
 			log := zerowrap.FromCtx(ctx)
@@ -132,37 +126,34 @@ func withAnonLimit(next http.Handler, cfg AnonLimit) http.Handler {
 	})
 }
 
-// authenticated reports whether the request carries a valid credential, and
-// whether it carries a token that is not valid. It fails closed: a check that
-// cannot be made is no credential, and a client blocked for failed
-// authentications has its tokens refused unchecked.
-func authenticated(r *http.Request, addr string, cfg AnonLimit) (ok, badToken bool) {
+// resolveCredentials checks both credential kinds, even if one is valid.
+// A blocked client cannot trigger lookups of ordinary header credentials.
+//
+//hexcheck:ignore suspicious-business-logic-in-adapter resolves inbound HTTP credential kinds and accounts for failures without authorizing the route
+func resolveCredentials(r *http.Request, addr string, machine bool, cfg AnonLimit) (context.Context, bool) {
 	ctx := r.Context()
-	if secret, present := httpauth.Credentials(r); present {
-		if blocked, _ := cfg.Failures.Blocked(ctx, addr); !blocked {
-			valid, err := cfg.Credentials.ValidToken(ctx, secret)
-			switch {
-			case err != nil:
-				log := zerowrap.FromCtx(ctx)
-				log.Debug().Err(err).Msg("check request credential for the anonymous limit")
-			case valid:
-				return true, false
-			default:
-				badToken = true
-			}
+	check := func(err error) bool {
+		if errors.Is(err, domain.ErrUnauthenticated) {
+			httpauth.RecordFailure(ctx, func() { cfg.Failures.Fail(ctx, addr) })
+		}
+		return err == nil
+	}
+	valid := false
+	if secret, present := httpauth.Credentials(r); present && !machine {
+		blocked, wait := cfg.Failures.Blocked(ctx, addr)
+		ctx = httpauth.WithBlockCheck(ctx, addr, blocked, wait)
+		if !blocked {
+			p, err := cfg.Credentials.Authenticate(ctx, secret)
+			ctx = httpauth.WithResolution(ctx, httpauth.Token, secret, p, err)
+			valid = check(err)
 		}
 	}
 	if cfg.SessionCookie != "" {
-		if c, err := r.Cookie(cfg.SessionCookie); err == nil && c.Value != "" {
-			valid, err := cfg.Credentials.ValidSession(ctx, c.Value)
-			if err != nil {
-				log := zerowrap.FromCtx(ctx)
-				log.Debug().Err(err).Msg("check web session for the anonymous limit")
-			}
-			if valid {
-				return true, false
-			}
+		if c, err := r.Cookie(cfg.SessionCookie); err == nil {
+			session, err := cfg.Credentials.VerifySession(ctx, c.Value)
+			ctx = httpauth.WithResolution(ctx, httpauth.Session, c.Value, session, err)
+			valid = check(err) || valid
 		}
 	}
-	return false, badToken
+	return ctx, valid
 }

@@ -10,13 +10,19 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"bnema.dev/zerowrap"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite/internal/adapters/httpserver"
 	"bnema.dev/ermite/internal/clientlimit"
+	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/httpauth"
+	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/ports/mocks"
 )
 
 const (
@@ -25,26 +31,9 @@ const (
 	brokenToken = "ermite_store_down"
 )
 
-// fakeCredentials accepts goodToken and goodSession, and fails to check
-// brokenToken.
-type fakeCredentials struct{ calls int }
-
-func (f *fakeCredentials) ValidToken(_ context.Context, secret string) (bool, error) {
-	f.calls++
-	if secret == brokenToken {
-		return false, errors.New("store down")
-	}
-	return secret == goodToken, nil
-}
-
-func (f *fakeCredentials) ValidSession(_ context.Context, token string) (bool, error) {
-	f.calls++
-	return token == goodSession, nil
-}
-
 type anonServer struct {
 	h        http.Handler
-	creds    *fakeCredentials
+	creds    *mocks.CredentialChecker
 	failures *clientlimit.Limiter
 	logs     *syncBuffer
 	ctx      context.Context
@@ -54,7 +43,24 @@ type anonServer struct {
 // burst anonymous requests and a refill of one per hour.
 func newAnonServer(t *testing.T, burst int, trusted ...netip.Prefix) *anonServer {
 	t.Helper()
-	s := &anonServer{creds: &fakeCredentials{}, failures: clientlimit.NewLimiter(nil), logs: &syncBuffer{}}
+	s := &anonServer{creds: mocks.NewCredentialChecker(t), failures: clientlimit.NewLimiter(nil), logs: &syncBuffer{}}
+	s.creds.EXPECT().Authenticate(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, secret string) (domain.Principal, error) {
+		switch secret {
+		case goodToken:
+			return domain.Root(), nil
+		case brokenToken:
+			return domain.Anonymous(), errors.New("store down")
+		default:
+			return domain.Anonymous(), domain.ErrUnauthenticated
+		}
+	}).Maybe()
+	s.creds.EXPECT().VerifySession(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, token string) (ports.VerifiedSession, error) {
+		if token == goodSession {
+			return ports.VerifiedSession{Principal: domain.Owner()}, nil
+		}
+		return ports.VerifiedSession{}, domain.ErrUnauthenticated
+	}).Maybe()
+
 	s.ctx = zerowrap.WithCtx(context.Background(), zerowrap.New(zerowrap.Config{Level: "info", Format: "json", Output: s.logs}))
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	s.h = httpserver.New(httpserver.Config{
@@ -163,10 +169,10 @@ func TestAnonLimitStopsCheckingABlockedClient(t *testing.T) {
 	}
 	blocked, _ := s.failures.Blocked(context.Background(), "203.0.113.9")
 	require.True(t, blocked, "refused bad tokens count as failures")
-	calls := s.creds.calls
+	s.creds.AssertNumberOfCalls(t, "Authenticate", clientlimit.MaxFailures)
 	assert.Equal(t, http.StatusTooManyRequests, s.get("/", "203.0.113.9", bearerAuth(goodToken)).Code,
 		"a blocked client is anonymous, even with a good token")
-	assert.Equal(t, calls, s.creds.calls, "no store lookup for a blocked client")
+	s.creds.AssertNumberOfCalls(t, "Authenticate", clientlimit.MaxFailures)
 }
 
 func TestAnonLimitExemptPaths(t *testing.T) {
@@ -201,5 +207,71 @@ func TestAnonLimitZeroValueLimitsNothing(t *testing.T) {
 	h := httpserver.New(httpserver.Config{Routes: []httpserver.Route{{Pattern: "/", Handler: http.NotFoundHandler()}}}).Handler()
 	for range 200 {
 		assert.Equal(t, http.StatusNotFound, do(t, h, http.MethodGet, "/x").Code)
+	}
+}
+
+func TestCredentialFailureCount(t *testing.T) {
+	storeErr := errors.New("store unavailable")
+	for _, tc := range []struct {
+		name, header, secret, cookie string
+		tokenErr, sessionErr         error
+		fail                         bool
+	}{
+		{name: "bearer", header: "Bearer bad", secret: "bad", tokenErr: domain.ErrUnauthenticated, fail: true},
+		{name: "basic", header: "Basic dTpiYWQ=", secret: "bad", tokenErr: domain.ErrUnauthenticated, fail: true},
+		{name: "github token", header: "token bad", secret: "bad", tokenErr: domain.ErrUnauthenticated, fail: true},
+		{name: "cookie", cookie: "forged", sessionErr: domain.ErrUnauthenticated, fail: true},
+		{name: "mixed invalid", header: "Bearer bad", secret: "bad", tokenErr: domain.ErrUnauthenticated, cookie: "forged", sessionErr: domain.ErrUnauthenticated, fail: true},
+		{name: "mixed valid token", header: "Bearer good", secret: "good", cookie: "forged", sessionErr: domain.ErrUnauthenticated, fail: true},
+		{name: "token store error", header: "Bearer bad", secret: "bad", tokenErr: storeErr},
+		{name: "session store error", cookie: "unknown", sessionErr: storeErr},
+	} {
+		for _, mode := range []string{"admitted", "refused", "exempt"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				creds := mocks.NewCredentialChecker(t)
+				failures := mocks.NewFailureLimiter(t)
+				if tc.header != "" {
+					failures.EXPECT().Blocked(mock.Anything, "192.0.2.1").Return(false, time.Duration(0)).Once()
+					creds.EXPECT().Authenticate(mock.Anything, tc.secret).Return(domain.Root(), tc.tokenErr).Once()
+				}
+				if tc.cookie != "" {
+					creds.EXPECT().VerifySession(mock.Anything, tc.cookie).Return(ports.VerifiedSession{}, tc.sessionErr).Once()
+				}
+				if tc.fail {
+					failures.EXPECT().Fail(mock.Anything, "192.0.2.1").Once()
+				}
+				handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if tc.fail && r.Header.Get("Authorization")+r.Header.Get("Cookie") != "" {
+						httpauth.RecordFailure(r.Context(), func() { t.Error("downstream recorded a failure twice") })
+					}
+					w.WriteHeader(http.StatusNoContent)
+				})
+				srv := httpserver.New(httpserver.Config{Routes: []httpserver.Route{{Pattern: "/", Handler: handler}}, AnonLimit: httpserver.AnonLimit{
+					Limiter: clientlimit.NewRateLimiter(0.001, 1, nil), Credentials: creds, Failures: failures, SessionCookie: "session",
+				}}).Handler()
+				path := "/"
+				if mode != "admitted" {
+					srv.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
+				}
+				if mode == "exempt" {
+					path = "/robots.txt"
+				}
+				req := httptest.NewRequest("GET", path, nil)
+				req.Header.Set("Authorization", tc.header)
+				if tc.cookie != "" {
+					req.AddCookie(&http.Cookie{Name: "session", Value: tc.cookie})
+				}
+				w := httptest.NewRecorder()
+				srv.ServeHTTP(w, req)
+				want := http.StatusNoContent
+				if mode == "exempt" {
+					want = http.StatusOK
+				}
+				if mode == "refused" && !(tc.header != "" && tc.tokenErr == nil) {
+					want = http.StatusTooManyRequests
+				}
+				assert.Equal(t, want, w.Code)
+			})
+		}
 	}
 }

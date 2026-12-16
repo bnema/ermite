@@ -11,15 +11,19 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
+	"bnema.dev/ermite/internal/adapters/githttp"
 	"bnema.dev/ermite/internal/adapters/httpserver"
+	"bnema.dev/ermite/internal/adapters/rpc"
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/config"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/ports/mocks"
 )
 
 // The limit of anonymous requests, wired like `ermite serve`: anonymous web
@@ -81,20 +85,6 @@ func TestAnonRateLimitThroughTheServer(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/-/oidc/token", nil))
 	_, err = h.api("").runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
 	assert.Equal(t, "unavailable", codeName(err))
-	creds := credentialChecker{auth: h.forge.Auth, sessions: h.forge.Sessions}
-	for secret, want := range map[string]bool{
-		adminToken: true, stored: true,
-		domain.RunnerTokenPrefix + strings.Repeat("a", domain.CITokenRandomLen): false,
-		domain.JobTokenPrefix + strings.Repeat("a", domain.CITokenRandomLen):    false,
-		"garbage": false,
-	} {
-		ok, err := creds.ValidToken(h.ctx, secret)
-		require.NoError(t, err)
-		assert.Equal(t, want, ok, secret[:min(len(secret), 12)])
-	}
-	ok, err := creds.ValidSession(h.ctx, session)
-	require.NoError(t, err)
-	assert.True(t, ok)
 	_, err = h.api("").repo.ListRepos(h.ctx, &pb.ListReposRequest{})
 	// Connect reads a 429 without a Connect body as unavailable (retryable).
 	assert.Equal(t, "unavailable", codeName(err), "an anonymous API call is limited")
@@ -214,4 +204,31 @@ func TestAnonExemptionBoundaries(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCredentialLookupOnce(t *testing.T) {
+	auth := mocks.NewAuthService(t)
+	auth.EXPECT().Authenticate(mock.Anything, "stored").Return(domain.Root(), nil).Twice()
+	repos := mocks.NewRepoService(t)
+	repos.EXPECT().ListPage(mock.Anything, domain.Root(), 0, "").Return(ports.RepoPage{}, nil).Once()
+	name, err := domain.ParseRepoName("pub")
+	require.NoError(t, err)
+	repos.EXPECT().Get(mock.Anything, domain.Root(), name).Return(domain.Repo{}, domain.ErrNotFound).Once()
+	failures := clientlimit.NewLimiter(nil)
+	git := githttp.New(githttp.Config{Auth: auth, Repos: repos, Limiter: failures})
+	api := rpc.New(rpc.Config{Auth: auth, Repos: repos, Limiter: failures})
+	srv := httptest.NewServer(httpserver.New(httpserver.Config{
+		Routes: []httpserver.Route{{Pattern: "/{repo}/info/refs", Handler: git}}, API: api.Handler(),
+		AnonLimit: httpserver.AnonLimit{Credentials: credentialChecker{auth: auth}, Failures: failures},
+	}).Handler())
+	defer srv.Close()
+	_, err = newClients(srv.URL+httpserver.APIPrefix, "stored").repo.ListRepos(t.Context(), &pb.ListReposRequest{})
+	require.NoError(t, err)
+	// The RPC has already completed, so twice total cannot mask duplicate RPC lookups.
+	auth.AssertNumberOfCalls(t, "Authenticate", 1)
+	req := httptest.NewRequest("GET", "/pub.git/info/refs?service=git-upload-pack", nil)
+	req.SetBasicAuth("user", "stored")
+	w := httptest.NewRecorder()
+	srv.Config.Handler.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusNotFound, w.Code)
 }

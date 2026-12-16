@@ -25,6 +25,7 @@ import (
 
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/httpauth"
 	"bnema.dev/ermite/internal/ports"
 )
 
@@ -124,7 +125,7 @@ func (h *Handler) token(w http.ResponseWriter, r *http.Request) {
 	jwt, err := h.cfg.OIDC.IDToken(ctx, secret, r.URL.Query().Get("audience"))
 	if err != nil {
 		if errors.Is(err, domain.ErrUnauthenticated) {
-			h.limiter.Fail(ctx, addr)
+			httpauth.RecordFailure(ctx, func() { h.limiter.Fail(ctx, addr) })
 			w.Header().Set("WWW-Authenticate", `Bearer realm="ermite oidc"`)
 			jsonError(w, http.StatusUnauthorized, "Bad credentials")
 			return

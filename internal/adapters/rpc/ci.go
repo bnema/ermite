@@ -13,6 +13,7 @@ import (
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/httpauth"
 	"bnema.dev/ermite/internal/ports"
 )
 
@@ -77,7 +78,7 @@ type runnerService struct {
 func (s *runnerService) failed(ctx context.Context, err error) error {
 	if errors.Is(err, domain.ErrUnauthenticated) && s.limiter != nil {
 		if addr := addrFromContext(ctx); addr != "" {
-			s.limiter.Fail(ctx, addr)
+			httpauth.RecordFailure(ctx, func() { s.limiter.Fail(ctx, addr) })
 		}
 	}
 	return ciError(ctx, err)

@@ -7,6 +7,8 @@ package mocks
 import (
 	"context"
 
+	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -46,89 +48,23 @@ func (_m *CredentialChecker) EXPECT() *CredentialChecker_Expecter {
 	return &CredentialChecker_Expecter{mock: &_m.Mock}
 }
 
-// ValidSession provides a mock function for the type CredentialChecker
-func (_mock *CredentialChecker) ValidSession(ctx context.Context, token string) (bool, error) {
-	ret := _mock.Called(ctx, token)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ValidSession")
-	}
-
-	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (bool, error)); ok {
-		return returnFunc(ctx, token)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) bool); ok {
-		r0 = returnFunc(ctx, token)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = returnFunc(ctx, token)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// CredentialChecker_ValidSession_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ValidSession'
-type CredentialChecker_ValidSession_Call struct {
-	*mock.Call
-}
-
-// ValidSession is a helper method to define mock.On call
-//   - ctx context.Context
-//   - token string
-func (_e *CredentialChecker_Expecter) ValidSession(ctx any, token any) *CredentialChecker_ValidSession_Call {
-	return &CredentialChecker_ValidSession_Call{Call: _e.mock.On("ValidSession", ctx, token)}
-}
-
-func (_c *CredentialChecker_ValidSession_Call) Run(run func(ctx context.Context, token string)) *CredentialChecker_ValidSession_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *CredentialChecker_ValidSession_Call) Return(b bool, err error) *CredentialChecker_ValidSession_Call {
-	_c.Call.Return(b, err)
-	return _c
-}
-
-func (_c *CredentialChecker_ValidSession_Call) RunAndReturn(run func(ctx context.Context, token string) (bool, error)) *CredentialChecker_ValidSession_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// ValidToken provides a mock function for the type CredentialChecker
-func (_mock *CredentialChecker) ValidToken(ctx context.Context, secret string) (bool, error) {
+// Authenticate provides a mock function for the type CredentialChecker
+func (_mock *CredentialChecker) Authenticate(ctx context.Context, secret string) (domain.Principal, error) {
 	ret := _mock.Called(ctx, secret)
 
 	if len(ret) == 0 {
-		panic("no return value specified for ValidToken")
+		panic("no return value specified for Authenticate")
 	}
 
-	var r0 bool
+	var r0 domain.Principal
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (domain.Principal, error)); ok {
 		return returnFunc(ctx, secret)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) bool); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) domain.Principal); ok {
 		r0 = returnFunc(ctx, secret)
 	} else {
-		r0 = ret.Get(0).(bool)
+		r0 = ret.Get(0).(domain.Principal)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
 		r1 = returnFunc(ctx, secret)
@@ -138,19 +74,19 @@ func (_mock *CredentialChecker) ValidToken(ctx context.Context, secret string) (
 	return r0, r1
 }
 
-// CredentialChecker_ValidToken_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ValidToken'
-type CredentialChecker_ValidToken_Call struct {
+// CredentialChecker_Authenticate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Authenticate'
+type CredentialChecker_Authenticate_Call struct {
 	*mock.Call
 }
 
-// ValidToken is a helper method to define mock.On call
+// Authenticate is a helper method to define mock.On call
 //   - ctx context.Context
 //   - secret string
-func (_e *CredentialChecker_Expecter) ValidToken(ctx any, secret any) *CredentialChecker_ValidToken_Call {
-	return &CredentialChecker_ValidToken_Call{Call: _e.mock.On("ValidToken", ctx, secret)}
+func (_e *CredentialChecker_Expecter) Authenticate(ctx any, secret any) *CredentialChecker_Authenticate_Call {
+	return &CredentialChecker_Authenticate_Call{Call: _e.mock.On("Authenticate", ctx, secret)}
 }
 
-func (_c *CredentialChecker_ValidToken_Call) Run(run func(ctx context.Context, secret string)) *CredentialChecker_ValidToken_Call {
+func (_c *CredentialChecker_Authenticate_Call) Run(run func(ctx context.Context, secret string)) *CredentialChecker_Authenticate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -168,12 +104,78 @@ func (_c *CredentialChecker_ValidToken_Call) Run(run func(ctx context.Context, s
 	return _c
 }
 
-func (_c *CredentialChecker_ValidToken_Call) Return(b bool, err error) *CredentialChecker_ValidToken_Call {
-	_c.Call.Return(b, err)
+func (_c *CredentialChecker_Authenticate_Call) Return(principal domain.Principal, err error) *CredentialChecker_Authenticate_Call {
+	_c.Call.Return(principal, err)
 	return _c
 }
 
-func (_c *CredentialChecker_ValidToken_Call) RunAndReturn(run func(ctx context.Context, secret string) (bool, error)) *CredentialChecker_ValidToken_Call {
+func (_c *CredentialChecker_Authenticate_Call) RunAndReturn(run func(ctx context.Context, secret string) (domain.Principal, error)) *CredentialChecker_Authenticate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// VerifySession provides a mock function for the type CredentialChecker
+func (_mock *CredentialChecker) VerifySession(ctx context.Context, token string) (ports.VerifiedSession, error) {
+	ret := _mock.Called(ctx, token)
+
+	if len(ret) == 0 {
+		panic("no return value specified for VerifySession")
+	}
+
+	var r0 ports.VerifiedSession
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (ports.VerifiedSession, error)); ok {
+		return returnFunc(ctx, token)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ports.VerifiedSession); ok {
+		r0 = returnFunc(ctx, token)
+	} else {
+		r0 = ret.Get(0).(ports.VerifiedSession)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, token)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// CredentialChecker_VerifySession_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'VerifySession'
+type CredentialChecker_VerifySession_Call struct {
+	*mock.Call
+}
+
+// VerifySession is a helper method to define mock.On call
+//   - ctx context.Context
+//   - token string
+func (_e *CredentialChecker_Expecter) VerifySession(ctx any, token any) *CredentialChecker_VerifySession_Call {
+	return &CredentialChecker_VerifySession_Call{Call: _e.mock.On("VerifySession", ctx, token)}
+}
+
+func (_c *CredentialChecker_VerifySession_Call) Run(run func(ctx context.Context, token string)) *CredentialChecker_VerifySession_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *CredentialChecker_VerifySession_Call) Return(verifiedSession ports.VerifiedSession, err error) *CredentialChecker_VerifySession_Call {
+	_c.Call.Return(verifiedSession, err)
+	return _c
+}
+
+func (_c *CredentialChecker_VerifySession_Call) RunAndReturn(run func(ctx context.Context, token string) (ports.VerifiedSession, error)) *CredentialChecker_VerifySession_Call {
 	_c.Call.Return(run)
 	return _c
 }
