@@ -532,4 +532,12 @@ func TestRunnerPriorityDurations(t *testing.T) {
 		}
 		delete(env, key)
 	}
+	for _, value := range []string{"24h", "25h"} {
+		env[config.EnvRunnerPriorityGrace] = value
+		_, err := load()
+		require.ErrorContains(t, err, config.EnvRunnerPriorityGrace)
+	}
+	env[config.EnvRunnerPriorityGrace] = "23h59m59s"
+	_, err = load()
+	require.NoError(t, err)
 }

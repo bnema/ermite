@@ -628,6 +628,8 @@ func (c *CI) RemoveRunner(ctx context.Context, p domain.Principal, id string) er
 	if err := canManageRunners(p); err != nil {
 		return err
 	}
+	c.assign.Lock()
+	defer c.assign.Unlock()
 	r, err := c.cfg.Store.RemoveRunner(ctx, id)
 	if err != nil {
 		return err

@@ -87,6 +87,8 @@ func (c *CI) Register(ctx context.Context, p domain.Principal, params ports.Regi
 		Isolation: params.Isolation, Version: params.Version, Arch: params.Arch, OS: params.OS,
 		RegisteredAt: c.now(), TokenHash: domain.HashTokenSecret(token),
 	}
+	c.assign.Lock()
+	defer c.assign.Unlock()
 	removed, err := c.cfg.Store.CreateRunner(ctx, r, params.Replace)
 	if err != nil {
 		return ports.RegisteredRunner{}, err
@@ -106,6 +108,7 @@ func (c *CI) forgetRunners(rs []domain.CIRunner) {
 		delete(c.polls, r.ID)
 		delete(c.seen, r.ID)
 		delete(c.runnerPolls, r.ID)
+		delete(c.runnerPriorities, r.ID)
 	}
 	c.mu.Unlock()
 	c.wakeQueue()
@@ -176,16 +179,24 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 	if err := checkPollID(params.PollID); err != nil {
 		return ports.FetchJobResult{}, err
 	}
-	defer c.beginRunnerPoll(runner.ID, offered, params.Kinds)()
+	activity := c.beginRunnerPoll(runner.ID, offered, params.Kinds)
+	defer c.endRunnerPoll(runner.ID, activity)
 	if params.PollID != "" {
+		if err := c.checkRunnerRegistered(ctx, runner.ID); err != nil {
+			if errors.Is(err, domain.ErrUnauthenticated) {
+				c.dropRunnerPoll(runner.ID, activity)
+			}
+			return ports.FetchJobResult{}, err
+		}
 		j, ok, err := c.repeatPoll(ctx, runner, params.PollID)
 		if err != nil {
-			return ports.FetchJobResult{}, err // the runner asks again with the same poll id
+			return ports.FetchJobResult{}, err
 		}
 		if ok {
 			return ports.FetchJobResult{Job: j}, nil
 		}
 	}
+
 	c.markSeen(runner.ID)
 	c.noteVersion(ctx, runner, params.Version)
 	if !slices.Equal(runner.Kinds, params.Kinds) {
@@ -204,6 +215,9 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 			c.markSeen(runner.ID)
 			return ports.FetchJobResult{Job: job}, nil
 		case !errors.Is(err, errNoJob):
+			if errors.Is(err, domain.ErrUnauthenticated) {
+				c.dropRunnerPoll(runner.ID, activity)
+			}
 			return ports.FetchJobResult{}, err
 		}
 		switch c.waitForQueue(ctx, wake, deadline.C, retry) {
@@ -215,11 +229,16 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 		case pollShutdown:
 			return ports.FetchJobResult{RetryAfter: time.Second}, nil
 		}
-		// A removed runner's poll ends with unauthenticated.
-		if _, err := c.cfg.Store.GetRunner(ctx, runner.ID); errors.Is(err, domain.ErrNotFound) {
-			return ports.FetchJobResult{}, domain.ErrUnauthenticated
-		}
 	}
+}
+
+// checkRunnerRegistered revalidates the token lookup after the poll is tracked.
+func (c *CI) checkRunnerRegistered(ctx context.Context, id string) error {
+	_, err := c.cfg.Store.GetRunner(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.ErrUnauthenticated
+	}
+	return err
 }
 
 func checkPollID(id string) error {
@@ -240,13 +259,20 @@ func offeredLabels(r domain.CIRunner, asked []string) ([]string, error) {
 	if len(asked) == 0 {
 		return r.Labels, nil
 	}
-	var out []string
-	for _, l := range asked {
-		l = strings.ToLower(l)
-		if !slices.Contains(r.Labels, l) {
-			return nil, fmt.Errorf("%w: label %q is not a label of the runner", domain.ErrInvalid, l)
+	selected := make(map[string]bool)
+	for _, label := range asked {
+		i := slices.IndexFunc(r.Labels, func(registered string) bool { return strings.EqualFold(registered, label) })
+		if i < 0 {
+			return nil, fmt.Errorf("%w: label %q is not a label of the runner", domain.ErrInvalid, strings.ToLower(label))
 		}
-		out = append(out, l)
+		selected[r.Labels[i]] = true
+	}
+	var out []string
+	for _, label := range r.Labels {
+		if selected[label] {
+			out = append(out, label)
+			delete(selected, label)
+		}
 	}
 	return out, nil
 }
@@ -374,6 +400,9 @@ func wantsKind(kinds []string, kind string) bool {
 func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kinds []string, pollID string) (*ports.RunnerJob, priorityRetry, error) {
 	c.assign.Lock()
 	defer c.assign.Unlock()
+	if err := c.checkRunnerRegistered(ctx, runner.ID); err != nil {
+		return nil, priorityRetry{}, err
+	}
 	ready, err := c.cfg.Store.ListReadyJobs(ctx, 0)
 	if err != nil {
 		return nil, priorityRetry{}, err

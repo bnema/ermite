@@ -5,6 +5,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -34,19 +35,68 @@ func (c *CI) priorityChangedLocked() {
 	}
 }
 
+// loadRunnerPriorities seeds the index before the workers start. Runner
+// mutations and assignments share c.assign so the store and index stay ordered.
+func (c *CI) loadRunnerPriorities() {
+	c.assign.Lock()
+	defer c.assign.Unlock()
+	runners, err := c.cfg.Store.ListRunners(c.ctx)
+	if err != nil {
+		ctxLog(c.ctx).Error().Err(err).Msg("ci: load runner priorities")
+		return
+	}
+	priorities := make(map[string]int)
+	for _, r := range runners {
+		if r.Priority != 0 {
+			priorities[r.ID] = r.Priority
+		}
+	}
+	c.mu.Lock()
+	c.runnerPriorities = priorities
+	c.priorityChangedLocked()
+	c.mu.Unlock()
+}
+
+// SetRunnerPriority persists a scheduling preference and updates the index.
+// The future RPC should use this method, not write directly to the store.
+func (c *CI) SetRunnerPriority(ctx context.Context, principal domain.Principal, id string, priority int) error {
+	if err := canManageRunners(principal); err != nil {
+		return err
+	}
+	c.assign.Lock()
+	defer c.assign.Unlock()
+	if err := c.cfg.Store.SetRunnerPriority(ctx, id, priority); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.runnerPriorities[id] == priority {
+		return nil
+	}
+	if priority == 0 {
+		delete(c.runnerPriorities, id)
+	} else {
+		if c.runnerPriorities == nil {
+			c.runnerPriorities = make(map[string]int)
+		}
+		c.runnerPriorities[id] = priority
+	}
+	c.priorityChangedLocked()
+	return nil
+}
+
 type assignmentPriority struct {
-	c      *CI
-	runner domain.CIRunner
-	now    time.Time
-	loaded bool
-	offers []preferredOffer
-	retry  priorityRetry
+	c        *CI
+	runnerID string
+	now      time.Time
+	loaded   bool
+	offers   []preferredOffer
+	busy     map[string]bool // nil until the first matching higher-priority offer
+	retry    priorityRetry
 }
 
 func (c *CI) assignmentPriority(runner domain.CIRunner) assignmentPriority {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return assignmentPriority{c: c, runner: runner, now: c.now(), retry: priorityRetry{revision: c.priorityRevision}}
+	return assignmentPriority{c: c, runnerID: runner.ID, now: c.now()}
 }
 
 func (p *assignmentPriority) skip(ctx context.Context, job domain.CIJob) (bool, error) {
@@ -57,15 +107,25 @@ func (p *assignmentPriority) skip(ctx context.Context, job domain.CIJob) (bool, 
 	}
 	if !p.loaded {
 		p.loaded = true
-		var err error
-		p.offers, err = p.c.preferredRunnerOffers(ctx, p.runner, p.now)
-		if err != nil {
-			return false, err
-		}
+		p.offers, p.retry.revision = p.c.preferredRunnerOffers(p.runnerID, p.now)
 	}
 	skip := false
 	for _, offer := range p.offers {
 		if !matchesRunner(job, offer.labels, offer.kinds) {
+			continue
+		}
+		if p.busy == nil {
+			active, err := p.c.cfg.Store.ListActiveJobs(ctx)
+			if err != nil {
+				return false, fmt.Errorf("list active jobs for priority: %w", err)
+			}
+			// Capacity is not reported: any assigned or running job makes a runner busy.
+			p.busy = make(map[string]bool, len(active))
+			for _, job := range active {
+				p.busy[job.RunnerID] = true
+			}
+		}
+		if p.busy[offer.id] {
 			continue
 		}
 		skip = true
@@ -88,8 +148,9 @@ type runnerPollActivity struct {
 
 // beginRunnerPoll tracks FetchJob independently of job heartbeats and retried
 // assignments. Overlapping polls keep the runner recent until all of them end.
-func (c *CI) beginRunnerPoll(id string, labels, kinds []string) func() {
+func (c *CI) beginRunnerPoll(id string, labels, kinds []string) *runnerPollActivity {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	activity := c.runnerPolls[id]
 	if activity == nil {
 		activity = &runnerPollActivity{}
@@ -100,17 +161,35 @@ func (c *CI) beginRunnerPoll(id string, labels, kinds []string) func() {
 	}
 	activity.offer = runnerOffer{slices.Clone(labels), slices.Clone(kinds)}
 	activity.open++
-	c.mu.Unlock()
-	return func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		// Do not resurrect a removed runner when its poll returns.
-		if c.runnerPolls[id] == activity {
-			activity.open--
-			activity.ended = c.now()
-			c.priorityChangedLocked()
-		}
+	return activity
+}
+
+func (c *CI) endRunnerPoll(id string, activity *runnerPollActivity) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// Do not resurrect a removed runner when its poll returns.
+	if c.runnerPolls[id] == activity {
+		activity.open--
+		activity.ended = c.now()
+		c.priorityChangedLocked()
 	}
+}
+
+func (c *CI) dropRunnerPoll(id string, activity *runnerPollActivity) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.runnerPolls[id] == activity {
+		delete(c.runnerPolls, id)
+		c.priorityChangedLocked()
+	}
+}
+
+func (c *CI) pruneRunnerPolls(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.runnerPolls, func(_ string, activity *runnerPollActivity) bool {
+		return activity.open == 0 && now.Sub(activity.ended) > c.cfg.RunnerPriorityWindow
+	})
 }
 
 func matchesRunner(job domain.CIJob, labels, kinds []string) bool {
@@ -120,29 +199,19 @@ func matchesRunner(job domain.CIJob, labels, kinds []string) bool {
 	return wantsKind(kinds, "workflow") && domain.LabelsMatch(job.Labels, labels)
 }
 
-func (c *CI) preferredRunnerOffers(ctx context.Context, runner domain.CIRunner, now time.Time) ([]preferredOffer, error) {
-	runners, err := c.cfg.Store.ListRunners(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list runners for priority: %w", err)
-	}
-	// An open poll may predate a priority change.
-	for _, r := range runners {
-		if r.ID == runner.ID {
-			runner.Priority = r.Priority
-			break
-		}
-	}
-	var offers []preferredOffer
+func (c *CI) preferredRunnerOffers(id string, now time.Time) ([]preferredOffer, uint64) {
 	c.mu.Lock()
-	for _, r := range runners {
-		if r.ID == runner.ID || r.Priority <= runner.Priority {
+	defer c.mu.Unlock()
+	if len(c.runnerPriorities) == 0 {
+		return nil, c.priorityRevision
+	}
+	priority := c.runnerPriorities[id]
+	var offers []preferredOffer
+	for other, activity := range c.runnerPolls {
+		if c.runnerPriorities[other] <= priority {
 			continue
 		}
-		activity := c.runnerPolls[r.ID]
-		if activity == nil {
-			continue
-		}
-		offer := preferredOffer{runnerOffer: activity.offer, id: r.ID}
+		offer := preferredOffer{runnerOffer: activity.offer, id: other}
 		if activity.open == 0 {
 			offer.expires = activity.ended.Add(c.cfg.RunnerPriorityWindow).Add(time.Nanosecond)
 			if !now.Before(offer.expires) {
@@ -151,28 +220,7 @@ func (c *CI) preferredRunnerOffers(ctx context.Context, runner domain.CIRunner, 
 		}
 		offers = append(offers, offer)
 	}
-	c.mu.Unlock()
-	if len(offers) == 0 {
-		return nil, nil
-	}
-
-	// Capacity is not reported; for priority, only runners with no assigned
-	// or running job count as having a free slot.
-	active, err := c.cfg.Store.ListActiveJobs(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list active jobs for priority: %w", err)
-	}
-	busy := make(map[string]bool, len(active))
-	for _, job := range active {
-		busy[job.RunnerID] = true
-	}
-	out := offers[:0]
-	for _, r := range offers {
-		if !busy[r.id] {
-			out = append(out, r)
-		}
-	}
-	return out, nil
+	return offers, c.priorityRevision
 }
 
 // waitForQueue owns the retry timer for this poll only.

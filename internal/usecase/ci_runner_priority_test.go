@@ -31,7 +31,7 @@ func priorityRigWithWindow(t *testing.T, priority int, window time.Duration, fn 
 			Name: "fast", Labels: []string{depsLabel, "other"}, Isolation: domain.CIIsolationVM, Arch: "x64", OS: "linux",
 		})
 		require.NoError(t, err)
-		require.NoError(t, r.store.CI().SetRunnerPriority(r.ctx, fast.Runner.ID, priority))
+		require.NoError(t, r.ci.SetRunnerPriority(r.ctx, domain.Root(), fast.Runner.ID, priority))
 		fn(t, r, fast.Token)
 	})
 }
@@ -265,5 +265,99 @@ func TestRunnerPriorityOverlappingPolls(t *testing.T) {
 		require.NotNil(t, job)
 		require.Equal(t, run.ID, job.Job.RunID)
 		require.Equal(t, 12*time.Second+time.Nanosecond, time.Since(start))
+	})
+}
+
+func TestRunnerPriorityRemovalDuringPoll(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+		result := make(chan error, 1)
+		go func() {
+			_, err := r.ci.FetchJob(r.ctx, fast, priorityDeps)
+			result <- err
+		}()
+		synctest.Wait()
+		runner, err := r.store.CI().FindRunnerByToken(r.ctx, domain.HashTokenSecret(fast))
+		require.NoError(t, err)
+		require.NoError(t, r.ci.RemoveRunner(r.ctx, domain.Root(), runner.ID))
+		require.ErrorIs(t, <-result, domain.ErrUnauthenticated)
+		checkImmediateAssignment(r, r.start(time.Minute), priorityDeps)
+	})
+}
+
+func TestRunnerPriorityLoadsPersistedPriorityAtStart(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+		r.ci.Close(r.ctx)
+		// Use fresh workers and memory over the persisted runner records.
+		clock := mocks.NewClock(t)
+		clock.EXPECT().Now().RunAndReturn(time.Now).Maybe()
+		r.ci = usecase.NewCI(r.ctx, usecase.CIConfig{
+			Store: r.store.CI(), Meta: r.store, Logs: r.logs, Bus: r.bus,
+			Clock: clock, Owner: "owner", Tick: time.Hour,
+		})
+		t.Cleanup(func() { r.ci.Close(r.ctx) })
+		r.ci.Start()
+		synctest.Wait()
+		require.Nil(t, priorityFetch(r, fast, priorityDeps))
+		run := r.start(time.Minute)
+		slow := startPriorityPoll(t, r, r.runner, priorityDeps)
+		require.Empty(t, slow)
+		job := priorityFetch(r, fast, priorityDeps)
+		require.NotNil(t, job)
+		require.Equal(t, run.ID, job.Job.RunID)
+		require.Nil(t, <-slow)
+	})
+}
+
+func TestRunnerPriorityThreeTiers(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+		low, err := r.ci.Register(r.ctx, domain.Root(), ports.RegisterRunnerParams{
+			Name: "low", Labels: []string{depsLabel}, Isolation: domain.CIIsolationVM, Arch: "x64", OS: "linux",
+		})
+		require.NoError(t, err)
+		require.NoError(t, r.ci.SetRunnerPriority(r.ctx, domain.Root(), low.Runner.ID, -10))
+		require.Nil(t, priorityFetch(r, fast, priorityDeps))
+		require.Nil(t, priorityFetch(r, r.runner, priorityDeps))
+		first := r.start(time.Minute)
+		advance(time.Nanosecond)
+		second := r.start(time.Minute)
+		advance(time.Nanosecond)
+		third := r.start(time.Minute)
+		bottom := startPriorityPoll(t, r, low.Token, priorityDeps)
+		middle := startPriorityPoll(t, r, r.runner, priorityDeps)
+		require.Empty(t, bottom)
+		require.Empty(t, middle)
+		start := time.Now()
+		for i, job := range []*ports.RunnerJob{priorityFetch(r, fast, priorityDeps), <-middle, <-bottom} {
+			require.NotNil(t, job)
+			require.Equal(t, []domain.CIRun{first, second, third}[i].ID, job.Job.RunID)
+		}
+		require.Zero(t, time.Since(start))
+	})
+}
+
+func TestRunnerPriorityWorkflowKind(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+		require.Nil(t, priorityFetch(r, fast, ports.FetchJobParams{}))
+		store := r.store.CI()
+		const path = ".github/workflows/test.yml"
+		draft, err := store.CreateRun(r.ctx, r.repo, path, func(id, number int64) ports.CIRunDraft {
+			return ports.CIRunDraft{
+				Run:    domain.CIRun{ID: id, Number: number, Attempt: 1, Repo: r.repo, WorkflowPath: path, Status: domain.CIQueued},
+				Source: domain.CIRunSource{Repo: r.repo, GithubJSON: "{}"},
+				Jobs: []domain.CIJob{{ID: domain.NewJobID(id, 0, 0), RunID: id, RunAttempt: 1, Attempt: 1, Repo: r.repo,
+					Phase: domain.CIPhaseReady, Planned: true, Labels: []string{depsLabel}, ReadyAt: time.Now()}},
+			}
+		})
+		require.NoError(t, err)
+		slow := startPriorityPoll(t, r, r.runner, ports.FetchJobParams{})
+		require.Empty(t, slow) // an empty kind list reserves workflow jobs
+		start := time.Now()
+		fastPoll := startPriorityPoll(t, r, fast, priorityDeps)
+		job := <-slow // the deps-only replacement releases the workflow job
+		require.NotNil(t, job)
+		require.Equal(t, draft.Run.ID, job.Job.RunID)
+		require.Nil(t, job.Deps)
+		require.Zero(t, time.Since(start))
+		require.Nil(t, <-fastPoll)
 	})
 }

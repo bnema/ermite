@@ -288,6 +288,7 @@ type CI struct {
 	seen             map[string]time.Time // runner id -> last seen
 	polls            map[string]pollRecord
 	runnerPolls      map[string]*runnerPollActivity
+	runnerPriorities map[string]int // nonzero priorities; guarded by mu
 	priorityWaiters  int
 	priorityRevision uint64
 	priorityWake     chan struct{}
@@ -348,6 +349,7 @@ func NewCI(ctx context.Context, cfg CIConfig) *CI {
 // Start runs the trigger worker and the watchdog, and plans again the runs
 // that were open when the server stopped.
 func (c *CI) Start() {
+	c.loadRunnerPriorities()
 	c.wg.Add(6)
 	go c.scheduleLoop()
 	go c.runEventLoop()

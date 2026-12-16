@@ -410,6 +410,9 @@ func Load(get func(string) string) (Config, error) {
 			d, err := time.ParseDuration(raw)
 			if err != nil || d <= 0 {
 				bad(v.env, "must be a positive duration such as 30s (got %q)", raw)
+			} else if v.env == EnvRunnerPriorityGrace && d >= 24*time.Hour {
+				// Match the server's CI queue timeout (domain.CIQueueTimeout).
+				bad(v.env, "must be less than the 24h CI queue timeout (got %q)", raw)
 			} else {
 				*v.dst = d
 			}
