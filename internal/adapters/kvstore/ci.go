@@ -902,14 +902,21 @@ func jobCtxKeys(ctx context.Context, snap *kv.Snapshot, runID int64) [][]byte {
 	return keys
 }
 
-// runKeys lists every key of a run except its record: source, jobs, indexes.
+// runKeys lists every key of a run, its record last: a key is always listed
+// after the keys found only through it (a job after its ready, active and
+// token indexes; the run after its source, jobs, tokens and annotations), so a
+// delete in chunks stopped anywhere leaves a key that lists the rest again.
 func (c *CI) runKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, runID int64) [][]byte {
-	keys := [][]byte{runKey(repo, runID), runSrcKey(runID), openKey(runID)}
+	return append(runDependentKeys(ctx, snap, runID), runKey(repo, runID))
+}
+
+// runDependentKeys is runKeys without the run record.
+func runDependentKeys(ctx context.Context, snap *kv.Snapshot, runID int64) [][]byte {
+	var keys [][]byte
 	keys = append(keys, repoTokenKeys(ctx, snap, runID)...)
 	keys = append(keys, annotationKeys(ctx, snap, runID)...)
 	keys = append(keys, jobCtxKeys(ctx, snap, runID)...)
 	for key, item := range snap.Prefix(ctx, []byte(jobsPrefix(runID))) {
-		keys = append(keys, slices.Clone(key))
 		if j, err := decodeJob(item); err == nil {
 			ref := jobRef(j.RunID, j.RunAttempt, j.ID)
 			keys = append(keys, readyKey(j.ReadyAt, ref), activeKey(ref))
@@ -917,8 +924,9 @@ func (c *CI) runKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoNam
 				keys = append(keys, jobTokenKey(j.TokenHash))
 			}
 		}
+		keys = append(keys, slices.Clone(key))
 	}
-	return keys
+	return append(keys, runSrcKey(runID), openKey(runID))
 }
 
 // runGlobals are the prefixes of the keys of a run named by its run or job
@@ -930,13 +938,12 @@ var runGlobals = []string{
 
 // runDependents lists the keys of a run record other than the record itself,
 // for Delete (repoDataFamilies).
-func runDependents(ctx context.Context, snap *kv.Snapshot, item kv.Item) [][]byte {
+func runDependents(ctx context.Context, snap *kv.Snapshot, _ []byte, item kv.Item) [][]byte {
 	r, err := decodeRun(item)
 	if err != nil {
 		return nil
 	}
-	// runKeys lists the record too: drop it, the family lists it.
-	return (&CI{}).runKeys(ctx, snap, r.Repo, r.ID)[1:]
+	return runDependentKeys(ctx, snap, r.ID) // the family lists the record after them
 }
 
 const sweepChunk = 500

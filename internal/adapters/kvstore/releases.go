@@ -416,7 +416,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 
 // releaseDependents lists the relid/ index of a release record, for Delete
 // (repoDataFamilies).
-func releaseDependents(_ context.Context, _ *kv.Snapshot, item kv.Item) [][]byte {
+func releaseDependents(_ context.Context, _ *kv.Snapshot, _ []byte, item kv.Item) [][]byte {
 	if r, err := decodeRelease(item); err == nil {
 		return [][]byte{relIDKey(r.ID)}
 	}

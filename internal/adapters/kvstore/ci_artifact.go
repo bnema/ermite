@@ -341,7 +341,7 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 
 // artifactDependents lists the id index and the blocks of an artifact record,
 // for Delete (repoDataFamilies).
-func artifactDependents(ctx context.Context, snap *kv.Snapshot, item kv.Item) [][]byte {
+func artifactDependents(ctx context.Context, snap *kv.Snapshot, _ []byte, item kv.Item) [][]byte {
 	a, err := decodeArtifact(item)
 	if err != nil {
 		return nil

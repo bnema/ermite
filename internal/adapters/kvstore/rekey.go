@@ -101,10 +101,6 @@ func prefixFamily(name string, prefixes ...string) rekeyFamily {
 // family moves; see the package comment above schemaRekeyStarted.
 var rekeyFamilies []rekeyFamily
 
-// afterRekeySnapshot is a test hook: it runs after rekeyRepos took its
-// snapshot. Nil outside tests.
-var afterRekeySnapshot func()
-
 // repoScopeMarker starts the scope segment. Names never contain it, so a
 // scope never equals a name, not even one that looks like an ID, and the two
 // key spaces cannot collide while a family is partly moved.
@@ -198,9 +194,6 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 		log.Info().Uint32("from", from).Uint32("schema", schemaRekeyStarted).Msg("storage schema upgraded")
 	}
 	snap := s.db.Snapshot(ctx)
-	if afterRekeySnapshot != nil {
-		afterRekeySnapshot()
-	}
 	c := upgradeChunks{db: s.db}
 	moved := 0
 	for rk, item := range snap.Prefix(ctx, []byte(repoPrefix)) {

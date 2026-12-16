@@ -213,9 +213,10 @@ type repoDataFamily struct {
 	shape  repoKeyShape
 	// globals are the prefixes of the keys named by a global ID (run, job,
 	// token, artifact, release) that go with a record of the family, and
-	// dependents lists them for one record.
+	// dependents lists them for one record (key, item), each key after the
+	// keys reached only through it.
 	globals    []string
-	dependents func(ctx context.Context, snap *kv.Snapshot, item kv.Item) [][]byte
+	dependents func(ctx context.Context, snap *kv.Snapshot, key []byte, item kv.Item) [][]byte
 }
 
 // repoDataScan is a family of keys named by a global ID whose records name
@@ -303,14 +304,16 @@ func (f repoDataFamily) records(ctx context.Context, snap *kv.Snapshot, name dom
 
 // repoDataKeys lists every key of snap that belongs to the repository, except
 // its repo/<name> record: the inventory of Delete, read from repoDataFamilies
-// and repoDataScans. The dependents of a record come before it: a chunked
-// delete interrupted half way keeps the record that lists them again.
+// and repoDataScans. Every key comes after the keys reached only through it,
+// recursively (a record after its dependents, a job after its indexes, a token
+// record after its entries): a chunked delete interrupted anywhere keeps a key
+// that lists the rest again.
 func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) [][]byte {
 	var keys [][]byte
 	for _, f := range repoDataFamilies {
 		for key, item := range f.records(ctx, snap, name) {
 			if f.dependents != nil {
-				keys = append(keys, f.dependents(ctx, snap, item)...)
+				keys = append(keys, f.dependents(ctx, snap, key, item)...)
 			}
 			keys = append(keys, slices.Clone(key))
 		}

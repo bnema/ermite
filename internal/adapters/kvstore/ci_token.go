@@ -3,10 +3,12 @@
 package kvstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 
 	kv "bnema.dev/ermite-kv"
@@ -200,16 +202,29 @@ func (c *CI) GetActionResolution(ctx context.Context, runID int64, attempt int32
 	}, nil
 }
 
-// tokenKeys lists the keys of the token with that id: the record, its hash
-// index, its entry in the list of its job and in the list of its repository.
-func tokenKeys(ctx context.Context, snap *kv.Snapshot, id string) [][]byte {
-	keys := [][]byte{repoTokenKey(id)}
-	if it, ok := snap.Get(ctx, repoTokenKey(id)); ok {
-		if t, err := decodeRepoToken(it.Value); err == nil {
-			keys = append(keys, repoTokenHashKey(t.Hash), repoTokenJobKey(t), repoTokenRepoKey(t.Repo, id))
+// tokenKeys lists the keys of the token with that id, found through via: its
+// entry in the list of its job or of its repository, or nil. The record leads
+// to its hash index and to both entries, so it comes after them; via led to
+// the record, so it comes last and is left to the caller. A delete in chunks
+// stopped anywhere in that order keeps a key that lists the rest again: via,
+// found by its prefix, or the record.
+func tokenKeys(ctx context.Context, snap *kv.Snapshot, id string, via []byte) [][]byte {
+	record := repoTokenKey(id)
+	it, ok := snap.Get(ctx, record)
+	if !ok {
+		return [][]byte{record}
+	}
+	t, err := decodeRepoToken(it.Value)
+	if err != nil {
+		return [][]byte{record}
+	}
+	keys := [][]byte{repoTokenHashKey(t.Hash)}
+	for _, k := range [][]byte{repoTokenJobKey(t), repoTokenRepoKey(t.Repo, id)} {
+		if !bytes.Equal(k, via) {
+			keys = append(keys, k)
 		}
 	}
-	return keys
+	return append(keys, record)
 }
 
 // repoTokenKeys lists the keys of the repository tokens and action
@@ -217,8 +232,9 @@ func tokenKeys(ctx context.Context, snap *kv.Snapshot, id string) [][]byte {
 func repoTokenKeys(ctx context.Context, snap *kv.Snapshot, runID int64) [][]byte {
 	var keys [][]byte
 	for key, item := range snap.Prefix(ctx, []byte(fmt.Sprintf("%s%020d/", repoTokenJobPrefix, runID))) {
-		keys = append(keys, append([]byte(nil), key...))
-		keys = append(keys, tokenKeys(ctx, snap, string(item.Value))...)
+		entry := slices.Clone(key)
+		keys = append(keys, tokenKeys(ctx, snap, string(item.Value), entry)...)
+		keys = append(keys, entry)
 	}
 	for key := range snap.Prefix(ctx, []byte(fmt.Sprintf("%s%020d/", resolutionPrefix, runID))) {
 		keys = append(keys, append([]byte(nil), key...))
@@ -232,9 +248,10 @@ var repoTokenGlobals = []string{repoTokenPrefix, repoTokenHashPrefix, repoTokenJ
 // repoTokenDependents lists the keys of the token that a ghtokenrepo/ entry
 // names, for Delete (repoDataFamilies): every repository token that reads the
 // repository, whichever job holds it, so the archive tokens given to the jobs
-// of other repositories go with the repository they read.
-func repoTokenDependents(ctx context.Context, snap *kv.Snapshot, item kv.Item) [][]byte {
-	return tokenKeys(ctx, snap, string(item.Value))
+// of other repositories go with the repository they read. The entry itself is
+// left to the family, which lists it last.
+func repoTokenDependents(ctx context.Context, snap *kv.Snapshot, key []byte, item kv.Item) [][]byte {
+	return tokenKeys(ctx, snap, string(item.Value), key)
 }
 
 // CountRepoTokens counts the job repository tokens that read the repository
@@ -276,7 +293,7 @@ func upgradeCIRepoTokenLimits(ctx context.Context, c *upgradeChunks, snap *kv.Sn
 			c.put(key, item.Version, mustMarshal(&pb))
 		} else {
 			c.require(key, item.Version)
-			for _, k := range tokenKeys(ctx, snap, pb.GetId()) {
+			for _, k := range tokenKeys(ctx, snap, pb.GetId(), nil) {
 				c.delete(k)
 			}
 		}

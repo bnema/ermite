@@ -79,14 +79,25 @@ func TestRekeyOwnsEveryDeclaredPrefix(t *testing.T) {
 		t.Errorf("prefix %q is owned twice: %v and %v", p, a, b)
 	})
 	declared := map[string]string{} // prefix → the set it must be in
+	declare := func(p, kind string) {
+		switch prev, ok := declared[p]; {
+		case !ok:
+			declared[p] = kind
+		case prev != kind:
+			t.Errorf("prefix %q is declared both %s and %s", p, prev, kind)
+		case kind == "named":
+			t.Errorf("repoDataFamilies declares prefix %q twice", p)
+		}
+		// The same global prefix may serve several families.
+	}
 	for _, f := range repoDataFamilies {
-		declared[f.prefix] = "named"
+		declare(f.prefix, "named")
 		for _, g := range f.globals {
-			declared[g] = "global"
+			declare(g, "global")
 		}
 	}
 	for _, sc := range repoDataScans {
-		declared[sc.prefix] = "global"
+		declare(sc.prefix, "global")
 	}
 	for p, kind := range declared {
 		o, ok := owners[p]

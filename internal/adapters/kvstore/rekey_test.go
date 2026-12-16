@@ -4,6 +4,7 @@ package kvstore
 
 import (
 	"context"
+	"iter"
 	"testing"
 
 	kv "bnema.dev/ermite-kv"
@@ -248,18 +249,26 @@ func TestRekeyReposStopsOnAStaleSource(t *testing.T) {
 	ctx := context.Background()
 	s, sc := rekeyConflictStore(t)
 	dst := "tx/" + string(sc) + "/1"
-	afterRekeySnapshot = func() {
-		var b kv.Batch
-		b.Put([]byte("tx/proj/1"), []byte("newer"))
-		_, err := s.db.Apply(ctx, &b)
-		require.NoError(t, err)
+	// The family rewrites its source once, after rekeyRepos took its snapshot
+	// and before it yields the first record from it.
+	plain := rekeyFamilies[0]
+	writes := 0
+	race := plain
+	race.keys = func(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) iter.Seq2[[]byte, kv.Item] {
+		if writes == 0 {
+			writes++
+			var b kv.Batch
+			b.Put([]byte("tx/proj/1"), []byte("newer"))
+			_, err := s.db.Apply(ctx, &b)
+			require.NoError(t, err)
+		}
+		return plain.keys(ctx, snap, name)
 	}
-	t.Cleanup(func() { afterRekeySnapshot = nil })
+	rekeyFamilies = []rekeyFamily{race}
 
 	v, item := readSchemaInternal(t, s)
 	err := s.rekeyRepos(ctx, item, v)
 	require.ErrorIs(t, err, kv.ErrConflict)
-	afterRekeySnapshot = nil
 	v, item = readSchemaInternal(t, s)
 	assert.Equal(t, uint32(schemaRekeyStarted), v)
 	got, _ := rawValue(t, s, "tx/proj/1")
