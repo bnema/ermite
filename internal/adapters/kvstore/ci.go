@@ -435,7 +435,7 @@ func decodeCheck(item kv.Item) (domain.CICheck, error) {
 func encodeRunner(r domain.CIRunner) []byte {
 	return mustMarshal(&storagepb.CIRunner{
 		Id: r.ID, Name: r.Name, Labels: r.Labels, Kinds: r.Kinds, Isolation: encodeIsolation(r.Isolation), Version: r.Version,
-		Arch: r.Arch, Os: r.OS, RegisteredAt: encodeTime(r.RegisteredAt), TokenHash: r.TokenHash[:],
+		Arch: r.Arch, Os: r.OS, RegisteredAt: encodeTime(r.RegisteredAt), TokenHash: r.TokenHash[:], Priority: int32(r.Priority),
 	})
 }
 
@@ -446,7 +446,7 @@ func decodeRunner(val []byte) (domain.CIRunner, error) {
 	}
 	r := domain.CIRunner{
 		ID: pb.GetId(), Name: pb.GetName(), Labels: pb.GetLabels(), Kinds: pb.GetKinds(), Isolation: decodeIsolation(pb.GetIsolation()),
-		Version: pb.GetVersion(), Arch: pb.GetArch(), OS: pb.GetOs(), RegisteredAt: decodeTime(pb.GetRegisteredAt()),
+		Priority: int(pb.GetPriority()), Version: pb.GetVersion(), Arch: pb.GetArch(), OS: pb.GetOs(), RegisteredAt: decodeTime(pb.GetRegisteredAt()),
 	}
 	copy(r.TokenHash[:], pb.GetTokenHash())
 	return r, nil
@@ -991,6 +991,9 @@ func runnerTokenKey(h domain.TokenHash) []byte { return []byte(runnerTokPref + h
 
 // CreateRunner stores the runner, its name index and its token index.
 func (c *CI) CreateRunner(ctx context.Context, r domain.CIRunner, replace bool) ([]domain.CIRunner, error) {
+	if err := domain.CheckRunnerPriority(r.Priority); err != nil {
+		return nil, err
+	}
 	for range createRunTries {
 		var b kv.Batch
 		var removed []domain.CIRunner
@@ -1138,6 +1141,39 @@ func (c *CI) SetRunnerKinds(ctx context.Context, id string, kinds []string) erro
 		return nil
 	}
 	return fmt.Errorf("set runner %q kinds: %w", id, domain.ErrConflict)
+}
+
+// SetRunnerPriority changes the scheduling preference only when changed.
+func (c *CI) SetRunnerPriority(ctx context.Context, id string, priority int) error {
+	if err := domain.CheckRunnerPriority(priority); err != nil {
+		return err
+	}
+	for range createRunTries {
+		item, ok := c.db.Get(ctx, runnerKey(id))
+		if !ok || id == "" || strings.Contains(id, "/") {
+			return domain.ErrNotFound
+		}
+		r, err := decodeRunner(item.Value)
+		if err != nil {
+			return err
+		}
+		if r.Priority == priority {
+			return nil
+		}
+		r.Priority = priority
+		var b kv.Batch
+		b.RequireVersion(runnerKey(id), item.Version)
+		b.Put(runnerKey(id), encodeRunner(r))
+		_, err = c.db.Apply(ctx, &b)
+		if errors.Is(err, kv.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("set runner %q priority: %w", id, err)
+		}
+		return nil
+	}
+	return fmt.Errorf("set runner %q priority: %w", id, domain.ErrConflict)
 }
 
 // RemoveRunner removes the runner, its name and its token.

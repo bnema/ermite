@@ -364,6 +364,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		Git: git, Diff: git, Bus: f.Bus, Clock: clock, Auth: f.Auth,
 		Owner: cfg.Owner, PublicURL: cfg.PublicURL, Retention: cfg.CIRetention,
 		PollTimeout: cfg.CIPollTimeout, Archive: git,
+		RunnerPriorityWindow: cfg.RunnerPriorityWindow, RunnerPriorityGrace: cfg.RunnerPriorityGrace,
 		Remote: opts.remote(gitremote.New(gitremote.Config{
 			Bin: cfg.Git, Path: path, Home: filepath.Join(cfg.DataDir, "run", "git-home"),
 			Proxy: gitremote.ProxyEnv(os.Getenv),

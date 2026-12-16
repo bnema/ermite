@@ -59,6 +59,8 @@ The default lets crawlers index the home page, repository summaries, issues, mer
 | `ERMITE_SECRETS_KEY` | empty | 32 random bytes in base64. Encrypts CI secrets and the OIDC key. See below |
 | `ERMITE_CI_LOG_RETENTION` | `90d` | how long runs, jobs, checks and logs are kept. `Nd` or a Go duration (`720h`), at least `1h` |
 | `ERMITE_CI_POLL_TIMEOUT` | `50s` | how long a runner's `FetchJob` call is held when no job is queued, `1s` to `55s`. Keep it below your proxy's response timeout (`25s` behind a proxy that cuts at 30 s) |
+| `ERMITE_RUNNER_PRIORITY_WINDOW` | `90s` | how long a finished `FetchJob` poll counts toward priority; open polls count, job heartbeats do not (positive duration) |
+| `ERMITE_RUNNER_PRIORITY_GRACE` | `30s` | how long a ready job can wait for an eligible, recently polling higher-priority runner (positive duration). Capacity is not reported to the server, so a runner with any assigned or running job does not block lower-priority runners |
 | `ERMITE_CI_ARTIFACTS` | `1` | `0` turns artifacts off |
 | `ERMITE_CI_ARTIFACT_RETENTION` | `90d` | default and maximum `retention-days`, at least one day |
 | `ERMITE_CI_ARTIFACT_QUOTA` | `10GiB` | artifact space per repository, uploads in progress included. Bytes or `KiB`, `MiB`, `GiB`, `TiB` |

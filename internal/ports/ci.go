@@ -214,6 +214,8 @@ type CIStore interface {
 	SetRunnerVersion(ctx context.Context, id, version string) error
 	// SetRunnerKinds records advertised capabilities, writing only when changed.
 	SetRunnerKinds(ctx context.Context, id string, kinds []string) error
+	// SetRunnerPriority sets the scheduling preference, writing only when changed.
+	SetRunnerPriority(ctx context.Context, id string, priority int) error
 	// RemoveRunner removes the runner and its token, or returns
 	// domain.ErrNotFound.
 	RemoveRunner(ctx context.Context, id string) (domain.CIRunner, error)

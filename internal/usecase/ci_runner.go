@@ -105,6 +105,7 @@ func (c *CI) forgetRunners(rs []domain.CIRunner) {
 	for _, r := range rs {
 		delete(c.polls, r.ID)
 		delete(c.seen, r.ID)
+		delete(c.runnerPolls, r.ID)
 	}
 	c.mu.Unlock()
 	c.wakeQueue()
@@ -172,10 +173,11 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 	if err != nil {
 		return ports.FetchJobResult{}, err
 	}
+	if err := checkPollID(params.PollID); err != nil {
+		return ports.FetchJobResult{}, err
+	}
+	defer c.beginRunnerPoll(runner.ID, offered, params.Kinds)()
 	if params.PollID != "" {
-		if err := checkPollID(params.PollID); err != nil {
-			return ports.FetchJobResult{}, err
-		}
 		j, ok, err := c.repeatPoll(ctx, runner, params.PollID)
 		if err != nil {
 			return ports.FetchJobResult{}, err // the runner asks again with the same poll id
@@ -196,7 +198,8 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 	defer deadline.Stop()
 	for {
 		wake := c.pending.wait(queueKey) // before looking: a job made meanwhile wakes us
-		job, err := c.assignTo(ctx, runner, offered, params.Kinds, params.PollID)
+		var retryAt time.Time
+		job, err := c.assignTo(ctx, runner, offered, params.Kinds, params.PollID, &retryAt)
 		switch {
 		case err == nil:
 			c.markSeen(runner.ID)
@@ -204,14 +207,13 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 		case !errors.Is(err, errNoJob):
 			return ports.FetchJobResult{}, err
 		}
-		select {
-		case <-wake:
-		case <-deadline.C:
+		switch c.waitForQueue(ctx, wake, deadline.C, retryAt) {
+		case pollTimedOut:
 			c.markSeen(runner.ID)
 			return ports.FetchJobResult{}, nil
-		case <-ctx.Done():
+		case pollCanceled:
 			return ports.FetchJobResult{}, ctx.Err()
-		case <-c.ctx.Done():
+		case pollShutdown:
 			return ports.FetchJobResult{RetryAfter: time.Second}, nil
 		}
 		// A removed runner's poll ends with unauthenticated.
@@ -367,26 +369,39 @@ func wantsKind(kinds []string, kind string) bool {
 	return slices.Contains(kinds, kind)
 }
 
-// assignTo gives the oldest queued job that matches the labels and the kinds to
-// the runner, or errNoJob. The assignment lock makes the choice and the write
-// one step.
-func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kinds []string, pollID string) (*ports.RunnerJob, error) {
+// assignTo gives the oldest eligible job not reserved by runner priority,
+// or errNoJob and the earliest grace expiry among jobs skipped for priority.
+// The assignment lock makes the choice and the write one step.
+func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kinds []string, pollID string, retryAt *time.Time) (*ports.RunnerJob, error) {
 	c.assign.Lock()
 	defer c.assign.Unlock()
 	ready, err := c.cfg.Store.ListReadyJobs(ctx, 0)
 	if err != nil {
 		return nil, err
 	}
+	var preferred []runnerOffer
+	checkedPriority := false
+	now := c.now()
 	for _, cand := range ready {
-		kind := "workflow"
-		if cand.Deps != nil {
-			kind = "deps"
-			if !supportsDeps(kinds, cand.Deps.Requires) {
+		if !matchesRunner(cand, offered, kinds) {
+			continue
+		}
+		// The job is protected through the end of grace (strictly older jobs can go).
+		expires := cand.ReadyAt.Add(c.cfg.RunnerPriorityGrace).Add(time.Nanosecond)
+		if now.Before(expires) {
+			if !checkedPriority {
+				checkedPriority = true
+				preferred, err = c.preferredRunnerOffers(ctx, runner, now)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if slices.ContainsFunc(preferred, func(r runnerOffer) bool { return matchesRunner(cand, r.labels, r.kinds) }) {
+				if retryAt.IsZero() || expires.Before(*retryAt) {
+					*retryAt = expires
+				}
 				continue
 			}
-		}
-		if !wantsKind(kinds, kind) || !domain.LabelsMatch(cand.Labels, offered) {
-			continue
 		}
 		var out *ports.RunnerJob
 		err := c.withRun(ctx, cand.RunID, cand.RunAttempt, func(rs *runState) error {
