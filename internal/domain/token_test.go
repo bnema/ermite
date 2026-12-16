@@ -314,3 +314,47 @@ func TestBotPrincipal(t *testing.T) {
 	assert.False(t, archive)
 	assert.Equal(t, domain.CIPusher{Kind: domain.CIPusherBot, TokenID: "home"}, domain.PusherOf(b))
 }
+
+func TestTokenRepoLimitBindsToIDs(t *testing.T) {
+	t.Parallel()
+	proj, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	live, dead := domain.RepoID("live"), domain.RepoID("dead")
+
+	p := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeRepoRead}, RepoIDs: []domain.RepoID{live}, ReposRestricted: true})
+	assert.True(t, p.IsRepoRestricted())
+	assert.True(t, p.Allows(domain.ScopeRepoRead, proj, live))
+	assert.False(t, p.Allows(domain.ScopeRepoRead, proj, dead), "same name, another repository")
+	assert.False(t, p.Allows(domain.ScopeRepoRead, proj), "a name without an ID is never enough")
+
+	none := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeRepoRead}, ReposRestricted: true})
+	assert.True(t, none.IsRepoRestricted(), "an empty restricted grant is not unrestricted")
+	assert.False(t, none.Allows(domain.ScopeRepoRead, proj, live))
+	assert.False(t, none.HasOwnerRights())
+
+	all := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeRepoRead}})
+	assert.False(t, all.IsRepoRestricted())
+	assert.True(t, all.Allows(domain.ScopeRepoRead, proj, live))
+
+	assert.True(t, p.CoversRepoLimit(domain.Token{ReposRestricted: true, RepoIDs: []domain.RepoID{live}}))
+	assert.False(t, p.CoversRepoLimit(domain.Token{ReposRestricted: true, RepoIDs: []domain.RepoID{dead}}))
+	assert.False(t, p.CoversRepoLimit(domain.Token{}), "a limited token never makes an unlimited one")
+}
+
+func TestCIRepoTokenBindsToRepoID(t *testing.T) {
+	t.Parallel()
+	proj, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	id, other := domain.RepoID("one"), domain.RepoID("two")
+
+	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: proj, RepoID: id})
+	assert.True(t, job.Allows(domain.ScopeRepoRead, proj, id))
+	assert.False(t, job.Allows(domain.ScopeRepoRead, proj, other), "a recreated repository is another one")
+	assert.True(t, job.JobPermits(domain.PermContents, domain.PermissionRead, proj, id))
+	assert.False(t, job.JobPermits(domain.PermContents, domain.PermissionRead, proj, other))
+
+	arch := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "a", Repo: proj, RepoID: id, Archive: true, Sha: strings.Repeat("a", 40)})
+	assert.True(t, arch.AllowsArchive(domain.Repo{Name: proj, ID: id}))
+	assert.False(t, arch.AllowsArchive(domain.Repo{Name: proj, ID: other}))
+	assert.False(t, job.AllowsArchive(domain.Repo{Name: proj, ID: id}), "only an archive token holds a grant")
+}

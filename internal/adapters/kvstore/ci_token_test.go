@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	storagepb "bnema.dev/ermite/gen/ermite/storage"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 )
@@ -213,4 +214,48 @@ func TestCIRepoTokenKeepsItsPermissions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got.Permissions, "a token stored without permissions reads back as the default")
 	assert.Equal(t, []domain.Scope{domain.ScopeRepoRead}, domain.RepoTokenPrincipal(got).Scopes())
+}
+
+// A job repository token is bound to the repository's ID: it is stamped at
+// write, a mismatching ID is refused, and a repository record under the same
+// name with another ID does not revive it.
+func TestCIRepoTokenBindsToTheRepositoryID(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s := openStore(t, dir)
+	ci := s.CI()
+	n := name(t, "proj")
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	require.NoError(t, err)
+	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
+
+	stale := repoToken("stale", "ermitegh_stale", ref, n, false)
+	stale.RepoID = domain.NewRepoID()
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{stale}})
+	assert.ErrorIs(t, err, domain.ErrConflict, "an ID of another repository is refused")
+
+	own := repoToken("own", "ermitegh_own", ref, n, false)
+	arch := repoToken("arch", "ermitegh_arch", ref, n, true)
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{own, arch}})
+	require.NoError(t, err)
+	for _, tok := range []domain.CIRepoToken{own, arch} {
+		got, err := ci.FindRepoTokenByHash(ctx, tok.Hash)
+		require.NoError(t, err)
+		assert.Equal(t, id, got.RepoID, "stamped with the repository's ID")
+	}
+
+	// Replace the record with one of another ID, bypassing Delete's cleanup:
+	// the ID check alone rejects the tokens.
+	require.NoError(t, s.Close(ctx))
+	putRaw(t, dir, "repo/proj", mustProto(t, &storagepb.Repo{Name: "proj", Id: string(domain.NewRepoID()), Visibility: storagepb.Visibility_VISIBILITY_PRIVATE}))
+	s = openStore(t, dir)
+	ci = s.CI()
+	for _, tok := range []domain.CIRepoToken{own, arch} {
+		_, err = ci.FindRepoTokenByHash(ctx, tok.Hash)
+		assert.ErrorIs(t, err, domain.ErrNotFound, tok.ID)
+		_, err = ci.GetRepoToken(ctx, tok.ID)
+		assert.ErrorIs(t, err, domain.ErrNotFound, tok.ID)
+	}
 }

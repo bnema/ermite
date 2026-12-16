@@ -295,3 +295,42 @@ func TestSchema16BindsTokenRepoLimits(t *testing.T) {
 	_, err = reopened.CI().GetRepoToken(ctx, "ci")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
+
+// Running the schema 16 upgrade again over upgraded data changes nothing, and
+// a job token of a missing repository goes with its indexes.
+func TestSchema16IsIdempotent(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	id := domain.NewRepoID()
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 15}))
+	putRaw(t, dir, "repo/live", mustProto(t, &storagepb.Repo{Name: "live", Id: string(id)}))
+	h := domain.HashTokenSecret("mixed")
+	putRaw(t, dir, "token/mixed", mustProto(t, &storagepb.Token{Id: "mixed", Hash: h[:], Scopes: []string{"repo:read"}, Repos: []string{"live", "gone", "live"}}))
+	gh := domain.HashTokenSecret("ermitegh_gone")
+	putRaw(t, dir, "ghtoken/gone", mustProto(t, &storagepb.CIRepoToken{Id: "gone", Repo: "gone", Hash: gh[:], RunId: 1, RunAttempt: 1, JobId: "1-0-0"}))
+	putRaw(t, dir, "ghtokenhash/"+gh.String(), []byte("gone"))
+	putRaw(t, dir, "ghtokenrepo/gone/gone", nil)
+
+	s := openStore(t, dir)
+	require.NoError(t, s.Close(ctx))
+	first, ok := rawGet(t, dir, "token/mixed")
+	require.True(t, ok)
+	var pb storagepb.Token
+	require.NoError(t, proto.Unmarshal(first, &pb))
+	assert.Equal(t, []string{string(id)}, pb.GetRepoIds(), "deduplicated, missing name dropped")
+	assert.True(t, pb.GetReposRestricted())
+	assert.Empty(t, pb.GetRepos())
+	for _, key := range []string{"ghtoken/gone", "ghtokenhash/" + gh.String(), "ghtokenrepo/gone/gone"} {
+		_, ok := rawGet(t, dir, key)
+		assert.False(t, ok, key)
+	}
+
+	// Force the upgrade to run again over its own output.
+	putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: 15}))
+	s = openStore(t, dir)
+	require.NoError(t, s.Close(ctx))
+	second, ok := rawGet(t, dir, "token/mixed")
+	require.True(t, ok)
+	assert.Equal(t, first, second)
+	assert.Equal(t, uint32(16), readSchema(t, dir))
+}

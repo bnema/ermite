@@ -116,6 +116,39 @@ func TestTokensCreate(t *testing.T) {
 		assert.NotContains(t, got.Token.Label, got.Secret)
 	})
 
+	t.Run("an unknown repository is not found", func(t *testing.T) {
+		t.Parallel()
+		f := newTokenFixture(t)
+		missing := names(t, "missing")[0]
+		f.meta.EXPECT().Get(ctx, missing).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		_, err := f.tokens.Create(ctx, domain.Root(), ports.CreateTokenParams{Label: "x", Scopes: scopes(domain.ScopeRepoRead), Repos: []domain.RepoName{missing}})
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("a limited creator gets forbidden for an unknown repository, as for one outside its grant", func(t *testing.T) {
+		t.Parallel()
+		f := newTokenFixture(t)
+		missing := names(t, "missing")[0]
+		f.meta.EXPECT().Get(ctx, missing).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		creator := domain.TokenPrincipal(domain.Token{
+			ID: "creator", Scopes: scopes(domain.ScopeTokenAdmin, domain.ScopeRepoRead), RepoIDs: []domain.RepoID{"a"}, ReposRestricted: true,
+		})
+		_, err := f.tokens.Create(ctx, creator, ports.CreateTokenParams{Label: "x", Scopes: scopes(domain.ScopeRepoRead), Repos: []domain.RepoName{missing}})
+		assert.ErrorIs(t, err, domain.ErrForbidden)
+	})
+
+	t.Run("limits are stored as repository IDs", func(t *testing.T) {
+		t.Parallel()
+		f := newTokenFixture(t)
+		f.expectRepo(t, ctx, names(t, "a")[0])
+		var stored domain.Token
+		f.store.EXPECT().Create(ctx, mock.Anything).Run(func(_ context.Context, tok domain.Token) { stored = tok }).Return(nil)
+		_, err := f.tokens.Create(ctx, domain.Root(), ports.CreateTokenParams{Label: "x", Scopes: scopes(domain.ScopeRepoRead), Repos: names(t, "a")})
+		require.NoError(t, err)
+		assert.Equal(t, []domain.RepoID{"a"}, stored.RepoIDs)
+		assert.True(t, stored.ReposRestricted)
+	})
+
 	t.Run("secrets are unique", func(t *testing.T) {
 		t.Parallel()
 		f := newTokenFixture(t)

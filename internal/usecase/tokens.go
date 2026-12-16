@@ -75,6 +75,11 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, params ports.Cr
 	}
 	for _, name := range tok.Repos {
 		repo, err := t.meta.Get(ctx, name)
+		if errors.Is(err, domain.ErrNotFound) && !p.IsRoot() && p.IsRepoRestricted() {
+			// An unknown name is outside a limited creator's grant: answer as
+			// for an existing repository outside it, so private names do not leak.
+			return ports.CreatedToken{}, fmt.Errorf("%w: repository grant exceeds the creating token", domain.ErrForbidden)
+		}
 		if err != nil {
 			return ports.CreatedToken{}, err
 		}

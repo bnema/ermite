@@ -898,6 +898,12 @@ func TestTokenRepoLimitSurvivesNameReuse(t *testing.T) {
 	require.NoError(t, err)
 	_, err = limited.repo.GetRepo(ctx, get)
 	require.NoError(t, err, "public read still works")
+	_, err = h.api("").repo.GetRepo(ctx, get)
+	require.NoError(t, err, "exactly as anonymously")
+	_, err = limited.repo.UpdateRepo(ctx, &pb.UpdateRepoRequest{
+		Repo: "project", Description: "x", UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"description"}},
+	})
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "no privileged action on the new repository")
 	_, err = h.git(wt, "push", "-q", h.urlAuth(created.GetSecret(), "/project.git"), "main")
 	require.Error(t, err, "public visibility does not grant writes")
 }
