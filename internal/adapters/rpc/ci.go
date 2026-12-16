@@ -47,6 +47,9 @@ var runnerSecretProcedures = map[string]bool{
 	ermiteconnect.JobArtifactServiceDeleteJobArtifactProcedure:      true,
 }
 
+// UsesRunnerSecret reports whether a procedure authenticates with a runner or job secret.
+func UsesRunnerSecret(procedure string) bool { return runnerSecretProcedures[procedure] }
+
 // ciError maps an error of the CI use cases. A call on a job that ended gets
 // failed_precondition with a JobEnded detail, as runner.proto says.
 func ciError(ctx context.Context, err error) error {

@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
-	"path"
 	"strconv"
 	"strings"
 
@@ -21,7 +20,7 @@ import (
 // address.
 type AnonLimit struct {
 	// Exempt identifies machine-only endpoints that enforce authentication themselves.
-	Exempt func(string) bool
+	Exempt func(method, escapedPath string) bool
 
 	// Limiter counts the anonymous requests per client. Nil turns the limit
 	// off.
@@ -52,14 +51,37 @@ var anonExemptPaths = map[string]bool{
 // and they are cached.
 const anonExemptPrefix = "/-/static/"
 
-// anonExempt reports whether a path is out of the limit. The path is cleaned
-// first, so that "/-/static/../x" counts as "/x".
-func anonExempt(p string) bool {
-	c := path.Clean("/" + p)
-	if strings.HasSuffix(p, "/") && c != "/" {
-		c += "/"
+// anonExempt checks the wire path before ServeMux can redirect or decode it.
+func anonExempt(r *http.Request, machine func(method, escapedPath string) bool) bool {
+	p := r.URL.EscapedPath()
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		if anonExemptPaths[p] {
+			return true
+		}
+		if strings.HasPrefix(p, anonExemptPrefix) {
+			return unambiguousStaticPath(p)
+		}
 	}
-	return anonExemptPaths[c] || strings.HasPrefix(c, anonExemptPrefix)
+	if machine == nil || !machine(r.Method, p) {
+		return false
+	}
+	scheme, secret, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	return ok && strings.EqualFold(scheme, "Bearer") && strings.TrimSpace(secret) != ""
+}
+
+// Exact route matches cannot contain ambiguous segments. The static prefix
+// also needs to check the remainder, without decoding it or cleaning the path.
+func unambiguousStaticPath(p string) bool {
+	if strings.Contains(p, "//") || strings.Contains(p, "/./") || strings.Contains(p, "/../") ||
+		strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..") {
+		return false
+	}
+	for i := 0; i+2 < len(p); i++ {
+		if p[i] == '%' && p[i+1] == '2' && (p[i+2] == 'e' || p[i+2] == 'E' || p[i+2] == 'f' || p[i+2] == 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // withAnonLimit refuses with 429 the requests of a client that has used up
@@ -78,7 +100,7 @@ func withAnonLimit(next http.Handler, cfg AnonLimit) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if anonExempt(r.URL.Path) || (cfg.Exempt != nil && cfg.Exempt(path.Clean(r.URL.Path))) {
+		if anonExempt(r, cfg.Exempt) {
 			next.ServeHTTP(w, r)
 			return
 		}

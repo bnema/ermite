@@ -4,6 +4,7 @@ package app
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -13,6 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pb "bnema.dev/ermite-api/gen/ermite"
+	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
+	"bnema.dev/ermite/internal/adapters/httpserver"
+	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/config"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
@@ -73,10 +77,10 @@ func TestAnonRateLimitThroughTheServer(t *testing.T) {
 	_, err = h.api(runner).runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
 	// Heartbeat wants a job token: it is refused by the handler, not the limit.
 	assert.Equal(t, "unauthenticated", codeName(err), "a runner token is not limited")
-	// The machine paths still reject unauthenticated callers after the burst.
-	assert.Equal(t, http.StatusUnauthorized, h.status("GET", "/-/oidc/token", nil))
+	// Machine paths without bearer credentials consume the anonymous budget.
+	assert.Equal(t, http.StatusTooManyRequests, h.status("GET", "/-/oidc/token", nil))
 	_, err = h.api("").runner.Heartbeat(h.ctx, &pb.HeartbeatRequest{})
-	assert.Equal(t, "unauthenticated", codeName(err))
+	assert.Equal(t, "unavailable", codeName(err))
 	creds := credentialChecker{auth: h.forge.Auth, sessions: h.forge.Sessions}
 	for secret, want := range map[string]bool{
 		adminToken: true, stored: true,
@@ -134,4 +138,80 @@ func TestAnonymousWatchCapSharedAcrossRPCAndSSE(t *testing.T) {
 	sse.cancel()
 	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 1 }, 5*time.Second, 5*time.Millisecond)
 	h.sse("topic=home", "")
+}
+
+func TestAnonExemptionBoundaries(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	heartbeat := httpserver.APIPrefix + ermiteconnect.RunnerServiceHeartbeatProcedure
+	artifact := httpserver.APIPrefix + ermiteconnect.JobArtifactServiceListJobArtifactsProcedure
+	const bearer = "Bearer not-a-token"
+	for _, tc := range []struct {
+		method, path, auth string
+		exempt             bool
+	}{
+		{"GET", "/-/health", "", true},
+		{"HEAD", "/robots.txt", "", true},
+		{"GET", "/-/static/css/site.css", "", true},
+		{"POST", "/-/health", "", false},
+		{"POST", "/robots.txt", "", false},
+		{"POST", "/-/static/site.css", "", false},
+		{"GET", "/-/%68ealth", "", false},
+		{"GET", "/x/../-/health", "", false},
+		{"GET", "/./robots.txt", "", false},
+		{"GET", "/-/static//site.css", "", false},
+		{"GET", "/-/static/./site.css", "", false},
+		{"GET", "/-/static/x/../site.css", "", false},
+		{"GET", "/-/static/%2e%2E/site.css", "", false},
+		{"GET", "/-/static/x%2Fy.css", "", false},
+		{"GET", "/-/static%2fsite.css", "", false},
+		{"POST", heartbeat, bearer, true},
+		{"POST", artifact, bearer, true},
+		{"GET", heartbeat, bearer, false},
+		{"POST", heartbeat, "", false},
+		{"POST", heartbeat, "Bearer ", false},
+		{"POST", heartbeat, "token nope", false},
+		{"POST", heartbeat + "/extra", bearer, false},
+		{"POST", httpserver.APIPrefix + "/ermite.RunnerServiceLookalike/Heartbeat", bearer, false},
+		{"POST", httpserver.APIPrefix + "/ermite.RunnerService/Unknown", bearer, false},
+		{"POST", httpserver.APIPrefix + ermiteconnect.RunnerServiceRegisterRunnerProcedure, bearer, false},
+		{"GET", "/-/oidc/token", bearer, true},
+		{"HEAD", "/-/oidc/token", bearer, true},
+		{"GET", "/-/oidc/token", "", false},
+		{"POST", "/-/oidc/token", bearer, false},
+		{"GET", "/-/oidc/token/extra", bearer, false},
+		{"GET", "/-/oidc/%74oken", bearer, false},
+	} {
+		t.Run(tc.method+" "+tc.path+" "+tc.auth, func(t *testing.T) {
+			calls := 0
+			target := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+				w.WriteHeader(http.StatusNoContent)
+			})
+			failures := clientlimit.NewLimiter(nil)
+			srv := httpserver.New(httpserver.Config{
+				API:    target,
+				Routes: []httpserver.Route{{Pattern: "/", Handler: target}, {Pattern: "/-/static/", Handler: target}, {Pattern: "/-/oidc/", Handler: target}},
+				AnonLimit: httpserver.AnonLimit{
+					Limiter:     clientlimit.NewRateLimiter(0.001, 1, nil),
+					Credentials: credentialChecker{auth: h.forge.Auth}, Failures: failures, Exempt: machineAuthPath,
+				},
+			}).Handler()
+			send := func(method, path, auth string) *httptest.ResponseRecorder {
+				r := httptest.NewRequest(method, path, nil)
+				r.Header.Set("Authorization", auth)
+				w := httptest.NewRecorder()
+				srv.ServeHTTP(w, r)
+				return w
+			}
+			require.Equal(t, http.StatusNoContent, send("GET", "/", "").Code)
+			calls = 0
+			w := send(tc.method, tc.path, tc.auth)
+			if tc.exempt {
+				assert.NotEqual(t, http.StatusTooManyRequests, w.Code)
+			} else {
+				assert.Equal(t, http.StatusTooManyRequests, w.Code)
+				assert.Zero(t, calls, "request must not reach the handler")
+			}
+		})
+	}
 }

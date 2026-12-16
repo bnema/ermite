@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/zerowrap"
 
 	"bnema.dev/ermite/internal/adapters/httpserver"
 	"bnema.dev/ermite/internal/adapters/oidchttp"
+	"bnema.dev/ermite/internal/adapters/rpc"
 	"bnema.dev/ermite/internal/adapters/web"
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/config"
@@ -286,10 +286,12 @@ func anonLimit(cfg config.Config, f *forge, failures ports.FailureLimiter) https
 
 // Machine-only endpoints keep their own authentication and failed-auth budget;
 // exhausting a shared anonymous budget must not interrupt a runner or job.
-func machineAuthPath(p string) bool {
-	return p == oidchttp.Prefix+"/token" ||
-		strings.HasPrefix(p, httpserver.APIPrefix+"/"+ermiteconnect.RunnerServiceName+"/") ||
-		strings.HasPrefix(p, httpserver.APIPrefix+"/"+ermiteconnect.JobArtifactServiceName+"/")
+func machineAuthPath(method, p string) bool {
+	if p == oidchttp.Prefix+"/token" {
+		return method == http.MethodGet || method == http.MethodHead
+	}
+	procedure, ok := strings.CutPrefix(p, httpserver.APIPrefix)
+	return ok && method == http.MethodPost && rpc.UsesRunnerSecret(procedure)
 }
 
 // webRoutes mounts the web on the patterns it serves.

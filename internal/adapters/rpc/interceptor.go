@@ -69,7 +69,7 @@ func (i *interceptor) authenticate(ctx context.Context, procedure, peerAddr stri
 	if !present {
 		return ctx, nil
 	}
-	if runnerSecretProcedures[procedure] {
+	if UsesRunnerSecret(procedure) {
 		// A runner or job token: not a stored token. The use case checks it
 		// and answers unauthenticated; runnerService.failed counts the
 		// failures against the client address.
