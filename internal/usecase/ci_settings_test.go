@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -102,7 +103,7 @@ func TestResolvePrecedenceAndSelection(t *testing.T) {
 	page, err := e.s.ListEnvironments(ctx, root, e.repo, 0, "")
 	require.NoError(t, err)
 	assert.Len(t, page.Environments, 1)
-	_, err = e.s.Resolve(ctx, ports.JobSettingsRequest{Repo: e.repo, Environment: "New", CreateEnvironment: true})
+	_, err = e.s.Resolve(ctx, ports.JobSettingsRequest{Repo: e.repo, RepoID: testRepoID(e.repo.String()), Environment: "New", CreateEnvironment: true})
 	require.NoError(t, err)
 	page, err = e.s.ListEnvironments(ctx, root, e.repo, 0, "")
 	require.NoError(t, err)
@@ -300,7 +301,7 @@ func TestSecretManagementRejectsAReplacementRepository(t *testing.T) {
 			meta.EXPECT().Get(mock.Anything, e.repo).RunAndReturn(func(ctx context.Context, _ domain.RepoName) (domain.Repo, error) {
 				require.NoError(t, e.store.Delete(ctx, e.repo))
 				require.NoError(t, e.store.Create(ctx, replacement))
-				_, err := st.CreateEnvironment(ctx, e.repo, scope.Env, now)
+				_, err := st.CreateEnvironment(ctx, e.repo, replacement.ID, scope.Env, now)
 				require.NoError(t, err)
 				if op != "list empty scope" {
 					_, err := st.PutSecret(ctx, scope, replacement.ID, "TOKEN", []byte("replacement"), now)
@@ -356,5 +357,277 @@ func TestResolveRejectsCiphertextTransplantedBetweenRepositories(t *testing.T) {
 		got, err = e.s.Resolve(ctx, req)
 		require.NoError(t, err)
 		assert.NotContains(t, got.Secrets, "TOKEN")
+	}
+}
+
+func TestSettingsWritesRejectAReplacementRepository(t *testing.T) {
+	for _, op := range []string{"set variable", "delete variable", "create environment"} {
+		t.Run(op, func(t *testing.T) {
+			ctx := t.Context()
+			e := newSettings(t, 1)
+			st := e.store.Settings()
+			old, err := e.store.Get(ctx, e.repo)
+			require.NoError(t, err)
+			scope := domain.RepoScope(e.repo)
+			meta := mocks.NewRepoMetaStore(t)
+			meta.EXPECT().Get(mock.Anything, e.repo).RunAndReturn(func(ctx context.Context, _ domain.RepoName) (domain.Repo, error) {
+				id := replaceSettingsRepo(t, e, old)
+				_, err := st.PutVariable(ctx, scope, id, "TARGET", "replacement", now)
+				require.NoError(t, err)
+				return old, nil
+			}).Once()
+			svc, err := usecase.NewCISettings(ctx, meta, st, nil, &fakeClock{t: now})
+			require.NoError(t, err)
+			p := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeSecretsWrite}, RepoIDs: []domain.RepoID{old.ID}})
+			switch op {
+			case "set variable":
+				_, err = svc.SetVariable(ctx, p, scope, "TARGET", "stale")
+			case "delete variable":
+				err = svc.DeleteVariable(ctx, p, scope, "TARGET")
+			case "create environment":
+				_, err = svc.CreateEnvironment(ctx, p, e.repo, "prod")
+			}
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			v, err := st.GetVariable(ctx, scope, "TARGET")
+			require.NoError(t, err)
+			assert.Equal(t, "replacement", v.Value)
+			envs, err := st.ListEnvironments(ctx, e.repo)
+			require.NoError(t, err)
+			assert.Empty(t, envs)
+		})
+	}
+}
+
+func TestResolveDoesNotCreateAnEnvironmentOnAReplacementRepository(t *testing.T) {
+	ctx := t.Context()
+	e := newSettings(t, 1)
+	old, err := e.store.Get(ctx, e.repo)
+	require.NoError(t, err)
+	ci := e.store.CI()
+	draft, err := ci.CreateRun(ctx, old.Name, "w.yml", func(id, number int64) ports.CIRunDraft {
+		return ports.CIRunDraft{Run: domain.CIRun{Repo: old.Name, ID: id, Number: number, WorkflowPath: "w.yml", Attempt: 1, CreatedAt: now}}
+	})
+	require.NoError(t, err)
+	src, err := ci.GetRunSource(ctx, draft.Run.ID)
+	require.NoError(t, err)
+	require.Equal(t, old.ID, src.RepoID)
+	req := ports.JobSettingsRequest{Repo: src.Repo, RepoID: src.RepoID, Environment: "prod", CreateEnvironment: true}
+	replaceSettingsRepo(t, e, old)
+	_, err = e.s.Resolve(ctx, req)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	envs, err := e.store.Settings().ListEnvironments(ctx, e.repo)
+	require.NoError(t, err)
+	assert.Empty(t, envs)
+}
+
+func replaceSettingsRepo(t *testing.T, e *settingsEnv, old domain.Repo) domain.RepoID {
+	t.Helper()
+	replacement := old
+	replacement.ID = domain.NewRepoID()
+	require.NoError(t, e.store.Delete(t.Context(), old.Name))
+	require.NoError(t, e.store.Create(t.Context(), replacement))
+	return replacement.ID
+}
+
+func TestDispatchSkipsAJobWhoseRepositoryIsFenced(t *testing.T) {
+	for _, label := range []string{"ready job", "repeated poll", "repeated poll with no eligible job"} {
+		repeat := label != "ready job"
+		empty := label == "repeated poll with no eligible job"
+		t.Run(label, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store := mocks.NewCISettingsStore(t)
+				sealer := mocks.NewSecretSealer(t)
+				sealer.EXPECT().KeyCheck().Return([]byte("key check")).Once()
+				store.EXPECT().BindSecretsKey(mock.Anything, []byte("key check")).Return(nil).Once()
+				r := newDepsRig(t, []string{"linux"}, func(c *usecase.CIConfig) {
+					clock := mocks.NewClock(t)
+					clock.EXPECT().Now().Return(now).Maybe()
+					svc, err := usecase.NewCISettings(t.Context(), nil, store, sealer, clock)
+					require.NoError(t, err)
+					c.Settings = svc
+				})
+				stale := queueSettingsJob(t, r, r.repo, "prod", now)
+				repo, err := r.store.Get(r.ctx, r.repo)
+				require.NoError(t, err)
+				other := name(t, "healthy")
+				otherID := domain.NewRepoID()
+				require.NoError(t, r.store.Create(r.ctx, domain.Repo{ID: otherID, Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
+				var good domain.CIRun
+				if !empty {
+					good = queueSettingsJob(t, r, other, "", now.Add(time.Second))
+				}
+				poll := ports.FetchJobParams{PollID: "poll-1"}
+				store.EXPECT().ListVariables(mock.Anything, domain.InstanceScope()).Return(nil, nil)
+				store.EXPECT().GetSealedSecret(mock.Anything, domain.InstanceScope(), "A").Return(ports.SealedSecret{}, domain.ErrNotFound)
+				if repeat {
+					store.EXPECT().CreateEnvironment(mock.Anything, r.repo, repo.ID, "prod", now).Return(domain.Environment{}, nil).Once()
+					store.EXPECT().ListJobVariables(mock.Anything, domain.RepoScope(r.repo), repo.ID).Return(nil, nil).Once()
+					store.EXPECT().ListJobVariables(mock.Anything, domain.EnvironmentScope(r.repo, "prod"), repo.ID).Return(nil, nil).Once()
+					for _, scope := range []domain.SettingsScope{domain.RepoScope(r.repo), domain.EnvironmentScope(r.repo, "prod")} {
+						store.EXPECT().GetJobSecret(mock.Anything, scope, repo.ID, "A").Return(ports.SealedSecret{}, domain.ErrNotFound).Once()
+					}
+					first, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+					require.NoError(t, err)
+					require.NotNil(t, first.Job)
+					require.Equal(t, stale.ID, first.Job.Job.RunID)
+				}
+				// Simulate the KV guard seeing a deletion fence while the run and its
+				// ready/assigned job are still visible. No stale settings reads are expected.
+				store.EXPECT().CreateEnvironment(mock.Anything, r.repo, repo.ID, "prod", now).Return(domain.Environment{}, domain.ErrNotFound).Once()
+				if empty {
+					for range 2 {
+						got, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+						require.NoError(t, err)
+						assert.Nil(t, got.Job)
+					}
+					return
+				}
+				store.EXPECT().ListJobVariables(mock.Anything, domain.RepoScope(other), otherID).Return(nil, nil).Once()
+				store.EXPECT().GetJobSecret(mock.Anything, domain.RepoScope(other), otherID, "A").Return(ports.SealedSecret{}, domain.ErrNotFound).Once()
+				got, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+				require.NoError(t, err)
+				require.NotNil(t, got.Job)
+				assert.Equal(t, good.ID, got.Job.Job.RunID)
+				assert.Empty(t, got.Job.Secrets)
+				if !repeat {
+					job := r.job(stale)
+					assert.Equal(t, domain.CIPhaseReady, job.Phase)
+					assert.False(t, job.HasToken())
+				}
+			})
+		})
+	}
+}
+
+func queueSettingsJob(t *testing.T, r *depsRig, repo domain.RepoName, env string, ready time.Time) domain.CIRun {
+	t.Helper()
+	const path = ".github/workflows/test.yml"
+	draft, err := r.store.CI().CreateRun(r.ctx, repo, path, func(id, number int64) ports.CIRunDraft {
+		return ports.CIRunDraft{
+			Run:    domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: path, Event: "push", Trusted: true, Status: domain.CIQueued},
+			Source: domain.CIRunSource{Repo: repo, GithubJSON: "{}", WorkflowYAML: "on: push\njobs:\n  j:\n    steps:\n      - run: echo ${{ secrets.A }}\n"},
+			Jobs: []domain.CIJob{{ID: domain.NewJobID(id, 0, 0), RunID: id, RunAttempt: 1, Attempt: 1, Repo: repo,
+				Key: "j", Phase: domain.CIPhaseReady, Planned: true, Labels: []string{"linux"}, Environment: env, ReadyAt: ready}},
+		}
+	})
+	require.NoError(t, err)
+	return draft.Run
+}
+
+func TestDispatchDoesNotReadReplacementSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name, env string
+		repeat    bool
+	}{
+		{"first assignment with environment", "prod", false},
+		{"repeat with environment", "prod", true},
+		{"first assignment without environment", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := mocks.NewCISettingsStore(t)
+			sealer := mocks.NewSecretSealer(t)
+			sealer.EXPECT().KeyCheck().Return(nil).Once()
+			st.EXPECT().BindSecretsKey(mock.Anything, []byte(nil)).Return(nil).Once()
+			inBubble(t, []string{"linux"}, func(c *usecase.CIConfig) {
+				svc, err := usecase.NewCISettings(t.Context(), nil, st, sealer, &fakeClock{t: now})
+				require.NoError(t, err)
+				c.Settings = svc
+			}, func(t *testing.T, r *depsRig) {
+				exerciseReplacementPoll(t, r, st, tc.env, tc.repeat)
+			})
+		})
+	}
+}
+
+func exerciseReplacementPoll(t *testing.T, r *depsRig, st *mocks.CISettingsStore, env string, repeat bool) {
+	t.Helper()
+	kv := r.store.Settings()
+	repo, err := r.store.Get(r.ctx, r.repo)
+	require.NoError(t, err)
+	run := queueSettingsJob(t, r, r.repo, env, now)
+	st.EXPECT().ListVariables(mock.Anything, domain.InstanceScope()).Return(nil, nil)
+	st.EXPECT().GetSealedSecret(mock.Anything, domain.InstanceScope(), "A").Return(ports.SealedSecret{}, domain.ErrNotFound).Maybe()
+	scope := domain.RepoScope(r.repo)
+	envScope := domain.EnvironmentScope(r.repo, env)
+	poll := ports.FetchJobParams{PollID: "poll-1"}
+	if env != "" {
+		st.EXPECT().CreateEnvironment(mock.Anything, r.repo, repo.ID, env, now).RunAndReturn(kv.CreateEnvironment)
+		st.EXPECT().ListJobVariables(mock.Anything, scope, repo.ID).RunAndReturn(kv.ListJobVariables)
+		st.EXPECT().ListJobVariables(mock.Anything, envScope, repo.ID).RunAndReturn(kv.ListJobVariables)
+		st.EXPECT().GetJobSecret(mock.Anything, scope, repo.ID, "A").RunAndReturn(kv.GetJobSecret)
+		if repeat {
+			st.EXPECT().GetJobSecret(mock.Anything, envScope, repo.ID, "A").RunAndReturn(kv.GetJobSecret).Once()
+			first, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+			require.NoError(t, err)
+			require.NotNil(t, first.Job)
+			require.Equal(t, run.ID, first.Job.Job.RunID)
+		}
+		st.EXPECT().GetJobSecret(mock.Anything, envScope, repo.ID, "A").RunAndReturn(func(ctx context.Context, sc domain.SettingsScope, id domain.RepoID, n string) (ports.SealedSecret, error) {
+			seedDispatchReplacement(t, r, repo, env)
+			return kv.GetJobSecret(ctx, sc, id, n)
+		}).Once()
+	} else {
+		st.EXPECT().ListJobVariables(mock.Anything, scope, repo.ID).RunAndReturn(func(ctx context.Context, sc domain.SettingsScope, id domain.RepoID) ([]domain.Variable, error) {
+			seedDispatchReplacement(t, r, repo, env)
+			return kv.ListJobVariables(ctx, sc, id)
+		}).Once()
+	}
+	got, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+	require.NoError(t, err)
+	assert.Nil(t, got.Job, "no replacement secrets or variables are dispatched")
+	if repeat {
+		again, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+		require.NoError(t, err)
+		assert.Nil(t, again.Job)
+	}
+}
+
+func seedDispatchReplacement(t *testing.T, r *depsRig, repo domain.Repo, env string) {
+	t.Helper()
+	id := replaceSettingsRepo(t, &settingsEnv{store: r.store}, repo)
+	kv := r.store.Settings()
+	scope := domain.RepoScope(repo.Name)
+	if env != "" {
+		_, err := kv.CreateEnvironment(r.ctx, repo.Name, id, env, now)
+		require.NoError(t, err)
+		scope = domain.EnvironmentScope(repo.Name, env)
+	}
+	_, err := kv.PutVariable(r.ctx, scope, id, "A", "replacement variable", now)
+	require.NoError(t, err)
+	_, err = kv.PutSecret(r.ctx, scope, id, "A", []byte("replacement ciphertext"), now)
+	require.NoError(t, err)
+}
+
+func TestResolveRejectsStaleSecretSnapshotAndRecords(t *testing.T) {
+	for _, mode := range []string{"empty listing", "listed record", "point read"} {
+		t.Run(mode, func(t *testing.T) {
+			st := mocks.NewCISettingsStore(t)
+			sealer := mocks.NewSecretSealer(t)
+			sealer.EXPECT().KeyCheck().Return(nil).Once()
+			st.EXPECT().BindSecretsKey(mock.Anything, []byte(nil)).Return(nil).Once()
+			svc, err := usecase.NewCISettings(t.Context(), nil, st, sealer, nil)
+			require.NoError(t, err)
+			repo := name(t, "proj")
+			id, replacement := domain.NewRepoID(), domain.NewRepoID()
+			inst, scope := domain.InstanceScope(), domain.RepoScope(repo)
+			st.EXPECT().ListVariables(mock.Anything, inst).Return(nil, nil).Once()
+			st.EXPECT().ListJobVariables(mock.Anything, scope, id).Return([]domain.Variable{{Name: "V", Value: "old"}}, nil).Once()
+			req := ports.JobSettingsRequest{Repo: repo, RepoID: id, WantSecrets: true, AllSecrets: mode != "point read", SecretNames: []string{"A"}}
+			secret := ports.SealedSecret{RepoID: replacement, Name: "A", Sealed: []byte("replacement")}
+			if req.AllSecrets {
+				st.EXPECT().ListSealedSecrets(mock.Anything, inst).Return(nil, "", nil).Once()
+				if mode == "empty listing" {
+					st.EXPECT().ListJobSecrets(mock.Anything, scope, id).Return(nil, replacement, nil).Once()
+				} else {
+					st.EXPECT().ListJobSecrets(mock.Anything, scope, id).Return([]ports.SealedSecret{secret}, id, nil).Once()
+				}
+			} else {
+				st.EXPECT().GetSealedSecret(mock.Anything, inst, "A").Return(ports.SealedSecret{}, domain.ErrNotFound).Once()
+				st.EXPECT().GetJobSecret(mock.Anything, scope, id, "A").Return(secret, nil).Once()
+			}
+			got, err := svc.Resolve(t.Context(), req)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			assert.Empty(t, got)
+		})
 	}
 }

@@ -885,11 +885,24 @@ type SealedSecret struct {
 	UpdatedAt time.Time
 }
 
+// ErrStaleSettingsRepository means a pinned settings snapshot does not contain
+// the expected live repository. Missing environments and settings are ErrNotFound.
+var ErrStaleSettingsRepository = errors.New("stale settings repository")
+
 // CISettingsStore keeps the secrets, variables and environments of CI (ADR
 // 0019). A scope that names a missing repository or environment is
-// domain.ErrNotFound for every write and every read of its content. Names are
-// already upper-cased (domain.ParseSettingName).
+// domain.ErrNotFound for every write and every read of its content, except
+// the dispatch reads below, which report a missing repository as
+// ErrStaleSettingsRepository. Names are already upper-cased
+// (domain.ParseSettingName).
 type CISettingsStore interface {
+	// Dispatch reads check repoID in the same snapshot as the setting. Instance
+	// scope ignores repoID; other scopes require it. A missing, replaced, or
+	// fenced repository is ErrStaleSettingsRepository.
+	ListJobVariables(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]domain.Variable, error)
+	ListJobSecrets(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]SealedSecret, domain.RepoID, error)
+	GetJobSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) (SealedSecret, error)
+
 	// BindSecretsKey records the key check beside the secrets when none is
 	// stored, and returns domain.ErrSecretsKeyMismatch when the stored one
 	// differs.
@@ -907,17 +920,21 @@ type CISettingsStore interface {
 	// DeleteSecret deletes a secret, or returns domain.ErrNotFound if it is
 	// missing or the current repository ID differs from the authorized one.
 	DeleteSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error
-	// PutVariable creates or replaces a variable.
-	PutVariable(ctx context.Context, scope domain.SettingsScope, name, value string, at time.Time) (domain.Variable, error)
+	// PutVariable creates or replaces a variable. Repository and environment
+	// scopes require the authorized repoID; a mismatch is domain.ErrNotFound.
+	// Instance scope does not use repoID.
+	PutVariable(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name, value string, at time.Time) (domain.Variable, error)
 	// GetVariable returns a variable, or domain.ErrNotFound.
 	GetVariable(ctx context.Context, scope domain.SettingsScope, name string) (domain.Variable, error)
 	// ListVariables lists the variables of one scope ordered by name.
 	ListVariables(ctx context.Context, scope domain.SettingsScope) ([]domain.Variable, error)
-	// DeleteVariable deletes a variable, or returns domain.ErrNotFound.
-	DeleteVariable(ctx context.Context, scope domain.SettingsScope, name string) error
+	// DeleteVariable deletes a variable, or returns domain.ErrNotFound if it
+	// is missing or the repository no longer matches repoID.
+	DeleteVariable(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error
 	// CreateEnvironment creates the environment, or returns the existing one
-	// (compared without regard to case) unchanged.
-	CreateEnvironment(ctx context.Context, repo domain.RepoName, name string, at time.Time) (domain.Environment, error)
+	// (compared without regard to case) unchanged. A repository that does not
+	// match repoID is domain.ErrNotFound.
+	CreateEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string, at time.Time) (domain.Environment, error)
 	// ListEnvironments lists the environments of a repository ordered by name.
 	ListEnvironments(ctx context.Context, repo domain.RepoName) ([]domain.Environment, error)
 	// DeleteEnvironment deletes the environment with its secrets and
@@ -930,6 +947,9 @@ type CISettingsStore interface {
 // sees.
 type JobSettingsRequest struct {
 	Repo domain.RepoName
+	// RepoID pins dispatch reads and writes to the run repository. Empty only
+	// for unpinned callers such as planning.
+	RepoID domain.RepoID
 	// Environment is the environment of the job, "" for none.
 	Environment string
 	// CreateEnvironment creates the environment first when it does not exist

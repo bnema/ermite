@@ -180,9 +180,11 @@ On upgrade, the server needs `ERMITE_SECRETS_KEY` to re-bind stored repository a
 | `variable set [NAME] … [-b VALUE \| stdin \| -f file]` | same scopes; readable, may appear in logs |
 | `variable get NAME …` | prints only the value |
 | `variable list …` / `variable delete NAME …` | |
-| `environment create NAME -R R` | idempotent; a job's `environment:` also creates it |
+| `environment create NAME -R R` | idempotent; a trusted job also creates it on first use, only in the repository ID recorded for its run |
 | `environment list -R R` | |
 | `environment delete NAME -R R` | deletes its secrets and variables too |
+
+Dispatch skips jobs whose repository was deleted, replaced, or fenced for deletion. Jobs never receive settings from a replacement repository.
 
 ## Runners and OIDC
 

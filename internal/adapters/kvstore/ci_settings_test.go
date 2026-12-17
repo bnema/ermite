@@ -12,6 +12,7 @@ import (
 
 	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
 )
 
 func settingsRepoID(t *testing.T, s *kvstore.Store, scope domain.SettingsScope) domain.RepoID {
@@ -33,7 +34,7 @@ func TestSettingsSecretsPerScopeAreSortedAndIsolated(t *testing.T) {
 	st := s.Settings()
 	other := name(t, "other")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-	_, err := st.CreateEnvironment(ctx, repo, "Prod", created)
+	_, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "Prod", created)
 	require.NoError(t, err)
 
 	inst, repoScope, env := domain.InstanceScope(), domain.RepoScope(repo), domain.EnvironmentScope(repo, "prod")
@@ -77,14 +78,14 @@ func TestSettingsMissingRepositoryOrEnvironmentIsNotFound(t *testing.T) {
 	for _, sc := range []domain.SettingsScope{domain.RepoScope(ghost), domain.EnvironmentScope(repo, "nope"), domain.EnvironmentScope(ghost, "x")} {
 		_, err := st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "A", []byte("x"), created)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
-		_, err = st.PutVariable(ctx, sc, "A", "x", created)
+		_, err = st.PutVariable(ctx, sc, settingsRepoID(t, s, sc), "A", "x", created)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
 		_, _, err = st.ListSealedSecrets(ctx, sc)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
 		_, err = st.ListVariables(ctx, sc)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
 	}
-	_, err := st.CreateEnvironment(ctx, ghost, "x", created)
+	_, err := st.CreateEnvironment(ctx, ghost, domain.NewRepoID(), "x", created)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = st.ListEnvironments(ctx, ghost)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -97,9 +98,9 @@ func TestSettingsVariablesRoundTrip(t *testing.T) {
 	s, _, repo := ciRepo(t)
 	st := s.Settings()
 	sc := domain.RepoScope(repo)
-	_, err := st.PutVariable(ctx, sc, "Z", "", created)
+	_, err := st.PutVariable(ctx, sc, settingsRepoID(t, s, sc), "Z", "", created)
 	require.NoError(t, err)
-	_, err = st.PutVariable(ctx, sc, "A", "multi\nline", created.Add(1))
+	_, err = st.PutVariable(ctx, sc, settingsRepoID(t, s, sc), "A", "multi\nline", created.Add(1))
 	require.NoError(t, err)
 	got, err := st.GetVariable(ctx, sc, "A")
 	require.NoError(t, err)
@@ -111,29 +112,29 @@ func TestSettingsVariablesRoundTrip(t *testing.T) {
 	require.Len(t, all, 2)
 	assert.Equal(t, "A", all[0].Name)
 	assert.Equal(t, "", all[1].Value, "an empty value is kept")
-	require.NoError(t, st.DeleteVariable(ctx, sc, "A"))
-	assert.ErrorIs(t, st.DeleteVariable(ctx, sc, "A"), domain.ErrNotFound)
+	require.NoError(t, st.DeleteVariable(ctx, sc, settingsRepoID(t, s, sc), "A"))
+	assert.ErrorIs(t, st.DeleteVariable(ctx, sc, settingsRepoID(t, s, sc), "A"), domain.ErrNotFound)
 }
 
 func TestSettingsEnvironmentsAreCaseInsensitiveAndDeleteTheirContent(t *testing.T) {
 	ctx := context.Background()
 	s, _, repo := ciRepo(t)
 	st := s.Settings()
-	e, err := st.CreateEnvironment(ctx, repo, "Prod", created)
+	e, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "Prod", created)
 	require.NoError(t, err)
 	assert.Equal(t, "Prod", e.Name)
-	again, err := st.CreateEnvironment(ctx, repo, "PROD", created.Add(1))
+	again, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "PROD", created.Add(1))
 	require.NoError(t, err)
 	assert.Equal(t, domain.Environment{Repo: repo, Name: "Prod", CreatedAt: created}, again, "the existing one, unchanged")
-	_, err = st.CreateEnvironment(ctx, repo, "a/b", created)
+	_, err = st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "a/b", created)
 	require.NoError(t, err)
-	_, err = st.CreateEnvironment(ctx, repo, "a", created)
+	_, err = st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "a", created)
 	require.NoError(t, err)
 
 	sc := domain.EnvironmentScope(repo, "prod")
 	_, err = st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "S", []byte("x"), created)
 	require.NoError(t, err)
-	_, err = st.PutVariable(ctx, sc, "V", "v", created)
+	_, err = st.PutVariable(ctx, sc, settingsRepoID(t, s, sc), "V", "v", created)
 	require.NoError(t, err)
 	_, err = st.PutSecret(ctx, domain.EnvironmentScope(repo, "a"), settingsRepoID(t, s, domain.EnvironmentScope(repo, "a")), "KEEP", []byte("x"), created)
 	require.NoError(t, err)
@@ -165,12 +166,12 @@ func TestSettingsDieWithTheRepository(t *testing.T) {
 	keep := name(t, "proj2") // its name starts like the deleted one's
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: keep, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	for _, r := range []domain.RepoName{repo, keep} {
-		_, err := st.CreateEnvironment(ctx, r, "prod", created)
+		_, err := st.CreateEnvironment(ctx, r, settingsRepoID(t, s, domain.RepoScope(r)), "prod", created)
 		require.NoError(t, err)
 		for _, sc := range []domain.SettingsScope{domain.RepoScope(r), domain.EnvironmentScope(r, "prod")} {
 			_, err = st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "S", []byte("x"), created)
 			require.NoError(t, err)
-			_, err = st.PutVariable(ctx, sc, "V", "v", created)
+			_, err = st.PutVariable(ctx, sc, settingsRepoID(t, s, sc), "V", "v", created)
 			require.NoError(t, err)
 		}
 	}
@@ -227,7 +228,7 @@ func TestDeleteEnvironmentSeesAConcurrentInsertion(t *testing.T) {
 	s, _, repo := ciRepo(t)
 	st := s.Settings()
 	sc := domain.EnvironmentScope(repo, "prod")
-	_, err := st.CreateEnvironment(ctx, repo, "prod", created)
+	_, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "prod", created)
 	require.NoError(t, err)
 	_, err = st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "OLD", []byte("x"), created)
 	require.NoError(t, err)
@@ -238,7 +239,7 @@ func TestDeleteEnvironmentSeesAConcurrentInsertion(t *testing.T) {
 		if calls == 1 { // once, in the window after the first snapshot
 			_, perr := st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "LATE", []byte("x"), created)
 			require.NoError(t, perr)
-			_, perr = st.PutVariable(ctx, sc, "LATE_VAR", "v", created)
+			_, perr = st.PutVariable(ctx, sc, settingsRepoID(t, s, sc), "LATE_VAR", "v", created)
 			require.NoError(t, perr)
 		}
 	})
@@ -247,7 +248,7 @@ func TestDeleteEnvironmentSeesAConcurrentInsertion(t *testing.T) {
 	assert.GreaterOrEqual(t, calls, 2, "the first attempt conflicted and listed again")
 	restore()
 
-	_, err = st.CreateEnvironment(ctx, repo, "prod", created)
+	_, err = st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "prod", created)
 	require.NoError(t, err)
 	secrets, _, err := st.ListSealedSecrets(ctx, sc)
 	require.NoError(t, err)
@@ -285,7 +286,7 @@ func TestPutSecretRejectsTheIDOfAReplacedRepository(t *testing.T) {
 	oldID := settingsRepoID(t, s, repoScope)
 	require.NoError(t, s.Delete(ctx, repo))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-	_, err := st.CreateEnvironment(ctx, repo, "Prod EU", created)
+	_, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "Prod EU", created)
 	require.NoError(t, err)
 	for _, scope := range []domain.SettingsScope{repoScope, domain.EnvironmentScope(repo, "Prod EU")} {
 		_, err := st.PutSecret(ctx, scope, oldID, "TOKEN", []byte("old repository"), created)
@@ -305,7 +306,7 @@ func TestDeleteEnvironmentRetryRejectsAReplacementRepository(t *testing.T) {
 	const env = "prod"
 	scope := domain.EnvironmentScope(repo, env)
 	oldID := settingsRepoID(t, s, scope)
-	_, err := st.CreateEnvironment(ctx, repo, env, created)
+	_, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), env, created)
 	require.NoError(t, err)
 	newID := domain.NewRepoID()
 	calls := 0
@@ -316,7 +317,7 @@ func TestDeleteEnvironmentRetryRejectsAReplacementRepository(t *testing.T) {
 		}
 		require.NoError(t, s.Delete(ctx, repo))
 		require.NoError(t, s.Create(ctx, domain.Repo{ID: newID, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-		_, err := st.CreateEnvironment(ctx, repo, env, created)
+		_, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), env, created)
 		require.NoError(t, err)
 		_, err = st.PutSecret(ctx, scope, newID, "TOKEN", []byte("replacement"), created)
 		require.NoError(t, err)
@@ -327,4 +328,29 @@ func TestDeleteEnvironmentRetryRejectsAReplacementRepository(t *testing.T) {
 	got, err := st.GetSealedSecret(ctx, scope, "TOKEN")
 	require.NoError(t, err)
 	assert.Equal(t, []byte("replacement"), got.Sealed)
+}
+
+func TestDispatchReadsCheckRepositoryBeforeTheSetting(t *testing.T) {
+	ctx := t.Context()
+	s, _, repo := ciRepo(t)
+	st := s.Settings()
+	old := settingsRepoID(t, s, domain.RepoScope(repo))
+	require.NoError(t, s.Delete(ctx, repo))
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	for _, scope := range []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "missing")} {
+		_, err := st.ListJobVariables(ctx, scope, old)
+		require.ErrorIs(t, err, ports.ErrStaleSettingsRepository)
+		_, snapID, err := st.ListJobSecrets(ctx, scope, old)
+		require.ErrorIs(t, err, ports.ErrStaleSettingsRepository)
+		assert.Empty(t, snapID)
+		_, err = st.GetJobSecret(ctx, scope, old, "MISSING")
+		require.ErrorIs(t, err, ports.ErrStaleSettingsRepository)
+		_, err = st.GetJobSecret(ctx, scope, id, "MISSING")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	}
+	secrets, snapID, err := st.ListJobSecrets(ctx, domain.RepoScope(repo), id)
+	require.NoError(t, err)
+	assert.Empty(t, secrets)
+	assert.Equal(t, id, snapID)
 }

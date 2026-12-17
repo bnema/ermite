@@ -192,7 +192,8 @@ func notFoundOrInvalid(err error) error {
 
 // SetVariable creates the variable or replaces its value.
 func (s *CISettings) SetVariable(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name, value string) (domain.Variable, error) {
-	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
+	id, err := s.settingsAccess(ctx, p, scope)
+	if err != nil {
 		return domain.Variable{}, err
 	}
 	var v domain.Violations
@@ -206,7 +207,7 @@ func (s *CISettings) SetVariable(ctx context.Context, p domain.Principal, scope 
 	if err := v.Err(); err != nil {
 		return domain.Variable{}, err
 	}
-	out, err := s.store.PutVariable(ctx, scope, up, value, s.clock.Now().UTC())
+	out, err := s.store.PutVariable(ctx, scope, id, up, value, s.clock.Now().UTC())
 	if err != nil {
 		return domain.Variable{}, err
 	}
@@ -253,14 +254,15 @@ func (s *CISettings) ListVariables(ctx context.Context, p domain.Principal, scop
 
 // DeleteVariable deletes a variable.
 func (s *CISettings) DeleteVariable(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name string) error {
-	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
+	id, err := s.settingsAccess(ctx, p, scope)
+	if err != nil {
 		return err
 	}
 	up, err := domain.ParseSettingName(name)
 	if err != nil {
 		return notFoundOrInvalid(err)
 	}
-	if err := s.store.DeleteVariable(ctx, scope, up); err != nil {
+	if err := s.store.DeleteVariable(ctx, scope, id, up); err != nil {
 		return err
 	}
 	logSetting(ctx, p, "variable deleted", scope, up)
@@ -270,7 +272,8 @@ func (s *CISettings) DeleteVariable(ctx context.Context, p domain.Principal, sco
 // CreateEnvironment creates an environment; one that exists (without regard to
 // case) is returned unchanged.
 func (s *CISettings) CreateEnvironment(ctx context.Context, p domain.Principal, repo domain.RepoName, name string) (domain.Environment, error) {
-	if _, err := s.repoAccess(ctx, p, repo); err != nil {
+	id, err := s.repoAccess(ctx, p, repo)
+	if err != nil {
 		return domain.Environment{}, err
 	}
 	env, err := domain.ParseEnvironmentName(name)
@@ -279,7 +282,7 @@ func (s *CISettings) CreateEnvironment(ctx context.Context, p domain.Principal, 
 		v.AddErr("name", err)
 		return domain.Environment{}, v.Err()
 	}
-	out, err := s.store.CreateEnvironment(ctx, repo, env, s.clock.Now().UTC())
+	out, err := s.store.CreateEnvironment(ctx, repo, id, env, s.clock.Now().UTC())
 	if err != nil {
 		return domain.Environment{}, err
 	}
@@ -353,6 +356,10 @@ func decodeNameCursor(tok, prefix string) (string, error) {
 	return raw, nil
 }
 
+// errStaleJobRepository marks a run whose settings cannot be resolved
+// because its repository is missing, replaced, or fenced for deletion.
+var errStaleJobRepository = errors.New("job repository is no longer available")
+
 // Resolve gives the variables, and the secrets when wanted, that a job sees:
 // the instance's, overridden by the repository's, overridden by the
 // environment's. A job that names an environment creates it on first use.
@@ -363,7 +370,10 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 	scopes := []domain.SettingsScope{domain.InstanceScope(), domain.RepoScope(req.Repo)}
 	if req.Environment != "" {
 		if req.CreateEnvironment {
-			if _, err := s.store.CreateEnvironment(ctx, req.Repo, req.Environment, s.clock.Now().UTC()); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			if _, err := s.store.CreateEnvironment(ctx, req.Repo, req.RepoID, req.Environment, s.clock.Now().UTC()); err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					return out, fmt.Errorf("%w: %w", errStaleJobRepository, err)
+				}
 				return out, err
 			}
 		}
@@ -371,12 +381,12 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 	}
 	out.Vars = map[string]string{}
 	for _, scope := range scopes {
-		vars, err := s.store.ListVariables(ctx, scope)
+		vars, err := s.jobVariables(ctx, scope, req.RepoID)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue // no such repository or environment (yet): nothing to add
 		}
 		if err != nil {
-			return ports.JobSettings{}, err
+			return ports.JobSettings{}, jobSettingsReadError(err)
 		}
 		for _, v := range vars {
 			out.Vars[v.Name] = v.Value
@@ -390,7 +400,7 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 		return out, nil
 	}
 	if err := s.resolveSecrets(ctx, scopes, req, &out); err != nil {
-		return ports.JobSettings{}, err
+		return ports.JobSettings{}, jobSettingsReadError(err)
 	}
 	return out, nil
 }
@@ -419,28 +429,72 @@ func (s *CISettings) resolveSecrets(ctx context.Context, scopes []domain.Setting
 	}
 	for _, scope := range scopes {
 		if req.AllSecrets {
-			sealed, _, err := s.store.ListSealedSecrets(ctx, scope)
+			sealed, snapshotID, err := s.jobSecrets(ctx, scope, req.RepoID)
 			if errors.Is(err, domain.ErrNotFound) {
 				continue
 			}
 			if err != nil {
 				return err
 			}
+			if err := checkJobSettingsID(scope, req.RepoID, snapshotID); err != nil {
+				return err
+			}
 			for _, x := range sealed {
+				if err := checkJobSettingsID(scope, req.RepoID, x.RepoID); err != nil {
+					return err
+				}
 				admit(scope, x)
 			}
 			continue
 		}
 		for _, n := range names { // point reads: only the secrets the job names
-			x, err := s.store.GetSealedSecret(ctx, scope, n)
+			x, err := s.jobSecret(ctx, scope, req.RepoID, n)
 			if errors.Is(err, domain.ErrNotFound) {
 				continue
 			}
 			if err != nil {
+				return err
+			}
+			if err := checkJobSettingsID(scope, req.RepoID, x.RepoID); err != nil {
 				return err
 			}
 			admit(scope, x)
 		}
 	}
 	return nil
+}
+
+func jobSettingsReadError(err error) error {
+	if errors.Is(err, ports.ErrStaleSettingsRepository) {
+		return fmt.Errorf("%w: %w", errStaleJobRepository, domain.ErrNotFound)
+	}
+	return err
+}
+
+func checkJobSettingsID(scope domain.SettingsScope, expected, actual domain.RepoID) error {
+	if expected != "" && scope.Kind != domain.ScopeKindInstance && actual != expected {
+		return ports.ErrStaleSettingsRepository
+	}
+	return nil
+}
+
+func (s *CISettings) jobVariables(ctx context.Context, scope domain.SettingsScope, id domain.RepoID) ([]domain.Variable, error) {
+	if id == "" || scope.Kind == domain.ScopeKindInstance {
+		return s.store.ListVariables(ctx, scope)
+	}
+	return s.store.ListJobVariables(ctx, scope, id)
+}
+
+func (s *CISettings) jobSecrets(ctx context.Context, scope domain.SettingsScope, id domain.RepoID) ([]ports.SealedSecret, domain.RepoID, error) {
+	if id == "" || scope.Kind == domain.ScopeKindInstance {
+		return s.store.ListSealedSecrets(ctx, scope)
+	}
+	return s.store.ListJobSecrets(ctx, scope, id)
+}
+
+func (s *CISettings) jobSecret(ctx context.Context, scope domain.SettingsScope, id domain.RepoID, name string) (ports.SealedSecret, error) {
+	if id == "" || scope.Kind == domain.ScopeKindInstance {
+		return s.store.GetSealedSecret(ctx, scope, name)
+	}
+	return s.store.GetJobSecret(ctx, scope, id, name)
 }

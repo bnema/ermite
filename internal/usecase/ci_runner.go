@@ -327,6 +327,13 @@ func (c *CI) repeatPoll(ctx context.Context, runner domain.CIRunner, pollID stri
 	switch {
 	case err == nil && out != nil:
 		return out, true, nil
+	case errors.Is(err, errStaleJobRepository):
+		c.mu.Lock()
+		if c.polls[runner.ID] == rec {
+			delete(c.polls, runner.ID)
+		}
+		c.mu.Unlock()
+		return nil, false, nil // never repeat this stale assignment
 	case isSettingsError(err):
 		return nil, false, err // checked first: it may wrap ErrConflict or ErrNotFound
 	case err == nil, errors.Is(err, errNoJob), errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict):
@@ -474,6 +481,8 @@ func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kind
 			c.priorityChangedLocked()
 			c.mu.Unlock()
 			return out, priorityRetry{}, nil
+		case errors.Is(err, errStaleJobRepository):
+			continue // a stale run must not block other ready jobs
 		case isSettingsError(err):
 			return nil, priorityRetry{}, err // the job stays ready; the runner polls again
 		case errors.Is(err, errNoJob), errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict):

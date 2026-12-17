@@ -109,3 +109,24 @@ func TestSecretFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestAttachmentLimits(t *testing.T) {
+	c, err := config.Load(lookup(valid(nil)))
+	require.NoError(t, err)
+	assert.EqualValues(t, 10<<20, c.AttachmentMax)
+	assert.EqualValues(t, 500<<20, c.AttachmentQuota)
+
+	c, err = config.Load(lookup(valid(map[string]string{
+		config.EnvAttachmentMax: "2MiB", config.EnvAttachmentQuota: "1GiB",
+	})))
+	require.NoError(t, err)
+	assert.EqualValues(t, 2<<20, c.AttachmentMax)
+	assert.EqualValues(t, 1<<30, c.AttachmentQuota)
+
+	for _, key := range []string{config.EnvAttachmentMax, config.EnvAttachmentQuota} {
+		t.Run(key, func(t *testing.T) {
+			_, err := config.Load(lookup(valid(map[string]string{key: "0"})))
+			require.ErrorContains(t, err, key)
+		})
+	}
+}

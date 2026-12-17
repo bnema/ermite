@@ -125,7 +125,7 @@ func (s *Settings) stage(ctx context.Context, b *kv.Batch, scope domain.Settings
 	if err != nil {
 		return "", err
 	}
-	if expected != "" && sc != expected {
+	if sc != expected {
 		return "", domain.ErrNotFound
 	}
 	if scope.Kind == domain.ScopeKindEnvironment {
@@ -178,8 +178,16 @@ func (s *Settings) PutSecret(ctx context.Context, scope domain.SettingsScope, re
 
 // ListSealedSecrets implements ports.CISettingsStore.
 func (s *Settings) ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, domain.RepoID, error) {
+	return s.listSealedSecrets(ctx, scope, "")
+}
+
+func (s *Settings) ListJobSecrets(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]ports.SealedSecret, domain.RepoID, error) {
+	return s.listSealedSecrets(ctx, scope, scopeOf(repoID))
+}
+
+func (s *Settings) listSealedSecrets(ctx context.Context, scope domain.SettingsScope, expected repoScope) ([]ports.SealedSecret, domain.RepoID, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope, expected)
 	if err != nil {
 		return nil, "", err
 	}
@@ -197,8 +205,16 @@ func (s *Settings) ListSealedSecrets(ctx context.Context, scope domain.SettingsS
 
 // GetSealedSecret implements ports.CISettingsStore.
 func (s *Settings) GetSealedSecret(ctx context.Context, scope domain.SettingsScope, name string) (ports.SealedSecret, error) {
+	return s.getSealedSecret(ctx, scope, "", name)
+}
+
+func (s *Settings) GetJobSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) (ports.SealedSecret, error) {
+	return s.getSealedSecret(ctx, scope, scopeOf(repoID), name)
+}
+
+func (s *Settings) getSealedSecret(ctx context.Context, scope domain.SettingsScope, expected repoScope, name string) (ports.SealedSecret, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope, expected)
 	if err != nil {
 		return ports.SealedSecret{}, err
 	}
@@ -217,7 +233,7 @@ func (s *Settings) GetSealedSecret(ctx context.Context, scope domain.SettingsSco
 // check agree, and returns the repository scope in that snapshot.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter validates a settings scope and checks repository and environment keys in the same snapshot as a listing
-func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain.SettingsScope) (repoScope, error) {
+func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain.SettingsScope, expected repoScope) (repoScope, error) {
 	if !scope.Valid() {
 		return "", fmt.Errorf("%w: scope", domain.ErrInvalid)
 	}
@@ -225,6 +241,9 @@ func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain
 		return "", nil
 	}
 	sc, _, err := repoScopeOf(ctx, snap, scope.Repo)
+	if expected != "" && (errors.Is(err, domain.ErrNotFound) || (err == nil && (sc != expected || repoFenced(ctx, snap, sc)))) {
+		return "", ports.ErrStaleSettingsRepository
+	}
 	if err != nil {
 		return "", err
 	}
@@ -255,9 +274,9 @@ func (s *Settings) deleteOne(ctx context.Context, scope domain.SettingsScope, ex
 }
 
 // PutVariable implements ports.CISettingsStore.
-func (s *Settings) PutVariable(ctx context.Context, scope domain.SettingsScope, name, value string, at time.Time) (domain.Variable, error) {
+func (s *Settings) PutVariable(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name, value string, at time.Time) (domain.Variable, error) {
 	val := mustMarshal(&storagepb.VariableRecord{Value: value, UpdatedAt: encodeTime(at)})
-	err := s.write(ctx, scope, "", "store variable", func(b *kv.Batch, where string) error {
+	err := s.write(ctx, scope, scopeOf(repoID), "store variable", func(b *kv.Batch, where string) error {
 		b.Put(settingKey(variablePrefix, where, name), val)
 		return nil
 	})
@@ -278,7 +297,7 @@ func decodeVariable(name string, val []byte) (domain.Variable, error) {
 // GetVariable implements ports.CISettingsStore.
 func (s *Settings) GetVariable(ctx context.Context, scope domain.SettingsScope, name string) (domain.Variable, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope, "")
 	if err != nil {
 		return domain.Variable{}, err
 	}
@@ -291,8 +310,16 @@ func (s *Settings) GetVariable(ctx context.Context, scope domain.SettingsScope, 
 
 // ListVariables implements ports.CISettingsStore.
 func (s *Settings) ListVariables(ctx context.Context, scope domain.SettingsScope) ([]domain.Variable, error) {
+	return s.listVariables(ctx, scope, "")
+}
+
+func (s *Settings) ListJobVariables(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]domain.Variable, error) {
+	return s.listVariables(ctx, scope, scopeOf(repoID))
+}
+
+func (s *Settings) listVariables(ctx context.Context, scope domain.SettingsScope, expected repoScope) ([]domain.Variable, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope, expected)
 	if err != nil {
 		return nil, err
 	}
@@ -309,8 +336,8 @@ func (s *Settings) ListVariables(ctx context.Context, scope domain.SettingsScope
 }
 
 // DeleteVariable implements ports.CISettingsStore.
-func (s *Settings) DeleteVariable(ctx context.Context, scope domain.SettingsScope, name string) error {
-	return s.deleteOne(ctx, scope, "", variablePrefix, name, "delete variable")
+func (s *Settings) DeleteVariable(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error {
+	return s.deleteOne(ctx, scope, scopeOf(repoID), variablePrefix, name, "delete variable")
 }
 
 func decodeEnvironment(val []byte, repo domain.RepoName) (domain.Environment, error) {
@@ -322,12 +349,15 @@ func decodeEnvironment(val []byte, repo domain.RepoName) (domain.Environment, er
 }
 
 // CreateEnvironment implements ports.CISettingsStore.
-func (s *Settings) CreateEnvironment(ctx context.Context, repo domain.RepoName, name string, at time.Time) (domain.Environment, error) {
+func (s *Settings) CreateEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string, at time.Time) (domain.Environment, error) {
 	for range updateAttempts {
 		var b kv.Batch
 		sc, err := guardRepoScope(ctx, s.db, &b, repo)
 		if err != nil {
 			return domain.Environment{}, err
+		}
+		if sc.id() != repoID {
+			return domain.Environment{}, domain.ErrNotFound
 		}
 		key := envKey(sc, name)
 		if item, ok := s.db.Get(ctx, key); ok {

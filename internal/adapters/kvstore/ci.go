@@ -869,12 +869,13 @@ func (c *CI) GetRunSource(ctx context.Context, runID int64) (domain.CIRunSource,
 	if err := proto.Unmarshal(item.Value, &pb); err != nil {
 		return domain.CIRunSource{}, fmt.Errorf("decode run source: %w", err)
 	}
-	repo, err := newScopeNames(snap).of(ctx, domain.RepoID(pb.GetRepoId()))
+	id := domain.RepoID(pb.GetRepoId())
+	repo, err := newScopeNames(snap).of(ctx, id)
 	if err != nil {
 		return domain.CIRunSource{}, err
 	}
 	return domain.CIRunSource{
-		RunID: pb.GetRunId(), Repo: repo, WorkflowYAML: pb.GetWorkflowYaml(), GithubJSON: pb.GetGithubJson(),
+		RunID: pb.GetRunId(), Repo: repo, RepoID: id, WorkflowYAML: pb.GetWorkflowYaml(), GithubJSON: pb.GetGithubJson(),
 		Pusher: domain.CIPusher{Kind: domain.CIPusherKind(pb.GetPusherKind()), TokenID: pb.GetPusherTokenId()},
 	}, nil
 }

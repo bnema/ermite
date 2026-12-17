@@ -3,6 +3,7 @@ package blobdisk
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,4 +85,33 @@ func TestMkdirAllSyncSyncsParents(t *testing.T) {
 	for _, want := range []string{obj, filepath.Join(obj, "a"), filepath.Join(obj, "a/b"), filepath.Join(obj, "a/b/c")} {
 		require.Contains(t, synced, want)
 	}
+}
+
+func TestListSkipsVanishedEntry(t *testing.T) {
+	root := t.TempDir()
+	for _, key := range []string{"a", "b", "c"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, key), []byte("x"), 0600))
+	}
+	walk := func(root string, visit fs.WalkDirFunc) error {
+		return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if path == filepath.Join(root, "b") {
+				require.NoError(t, os.Remove(path))
+			}
+			return visit(path, entry, err)
+		})
+	}
+	var listed []string
+	require.NoError(t, listObjects(t.Context(), root, "", func(info ports.BlobInfo) error {
+		listed = append(listed, info.Key)
+		return nil
+	}, walk))
+	require.Equal(t, []string{"a", "c"}, listed)
+}
+
+func TestListMissingObjectsRoot(t *testing.T) {
+	s := New(t.TempDir())
+	require.NoError(t, s.List(t.Context(), "", func(ports.BlobInfo) error {
+		t.Fatal("unexpected blob in missing objects directory")
+		return nil
+	}))
 }
