@@ -203,12 +203,14 @@ func guardRepoItem(b *kv.Batch, name domain.RepoName, sc repoScope, item kv.Item
 	b.RequireAbsent(repoFenceKey(sc))
 }
 
-// deleteChunk is how many merge request keys one batch deletes before the
-// last one, which also removes the repository.
+// deleteChunk is how many keys of the repository one batch of Delete deletes
+// before the last one, which also removes the repository record, its ID
+// reservation and its fence.
 const deleteChunk = 1000
 
-// deleteTries bounds the listings of Delete: a listing is repeated when a merge
-// request write got in after it.
+// deleteTries bounds the attempts of Delete to fence the repository, and its
+// listings: a listing is repeated when a metadata write to the repository got
+// in after it, or the name names another repository than the one fenced.
 const deleteTries = 32
 
 // Delete removes the repository and everything keyed to it: its merge

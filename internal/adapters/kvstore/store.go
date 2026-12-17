@@ -107,8 +107,11 @@ type Store struct {
 var _ ports.RepoMetaStore = (*Store)(nil)
 
 // Open opens (or creates) the database in dir and checks the storage schema:
-// a missing version is written as SchemaVersion, a lower one is upgraded to it,
-// a higher one stops with ErrSchemaTooNew. dir must exist.
+// a lower version is upgraded to SchemaVersion, a higher one stops with
+// ErrSchemaTooNew. A store without a schema key is initialized: at
+// SchemaVersion when it holds no repository, otherwise at schemaTokenRepoIDs
+// (its repositories given IDs), from where the re-key moves its keys by name
+// in the same Open. dir must exist.
 func Open(ctx context.Context, dir string) (*Store, error) {
 	db, err := kv.Open(ctx, dir, kvOptions)
 	if err != nil {

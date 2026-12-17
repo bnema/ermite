@@ -198,17 +198,3 @@ func globalPrefix(key string, prefixes []string) (string, bool) {
 	}
 	return "", false
 }
-
-// A family of Delete's inventory is listed by scope exactly when the re-key
-// moves it: Delete looks for the keys where the writers put them.
-func TestDeleteListsRegisteredFamiliesByScope(t *testing.T) {
-	registered := map[string]bool{}
-	for _, f := range rekeyFamilies {
-		for _, p := range f.prefixes {
-			registered[p] = true
-		}
-	}
-	for _, f := range repoDataFamilies {
-		assert.Equal(t, registered[f.prefix], f.byScope, "prefix %q: byScope must match rekeyFamilies", f.prefix)
-	}
-}

@@ -38,12 +38,13 @@ import (
 // (nothing is overwritten); a source written meanwhile fails its chunk with
 // kv.ErrConflict, and checkSchema reads the schema again and resumes.
 //
-// Families move one at a time: each one registers in rekeyFamilies together
-// with the adapter change that reads and writes it by scope. While
-// rekeyFamilies is empty the step is dormant and SchemaVersion stays
-// schemaTokenRepoIDs; the first registered family raises SchemaVersion to
-// schemaRekeyed (TestRekeyRegistryMatchesSchema).
+// Before step 1, the re-key checks the whole store and writes nothing when it
+// cannot finish: the repo/ index (validateRepoIndex) and every move, which
+// must fit ermite-kv's key and batch limits alone (rekeyPreflight). Step 2
+// also reserves the ID of every repository (repoIDKey).
 //
+// Every family registers in rekeyFamilies, which the adapter reads and writes
+// by scope; SchemaVersion is schemaRekeyed (TestRekeyRegistryMatchesSchema).
 // The re-key ships as one release. schemaRekeyed means "every family moved":
 // every per-repository prefix of repoDataFamilies is registered here or named
 // by a global ID (TestRekeyOwnsEveryDeclaredPrefix), so no build that writes

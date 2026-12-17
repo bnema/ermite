@@ -103,13 +103,9 @@ func TestRekeyMovesFollowTheDeclaredShape(t *testing.T) {
 	assert.Equal(t, map[string]string{seqPrefix + "proj": seqPrefix + "@id1", mrPrefix + "proj/1": mrPrefix + "@id1/1"}, got)
 }
 
-// SchemaVersion leaves schemaTokenRepoIDs only with the re-key: dormant while
-// no family is registered, then always the final schemaRekeyed.
+// The re-key is registered and SchemaVersion is the schema it writes last.
 func TestRekeyRegistryMatchesSchema(t *testing.T) {
-	if len(rekeyFamilies) == 0 {
-		assert.Equal(t, schemaTokenRepoIDs, SchemaVersion)
-		return
-	}
+	assert.NotEmpty(t, rekeyFamilies)
 	assert.Equal(t, schemaRekeyed, SchemaVersion)
 }
 
