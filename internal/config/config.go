@@ -22,7 +22,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/mediapolicy"
 )
 
@@ -735,7 +734,7 @@ func loadStorage(get func(string) string, c *Config, problems *[]string) {
 			}
 		}
 	}
-	c.AttachmentMax, c.AttachmentQuota = domain.DefaultAttachmentMax, domain.DefaultAttachmentQuota
+	c.AttachmentMax, c.AttachmentQuota = 10<<20, 500<<20
 	for _, v := range []struct {
 		key string
 		dst *int64
