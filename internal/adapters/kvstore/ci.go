@@ -514,16 +514,35 @@ func (c *CI) guardRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName) (
 // all of them (repoScopes.fence): a repository being deleted is
 // domain.ErrNotFound, and no write, not even of a job stored already, lands
 // between the chunks of Store.Delete.
-func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite) (guarded map[domain.RepoName]bool, err error) {
-	guarded = map[domain.RepoName]bool{}
-	for _, r := range w.Runs {
+func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite) (map[domain.RepoName]bool, error) {
+	guarded := map[domain.RepoName]bool{}
+	if err := stageRuns(ctx, b, scopes, w.Runs, guarded); err != nil {
+		return nil, err
+	}
+	if err := c.stageJobs(ctx, b, scopes, w.Jobs, guarded); err != nil {
+		return nil, err
+	}
+	if err := c.stageRepoTokens(ctx, b, scopes, w, guarded); err != nil {
+		return nil, err
+	}
+	if err := c.stageAnnotations(ctx, b, scopes, w, guarded); err != nil {
+		return nil, err
+	}
+	if err := c.stageChecks(ctx, b, scopes, w.Checks, guarded); err != nil {
+		return nil, err
+	}
+	return guarded, nil
+}
+
+func stageRuns(ctx context.Context, b *kv.Batch, scopes *repoScopes, runs []domain.CIRun, guarded map[domain.RepoName]bool) error {
+	for _, r := range runs {
 		val, err := encodeRun(r)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		sc, err := scopes.scope(ctx, r.Repo)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		stage(b, runKey(sc, r.ID), val, r.Version)
 		runIndexes(b, r)
@@ -531,20 +550,24 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, 
 			guarded[r.Repo] = true
 		}
 	}
-	for _, j := range w.Jobs {
+	return nil
+}
+
+func (c *CI) stageJobs(ctx context.Context, b *kv.Batch, scopes *repoScopes, jobs []domain.CIJob, guarded map[domain.RepoName]bool) error {
+	for _, j := range jobs {
 		val, err := encodeJob(j)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := scopes.read(ctx, j.Repo, j.Version == 0); err != nil {
-			return nil, err
+			return err
 		}
 		key := jobKey(j.RunID, j.RunAttempt, j.ID)
 		var old *domain.CIJob
 		if j.Version != 0 {
 			item, ok := c.db.Get(ctx, key)
 			if !ok {
-				return nil, domain.ErrConflict
+				return domain.ErrConflict
 			}
 			if o, err := decodeJob(item); err == nil {
 				old = &o
@@ -562,15 +585,10 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, 
 			guarded[j.Repo] = true
 		}
 	}
-	if err := c.stageRepoTokens(ctx, b, scopes, w, guarded); err != nil {
-		return nil, err
-	}
-	for _, s := range w.Annotations {
-		if err := scopes.read(ctx, s.Repo, false); err != nil {
-			return nil, err
-		}
-	}
-	c.stageAnnotations(ctx, b, w, guarded)
+	return nil
+}
+
+func (c *CI) stageChecks(ctx context.Context, b *kv.Batch, scopes *repoScopes, checks []domain.CICheck, guarded map[domain.RepoName]bool) error {
 	// Checks are derived from the jobs, written in the same batch and under
 	// the lock of their run: they are upserted, whatever they held. The key
 	// names the scope read above, so the batch still fails once that
@@ -579,10 +597,10 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, 
 	// by deleting it. Neither lands under the ID of a deleted repository, and
 	// rewriting a stored check does not rewrite the repository record, which
 	// would make the concurrent writes of the checks of other runs conflict.
-	for _, ck := range w.Checks {
+	for _, ck := range checks {
 		sc, err := scopes.scope(ctx, ck.Repo)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		key := checkKey(sc, ck.Sha, ck.ID)
 		if item, ok := c.db.Get(ctx, key); ok {
@@ -592,7 +610,7 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, 
 		}
 		b.Put(key, encodeCheck(ck))
 	}
-	return guarded, nil
+	return nil
 }
 
 // applyTries bounds the attempts of Apply: one more per metadata write to a
