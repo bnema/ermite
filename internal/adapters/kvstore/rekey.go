@@ -195,9 +195,10 @@ func warnBadRepoRecords(ctx context.Context, scan string, bad []badRepoRecord) {
 }
 
 // warn logs a warning through the logger of ctx (the store's logger), or
-// through slog.Default() when ctx carries none: zerowrap.FromCtx gives a
-// disabled logger then. A logger of ctx that filters warnings out keeps them
-// out. args are key/value pairs.
+// through slog.Default() when that logger is disabled: when ctx carries none
+// (zerowrap.FromCtx gives a disabled logger then) and also when ctx carries
+// one set to the disabled level. A logger of ctx at any other level that
+// filters warnings out keeps them out. args are key/value pairs.
 func warn(ctx context.Context, msg string, args ...any) {
 	if lg := zerowrap.FromCtx(ctx); lg.GetLevel().String() != "disabled" {
 		lg.Warn().Fields(args).Msg(msg)

@@ -71,13 +71,21 @@ func mrRecord(t *testing.T, n int64, title string) []byte {
 }
 
 // Two repositories sharing an ID would move to the same scope and mix: the
-// re-key refuses the store before it writes anything, naming both records.
+// re-key refuses the store before it writes anything, naming both records,
+// whether it starts (16) or resumes (17, with a key already moved): the store
+// is left byte for byte as it was.
 func TestRekeyRefusesADuplicateRepositoryID(t *testing.T) {
+	for _, schema := range []uint32{16, 17} {
+		t.Run(fmt.Sprint(schema), func(t *testing.T) { testRekeyRefusesADuplicateRepositoryID(t, schema) })
+	}
+}
+
+func testRekeyRefusesADuplicateRepositoryID(t *testing.T, schema uint32) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	id := string(domain.NewRepoID())
 	vals := map[string][]byte{
-		"meta/schema":         mustProto(t, &storagepb.SchemaVersion{Version: 16}),
+		"meta/schema":         mustProto(t, &storagepb.SchemaVersion{Version: schema}),
 		"repo/alpha":          mustProto(t, &storagepb.Repo{Name: "alpha", Id: id}),
 		"repo/beta":           mustProto(t, &storagepb.Repo{Name: "beta", Id: id}),
 		"mr/alpha/0000000001": mrRecord(t, 1, "alpha"),
@@ -85,25 +93,18 @@ func TestRekeyRefusesADuplicateRepositoryID(t *testing.T) {
 		"mrseq/alpha":         mustProto(t, &storagepb.Sequence{Last: 1}),
 		"mrseq/beta":          mustProto(t, &storagepb.Sequence{Last: 2}),
 	}
+	if schema == 17 {
+		// A key the interrupted run already moved.
+		vals[kvstore.ScopePrefixForTest("mr/", domain.RepoID(id))+"0000000003"] = mrRecord(t, 3, "moved")
+	}
 	putRawMany(t, dir, vals)
 
 	_, err := kvstore.Open(ctx, dir)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "repo/alpha")
 	assert.ErrorContains(t, err, "repo/beta")
-	assert.Equal(t, uint32(16), readSchema(t, dir), "the schema is not bumped")
-	for _, p := range []string{"mr/", "mrseq/"} {
-		got := rawPrefix(t, dir, p)
-		assert.Len(t, got, 2, p)
-		for k := range got {
-			assert.NotContains(t, k, "@", "nothing moved")
-		}
-	}
-	for k, v := range vals {
-		got, ok := rawGet(t, dir, k)
-		require.True(t, ok, k)
-		assert.Equal(t, v, got, k)
-	}
+	assert.Equal(t, schema, readSchema(t, dir), "the schema is not bumped")
+	assert.Equal(t, vals, rawPrefix(t, dir, ""), "the store is unchanged, byte for byte")
 }
 
 // The other checks of the repo/ index, each enough to stop the re-key before
@@ -115,6 +116,7 @@ func TestRekeyRefusesAnInvalidRepositoryIndex(t *testing.T) {
 		val []byte
 	}{
 		"undecodable":   {"repo/bad", []byte{0xff, 0xff}},
+		"empty ID":      {"repo/noid", mustProto(t, &storagepb.Repo{Name: "noid"})},
 		"name mismatch": {"repo/alias", mustProto(t, &storagepb.Repo{Name: "other", Id: string(domain.NewRepoID())})},
 		"slash in ID":   {"repo/slash", mustProto(t, &storagepb.Repo{Name: "slash", Id: "a/b"})},
 		"marker in ID":  {"repo/marker", mustProto(t, &storagepb.Repo{Name: "marker", Id: "@x"})},
