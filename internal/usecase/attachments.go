@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package usecase
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
+)
+
+// Attachments uploads images and resolves them under current repository visibility.
+type Attachments struct {
+	store      ports.AttachmentStore
+	blobs      ports.BlobStore
+	repos      ports.RepoMetaStore
+	clock      ports.Clock
+	max, quota int64
+}
+
+func NewAttachments(store ports.AttachmentStore, blobs ports.BlobStore, repos ports.RepoMetaStore, clock ports.Clock, max, quota int64) *Attachments {
+	if max == 0 {
+		max = domain.DefaultAttachmentMax
+	}
+	if quota == 0 {
+		quota = domain.DefaultAttachmentQuota
+	}
+	return &Attachments{store: store, blobs: blobs, repos: repos, clock: clock, max: max, quota: quota}
+}
+
+// Upload reserves before reading any image bytes and publishes only a complete blob.
+func (u *Attachments) Upload(ctx context.Context, p domain.Principal, name domain.RepoName, filename string, size int64, body io.Reader) (domain.Attachment, error) {
+	repo, err := u.uploadRepo(ctx, p, name)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	if err := domain.ValidateAttachmentName(filename); err != nil {
+		return domain.Attachment{}, err
+	}
+	if err := domain.ValidateAttachmentSize(size, u.max); err != nil {
+		return domain.Attachment{}, err
+	}
+	a := domain.Attachment{ID: string(domain.NewRepoID()), RepoID: repo.ID, Repo: repo.Name, Name: filename, Size: size, Uploader: domain.AuthorName(p), CreatedAt: u.clock.Now().UTC()}
+	if err := u.store.ReserveAttachment(ctx, a, u.quota); err != nil {
+		return domain.Attachment{}, err
+	}
+	if err := u.writeAndPublish(ctx, &a, body); err != nil {
+		return domain.Attachment{}, errors.Join(err, u.abortUpload(context.WithoutCancel(ctx), a))
+	}
+	return a, nil
+}
+
+func (u *Attachments) uploadRepo(ctx context.Context, p domain.Principal, name domain.RepoName) (domain.Repo, error) {
+	if p.IsAnonymous() {
+		return domain.Repo{}, domain.ErrUnauthenticated
+	}
+	repo, err := lookupRepo(ctx, u.repos, name)
+	if err != nil {
+		return domain.Repo{}, err
+	}
+	if !canRead(p, repo) {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	if !p.Allows(domain.ScopeRepoRead, repo.Name, repo.ID) || !canUploadAttachment(p, repo) {
+		return domain.Repo{}, domain.ErrForbidden
+	}
+	return repo, nil
+}
+
+func canUploadAttachment(p domain.Principal, repo domain.Repo) bool {
+	return p.Allows(domain.ScopeRepoWrite, repo.Name, repo.ID) ||
+		p.Allows(domain.ScopeMRWrite, repo.Name, repo.ID) ||
+		p.Allows(domain.ScopeIssueWrite, repo.Name, repo.ID)
+}
+
+func (u *Attachments) writeAndPublish(ctx context.Context, a *domain.Attachment, body io.Reader) error {
+	body = releaseContextReader{ctx: ctx, reader: body}
+	limited := &io.LimitedReader{R: body, N: a.Size}
+	head := make([]byte, min(a.Size, 512))
+	if _, err := io.ReadFull(limited, head); err != nil {
+		return attachmentReadError(err)
+	}
+	var err error
+	if a.ContentType, err = domain.SniffAttachmentImage(head); err != nil {
+		return err
+	}
+	info, err := u.blobs.Put(ctx, a.BlobKey(), io.MultiReader(bytes.NewReader(head), limited), a.Size)
+	if err != nil {
+		return attachmentReadError(err)
+	}
+	if limited.N != 0 {
+		return fmt.Errorf("%w: attachment body shorter than declared size", domain.ErrInvalid)
+	}
+	if err := releaseBodyEnd(body); err != nil {
+		return err
+	}
+	if !validReleaseDigest(info.Digest) {
+		return fmt.Errorf("%w: blob store returned no SHA-256 digest", domain.ErrInvalid)
+	}
+	a.Digest = info.Digest
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return u.store.PublishAttachment(ctx, *a)
+}
+
+func attachmentReadError(err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%w: attachment body shorter than declared size", domain.ErrInvalid)
+	}
+	return err
+}
+
+func (u *Attachments) abortUpload(ctx context.Context, a domain.Attachment) error {
+	blobErr := u.blobs.Delete(ctx, a.BlobKey())
+	refundErr := u.store.RefundAttachment(ctx, a.RepoID, a.ID)
+	if errors.Is(refundErr, domain.ErrNotFound) {
+		refundErr = nil
+	} // repository deletion already removed the reservation
+	return errors.Join(blobErr, refundErr)
+}
+
+// Get resolves a published attachment and checks access to its repository's
+// current name and identity, never to a replacement with the same name.
+func (u *Attachments) Get(ctx context.Context, p domain.Principal, id string) (domain.Attachment, error) {
+	a, err := u.store.GetAttachment(ctx, id)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	repo, err := lookupRepo(ctx, u.repos, a.Repo)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	if repo.ID != a.RepoID || !canRead(p, repo) {
+		return domain.Attachment{}, domain.ErrNotFound
+	}
+	return a, nil
+}
