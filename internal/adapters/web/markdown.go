@@ -295,7 +295,7 @@ func unwrap(n ast.Node) {
 	parent.RemoveChild(parent, n)
 }
 
-// image replaces a video image with a player, otherwise its alt text.
+// image renders an approved attachment, a video player, or its alt text.
 func (p linkPolicy) image(img *ast.Image) {
 	alt := plainText(img, p.source)
 	if alt == "" {
@@ -306,7 +306,8 @@ func (p linkPolicy) image(img *ast.Image) {
 			img.Parent().ReplaceChild(img.Parent(), img, &attachmentImage{src: src, alt: alt})
 			return
 		}
-	} else if src, ok := p.videoTarget(string(img.Destination), true); ok {
+	}
+	if src, ok := p.videoTarget(string(img.Destination), true); ok {
 		img.Parent().ReplaceChild(img.Parent(), img, &videoNode{src: src, alt: alt})
 		return
 	}

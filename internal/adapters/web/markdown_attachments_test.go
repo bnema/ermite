@@ -95,3 +95,21 @@ func TestAttachmentImagesInDiscussionViews(t *testing.T) {
 	assert.Contains(t, string(p.General[0].Body), img)
 	assert.Contains(t, string(p.General[0].BodySplit), img)
 }
+
+func TestDiscussionVideoFallback(t *testing.T) {
+	m := newMarkdown("clips.example")
+	for _, tc := range []struct{ destination, src string }{
+		{"clips/demo.mp4", "/demo/raw/main/clips/demo.mp4"},
+		{"https://clips.example/demo.mp4", "https://clips.example/demo.mp4"},
+	} {
+		t.Run(tc.destination, func(t *testing.T) {
+			source := []byte("![demo](" + tc.destination + ")")
+			h, err := m.renderDiscussion(source, "demo", "main", "desc-", refResolver{}, func(string) string { return "" })
+			require.NoError(t, err)
+			assert.Contains(t, string(h), `<video controls preload="metadata" src="`+tc.src+`" aria-label="demo"></video>`)
+			untrusted, err := m.renderUntrusted(source, "desc-", nil)
+			require.NoError(t, err)
+			assert.NotContains(t, string(untrusted), "<video")
+		})
+	}
+}
