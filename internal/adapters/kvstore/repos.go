@@ -584,3 +584,22 @@ func (r *repoScopes) onlyRecordsMoved(ctx context.Context, repos map[domain.Repo
 	}
 	return moved
 }
+
+// scopePin holds the scope a write resolved first, across the attempts of its
+// retry loop: an attempt that resolves the name to another scope (the
+// repository was deleted and created again under its name) must not write the
+// work meant for the first one under the new one.
+type scopePin struct{ sc repoScope }
+
+// hold pins sc on the first call and reports whether sc is the pinned scope.
+func (p *scopePin) hold(sc repoScope) bool {
+	if p.sc == "" {
+		p.sc = sc
+	}
+	return p.sc == sc
+}
+
+// afterScopeResolved is a test hook: it runs after a retried repository write
+// (Deps.Ignore, the mirror records) resolved and guarded its scope, before it
+// applies its batch. Nil outside tests.
+var afterScopeResolved func()

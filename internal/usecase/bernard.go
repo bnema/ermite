@@ -243,9 +243,23 @@ func (b *Bernard) ScheduleNow(ctx context.Context) {
 		rctx, cancel := context.WithTimeout(ctx, depsBackgroundCheckTimeout)
 		_, err := b.check(rctx, reg, r.Name)
 		cancel()
-		if err != nil && ctx.Err() == nil {
-			log.Error().Err(err).Str("repo", r.Name.String()).Msg("bernard check failed")
+		if ctx.Err() == nil {
+			logBackgroundCheck(ctx, r.Name, err, "bernard check failed")
 		}
+	}
+}
+
+// logBackgroundCheck logs the error of a background check (the schedule, the
+// check after a merge). A repository deleted while it was checked, which its
+// last write reports as domain.ErrNotFound, cancels the check: that is
+// expected, logged at info; any other error is logged as one.
+func logBackgroundCheck(ctx context.Context, repo domain.RepoName, err error, msg string) {
+	switch {
+	case err == nil:
+	case errors.Is(err, domain.ErrNotFound):
+		ctxLog(ctx).Info().Str("repo", repo.String()).Msg("bernard: repository deleted during its check, check dropped")
+	default:
+		ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Msg(msg)
 	}
 }
 

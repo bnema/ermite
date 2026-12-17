@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/mod/semver"
 
+	"bnema.dev/zerowrap"
+
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 	"bnema.dev/ermite/internal/ports/mocks"
@@ -45,6 +47,9 @@ type bernardRig struct {
 	goDirErr map[string]error
 	goCalls  []string // the "module@version" keys looked up, in order
 	onGoDir  func()   // runs on each lookup, when set
+	// mutateErr, when set, fails every write of the record, as the store
+	// does once the repository is gone.
+	mutateErr error
 
 	changedMu sync.Mutex
 	changed   []domain.DependencyUpdatesChanged // the deps.changed events published
@@ -87,6 +92,9 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 	r.eco.EXPECT().Name().Return(domain.EcosystemGoMod).Maybe()
 	r.store.EXPECT().Mutate(mock.Anything, r.repo, mock.Anything).RunAndReturn(
 		func(_ context.Context, _ domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+			if r.mutateErr != nil {
+				return domain.RepoDeps{}, r.mutateErr
+			}
 			cp := r.rec
 			if _, err := fn(&cp); err != nil {
 				return domain.RepoDeps{}, err
@@ -388,6 +396,33 @@ func TestBernardScheduleRunsOncePerDueMinute(t *testing.T) {
 	r.b.ScheduleNow(context.Background())
 	assert.Equal(t, 1, r.regs)
 	require.Len(t, r.rec.Base().Updates, 1)
+}
+
+// A repository deleted while the schedule checks it fails the final write
+// with domain.ErrNotFound: the check is dropped and logged at info, not as an
+// error, and the schedule goes on with the next repository.
+func TestBernardScheduleDropsARepositoryDeletedDuringItsCheck(t *testing.T) {
+	r := newBernardRig(t, "0 6 * * *")
+	r.repoReads()
+	gone := name(t, "gone")
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}, {Name: gone}}, nil).Once()
+	r.meta.EXPECT().Get(mock.Anything, gone).Return(domain.Repo{}, domain.ErrNotFound).Once() // the next one goes before its check
+	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Once()
+	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.21.0"))}
+	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
+	r.mutateErr = fmt.Errorf("store the updates: %w", domain.ErrNotFound)
+
+	var logs bytes.Buffer
+	ctx := zerowrap.WithCtx(context.Background(), zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &logs}))
+	r.at = time.Date(2026, 10, 24, 6, 0, 10, 0, time.UTC)
+	r.b.ScheduleNow(ctx)
+
+	assert.Empty(t, r.rec.Base().Updates, "nothing stored for the deleted repository")
+	assert.NotContains(t, logs.String(), `"level":"error"`)
+	assert.Contains(t, logs.String(), `"level":"info"`)
+	assert.Contains(t, logs.String(), `"repo":"proj"`)
+	assert.Contains(t, logs.String(), `"repo":"gone"`, "the schedule went on")
 }
 
 func TestBernardOwnerOnly(t *testing.T) {

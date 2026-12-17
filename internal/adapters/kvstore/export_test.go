@@ -27,6 +27,14 @@ func SetAfterRepoTokenSnapshot(f func()) (restore func()) {
 // ApplyTriesForTest is how many times CI.Apply stages a batch at most.
 const ApplyTriesForTest = applyTries
 
+// SetAfterScopeResolved installs the hook that runs between the guard of a
+// retried repository write (Deps.Ignore, the mirror records) and its batch,
+// and returns the function that removes it.
+func SetAfterScopeResolved(f func()) (restore func()) {
+	afterScopeResolved = f
+	return func() { afterScopeResolved = nil }
+}
+
 // SetUpgradeLimitsForTest lowers ermite-kv's batch limit and the upgrade chunk
 // size of Open, and returns the function that restores them.
 func SetUpgradeLimitsForTest(maxBatchBytes, chunkBytes int) (restore func()) {

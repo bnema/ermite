@@ -131,8 +131,10 @@ func (d *Deps) List(ctx context.Context) ([]domain.RepoDeps, error) {
 // which it creates). changed=false writes nothing. The record is keyed by the
 // scope of the repository record read with it, which the write guards: a
 // change to a repository that does not exist, or was deleted meanwhile, is
-// domain.ErrNotFound.
+// domain.ErrNotFound. A retry never moves to another repository: once the
+// name names another ID than the first attempt read, it is domain.ErrConflict.
 func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+	var pin scopePin
 	for range repoMutationTries {
 		if err := ctx.Err(); err != nil {
 			return domain.RepoDeps{}, err
@@ -142,6 +144,9 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 		found := err == nil
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return domain.RepoDeps{}, err
+		}
+		if found && !pin.hold(sc) {
+			return domain.RepoDeps{}, fmt.Errorf("mutate deps of %q: %w", repo, domain.ErrConflict)
 		}
 		key := depsPendKey(sc)
 		item, ok := kv.Item{}, false
@@ -196,19 +201,27 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 
 // Ignore records refs as ignored for repo; writing an existing marker again
 // changes nothing. The markers go under the scope of the repository record the
-// batch guards: domain.ErrNotFound when the repository does not exist.
+// batch guards: domain.ErrNotFound when the repository does not exist, and
+// domain.ErrConflict when a retry finds the name on another repository.
 func (d *Deps) Ignore(ctx context.Context, repo domain.RepoName, refs []domain.DepRef) error {
 	if len(refs) == 0 {
 		return nil
 	}
+	var pin scopePin
 	for range repoMutationTries {
 		var b kv.Batch
 		sc, err := guardRepoScope(ctx, d.db, &b, repo)
 		if err != nil {
 			return err
 		}
+		if !pin.hold(sc) {
+			return fmt.Errorf("ignore dependencies of %q: %w", repo, domain.ErrConflict)
+		}
 		for _, ref := range refs {
 			b.Put(depsIgnoreKey(sc, ref), nil)
+		}
+		if afterScopeResolved != nil {
+			afterScopeResolved()
 		}
 		_, err = d.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
