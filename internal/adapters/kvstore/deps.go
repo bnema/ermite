@@ -165,19 +165,9 @@ func (d *Deps) mutate(ctx context.Context, repo domain.RepoName, pin scopePin, f
 		if found {
 			item, ok = snap.Get(ctx, key)
 		}
-		rd := domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{}}}
-		if ok {
-			var err error
-			if rd, err = decodeRepoDeps(item.Value, repo); err != nil {
-				return domain.RepoDeps{}, err
-			}
-		}
-		changed, err := fn(&rd)
+		rd, changed, err := mutateDepsRecord(repo, item, ok, fn)
 		if err != nil {
 			return domain.RepoDeps{}, err
-		}
-		if rd.Repo != repo {
-			return domain.RepoDeps{}, fmt.Errorf("mutate deps repository name: %w", domain.ErrInvalidName)
 		}
 		if !changed {
 			if ok {
@@ -200,15 +190,34 @@ func (d *Deps) mutate(ctx context.Context, repo domain.RepoName, pin scopePin, f
 			b.RequireAbsent(key)
 		}
 		b.Put(key, val)
-		if _, err := d.db.Apply(ctx, &b); err != nil {
-			if errors.Is(err, kv.ErrConflict) {
-				continue
-			}
+		_, err = d.db.Apply(ctx, &b)
+		if errors.Is(err, kv.ErrConflict) {
+			continue
+		}
+		if err != nil {
 			return domain.RepoDeps{}, fmt.Errorf("mutate deps of %q: %w", repo, err)
 		}
 		return decodeRepoDeps(val, repo)
 	}
 	return domain.RepoDeps{}, domain.ErrConflict
+}
+
+func mutateDepsRecord(repo domain.RepoName, item kv.Item, ok bool, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, bool, error) {
+	rd := domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{}}}
+	if ok {
+		var err error
+		if rd, err = decodeRepoDeps(item.Value, repo); err != nil {
+			return domain.RepoDeps{}, false, err
+		}
+	}
+	changed, err := fn(&rd)
+	if err != nil {
+		return domain.RepoDeps{}, false, err
+	}
+	if rd.Repo != repo {
+		return domain.RepoDeps{}, false, fmt.Errorf("mutate deps repository name: %w", domain.ErrInvalidName)
+	}
+	return rd, changed, nil
 }
 
 // Ignore records refs as ignored for repo; writing an existing marker again
