@@ -115,7 +115,7 @@ func TestRekeyMovesReleases(t *testing.T) {
 		assets, err := rels.ListAssets(ctx, r, f.release)
 		require.NoError(t, err)
 		assert.Len(t, assets, 1)
-		owner, err := rels.ReleaseRepo(ctx, f.release)
+		owner, err := rels.ReleaseRepoForTest(ctx, f.release)
 		require.NoError(t, err)
 		assert.Equal(t, r, owner)
 	}

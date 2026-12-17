@@ -232,15 +232,6 @@ func (c *Releases) GetRelease(ctx context.Context, repo domain.RepoName, id int6
 	return decodeRelease(item)
 }
 
-// ReleaseRepo resolves the global id index.
-func (c *Releases) ReleaseRepo(ctx context.Context, id int64) (domain.RepoName, error) {
-	item, ok := c.db.Get(ctx, relIDKey(id))
-	if !ok {
-		return domain.RepoName{}, domain.ErrNotFound
-	}
-	return domain.ParseRepoName(string(item.Value))
-}
-
 // GetReleaseByTag resolves a repository tag.
 func (c *Releases) GetReleaseByTag(ctx context.Context, repo domain.RepoName, tag string) (domain.Release, error) {
 	snap := c.db.Snapshot(ctx)

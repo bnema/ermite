@@ -37,7 +37,7 @@ func TestReleaseStorage(t *testing.T) {
 	require.NoError(t, err)
 	a.Version = ar.Version
 	require.Equal(t, a, ar)
-	rr, err := st.ReleaseRepo(ctx, id)
+	rr, err := st.ReleaseRepoForTest(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, repo, rr)
 	rs, err := st.ListReleases(ctx, repo)
@@ -92,7 +92,7 @@ func TestReleaseStorage(t *testing.T) {
 	require.NoError(t, s.Delete(ctx, repo))
 	_, err = st.GetRelease(ctx, repo, id)
 	require.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = st.ReleaseRepo(ctx, id)
+	_, err = st.ReleaseRepoForTest(ctx, id)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = st.GetAsset(ctx, a.ID)
 	require.ErrorIs(t, err, domain.ErrNotFound)

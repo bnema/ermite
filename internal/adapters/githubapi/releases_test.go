@@ -239,7 +239,7 @@ func TestReleaseErrors(t *testing.T) {
 		{"upload cap", "release-upload", domain.Root(), fmt.Errorf("%w: too many uploads in progress, retry", domain.ErrResourceExhausted), 429, `{"message":"resource exhausted: too many uploads in progress, retry"}`},
 		{"conflict", "release-id", domain.Root(), errors.Join(domain.ErrConflict, errors.New("private diagnostic")), 409, `{"message":"Conflict: the release changed concurrently; retry"}`},
 		{"busy", "release-upload", domain.Root(), errors.Join(domain.ErrUnavailable, errors.New("private diagnostic")), 503, `{"message":"Service Unavailable: retry later"}`},
-		{"foreign asset", "release-asset", domain.Root(), fmt.Errorf("%w: release belongs to another repository", domain.ErrNotFound), 404, notFoundBody},
+		{"foreign asset", "release-asset", domain.Root(), domain.ErrNotFound, 404, notFoundBody},
 		{"internal", "release-id", domain.Root(), errors.New("secret internal error"), 500, `{"message":"Server Error"}`},
 	}
 	for _, tc := range cases {
