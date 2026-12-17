@@ -234,7 +234,7 @@ Updates come in batches, one MR each: the base batch (patch and minor, branch `b
 | `deps split <repo> <ecosystem> <name> [--join]` | a dependency's majors in their own batch; `--join` puts them back in the family; refused while a batch it changes is applying or queued |
 | `deps generate <repo> --cmd COMMAND --paths GLOB [--paths GLOB ...] [--json]` or `deps generate <repo> --clear` | set or clear the generator; requires `deps.generate`. Read `generate` (`command`, `paths`) with `deps list --repo <repo> --json` |
 
-All `deps` subcommands take `--json`. A write to a repository that is gone returns not found; one replaced under its name during the write returns a conflict.
+All `deps` subcommands take `--json`. A write to a repository that is gone returns not found; if it was replaced under the same name, the CLI reports the conflict and tells you to try again.
 
 `--batch` takes the BATCH column of `deps list`; it defaults to `base`. `open` and `ignore` require pending updates in the selected batch. In the table STATE reads `queued #N` (1 = next) and `adopted`; REPO reads `<repo> (auto off)`. JSON: `batches` (`key`, empty = base; `updates`; `state`: idle, queued, drafted, applying or failed; `error`; `run_id`; `merge_request_number`; `outdated`; `adopted`; `queue_position`; `branch`; `repro`), `auto_open`, `split_out` (`ecosystem`, `name`); updates have `new_name` for Go path majors. Top-level `updates`, `state`, `run_id`, `merge_request_number` describe the base batch.
 

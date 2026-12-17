@@ -53,7 +53,23 @@ func TestBernardSetGenerateRefusals(t *testing.T) {
 	require.Zero(t, r.changedCount())
 }
 
-func TestBernardSetGenerateDoesNotWriteReplacement(t *testing.T) {
+func TestBernardSettingsDoNotWriteReplacement(t *testing.T) {
+	t.Run("generate", func(t *testing.T) {
+		assertBernardSettingRejectsReplacement(t, func(ctx context.Context, b *usecase.Bernard, repo domain.RepoName) error {
+			g := domain.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}}
+			return b.SetGenerate(ctx, domain.Owner(), repo, g)
+		})
+	})
+	t.Run("auto open", func(t *testing.T) {
+		assertBernardSettingRejectsReplacement(t, func(ctx context.Context, b *usecase.Bernard, repo domain.RepoName) error {
+			_, err := b.SetAutoOpen(ctx, domain.Owner(), repo, false)
+			return err
+		})
+	})
+}
+
+func assertBernardSettingRejectsReplacement(t *testing.T, set func(context.Context, *usecase.Bernard, domain.RepoName) error) {
+	t.Helper()
 	r := newBernardRig(t, "0 6 * * *")
 	ctx := t.Context()
 	store, err := kvstore.Open(ctx, t.TempDir())
@@ -75,8 +91,9 @@ func TestBernardSetGenerateDoesNotWriteReplacement(t *testing.T) {
 		Registry: func() ports.DepsRegistry { return r.reg }, CheckAt: "0 6 * * *",
 	})
 	require.NoError(t, err)
-	g := domain.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}}
-	require.ErrorIs(t, b.SetGenerate(ctx, domain.Owner(), r.repo, g), domain.ErrConflict)
+	err = set(ctx, b, r.repo)
+	require.ErrorIs(t, err, domain.ErrConflict)
+	require.ErrorContains(t, err, `repository "proj" was replaced`)
 	records, err := store.Deps().List(ctx)
 	require.NoError(t, err)
 	require.Empty(t, records, "the replacement must not receive any record")

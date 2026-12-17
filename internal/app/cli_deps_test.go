@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -385,4 +386,13 @@ func TestDepsGenerateFeatureGateAndFlags(t *testing.T) {
 	require.ErrorContains(t, runCLI(t, env, "", "deps", "generate", "alpha", "--clear").err, "does not support deps.generate")
 	calls, _ := f.snapshot()
 	require.Len(t, calls, 1, "only the feature check should reach the server")
+}
+
+func TestDepsAutoReportsReplacementConflict(t *testing.T) {
+	f := &fakeAPI{autoDeps: func(*ermite.SetDependencyAutoOpenRequest) (*ermite.SetDependencyAutoOpenResponse, error) {
+		return nil, connect.NewError(connect.CodeAborted, `set the automatic merge requests: repository "alpha" was replaced: conflict`)
+	}}
+	res := runCLI(t, envFor(f.serve(t)), "", "deps", "auto", "alpha", "off")
+	require.EqualError(t, res.err, `the repository changed or was replaced during the operation; try again: set the automatic merge requests: repository "alpha" was replaced: conflict`)
+	assert.Equal(t, connect.CodeAborted, connect.CodeOf(res.err))
 }

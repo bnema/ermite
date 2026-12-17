@@ -158,7 +158,7 @@ func (d *Deps) mutate(ctx context.Context, repo domain.RepoName, pin scopePin, f
 			return domain.RepoDeps{}, err
 		}
 		if err == nil && !pin.hold(sc) {
-			return domain.RepoDeps{}, fmt.Errorf("mutate deps of %q: %w", repo, domain.ErrConflict)
+			return domain.RepoDeps{}, fmt.Errorf("repository %q was replaced: %w", repo, domain.ErrConflict)
 		}
 		key := depsPendKey(sc)
 		item, ok := kv.Item{}, false
