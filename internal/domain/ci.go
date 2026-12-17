@@ -467,12 +467,27 @@ type CICheck struct {
 	Version      uint64
 }
 
+// CIRunnerMinPriority and CIRunnerMaxPriority bound the scheduling preference.
+const (
+	CIRunnerMinPriority = -100
+	CIRunnerMaxPriority = 100
+)
+
+// CheckRunnerPriority validates a runner scheduling preference.
+func CheckRunnerPriority(priority int) error {
+	if priority < CIRunnerMinPriority || priority > CIRunnerMaxPriority {
+		return fmt.Errorf("%w: runner priority must be between %d and %d", ErrInvalid, CIRunnerMinPriority, CIRunnerMaxPriority)
+	}
+	return nil
+}
+
 // CIRunner is a registered CI runner. TokenHash is never sent to clients.
 type CIRunner struct {
 	ID           string
 	Name         string
 	Labels       []string
 	Kinds        []string
+	Priority     int // higher wins; zero is the default
 	Isolation    CIIsolation
 	Version      string
 	Arch         string

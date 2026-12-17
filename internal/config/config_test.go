@@ -539,3 +539,39 @@ func TestLoadPprofAddr(t *testing.T) {
 		})
 	}
 }
+
+func TestRunnerPriorityDurations(t *testing.T) {
+	env := map[string]string{
+		config.EnvDataDir: "/data", config.EnvPublicURL: "https://forge.example.org",
+		config.EnvAdminToken: "0123456789abcdef0123456789abcdef",
+	}
+	load := func() (config.Config, error) {
+		return config.Load(func(k string) string { return env[k] })
+	}
+	c, err := load()
+	require.NoError(t, err)
+	assert.Zero(t, c.RunnerPriorityWindow)
+	assert.Zero(t, c.RunnerPriorityGrace)
+	env[config.EnvRunnerPriorityWindow] = " 2m "
+	env[config.EnvRunnerPriorityGrace] = "5s"
+	c, err = load()
+	require.NoError(t, err)
+	assert.Equal(t, 2*time.Minute, c.RunnerPriorityWindow)
+	assert.Equal(t, 5*time.Second, c.RunnerPriorityGrace)
+	for _, key := range []string{config.EnvRunnerPriorityWindow, config.EnvRunnerPriorityGrace} {
+		for _, value := range []string{"oops", "-1s", "0s"} {
+			env[key] = value
+			_, err := load()
+			require.ErrorContains(t, err, key)
+		}
+		delete(env, key)
+	}
+	for _, value := range []string{"24h", "25h"} {
+		env[config.EnvRunnerPriorityGrace] = value
+		_, err := load()
+		require.ErrorContains(t, err, config.EnvRunnerPriorityGrace)
+	}
+	env[config.EnvRunnerPriorityGrace] = "23h59m59s"
+	_, err = load()
+	require.NoError(t, err)
+}

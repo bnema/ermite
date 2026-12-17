@@ -54,7 +54,9 @@ const (
 	// EnvSecretsKey is the master key that encrypts CI secrets at rest: 32
 	// random bytes in base64, provided by the deployment secret store like
 	// ERMITE_ADMIN_TOKEN. Without it secrets cannot be set and jobs get none.
-	EnvSecretsKey = "ERMITE_SECRETS_KEY"
+	EnvSecretsKey           = "ERMITE_SECRETS_KEY"
+	EnvRunnerPriorityWindow = "ERMITE_RUNNER_PRIORITY_WINDOW"
+	EnvRunnerPriorityGrace  = "ERMITE_RUNNER_PRIORITY_GRACE"
 	// EnvCIArtifacts turns the CI artifacts (artifacts v4) off when "0" or
 	// "false"; they are on by default.
 	EnvCIArtifacts = "ERMITE_CI_ARTIFACTS"
@@ -212,6 +214,8 @@ type Config struct {
 	// CIPollTimeout is how long FetchJob holds a call; 0 (variable unset)
 	// leaves the default to the CI use case.
 	CIPollTimeout time.Duration
+	// Runner priority durations are positive; unset leaves the CI use case defaults.
+	RunnerPriorityWindow, RunnerPriorityGrace time.Duration
 	// SecretsKey is the decoded ERMITE_SECRETS_KEY (SecretsKeyLen bytes); nil
 	// when the variable is unset. It is a secret: never log it or put it in an
 	// error.
@@ -422,6 +426,26 @@ func Load(get func(string) string) (Config, error) {
 			bad(EnvCIPollTimeout, "must be between %v and %v (got %q)", MinCIPollTimeout, MaxCIPollTimeout, raw)
 		default:
 			c.CIPollTimeout = d
+		}
+	}
+
+	for _, v := range []struct {
+		env string
+		dst *time.Duration
+	}{
+		{EnvRunnerPriorityWindow, &c.RunnerPriorityWindow},
+		{EnvRunnerPriorityGrace, &c.RunnerPriorityGrace},
+	} {
+		if raw := strings.TrimSpace(get(v.env)); raw != "" {
+			d, err := time.ParseDuration(raw)
+			if err != nil || d <= 0 {
+				bad(v.env, "must be a positive duration such as 30s (got %q)", raw)
+			} else if v.env == EnvRunnerPriorityGrace && d >= 24*time.Hour {
+				// Match the server's CI queue timeout (domain.CIQueueTimeout).
+				bad(v.env, "must be less than the 24h CI queue timeout (got %q)", raw)
+			} else {
+				*v.dst = d
+			}
 		}
 	}
 
