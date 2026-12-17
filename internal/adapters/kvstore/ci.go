@@ -524,6 +524,18 @@ func (c *CI) guardRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName) (
 	return guardRepoScope(ctx, c.db, b, repo)
 }
 
+// guardAuthorizedRepo checks the ID of the record guarded by this batch.
+func (c *CI) guardAuthorizedRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName, id domain.RepoID) (repoScope, error) {
+	sc, err := c.guardRepo(ctx, b, repo)
+	if err != nil {
+		return "", err
+	}
+	if id == "" || sc.id() != id {
+		return "", domain.ErrNotFound
+	}
+	return sc, nil
+}
+
 // stageRecords stages the writes of w, under the scopes of scopes. guarded
 // collects the repositories that need guarding, which the caller guards
 // through scopes, on the records the scopes were read from. Every repository

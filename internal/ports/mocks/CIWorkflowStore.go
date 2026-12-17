@@ -49,16 +49,16 @@ func (_m *CIWorkflowStore) EXPECT() *CIWorkflowStore_Expecter {
 }
 
 // DisableWorkflow provides a mock function for the type CIWorkflowStore
-func (_mock *CIWorkflowStore) DisableWorkflow(ctx context.Context, repo domain.RepoName, path string, at time.Time) error {
-	ret := _mock.Called(ctx, repo, path, at)
+func (_mock *CIWorkflowStore) DisableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string, at time.Time) error {
+	ret := _mock.Called(ctx, repo, repoID, path, at)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DisableWorkflow")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, time.Time) error); ok {
-		r0 = returnFunc(ctx, repo, path, at)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, string, time.Time) error); ok {
+		r0 = returnFunc(ctx, repo, repoID, path, at)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -73,13 +73,14 @@ type CIWorkflowStore_DisableWorkflow_Call struct {
 // DisableWorkflow is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - path string
 //   - at time.Time
-func (_e *CIWorkflowStore_Expecter) DisableWorkflow(ctx any, repo any, path any, at any) *CIWorkflowStore_DisableWorkflow_Call {
-	return &CIWorkflowStore_DisableWorkflow_Call{Call: _e.mock.On("DisableWorkflow", ctx, repo, path, at)}
+func (_e *CIWorkflowStore_Expecter) DisableWorkflow(ctx any, repo any, repoID any, path any, at any) *CIWorkflowStore_DisableWorkflow_Call {
+	return &CIWorkflowStore_DisableWorkflow_Call{Call: _e.mock.On("DisableWorkflow", ctx, repo, repoID, path, at)}
 }
 
-func (_c *CIWorkflowStore_DisableWorkflow_Call) Run(run func(ctx context.Context, repo domain.RepoName, path string, at time.Time)) *CIWorkflowStore_DisableWorkflow_Call {
+func (_c *CIWorkflowStore_DisableWorkflow_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string, at time.Time)) *CIWorkflowStore_DisableWorkflow_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -89,19 +90,24 @@ func (_c *CIWorkflowStore_DisableWorkflow_Call) Run(run func(ctx context.Context
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 string
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(string)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 time.Time
+		var arg3 string
 		if args[3] != nil {
-			arg3 = args[3].(time.Time)
+			arg3 = args[3].(string)
+		}
+		var arg4 time.Time
+		if args[4] != nil {
+			arg4 = args[4].(time.Time)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -112,7 +118,7 @@ func (_c *CIWorkflowStore_DisableWorkflow_Call) Return(err error) *CIWorkflowSto
 	return _c
 }
 
-func (_c *CIWorkflowStore_DisableWorkflow_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, path string, at time.Time) error) *CIWorkflowStore_DisableWorkflow_Call {
+func (_c *CIWorkflowStore_DisableWorkflow_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string, at time.Time) error) *CIWorkflowStore_DisableWorkflow_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -186,16 +192,16 @@ func (_c *CIWorkflowStore_DisabledWorkflows_Call) RunAndReturn(run func(ctx cont
 }
 
 // EnableWorkflow provides a mock function for the type CIWorkflowStore
-func (_mock *CIWorkflowStore) EnableWorkflow(ctx context.Context, repo domain.RepoName, path string) error {
-	ret := _mock.Called(ctx, repo, path)
+func (_mock *CIWorkflowStore) EnableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string) error {
+	ret := _mock.Called(ctx, repo, repoID, path)
 
 	if len(ret) == 0 {
 		panic("no return value specified for EnableWorkflow")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) error); ok {
-		r0 = returnFunc(ctx, repo, path)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, string) error); ok {
+		r0 = returnFunc(ctx, repo, repoID, path)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -210,12 +216,13 @@ type CIWorkflowStore_EnableWorkflow_Call struct {
 // EnableWorkflow is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - path string
-func (_e *CIWorkflowStore_Expecter) EnableWorkflow(ctx any, repo any, path any) *CIWorkflowStore_EnableWorkflow_Call {
-	return &CIWorkflowStore_EnableWorkflow_Call{Call: _e.mock.On("EnableWorkflow", ctx, repo, path)}
+func (_e *CIWorkflowStore_Expecter) EnableWorkflow(ctx any, repo any, repoID any, path any) *CIWorkflowStore_EnableWorkflow_Call {
+	return &CIWorkflowStore_EnableWorkflow_Call{Call: _e.mock.On("EnableWorkflow", ctx, repo, repoID, path)}
 }
 
-func (_c *CIWorkflowStore_EnableWorkflow_Call) Run(run func(ctx context.Context, repo domain.RepoName, path string)) *CIWorkflowStore_EnableWorkflow_Call {
+func (_c *CIWorkflowStore_EnableWorkflow_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string)) *CIWorkflowStore_EnableWorkflow_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -225,14 +232,19 @@ func (_c *CIWorkflowStore_EnableWorkflow_Call) Run(run func(ctx context.Context,
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 string
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(string)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -243,7 +255,7 @@ func (_c *CIWorkflowStore_EnableWorkflow_Call) Return(err error) *CIWorkflowStor
 	return _c
 }
 
-func (_c *CIWorkflowStore_EnableWorkflow_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, path string) error) *CIWorkflowStore_EnableWorkflow_Call {
+func (_c *CIWorkflowStore_EnableWorkflow_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string) error) *CIWorkflowStore_EnableWorkflow_Call {
 	_c.Call.Return(run)
 	return _c
 }

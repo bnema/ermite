@@ -38,14 +38,14 @@ func workflowOffPrefixOf(sc repoScope) string { return sc.prefix(workflowOffPref
 
 // DisableWorkflow records the path as disabled. One already disabled keeps its
 // date. A repository that does not exist is domain.ErrNotFound.
-func (c *CI) DisableWorkflow(ctx context.Context, repo domain.RepoName, path string, at time.Time) error {
+func (c *CI) DisableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string, at time.Time) error {
 	val, err := proto.Marshal(&storagepb.CIWorkflowDisabled{DisabledAt: timestamppb.New(at)})
 	if err != nil {
 		return fmt.Errorf("encode disabled workflow: %w", err)
 	}
 	for range updateAttemptsTip {
 		var b kv.Batch
-		sc, err := c.guardRepo(ctx, &b, repo)
+		sc, err := c.guardAuthorizedRepo(ctx, &b, repo, repoID)
 		if err != nil {
 			return err
 		}
@@ -68,17 +68,22 @@ func (c *CI) DisableWorkflow(ctx context.Context, repo domain.RepoName, path str
 }
 
 // EnableWorkflow removes the record of the path.
-func (c *CI) EnableWorkflow(ctx context.Context, repo domain.RepoName, path string) error {
-	sc, found, err := lookupScope(ctx, c.db.Snapshot(ctx), repo)
-	if !found {
-		return err // no repository: nothing disabled
+func (c *CI) EnableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string) error {
+	for range updateAttemptsTip {
+		var b kv.Batch
+		sc, err := c.guardAuthorizedRepo(ctx, &b, repo, repoID)
+		if err != nil {
+			return err
+		}
+		b.Delete(workflowOffKey(sc, path))
+		if _, err := c.db.Apply(ctx, &b); errors.Is(err, kv.ErrConflict) {
+			continue
+		} else if err != nil {
+			return fmt.Errorf("delete disabled workflow: %w", err)
+		}
+		return nil
 	}
-	var b kv.Batch
-	b.Delete(workflowOffKey(sc, path))
-	if _, err := c.db.Apply(ctx, &b); err != nil {
-		return fmt.Errorf("delete disabled workflow: %w", err)
-	}
-	return nil
+	return fmt.Errorf("delete disabled workflow: %w", domain.ErrConflict)
 }
 
 // DisabledWorkflows returns the disabled paths of the repository, sorted.

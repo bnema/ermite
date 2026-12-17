@@ -136,9 +136,9 @@ func (c *CI) setWorkflowState(ctx context.Context, p domain.Principal, name doma
 		return ports.WorkflowInfo{}, fmt.Errorf("%w: this server keeps no workflow state", domain.ErrPreconditionFailed)
 	}
 	if disable {
-		err = c.cfg.WorkflowState.DisableWorkflow(ctx, name, wfPath, c.now())
+		err = c.cfg.WorkflowState.DisableWorkflow(ctx, name, repo.ID, wfPath, c.now())
 	} else {
-		err = c.cfg.WorkflowState.EnableWorkflow(ctx, name, wfPath)
+		err = c.cfg.WorkflowState.EnableWorkflow(ctx, name, repo.ID, wfPath)
 	}
 	if err != nil {
 		return ports.WorkflowInfo{}, err

@@ -117,14 +117,15 @@ type CIRefTipStore interface {
 // CIWorkflowStore keeps, per repository, the workflow files that are disabled
 // (`ermite workflow disable`). Paths are normalized (domain.ParseWorkflowPath);
 // the file does not have to exist. The records go with the repository.
+// Writes return domain.ErrNotFound if the repository no longer matches repoID.
 // *kvstore.CI implements it.
 type CIWorkflowStore interface {
 	// DisableWorkflow records the path as disabled; one already disabled is
 	// left as it is. A repository that does not exist is domain.ErrNotFound.
-	DisableWorkflow(ctx context.Context, repo domain.RepoName, path string, at time.Time) error
+	DisableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string, at time.Time) error
 	// EnableWorkflow removes the record; a path that is not disabled is not an
 	// error.
-	EnableWorkflow(ctx context.Context, repo domain.RepoName, path string) error
+	EnableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string) error
 	// DisabledWorkflows returns the disabled paths of the repository, sorted.
 	DisabledWorkflows(ctx context.Context, repo domain.RepoName) ([]string, error)
 }
