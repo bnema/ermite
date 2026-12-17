@@ -118,9 +118,11 @@ After the schema 18 key migration, startup re-seals repo and environment
 secrets that still use name-based AAD. It preserves their update timestamps,
 skips already re-sealed secrets, and warns by scope and name if a secret cannot
 be opened. Instance secrets are unchanged. The pass resumes after interruption
-and writes `meta/secrets-by-id` last. Without `ERMITE_SECRETS_KEY`, startup
-leaves this marker unset if repo or environment secrets exist; otherwise it
-marks the pass complete.
+and writes `meta/secrets-by-id` last to mark the pass complete. Secrets that
+fail both bindings stay stored but are unavailable to jobs. Once the pass
+completes, startup does not retry them; replace them with `ermite secret set`.
+Without `ERMITE_SECRETS_KEY`, startup leaves the marker unset if repo or
+environment secrets exist; otherwise it marks the pass complete.
 
 ## Issue history (schema 8)
 

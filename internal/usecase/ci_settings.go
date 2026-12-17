@@ -133,7 +133,8 @@ func (s *CISettings) SetSecret(ctx context.Context, p domain.Principal, scope do
 
 // ListSecrets lists the names of the secrets of one scope, ordered by name.
 func (s *CISettings) ListSecrets(ctx context.Context, p domain.Principal, scope domain.SettingsScope, size int, token string) (ports.SecretPage, error) {
-	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
+	id, err := s.settingsAccess(ctx, p, scope)
+	if err != nil {
 		return ports.SecretPage{}, err
 	}
 	n, err := pageSize(size)
@@ -144,9 +145,12 @@ func (s *CISettings) ListSecrets(ctx context.Context, p domain.Principal, scope 
 	if err != nil {
 		return ports.SecretPage{}, err
 	}
-	sealed, err := s.store.ListSealedSecrets(ctx, scope)
+	sealed, snapshotID, err := s.store.ListSealedSecrets(ctx, scope)
 	if err != nil {
 		return ports.SecretPage{}, err
+	}
+	if snapshotID != id {
+		return ports.SecretPage{}, domain.ErrNotFound
 	}
 	all := make([]domain.Secret, 0, len(sealed))
 	for _, x := range sealed {
@@ -162,14 +166,15 @@ func (s *CISettings) ListSecrets(ctx context.Context, p domain.Principal, scope 
 
 // DeleteSecret deletes a secret.
 func (s *CISettings) DeleteSecret(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name string) error {
-	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
+	id, err := s.settingsAccess(ctx, p, scope)
+	if err != nil {
 		return err
 	}
 	up, err := domain.ParseSettingName(name)
 	if err != nil {
 		return notFoundOrInvalid(err)
 	}
-	if err := s.store.DeleteSecret(ctx, scope, up); err != nil {
+	if err := s.store.DeleteSecret(ctx, scope, id, up); err != nil {
 		return err
 	}
 	logSetting(ctx, p, "secret deleted", scope, up)
@@ -310,14 +315,15 @@ func (s *CISettings) ListEnvironments(ctx context.Context, p domain.Principal, r
 
 // DeleteEnvironment deletes an environment with its secrets and variables.
 func (s *CISettings) DeleteEnvironment(ctx context.Context, p domain.Principal, repo domain.RepoName, name string) error {
-	if _, err := s.repoAccess(ctx, p, repo); err != nil {
+	id, err := s.repoAccess(ctx, p, repo)
+	if err != nil {
 		return err
 	}
 	env, err := domain.ParseEnvironmentName(name)
 	if err != nil {
 		return domain.ErrNotFound
 	}
-	if err := s.store.DeleteEnvironment(ctx, repo, env); err != nil {
+	if err := s.store.DeleteEnvironment(ctx, repo, id, env); err != nil {
 		return err
 	}
 	logSetting(ctx, p, "environment deleted", domain.EnvironmentScope(repo, env), "")
@@ -413,7 +419,7 @@ func (s *CISettings) resolveSecrets(ctx context.Context, scopes []domain.Setting
 	}
 	for _, scope := range scopes {
 		if req.AllSecrets {
-			sealed, err := s.store.ListSealedSecrets(ctx, scope)
+			sealed, _, err := s.store.ListSealedSecrets(ctx, scope)
 			if errors.Is(err, domain.ErrNotFound) {
 				continue
 			}

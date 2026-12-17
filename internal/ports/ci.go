@@ -888,10 +888,12 @@ type CISettingsStore interface {
 	// GetSealedSecret reads one secret of a scope, or domain.ErrNotFound when
 	// it, the repository or the environment does not exist.
 	GetSealedSecret(ctx context.Context, scope domain.SettingsScope, name string) (SealedSecret, error)
-	// ListSealedSecrets lists the secrets of one scope ordered by name.
-	ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]SealedSecret, error)
-	// DeleteSecret deletes a secret, or returns domain.ErrNotFound.
-	DeleteSecret(ctx context.Context, scope domain.SettingsScope, name string) error
+	// ListSealedSecrets lists the secrets of one scope ordered by name and
+	// returns the repository ID from the same snapshot, even for an empty list.
+	ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]SealedSecret, domain.RepoID, error)
+	// DeleteSecret deletes a secret, or returns domain.ErrNotFound if it is
+	// missing or the current repository ID differs from the authorized one.
+	DeleteSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error
 	// PutVariable creates or replaces a variable.
 	PutVariable(ctx context.Context, scope domain.SettingsScope, name, value string, at time.Time) (domain.Variable, error)
 	// GetVariable returns a variable, or domain.ErrNotFound.
@@ -906,8 +908,9 @@ type CISettingsStore interface {
 	// ListEnvironments lists the environments of a repository ordered by name.
 	ListEnvironments(ctx context.Context, repo domain.RepoName) ([]domain.Environment, error)
 	// DeleteEnvironment deletes the environment with its secrets and
-	// variables, or returns domain.ErrNotFound.
-	DeleteEnvironment(ctx context.Context, repo domain.RepoName, name string) error
+	// variables when the current repository ID matches the authorized one, or
+	// returns domain.ErrNotFound.
+	DeleteEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string) error
 }
 
 // JobSettingsRequest asks for the variables, and when wanted the secrets, a job

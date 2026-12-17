@@ -121,7 +121,7 @@ func TestResolveLeavesOutASwappedCiphertext(t *testing.T) {
 	require.NoError(t, err)
 
 	st := e.store.Settings()
-	sealed, err := st.ListSealedSecrets(ctx, sc)
+	sealed, _, err := st.ListSealedSecrets(ctx, sc)
 	require.NoError(t, err)
 	require.Len(t, sealed, 2)
 	// Swap the two stored values behind the use case's back.
@@ -280,5 +280,81 @@ func TestSetSecretSealsWithAuthorizedRepositoryID(t *testing.T) {
 		plain, err := box.Open(got.Sealed, []byte("ermite-secret\x00"+tc.aadKey+"\x00TOKEN"))
 		require.NoError(t, err)
 		assert.Equal(t, "value", string(plain))
+	}
+}
+
+func TestSecretManagementRejectsAReplacementRepository(t *testing.T) {
+	for _, op := range []string{"delete secret", "delete environment", "list secrets", "list empty scope"} {
+		t.Run(op, func(t *testing.T) {
+			ctx := t.Context()
+			e := newSettings(t, 1)
+			st := e.store.Settings()
+			old, err := e.store.Get(ctx, e.repo)
+			require.NoError(t, err)
+			replacement := old
+			replacement.ID = domain.NewRepoID()
+			scope := domain.EnvironmentScope(e.repo, "Prod EU")
+			meta := mocks.NewRepoMetaStore(t)
+			// Swap the repository between the metadata lookup and the use of
+			// its returned authorization, without relying on scheduling.
+			meta.EXPECT().Get(mock.Anything, e.repo).RunAndReturn(func(ctx context.Context, _ domain.RepoName) (domain.Repo, error) {
+				require.NoError(t, e.store.Delete(ctx, e.repo))
+				require.NoError(t, e.store.Create(ctx, replacement))
+				_, err := st.CreateEnvironment(ctx, e.repo, scope.Env, now)
+				require.NoError(t, err)
+				if op != "list empty scope" {
+					_, err := st.PutSecret(ctx, scope, replacement.ID, "TOKEN", []byte("replacement"), now)
+					require.NoError(t, err)
+				}
+				return old, nil
+			}).Once()
+			svc, err := usecase.NewCISettings(ctx, meta, st, nil, &fakeClock{t: now})
+			require.NoError(t, err)
+			principal := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeSecretsWrite}, RepoIDs: []domain.RepoID{old.ID}})
+			switch op {
+			case "delete secret":
+				err = svc.DeleteSecret(ctx, principal, scope, "TOKEN")
+			case "delete environment":
+				err = svc.DeleteEnvironment(ctx, principal, scope.Repo, scope.Env)
+			default:
+				var page ports.SecretPage
+				page, err = svc.ListSecrets(ctx, principal, scope, 0, "")
+				assert.Empty(t, page.Secrets)
+			}
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			got, id, err := st.ListSealedSecrets(ctx, scope)
+			require.NoError(t, err, "replacement environment survives")
+			assert.Equal(t, replacement.ID, id)
+			if op != "list empty scope" {
+				require.Len(t, got, 1, "replacement secret survives")
+				assert.Equal(t, []byte("replacement"), got[0].Sealed)
+			}
+		})
+	}
+}
+
+func TestResolveRejectsCiphertextTransplantedBetweenRepositories(t *testing.T) {
+	ctx := t.Context()
+	e := newSettings(t, 1)
+	other := name(t, "other")
+	id := domain.NewRepoID()
+	require.NoError(t, e.store.Create(ctx, domain.Repo{ID: id, Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
+	from, to := domain.RepoScope(e.repo), domain.RepoScope(other)
+	_, err := e.s.SetSecret(ctx, domain.Root(), from, "TOKEN", "source value")
+	require.NoError(t, err)
+	st := e.store.Settings()
+	secret, err := st.GetSealedSecret(ctx, from, "TOKEN")
+	require.NoError(t, err)
+	_, err = st.PutSecret(ctx, to, id, secret.Name, secret.Sealed, now)
+	require.NoError(t, err)
+	for _, all := range []bool{false, true} {
+		req := ports.JobSettingsRequest{Repo: e.repo, WantSecrets: true, AllSecrets: all, SecretNames: []string{"TOKEN"}}
+		got, err := e.s.Resolve(ctx, req)
+		require.NoError(t, err)
+		assert.Equal(t, "source value", got.Secrets["TOKEN"])
+		req.Repo = other
+		got, err = e.s.Resolve(ctx, req)
+		require.NoError(t, err)
+		assert.NotContains(t, got.Secrets, "TOKEN")
 	}
 }

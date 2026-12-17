@@ -185,16 +185,16 @@ func (_c *CISettingsStore_CreateEnvironment_Call) RunAndReturn(run func(ctx cont
 }
 
 // DeleteEnvironment provides a mock function for the type CISettingsStore
-func (_mock *CISettingsStore) DeleteEnvironment(ctx context.Context, repo domain.RepoName, name string) error {
-	ret := _mock.Called(ctx, repo, name)
+func (_mock *CISettingsStore) DeleteEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string) error {
+	ret := _mock.Called(ctx, repo, repoID, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteEnvironment")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) error); ok {
-		r0 = returnFunc(ctx, repo, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, string) error); ok {
+		r0 = returnFunc(ctx, repo, repoID, name)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -209,12 +209,13 @@ type CISettingsStore_DeleteEnvironment_Call struct {
 // DeleteEnvironment is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - name string
-func (_e *CISettingsStore_Expecter) DeleteEnvironment(ctx any, repo any, name any) *CISettingsStore_DeleteEnvironment_Call {
-	return &CISettingsStore_DeleteEnvironment_Call{Call: _e.mock.On("DeleteEnvironment", ctx, repo, name)}
+func (_e *CISettingsStore_Expecter) DeleteEnvironment(ctx any, repo any, repoID any, name any) *CISettingsStore_DeleteEnvironment_Call {
+	return &CISettingsStore_DeleteEnvironment_Call{Call: _e.mock.On("DeleteEnvironment", ctx, repo, repoID, name)}
 }
 
-func (_c *CISettingsStore_DeleteEnvironment_Call) Run(run func(ctx context.Context, repo domain.RepoName, name string)) *CISettingsStore_DeleteEnvironment_Call {
+func (_c *CISettingsStore_DeleteEnvironment_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string)) *CISettingsStore_DeleteEnvironment_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -224,14 +225,19 @@ func (_c *CISettingsStore_DeleteEnvironment_Call) Run(run func(ctx context.Conte
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 string
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(string)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -242,22 +248,22 @@ func (_c *CISettingsStore_DeleteEnvironment_Call) Return(err error) *CISettingsS
 	return _c
 }
 
-func (_c *CISettingsStore_DeleteEnvironment_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, name string) error) *CISettingsStore_DeleteEnvironment_Call {
+func (_c *CISettingsStore_DeleteEnvironment_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string) error) *CISettingsStore_DeleteEnvironment_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // DeleteSecret provides a mock function for the type CISettingsStore
-func (_mock *CISettingsStore) DeleteSecret(ctx context.Context, scope domain.SettingsScope, name string) error {
-	ret := _mock.Called(ctx, scope, name)
+func (_mock *CISettingsStore) DeleteSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error {
+	ret := _mock.Called(ctx, scope, repoID, name)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteSecret")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, string) error); ok {
-		r0 = returnFunc(ctx, scope, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID, string) error); ok {
+		r0 = returnFunc(ctx, scope, repoID, name)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -272,12 +278,13 @@ type CISettingsStore_DeleteSecret_Call struct {
 // DeleteSecret is a helper method to define mock.On call
 //   - ctx context.Context
 //   - scope domain.SettingsScope
+//   - repoID domain.RepoID
 //   - name string
-func (_e *CISettingsStore_Expecter) DeleteSecret(ctx any, scope any, name any) *CISettingsStore_DeleteSecret_Call {
-	return &CISettingsStore_DeleteSecret_Call{Call: _e.mock.On("DeleteSecret", ctx, scope, name)}
+func (_e *CISettingsStore_Expecter) DeleteSecret(ctx any, scope any, repoID any, name any) *CISettingsStore_DeleteSecret_Call {
+	return &CISettingsStore_DeleteSecret_Call{Call: _e.mock.On("DeleteSecret", ctx, scope, repoID, name)}
 }
 
-func (_c *CISettingsStore_DeleteSecret_Call) Run(run func(ctx context.Context, scope domain.SettingsScope, name string)) *CISettingsStore_DeleteSecret_Call {
+func (_c *CISettingsStore_DeleteSecret_Call) Run(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string)) *CISettingsStore_DeleteSecret_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -287,14 +294,19 @@ func (_c *CISettingsStore_DeleteSecret_Call) Run(run func(ctx context.Context, s
 		if args[1] != nil {
 			arg1 = args[1].(domain.SettingsScope)
 		}
-		var arg2 string
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(string)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -305,7 +317,7 @@ func (_c *CISettingsStore_DeleteSecret_Call) Return(err error) *CISettingsStore_
 	return _c
 }
 
-func (_c *CISettingsStore_DeleteSecret_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope, name string) error) *CISettingsStore_DeleteSecret_Call {
+func (_c *CISettingsStore_DeleteSecret_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error) *CISettingsStore_DeleteSecret_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -586,7 +598,7 @@ func (_c *CISettingsStore_ListEnvironments_Call) RunAndReturn(run func(ctx conte
 }
 
 // ListSealedSecrets provides a mock function for the type CISettingsStore
-func (_mock *CISettingsStore) ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, error) {
+func (_mock *CISettingsStore) ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, domain.RepoID, error) {
 	ret := _mock.Called(ctx, scope)
 
 	if len(ret) == 0 {
@@ -594,8 +606,9 @@ func (_mock *CISettingsStore) ListSealedSecrets(ctx context.Context, scope domai
 	}
 
 	var r0 []ports.SealedSecret
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope) ([]ports.SealedSecret, error)); ok {
+	var r1 domain.RepoID
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope) ([]ports.SealedSecret, domain.RepoID, error)); ok {
 		return returnFunc(ctx, scope)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope) []ports.SealedSecret); ok {
@@ -605,12 +618,17 @@ func (_mock *CISettingsStore) ListSealedSecrets(ctx context.Context, scope domai
 			r0 = ret.Get(0).([]ports.SealedSecret)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.SettingsScope) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.SettingsScope) domain.RepoID); ok {
 		r1 = returnFunc(ctx, scope)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(domain.RepoID)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.SettingsScope) error); ok {
+		r2 = returnFunc(ctx, scope)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // CISettingsStore_ListSealedSecrets_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListSealedSecrets'
@@ -643,12 +661,12 @@ func (_c *CISettingsStore_ListSealedSecrets_Call) Run(run func(ctx context.Conte
 	return _c
 }
 
-func (_c *CISettingsStore_ListSealedSecrets_Call) Return(sealedSecrets []ports.SealedSecret, err error) *CISettingsStore_ListSealedSecrets_Call {
-	_c.Call.Return(sealedSecrets, err)
+func (_c *CISettingsStore_ListSealedSecrets_Call) Return(sealedSecrets []ports.SealedSecret, repoID domain.RepoID, err error) *CISettingsStore_ListSealedSecrets_Call {
+	_c.Call.Return(sealedSecrets, repoID, err)
 	return _c
 }
 
-func (_c *CISettingsStore_ListSealedSecrets_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, error)) *CISettingsStore_ListSealedSecrets_Call {
+func (_c *CISettingsStore_ListSealedSecrets_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, domain.RepoID, error)) *CISettingsStore_ListSealedSecrets_Call {
 	_c.Call.Return(run)
 	return _c
 }

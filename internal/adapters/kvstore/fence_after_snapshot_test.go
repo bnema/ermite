@@ -114,7 +114,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 				require.NoError(t, err)
 				afterSettingsSnapshot = fence
 				t.Cleanup(func() { afterSettingsSnapshot = nil })
-				return s.Settings().DeleteEnvironment(context.Background(), repo, "late")
+				return s.Settings().DeleteEnvironment(context.Background(), repo, scopeOfRepo(t, s, repo).id(), "late")
 			},
 			// The environment stays: the delete did not commit.
 			key: nil,

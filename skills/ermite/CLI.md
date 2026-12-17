@@ -168,7 +168,7 @@ Workflows are read from `.github/workflows`. Reading runs needs repo read access
 
 These follow GitHub semantics: `${{ secrets.NAME }}` and `${{ vars.NAME }}`. Each lives in a repo (`-R`), a repo environment (`-R R -e ENV`) or the instance (`--instance`). Precedence: environment > repo > instance. Names are letters, digits and `_`, stored uppercase, cannot start with a digit or `GITHUB_`; values ≤48 KiB.
 
-Writes need `secrets:write`. `--instance` needs a token without `--repo`. Branch-limited tokens are refused, and their runs get no secrets. The server needs `ERMITE_SECRETS_KEY`.
+Writes need `secrets:write`. `--instance` needs a token without `--repo`. Branch-limited tokens are refused, and their runs get no secrets. The server needs `ERMITE_SECRETS_KEY`. If startup warns that a secret cannot be opened during re-sealing, replace it with `ermite secret set`; jobs cannot use it.
 
 | Command | Notes |
 |---|---|

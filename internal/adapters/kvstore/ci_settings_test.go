@@ -45,8 +45,9 @@ func TestSettingsSecretsPerScopeAreSortedAndIsolated(t *testing.T) {
 		require.NoError(t, err)
 	}
 	list := func(sc domain.SettingsScope) []string {
-		got, err := st.ListSealedSecrets(ctx, sc)
+		got, id, err := st.ListSealedSecrets(ctx, sc)
 		require.NoError(t, err)
+		assert.Equal(t, settingsRepoID(t, s, sc), id)
 		var out []string
 		for _, g := range got {
 			assert.Equal(t, settingsRepoID(t, s, sc), g.RepoID)
@@ -63,8 +64,8 @@ func TestSettingsSecretsPerScopeAreSortedAndIsolated(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"A=new", "B=sealed-B"}, list(inst), "replaced")
 
-	require.NoError(t, st.DeleteSecret(ctx, inst, "A"))
-	assert.ErrorIs(t, st.DeleteSecret(ctx, inst, "A"), domain.ErrNotFound)
+	require.NoError(t, st.DeleteSecret(ctx, inst, "", "A"))
+	assert.ErrorIs(t, st.DeleteSecret(ctx, inst, "", "A"), domain.ErrNotFound)
 	assert.Equal(t, []string{"B=sealed-B"}, list(inst))
 }
 
@@ -78,7 +79,7 @@ func TestSettingsMissingRepositoryOrEnvironmentIsNotFound(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
 		_, err = st.PutVariable(ctx, sc, "A", "x", created)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
-		_, err = st.ListSealedSecrets(ctx, sc)
+		_, _, err = st.ListSealedSecrets(ctx, sc)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
 		_, err = st.ListVariables(ctx, sc)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
@@ -87,7 +88,7 @@ func TestSettingsMissingRepositoryOrEnvironmentIsNotFound(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = st.ListEnvironments(ctx, ghost)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	assert.ErrorIs(t, st.DeleteEnvironment(ctx, repo, "nope"), domain.ErrNotFound)
+	assert.ErrorIs(t, st.DeleteEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "nope"), domain.ErrNotFound)
 	assert.Error(t, func() error { _, err := st.PutSecret(ctx, domain.SettingsScope{}, "", "A", nil, created); return err }(), "an invalid scope")
 }
 
@@ -143,15 +144,15 @@ func TestSettingsEnvironmentsAreCaseInsensitiveAndDeleteTheirContent(t *testing.
 	require.NoError(t, err)
 	require.Len(t, all, 3)
 
-	require.NoError(t, st.DeleteEnvironment(ctx, repo, "PROD"))
-	_, err = st.ListSealedSecrets(ctx, sc)
+	require.NoError(t, st.DeleteEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "PROD"))
+	_, _, err = st.ListSealedSecrets(ctx, sc)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	// A write to the deleted environment cannot leave a stray value.
 	_, err = st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "S", []byte("x"), created)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	// Its neighbours, whose names share a prefix with it, are untouched.
 	for _, env := range []string{"a", "a/b"} {
-		got, err := st.ListSealedSecrets(ctx, domain.EnvironmentScope(repo, env))
+		got, _, err := st.ListSealedSecrets(ctx, domain.EnvironmentScope(repo, env))
 		require.NoError(t, err, env)
 		assert.Len(t, got, 1, env)
 	}
@@ -184,20 +185,20 @@ func TestSettingsDieWithTheRepository(t *testing.T) {
 	envs, err := st.ListEnvironments(ctx, repo)
 	require.NoError(t, err)
 	assert.Empty(t, envs)
-	secrets, err := st.ListSealedSecrets(ctx, domain.RepoScope(repo))
+	secrets, _, err := st.ListSealedSecrets(ctx, domain.RepoScope(repo))
 	require.NoError(t, err)
 	assert.Empty(t, secrets)
 	vars, err := st.ListVariables(ctx, domain.RepoScope(repo))
 	require.NoError(t, err)
 	assert.Empty(t, vars)
-	_, err = st.ListSealedSecrets(ctx, domain.EnvironmentScope(repo, "prod"))
+	_, _, err = st.ListSealedSecrets(ctx, domain.EnvironmentScope(repo, "prod"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Other scopes stay.
-	secrets, err = st.ListSealedSecrets(ctx, domain.EnvironmentScope(keep, "prod"))
+	secrets, _, err = st.ListSealedSecrets(ctx, domain.EnvironmentScope(keep, "prod"))
 	require.NoError(t, err)
 	assert.Len(t, secrets, 1)
-	secrets, err = st.ListSealedSecrets(ctx, inst)
+	secrets, _, err = st.ListSealedSecrets(ctx, inst)
 	require.NoError(t, err)
 	assert.Len(t, secrets, 1)
 }
@@ -242,13 +243,13 @@ func TestDeleteEnvironmentSeesAConcurrentInsertion(t *testing.T) {
 		}
 	})
 	defer restore()
-	require.NoError(t, st.DeleteEnvironment(ctx, repo, "prod"))
+	require.NoError(t, st.DeleteEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "prod"))
 	assert.GreaterOrEqual(t, calls, 2, "the first attempt conflicted and listed again")
 	restore()
 
 	_, err = st.CreateEnvironment(ctx, repo, "prod", created)
 	require.NoError(t, err)
-	secrets, err := st.ListSealedSecrets(ctx, sc)
+	secrets, _, err := st.ListSealedSecrets(ctx, sc)
 	require.NoError(t, err)
 	assert.Empty(t, secrets, "nothing resurrected")
 	vars, err := st.ListVariables(ctx, sc)
@@ -291,8 +292,39 @@ func TestPutSecretRejectsTheIDOfAReplacedRepository(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 		_, err = st.PutSecret(ctx, scope, "", "TOKEN", []byte("missing ID"), created)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
-		got, err := st.ListSealedSecrets(ctx, scope)
+		got, _, err := st.ListSealedSecrets(ctx, scope)
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	}
+}
+
+func TestDeleteEnvironmentRetryRejectsAReplacementRepository(t *testing.T) {
+	ctx := t.Context()
+	s, _, repo := ciRepo(t)
+	st := s.Settings()
+	const env = "prod"
+	scope := domain.EnvironmentScope(repo, env)
+	oldID := settingsRepoID(t, s, scope)
+	_, err := st.CreateEnvironment(ctx, repo, env, created)
+	require.NoError(t, err)
+	newID := domain.NewRepoID()
+	calls := 0
+	restore := kvstore.SetAfterSettingsSnapshot(func() {
+		calls++
+		if calls != 1 {
+			return
+		}
+		require.NoError(t, s.Delete(ctx, repo))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: newID, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+		_, err := st.CreateEnvironment(ctx, repo, env, created)
+		require.NoError(t, err)
+		_, err = st.PutSecret(ctx, scope, newID, "TOKEN", []byte("replacement"), created)
+		require.NoError(t, err)
+	})
+	t.Cleanup(restore)
+	require.ErrorIs(t, st.DeleteEnvironment(ctx, repo, oldID, env), domain.ErrNotFound)
+	assert.Equal(t, 1, calls, "the retry refuses before staging a deletion")
+	got, err := st.GetSealedSecret(ctx, scope, "TOKEN")
+	require.NoError(t, err)
+	assert.Equal(t, []byte("replacement"), got.Sealed)
 }

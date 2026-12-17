@@ -23,6 +23,9 @@ type SecretRebindRecord struct {
 // SecretsRebindStore supports rebinding name-sealed CI secrets at startup,
 // before requests can read or write them.
 type SecretsRebindStore interface {
+	// SecretsBoundToID reports that the pass completed, not that every secret
+	// opened. Secrets that failed both bindings stay stored but unavailable to
+	// jobs, are not retried after completion, and must be replaced.
 	SecretsBoundToID(ctx context.Context) (bool, error)
 	HasRepoSecrets(ctx context.Context) (bool, error)
 	RepoSecretsForRebind(ctx context.Context) iter.Seq2[SecretRebindRecord, error]

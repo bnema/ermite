@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	kv "bnema.dev/ermite-kv"
 	"bnema.dev/zerowrap"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -242,4 +243,97 @@ func TestRebindSecretsWithoutAKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRebindSecretsSkipsFencedRepository(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	store, err := kvstore.Open(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close(context.WithoutCancel(ctx)) })
+	fenced := seedRebindRepo(t, store)
+	live := fenced
+	live.Name, err = domain.ParseRepoName("live")
+	require.NoError(t, err)
+	live.ID = domain.NewRepoID()
+	require.NoError(t, store.Create(ctx, live))
+	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeyLen))
+	require.NoError(t, err)
+	st := store.Settings()
+	legacy := map[domain.RepoID][]byte{}
+	for _, repo := range []domain.Repo{fenced, live} {
+		scope := domain.RepoScope(repo.Name)
+		legacy[repo.ID] = box.Seal([]byte(repo.Name.String()), domain.SecretAAD(scope, "TOKEN"))
+		_, err := st.PutSecret(ctx, scope, repo.ID, "TOKEN", legacy[repo.ID], repo.CreatedAt)
+		require.NoError(t, err)
+	}
+	require.NoError(t, store.Close(ctx))
+
+	// A crashed deletion leaves the fence in the KV store.
+	require.NoError(t, writeRepoDeletionFence(ctx, dir, fenced.ID))
+	store, err = kvstore.Open(ctx, dir)
+	require.NoError(t, err)
+	st = store.Settings()
+	require.NoError(t, rebindSecrets(ctx, st, box))
+	assertBound(t, ctx, st, true)
+	unchanged, err := st.GetSealedSecret(ctx, domain.RepoScope(fenced.Name), "TOKEN")
+	require.NoError(t, err)
+	assert.Equal(t, legacy[fenced.ID], unchanged.Sealed)
+	got, err := st.GetSealedSecret(ctx, domain.RepoScope(live.Name), "TOKEN")
+	require.NoError(t, err)
+	plain, err := box.Open(got.Sealed, domain.SecretAADByID(domain.ScopeKindRepo, live.ID, "", "TOKEN"))
+	require.NoError(t, err)
+	assert.Equal(t, "live", string(plain))
+}
+
+func writeRepoDeletionFence(ctx context.Context, dir string, id domain.RepoID) error {
+	db, err := kv.Open(ctx, dir, kv.Options{})
+	if err != nil {
+		return err
+	}
+	var b kv.Batch
+	b.Put([]byte("repodel/@"+string(id)), nil)
+	_, err = db.Apply(ctx, &b)
+	return errors.Join(err, db.Close(context.WithoutCancel(ctx)))
+}
+
+func TestRebindSecretsResumesAfterMarkerWriteFails(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	store, err := kvstore.Open(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close(context.WithoutCancel(ctx)) })
+	repo := seedRebindRepo(t, store)
+	scope := domain.RepoScope(repo.Name)
+	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeyLen))
+	require.NoError(t, err)
+	st := store.Settings()
+	_, err = st.PutSecret(ctx, scope, repo.ID, "TOKEN", box.Seal([]byte("value"), domain.SecretAAD(scope, "TOKEN")), repo.CreatedAt)
+	require.NoError(t, err)
+
+	broken := mocks.NewSecretsRebindStore(t)
+	read := broken.EXPECT().SecretsBoundToID(mock.Anything).RunAndReturn(st.SecretsBoundToID).Once()
+	scan := broken.EXPECT().RepoSecretsForRebind(mock.Anything).RunAndReturn(st.RepoSecretsForRebind).Once()
+	write := broken.EXPECT().ReplaceSecretCiphertext(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(st.ReplaceSecretCiphertext).Once()
+	markerErr := errors.New("marker write failed")
+	mark := broken.EXPECT().MarkSecretsBoundToID(mock.Anything).Return(markerErr).Once()
+	mock.InOrder(read, scan, write, mark)
+	require.ErrorIs(t, rebindSecrets(ctx, broken, box), markerErr)
+	assertBound(t, ctx, st, false)
+	rebound, err := st.GetSealedSecret(ctx, scope, "TOKEN")
+	require.NoError(t, err)
+	plain, err := box.Open(rebound.Sealed, domain.SecretAADByID(scope.Kind, repo.ID, "", "TOKEN"))
+	require.NoError(t, err)
+	assert.Equal(t, "value", string(plain))
+	require.NoError(t, store.Close(ctx))
+
+	store, err = kvstore.Open(ctx, dir)
+	require.NoError(t, err)
+	st = store.Settings()
+	assertBound(t, ctx, st, false)
+	require.NoError(t, rebindSecrets(ctx, st, box))
+	assertBound(t, ctx, st, true)
+	got, err := st.GetSealedSecret(ctx, scope, "TOKEN")
+	require.NoError(t, err)
+	assert.Equal(t, rebound, got, "the next boot only writes the marker")
 }

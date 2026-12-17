@@ -177,22 +177,22 @@ func (s *Settings) PutSecret(ctx context.Context, scope domain.SettingsScope, re
 }
 
 // ListSealedSecrets implements ports.CISettingsStore.
-func (s *Settings) ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, error) {
+func (s *Settings) ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, domain.RepoID, error) {
 	snap := s.db.Snapshot(ctx)
 	sc, err := s.existsIn(ctx, snap, scope)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	prefix := settingPrefix(secretPrefix, settingWhere(scope, sc))
 	var out []ports.SealedSecret
 	for key, item := range snap.Prefix(ctx, []byte(prefix)) {
 		var pb storagepb.SecretRecord
 		if err := proto.Unmarshal(item.Value, &pb); err != nil {
-			return nil, fmt.Errorf("decode secret %s: %w", key, err)
+			return nil, "", fmt.Errorf("decode secret %s: %w", key, err)
 		}
 		out = append(out, ports.SealedSecret{RepoID: sc.id(), Name: strings.TrimPrefix(string(key), prefix), Sealed: pb.GetSealed(), UpdatedAt: decodeTime(pb.GetUpdatedAt())})
 	}
-	return out, nil
+	return out, sc.id(), nil
 }
 
 // GetSealedSecret implements ports.CISettingsStore.
@@ -237,12 +237,12 @@ func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain
 }
 
 // DeleteSecret implements ports.CISettingsStore.
-func (s *Settings) DeleteSecret(ctx context.Context, scope domain.SettingsScope, name string) error {
-	return s.deleteOne(ctx, scope, secretPrefix, name, "delete secret")
+func (s *Settings) DeleteSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error {
+	return s.deleteOne(ctx, scope, scopeOf(repoID), secretPrefix, name, "delete secret")
 }
 
-func (s *Settings) deleteOne(ctx context.Context, scope domain.SettingsScope, prefix, name, what string) error {
-	return s.write(ctx, scope, "", what, func(b *kv.Batch, where string) error {
+func (s *Settings) deleteOne(ctx context.Context, scope domain.SettingsScope, expected repoScope, prefix, name, what string) error {
+	return s.write(ctx, scope, expected, what, func(b *kv.Batch, where string) error {
 		key := settingKey(prefix, where, name)
 		item, ok := s.db.Get(ctx, key)
 		if !ok {
@@ -310,7 +310,7 @@ func (s *Settings) ListVariables(ctx context.Context, scope domain.SettingsScope
 
 // DeleteVariable implements ports.CISettingsStore.
 func (s *Settings) DeleteVariable(ctx context.Context, scope domain.SettingsScope, name string) error {
-	return s.deleteOne(ctx, scope, variablePrefix, name, "delete variable")
+	return s.deleteOne(ctx, scope, "", variablePrefix, name, "delete variable")
 }
 
 func decodeEnvironment(val []byte) (domain.Environment, error) {
@@ -370,7 +370,7 @@ func (s *Settings) ListEnvironments(ctx context.Context, repo domain.RepoName) (
 }
 
 // DeleteEnvironment implements ports.CISettingsStore.
-func (s *Settings) DeleteEnvironment(ctx context.Context, repo domain.RepoName, name string) error {
+func (s *Settings) DeleteEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string) error {
 	scope := domain.EnvironmentScope(repo, name)
 	for range updateAttempts {
 		snap := s.db.Snapshot(ctx)
@@ -382,8 +382,8 @@ func (s *Settings) DeleteEnvironment(ctx context.Context, repo domain.RepoName, 
 		if err != nil {
 			return err
 		}
-		if repoFenced(ctx, snap, sc) {
-			return domain.ErrNotFound // being deleted
+		if sc.id() != repoID || repoFenced(ctx, snap, sc) {
+			return domain.ErrNotFound
 		}
 		key := envKey(sc, name)
 		where := settingWhere(scope, sc)
