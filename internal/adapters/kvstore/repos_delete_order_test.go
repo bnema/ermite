@@ -25,7 +25,9 @@ func existingDataKeys(t *testing.T, s *Store) []string {
 	snap := s.db.Snapshot(ctx)
 	var keys []string
 	seen := map[string]bool{}
-	for _, k := range repoDataKeys(ctx, snap, mustRepoName(t, rekeyProbe)) {
+	inventory, err := repoDataKeys(ctx, snap, mustRepoName(t, rekeyProbe))
+	require.NoError(t, err)
+	for _, k := range inventory {
 		if _, ok := snap.Get(ctx, k); ok && !seen[string(k)] {
 			seen[string(k)] = true
 			keys = append(keys, string(k))
@@ -56,7 +58,9 @@ func TestDeleteInventoryResumesAtEveryCut(t *testing.T) {
 	for i, k := range order {
 		deleteRaw(t, s, []string{k})
 		listed := map[string]bool{}
-		for _, l := range repoDataKeys(ctx, s.db.Snapshot(ctx), mustRepoName(t, rekeyProbe)) {
+		again, err := repoDataKeys(ctx, s.db.Snapshot(ctx), mustRepoName(t, rekeyProbe))
+		require.NoError(t, err)
+		for _, l := range again {
 			listed[string(l)] = true
 		}
 		for _, rest := range order[i+1:] {

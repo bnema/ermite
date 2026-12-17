@@ -111,6 +111,18 @@ func readSchemaInternal(t *testing.T, s *Store) (uint32, kv.Item) {
 	return sv.GetVersion(), item
 }
 
+// openAtTokenRepoIDs opens a fresh store and sets its schema back to
+// schemaTokenRepoIDs, where the re-key starts.
+func openAtTokenRepoIDs(t *testing.T) *Store {
+	t.Helper()
+	s := openInternal(t)
+	var b kv.Batch
+	b.Put([]byte(schemaKey), mustMarshal(&storagepb.SchemaVersion{Version: schemaTokenRepoIDs}))
+	_, err := s.db.Apply(context.Background(), &b)
+	require.NoError(t, err)
+	return s
+}
+
 // The mechanics of the re-key, with a family registered for the test only:
 // chunks, name boundaries, the schema steps and a resume after a crash.
 func TestRekeyReposMovesRegisteredFamilies(t *testing.T) {
@@ -122,7 +134,7 @@ func TestRekeyReposMovesRegisteredFamilies(t *testing.T) {
 	upgradeChunkBytes = 64 // a few keys per chunk
 	t.Cleanup(func() { upgradeChunkBytes = oldChunk })
 
-	s := openInternal(t)
+	s := openAtTokenRepoIDs(t)
 	ids := map[string]domain.RepoID{}
 	for _, n := range []string{"proj", "proj-2"} {
 		ids[n] = domain.NewRepoID()
@@ -167,19 +179,40 @@ func TestRekeyReposMovesRegisteredFamilies(t *testing.T) {
 	}, got)
 }
 
-// A fresh store is initialized at schemaTokenRepoIDs, its keys by name, and
-// the re-key takes it from there to schemaRekeyed.
-func TestRekeyReposFromAFreshStore(t *testing.T) {
-	ctx := context.Background()
-	restore := rekeyFamilies
-	t.Cleanup(func() { rekeyFamilies = restore })
-	rekeyFamilies = []rekeyFamily{prefixFamily("test", "tx/")}
+// A brand-new store has nothing to move: it is initialized at schemaRekeyed
+// directly, and its keys are written by scope from the start.
+func TestFreshStoreStartsRekeyed(t *testing.T) {
 	s := openInternal(t)
-	v, item := readSchemaInternal(t, s)
-	require.Equal(t, uint32(schemaTokenRepoIDs), v, "SchemaVersion is still 16: Open does not run the re-key")
-	require.NoError(t, s.rekeyRepos(ctx, item, v))
-	v, _ = readSchemaInternal(t, s)
+	v, _ := readSchemaInternal(t, s)
 	assert.Equal(t, uint32(schemaRekeyed), v)
+}
+
+// A store without a schema key but with repositories is initialized at
+// schemaTokenRepoIDs, its keys by name, and the re-key takes it from there to
+// schemaRekeyed in the same Open.
+func TestStoreWithoutSchemaKeyIsRekeyed(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := kv.Open(ctx, dir, kv.Options{})
+	require.NoError(t, err)
+	var b kv.Batch
+	b.Put(repoKey(mustRepoName(t, "old")), mustMarshal(&storagepb.Repo{Name: "old"}))
+	b.Put([]byte("mrseq/old"), mustMarshal(&storagepb.Sequence{Last: 3}))
+	_, err = db.Apply(ctx, &b)
+	require.NoError(t, err)
+	require.NoError(t, db.Close(ctx))
+
+	s, err := Open(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close(ctx) })
+	v, _ := readSchemaInternal(t, s)
+	assert.Equal(t, uint32(schemaRekeyed), v)
+	sc, _, err := repoScopeOf(ctx, s.db.Snapshot(ctx), mustRepoName(t, "old"))
+	require.NoError(t, err)
+	_, ok := s.db.Get(ctx, []byte("mrseq/old"))
+	assert.False(t, ok)
+	_, ok = s.db.Get(ctx, seqKey(sc))
+	assert.True(t, ok)
 }
 
 // rekeyConflictStore opens a store with one registered test family and the
@@ -190,7 +223,7 @@ func rekeyConflictStore(t *testing.T) (*Store, repoScope) {
 	restore := rekeyFamilies
 	t.Cleanup(func() { rekeyFamilies = restore })
 	rekeyFamilies = []rekeyFamily{prefixFamily("test", "tx/")}
-	s := openInternal(t)
+	s := openAtTokenRepoIDs(t)
 	id := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: mustRepoName(t, "proj"), Visibility: domain.VisibilityPrivate}))
 	var b kv.Batch
@@ -287,7 +320,7 @@ func TestRekeyReposRefusesAnEmptyRegistry(t *testing.T) {
 	restore := rekeyFamilies
 	t.Cleanup(func() { rekeyFamilies = restore })
 	rekeyFamilies = nil
-	s := openInternal(t)
+	s := openAtTokenRepoIDs(t)
 	v, item := readSchemaInternal(t, s)
 	require.Error(t, s.rekeyRepos(context.Background(), item, v))
 	v, _ = readSchemaInternal(t, s)

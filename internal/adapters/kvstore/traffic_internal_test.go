@@ -86,7 +86,8 @@ func TestTrafficDeletionKeysKeepAggregatesUntilUniquesDeleted(t *testing.T) {
 		hits = append(hits, h)
 	}
 	require.NoError(t, s.Traffic().Record(ctx, hits))
-	keys := repoDataKeys(ctx, s.db.Snapshot(ctx), repo) // only traffic keys here
+	keys, err := repoDataKeys(ctx, s.db.Snapshot(ctx), repo) // only traffic keys here
+	require.NoError(t, err)
 	require.Len(t, keys, 1202)
 	for i, key := range keys {
 		prefix := trafficUniqueRepoPrefix(repo)

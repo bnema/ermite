@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 
 	kv "bnema.dev/ermite-kv"
 	"bnema.dev/zerowrap"
@@ -97,9 +98,14 @@ func prefixFamily(name string, prefixes ...string) rekeyFamily {
 	}
 }
 
-// rekeyFamilies are the families the re-key moves. Empty until the first
-// family moves; see the package comment above schemaRekeyStarted.
-var rekeyFamilies []rekeyFamily
+// rekeyFamilies are the families the re-key moves; see the package comment
+// above schemaRekeyStarted. Each one is read and written by scope by its
+// adapter, and declared byScope in repoDataFamilies.
+var rekeyFamilies = []rekeyFamily{
+	prefixFamily("merge requests", mrPrefix, commentPrefix, readPrefix, mrOpenPrefix, mrTargetPrefix, mergePrefix, seqPrefix, mrRefPrefix),
+	prefixFamily("issues", issuePrefix, issueCommentPrefix, issueOpenPrefix, issueEventPrefix, mrEventPrefix, issueRefPrefix),
+	prefixFamily("pending issues", pendingPrefix),
+}
 
 // repoScopeMarker starts the scope segment. Names never contain it, so a
 // scope never equals a name, not even one that looks like an ID, and the two
@@ -128,14 +134,49 @@ func repoScopeOf(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) (
 	if !ok {
 		return "", kv.Item{}, domain.ErrNotFound
 	}
-	repo, err := decodeRepo(item.Value)
+	sc, err := scopeOfItem(name, item)
 	if err != nil {
 		return "", kv.Item{}, err
 	}
-	if repo.ID == "" {
-		return "", kv.Item{}, fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, name)
+	return sc, item, nil
+}
+
+// scopeOfItem returns the scope of the repository whose repo/<name> record is
+// item.
+func scopeOfItem(name domain.RepoName, item kv.Item) (repoScope, error) {
+	repo, err := decodeRepo(item.Value)
+	if err != nil {
+		return "", err
 	}
-	return scopeOf(repo.ID), item, nil
+	if repo.ID == "" {
+		return "", fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, name)
+	}
+	return scopeOf(repo.ID), nil
+}
+
+// repoNamesByScope maps the scope of every repository of snap to its name: the
+// scans over every repository (BuildOpenIndex, ListOpenAll, the global pending
+// listing) name the repository of a key through it, from the same snapshot as
+// the keys. A repo/ record that does not decode, or has no ID, names no scope:
+// its keys are skipped by those scans, as they were before the re-key when
+// its name did not parse, and the reads of that one repository report it.
+func repoNamesByScope(ctx context.Context, snap *kv.Snapshot) map[repoScope]domain.RepoName {
+	names := map[repoScope]domain.RepoName{}
+	for _, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+		repo, err := decodeRepo(item.Value)
+		if err != nil || repo.ID == "" {
+			continue
+		}
+		names[scopeOf(repo.ID)] = repo.Name
+	}
+	return names
+}
+
+// cutScope cuts a key <prefix><scope>/<rest> of a family of several keys into
+// its scope and rest. ok is false when the key has no '/' after the scope.
+func cutScope(key []byte, prefix string) (sc repoScope, rest string, ok bool) {
+	seg, rest, ok := strings.Cut(strings.TrimPrefix(string(key), prefix), "/")
+	return repoScope(seg), rest, ok
 }
 
 // rekeyKeys yields the keys of snap under prefix that belong to the name:

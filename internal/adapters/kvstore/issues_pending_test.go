@@ -211,9 +211,11 @@ func TestRepoDeleteRemovesPendingIssues(t *testing.T) {
 	require.NoError(t, ps.Put(ctx, newPending(t, n, "u", "", created)))
 	keep := newPending(t, other, "k", "", created)
 	require.NoError(t, ps.Put(ctx, keep))
+	ispend := scoped(t, s, "ispend/", n)
+	require.Equal(t, 2, countKeys(t, s, ispend))
 
 	require.NoError(t, s.Delete(ctx, n))
-	assert.Zero(t, countKeys(t, s, "ispend/"+n.String()+"/"))
+	assert.Zero(t, countKeys(t, s, ispend))
 	_, err := ps.Get(ctx, other, keep.ID)
 	assert.NoError(t, err, "another repository keeps its pending issues")
 	cnt, err := ps.Count(ctx)

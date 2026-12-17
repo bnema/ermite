@@ -59,7 +59,9 @@ enum DiffSide {
   DIFF_SIDE_NEW = 2;
 }
 
-// MergeRequest is stored under the key "mr/<repo>/<number:010d>".
+// MergeRequest is stored under the key "mr/<scope>/<number:010d>". <scope> is
+// "@" followed by the ID of the repository (Repo.id), here and in every key
+// below.
 message MergeRequest {
   int64 number = 1;
   string title = 2;
@@ -104,7 +106,7 @@ enum Verdict {
   VERDICT_CHANGES_REQUESTED = 2;
 }
 
-// Comment is stored under the key "mrc/<repo>/<number:010d>/<id:010d>".
+// Comment is stored under the key "mrc/<scope>/<number:010d>/<id:010d>".
 message Comment {
   int64 id = 1;
   string author = 2;
@@ -122,7 +124,7 @@ message Comment {
   bool deleted = 14;
 }
 
-// Sequence is stored under the key "mrseq/<repo>": the last merge request
+// Sequence is stored under the key "mrseq/<scope>": the last merge request
 // number handed out for the repository.
 message Sequence {
   int64 last = 1;
@@ -137,7 +139,7 @@ enum MergeabilityState {
   MERGEABILITY_STATE_CONFLICT = 3;
 }
 
-// Mergeability is stored under the key "mrmerge/<repo>/<number:010d>": a
+// Mergeability is stored under the key "mrmerge/<scope>/<number:010d>": a
 // derived, discardable record of an open merge request.
 message Mergeability {
   MergeabilityState state = 1;

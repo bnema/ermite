@@ -12,24 +12,25 @@ import (
 
 func TestPreparedEventSequenceConflict(t *testing.T) {
 	ctx := context.Background()
-	db, err := kv.Open(ctx, t.TempDir(), kv.Options{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close(ctx)) })
-	repo, err := domain.ParseRepoName("proj")
-	require.NoError(t, err)
+	s := openInternal(t)
+	db := s.db
+	repo := mustRepoName(t, "proj")
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: repo, Visibility: domain.VisibilityPrivate}))
+	sc := scopeOf(id)
 	events := []domain.IssueEvent{{Kind: domain.IssueEventClosed, MergeRequest: 9}}
 	var a, b kv.Batch
-	require.NoError(t, prepareIssueEvents(ctx, db, &a, repo, 1, events))
-	require.NoError(t, prepareIssueEvents(ctx, db, &b, repo, 1, events))
+	require.NoError(t, prepareIssueEvents(ctx, db, &a, sc, 1, events))
+	require.NoError(t, prepareIssueEvents(ctx, db, &b, sc, 1, events))
 	b.Put([]byte("unrelated"), []byte{1})
-	_, err = db.Apply(ctx, &a)
+	_, err := db.Apply(ctx, &a)
 	require.NoError(t, err)
 	_, err = db.Apply(ctx, &b)
 	require.ErrorIs(t, err, kv.ErrConflict)
 	_, exists := db.Get(ctx, []byte("unrelated"))
 	require.False(t, exists)
 	var retry kv.Batch
-	require.NoError(t, prepareIssueEvents(ctx, db, &retry, repo, 1, events))
+	require.NoError(t, prepareIssueEvents(ctx, db, &retry, sc, 1, events))
 	_, err = db.Apply(ctx, &retry)
 	require.NoError(t, err)
 	history, err := (&Issues{db: db}).ListEvents(ctx, repo, 1)

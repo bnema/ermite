@@ -137,6 +137,23 @@ func guardRepoKey(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.RepoN
 	return nil
 }
 
+// guardRepoScope is guardRepoKey for the writes keyed by the repository's
+// scope: it also returns the scope of the repository record it guards on, so
+// that the keys of the batch name the repository the batch requires.
+func guardRepoScope(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.RepoName) (repoScope, error) {
+	item, ok := db.Get(ctx, repoKey(repo))
+	if !ok {
+		return "", domain.ErrNotFound
+	}
+	sc, err := scopeOfItem(repo, item)
+	if err != nil {
+		return "", err
+	}
+	b.RequireVersion(repoKey(repo), item.Version)
+	b.Put(repoKey(repo), item.Value)
+	return sc, nil
+}
+
 // deleteChunk is how many merge request keys one batch deletes before the
 // last one, which also removes the repository.
 const deleteChunk = 1000
@@ -165,7 +182,10 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
 	for range deleteTries {
 		snap := s.db.Snapshot(ctx)
 		repoItem, repoOK := snap.Get(ctx, repoKey(name))
-		keys := repoDataKeys(ctx, snap, name)
+		keys, err := repoDataKeys(ctx, snap, name)
+		if err != nil {
+			return fmt.Errorf("delete repository %q: %w", name, err)
+		}
 		for len(keys) > deleteChunk {
 			var b kv.Batch
 			for _, k := range keys[:deleteChunk] {
@@ -186,7 +206,7 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
 			b.Delete(k)
 		}
 		b.Delete(repoKey(name))
-		_, err := s.db.Apply(ctx, &b)
+		_, err = s.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
 			continue
 		}
@@ -202,8 +222,8 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
 type repoKeyShape uint8
 
 const (
-	repoKeyAlone  repoKeyShape = iota // <prefix><name>: one key per repository
-	repoKeyNested                     // <prefix><name>/<rest>
+	repoKeyAlone  repoKeyShape = iota // <prefix><name or scope>: one key per repository
+	repoKeyNested                     // <prefix><name or scope>/<rest>
 )
 
 // repoDataFamily is one family of per-repository keys, which Delete removes
@@ -211,6 +231,9 @@ const (
 type repoDataFamily struct {
 	prefix string
 	shape  repoKeyShape
+	// byScope tells that the keys name the repository by its scope (see
+	// repoScope) instead of its name: the family is in rekeyFamilies.
+	byScope bool
 	// globals are the prefixes of the keys named by a global ID (run, job,
 	// token, artifact, release) that go with a record of the family, and
 	// dependents lists them for one record (key, item), each key after the
@@ -232,22 +255,22 @@ type repoDataScan struct {
 // without their aggregates.
 var repoDataFamilies = []repoDataFamily{
 	// Merge requests.
-	{prefix: mrPrefix, shape: repoKeyNested},
-	{prefix: commentPrefix, shape: repoKeyNested},
-	{prefix: readPrefix, shape: repoKeyNested},
-	{prefix: mrOpenPrefix, shape: repoKeyNested},
-	{prefix: mrTargetPrefix, shape: repoKeyNested},
-	{prefix: mrRefPrefix, shape: repoKeyNested},
-	{prefix: mergePrefix, shape: repoKeyNested},
-	{prefix: seqPrefix, shape: repoKeyAlone},
+	{prefix: mrPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: commentPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: readPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: mrOpenPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: mrTargetPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: mrRefPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: mergePrefix, shape: repoKeyNested, byScope: true},
+	{prefix: seqPrefix, shape: repoKeyAlone, byScope: true},
 	// Issues.
-	{prefix: issueEventPrefix, shape: repoKeyNested},
-	{prefix: mrEventPrefix, shape: repoKeyNested},
-	{prefix: issuePrefix, shape: repoKeyNested},
-	{prefix: issueCommentPrefix, shape: repoKeyNested},
-	{prefix: issueOpenPrefix, shape: repoKeyNested},
-	{prefix: issueRefPrefix, shape: repoKeyNested},
-	{prefix: pendingPrefix, shape: repoKeyNested},
+	{prefix: issueEventPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: mrEventPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: issuePrefix, shape: repoKeyNested, byScope: true},
+	{prefix: issueCommentPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: issueOpenPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: issueRefPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: pendingPrefix, shape: repoKeyNested, byScope: true},
 	// CI.
 	{prefix: runPrefix, shape: repoKeyNested, globals: runGlobals, dependents: runDependents},
 	{prefix: repoTokenRepoPrefix, shape: repoKeyNested, globals: repoTokenGlobals, dependents: repoTokenDependents},
@@ -289,17 +312,18 @@ var repoDataScans = []repoDataScan{
 	{prefix: "relasset/", owns: releaseAssetOf},
 }
 
-// records yields the keys of the family that belong to the repository.
-func (f repoDataFamily) records(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) iter.Seq2[[]byte, kv.Item] {
+// records yields the keys of the family that belong to the repository: seg is
+// its name, or its scope for a family byScope.
+func (f repoDataFamily) records(ctx context.Context, snap *kv.Snapshot, seg string) iter.Seq2[[]byte, kv.Item] {
 	if f.shape == repoKeyAlone {
 		return func(yield func([]byte, kv.Item) bool) {
-			key := []byte(f.prefix + name.String())
+			key := []byte(f.prefix + seg)
 			if item, ok := snap.Get(ctx, key); ok {
 				yield(key, item)
 			}
 		}
 	}
-	return snap.Prefix(ctx, []byte(f.prefix+name.String()+"/"))
+	return snap.Prefix(ctx, []byte(f.prefix+seg+"/"))
 }
 
 // repoDataKeys lists every key of snap that belongs to the repository, except
@@ -307,11 +331,23 @@ func (f repoDataFamily) records(ctx context.Context, snap *kv.Snapshot, name dom
 // and repoDataScans. Every key comes after the keys reached only through it,
 // recursively (a record after its dependents, a job after its indexes, a token
 // record after its entries): a chunked delete interrupted anywhere keeps a key
-// that lists the rest again.
-func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) [][]byte {
+// that lists the rest again. The families byScope are listed under the scope
+// of the repo/<name> record of snap; with no such record, they have no key.
+func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) ([][]byte, error) {
+	sc, found, err := lookupScope(ctx, snap, name)
+	if err != nil {
+		return nil, err
+	}
 	var keys [][]byte
 	for _, f := range repoDataFamilies {
-		for key, item := range f.records(ctx, snap, name) {
+		seg := name.String()
+		if f.byScope {
+			if !found {
+				continue
+			}
+			seg = string(sc)
+		}
+		for key, item := range f.records(ctx, snap, seg) {
 			if f.dependents != nil {
 				keys = append(keys, f.dependents(ctx, snap, key, item)...)
 			}
@@ -325,7 +361,7 @@ func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) 
 			}
 		}
 	}
-	return keys
+	return keys, nil
 }
 
 func encodeRepo(r domain.Repo) ([]byte, error) {

@@ -9,16 +9,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // rekeyPending are the repoDataFamilies prefixes still named by the repository
 // name. Each later task of the re-key moves a family from here to
 // rekeyFamilies; the last one deletes this list (see rekeyRepos).
 var rekeyPending = []string{
-	// merge requests
-	mrPrefix, commentPrefix, readPrefix, mrOpenPrefix, mrTargetPrefix, mergePrefix, seqPrefix, mrRefPrefix,
-	// issues
-	issuePrefix, issueCommentPrefix, issueOpenPrefix, issueEventPrefix, mrEventPrefix, issueRefPrefix, pendingPrefix,
 	// CI
 	runPrefix, checkPrefix, runNumPrefix, concurPrefix, concurMarkPrefixAll, implicitConcurPrefix, implicitMarkPrefix,
 	refTipPrefix, workflowOffPrefix, repoTokenRepoPrefix, artifactPrefix, artifactUsePrefix,
@@ -120,10 +117,10 @@ func TestRekeyOwnsEveryDeclaredPrefix(t *testing.T) {
 func TestRekeyOwnersReportDuplicates(t *testing.T) {
 	restore := rekeyFamilies
 	t.Cleanup(func() { rekeyFamilies = restore })
-	rekeyFamilies = []rekeyFamily{prefixFamily("mr", mrPrefix)}
+	rekeyFamilies = append(slices.Clone(restore), prefixFamily("run", runPrefix))
 	var dups []string
 	rekeyOwners(func(p string, _, _ rekeyOwner) { dups = append(dups, p) })
-	assert.Equal(t, []string{mrPrefix}, dups, "a registered prefix still pending is owned twice")
+	assert.Equal(t, []string{runPrefix}, dups, "a registered prefix still pending is owned twice")
 }
 
 // rekeyProbe names the repository of the inventory test: no prefix or global
@@ -132,36 +129,34 @@ const rekeyProbe = "rekeyprobe"
 
 // The populated store: every key the Delete inventory finds for a repository
 // matches its owner, every owner is exercised, and every key of the store that
-// names the repository is in the inventory.
+// names the repository, by name or by scope, is in the inventory. The writers
+// put the keys of a registered family under the scope already.
 func TestRekeyCoversTheDeleteInventory(t *testing.T) {
 	ctx := context.Background()
 	s := openInternal(t)
 	repo := mustRepoName(t, rekeyProbe)
 	fillEveryFamily(t, s, repo)
 	snap := s.db.Snapshot(ctx)
+	sc, _, err := repoScopeOf(ctx, snap, repo)
+	require.NoError(t, err)
 
-	registered := map[string]string{} // key → family
-	for _, f := range rekeyFamilies {
-		for k := range f.keys(ctx, snap, repo) {
-			if other, ok := registered[string(k)]; ok {
-				t.Errorf("key %q is listed by families %s and %s", k, other, f.name)
-			}
-			registered[string(k)] = f.name
-		}
-	}
 	hitFamily := map[string]bool{}
 	hitPrefix := map[string]bool{}
 	inInventory := map[string]bool{}
-	for _, raw := range repoDataKeys(ctx, snap, repo) {
+	inventory, err := repoDataKeys(ctx, snap, repo)
+	require.NoError(t, err)
+	for _, raw := range inventory {
 		k := string(raw)
 		if _, ok := snap.Get(ctx, raw); !ok {
 			continue // listed for deletion but absent: nothing to move
 		}
 		inInventory[k] = true
 		var owners []string
-		if f, ok := registered[k]; ok {
-			hitFamily[f] = true
-			owners = append(owners, "registered "+f)
+		for _, f := range rekeyFamilies {
+			if _, ok := segmentPrefix(k, f.prefixes, string(sc)); ok {
+				hitFamily[f.name] = true
+				owners = append(owners, "registered "+f.name)
+			}
 		}
 		if p, ok := namedPrefix(k, rekeyPending); ok {
 			hitPrefix[p] = true
@@ -188,7 +183,8 @@ func TestRekeyCoversTheDeleteInventory(t *testing.T) {
 	}
 	for k := range snap.Prefix(ctx, nil) {
 		ks := string(k)
-		if !strings.Contains(ks, rekeyProbe) || ks == string(repoKey(repo)) || strings.HasPrefix(ks, journalPrefix) {
+		names := strings.Contains(ks, rekeyProbe) || strings.Contains(ks, string(sc))
+		if !names || ks == string(repoKey(repo)) || strings.HasPrefix(ks, journalPrefix) {
 			continue
 		}
 		assert.True(t, inInventory[ks], "key %q names the repository but Delete does not list it", ks)
@@ -198,8 +194,14 @@ func TestRekeyCoversTheDeleteInventory(t *testing.T) {
 // namedPrefix returns the prefix of prefixes that names the key by repository:
 // <prefix><name> or <prefix><name>/....
 func namedPrefix(key string, prefixes []string) (string, bool) {
+	return segmentPrefix(key, prefixes, rekeyProbe)
+}
+
+// segmentPrefix returns the prefix of prefixes under which the key is
+// <prefix><seg> or <prefix><seg>/....
+func segmentPrefix(key string, prefixes []string, seg string) (string, bool) {
 	for _, p := range prefixes {
-		rest, ok := strings.CutPrefix(key, p+rekeyProbe)
+		rest, ok := strings.CutPrefix(key, p+seg)
 		if ok && (rest == "" || rest[0] == '/') {
 			return p, true
 		}
@@ -214,4 +216,18 @@ func globalPrefix(key string, prefixes []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// A family of Delete's inventory is listed by scope exactly when the re-key
+// moves it: Delete looks for the keys where the writers put them.
+func TestDeleteListsRegisteredFamiliesByScope(t *testing.T) {
+	registered := map[string]bool{}
+	for _, f := range rekeyFamilies {
+		for _, p := range f.prefixes {
+			registered[p] = true
+		}
+	}
+	for _, f := range repoDataFamilies {
+		assert.Equal(t, registered[f.prefix], f.byScope, "prefix %q: byScope must match rekeyFamilies", f.prefix)
+	}
 }

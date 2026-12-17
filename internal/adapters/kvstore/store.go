@@ -72,9 +72,10 @@ import (
 // Version 15 assigns an immutable ID to each repository (schemaRepoIDs).
 // Version 16 binds repository token restrictions to repository IDs
 // (schemaTokenRepoIDs).
-// Versions 17 and 18 are reserved for the move of the per-repository keys
-// from names to IDs (schemaRekeyStarted, schemaRekeyed, see rekeyRepos).
-const SchemaVersion = schemaTokenRepoIDs
+// Versions 17 and 18 move the per-repository keys from names to IDs
+// (schemaRekeyStarted, schemaRekeyed, see rekeyRepos): an older build would
+// look for them under the name and find nothing.
+const SchemaVersion = schemaRekeyed
 
 const (
 	// schemaRepoIDs is the schema that assigns repository IDs, see upgradeRepoIDs.
@@ -174,9 +175,14 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			} else if err != nil {
 				return err
 			}
-			// Its keys are still by name: the re-key, if any, moves them
-			// on the next round.
-			var initial uint32 = min(SchemaVersion, schemaTokenRepoIDs)
+			// A store with repositories has its keys by name: the re-key
+			// moves them on the next round. One without any has nothing
+			// to move and starts at the current schema.
+			var initial uint32 = SchemaVersion
+			for range s.db.Snapshot(ctx).Prefix(ctx, []byte(repoPrefix)) {
+				initial = schemaTokenRepoIDs
+				break
+			}
 			var b kv.Batch
 			b.RequireAbsent(key)
 			b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: initial}))

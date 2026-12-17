@@ -435,7 +435,9 @@ func (x *RepoSettings) GetCiAutoCancelDisabled() bool {
 	return false
 }
 
-// MergeRequest is stored under the key "mr/<repo>/<number:010d>".
+// MergeRequest is stored under the key "mr/<scope>/<number:010d>". <scope> is
+// "@" followed by the ID of the repository (Repo.id), here and in every key
+// below.
 type MergeRequest struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Number       int64                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
@@ -693,7 +695,7 @@ func (x *AutoMerge) GetEnabledAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// Comment is stored under the key "mrc/<repo>/<number:010d>/<id:010d>".
+// Comment is stored under the key "mrc/<scope>/<number:010d>/<id:010d>".
 type Comment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -842,7 +844,7 @@ func (x *Comment) GetDeleted() bool {
 	return false
 }
 
-// Sequence is stored under the key "mrseq/<repo>": the last merge request
+// Sequence is stored under the key "mrseq/<scope>": the last merge request
 // number handed out for the repository.
 type Sequence struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -888,7 +890,7 @@ func (x *Sequence) GetLast() int64 {
 	return 0
 }
 
-// Mergeability is stored under the key "mrmerge/<repo>/<number:010d>": a
+// Mergeability is stored under the key "mrmerge/<scope>/<number:010d>": a
 // derived, discardable record of an open merge request.
 type Mergeability struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
