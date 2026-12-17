@@ -147,14 +147,17 @@ func TestWebActionsLiveFragments(t *testing.T) {
 	ci.waitFor("the run", func() bool { return len(ci.runs()) == 1 })
 	token := c.signIn(t)
 
-	run := ci.sse("topic=repo:proj&view=run&n=1", "")
-	list := ci.sse("topic=repo:proj&view=actions", "")
+	open := func(query string) *sseStream {
+		return ci.sseAs(query, "", map[string]string{"Cookie": sessionCookie + "=" + token})
+	}
+
+	run := open("topic=repo:proj&view=run&n=1")
+	list := open("topic=repo:proj&view=actions")
 	job := runner.await()
-	jobStream := ci.sse("topic=repo:proj&view=job&job="+job.GetJobId(), "")
+	jobStream := open("topic=repo:proj&view=job&job=" + job.GetJobId())
 	sha := ci.runs()[0].GetSha()
-	mrPage := ci.sse("topic=repo:proj&view=mr&n=1&ref=main&head="+sha, "")
-	otherHead := ci.sse("topic=repo:proj&view=mr&n=2&ref=x&head="+strings.Repeat("0", 40), "")
-	_ = token
+	mrPage := open("topic=repo:proj&view=mr&n=1&ref=main&head=" + sha)
+	otherHead := open("topic=repo:proj&view=mr&n=2&ref=x&head=" + strings.Repeat("0", 40))
 
 	runner.runJob(job, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil, "a secret value in the log")
 	deadline := time.After(10 * time.Second)

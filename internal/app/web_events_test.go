@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/ermite/internal/config"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 	"bnema.dev/ermite/internal/usecase"
@@ -398,7 +399,7 @@ func TestWebEventsEndOnShutdown(t *testing.T) {
 // The web counts each visitor against the API's limit of streams per client:
 // one address cannot take every watch slot of the forge.
 func TestWebEventsLimitPerVisitor(t *testing.T) {
-	h := newHarness(t, harnessOpts{})
+	h := newHarness(t, harnessOpts{env: map[string]string{config.EnvAnonWatchMax: "0"}})
 	for range usecase.MaxWatchersPerClient {
 		h.sse("topic=home", "")
 	}

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-h/templ"
 	"bnema.dev/zerowrap"
+	"github.com/a-h/templ"
 
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/domain"
@@ -42,9 +42,9 @@ type ReleaseListPage struct {
 type ReleaseAssetRow struct{ Name, Href, Size, ContentType string }
 type ReleaseDetailPage struct {
 	ReleaseRow
-	Notes                       template.HTML
+	Notes                               template.HTML
 	SHA, CommitHref, SourceHref, Target string
-	Assets                      []ReleaseAssetRow
+	Assets                              []ReleaseAssetRow
 }
 
 func (s *Server) latestReleaseID(ctx context.Context, repo domain.RepoName) (int64, error) {
@@ -177,7 +177,7 @@ func (s *Server) releaseDownload(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", noStore)
 		addr := clientlimit.ClientAddr(r, s.cfg.TrustedProxies)
 		if s.cfg.Limiter != nil {
-			if blocked, _ := s.cfg.Limiter.Blocked(ctx, addr); blocked {
+			if blocked, _ := httpauth.Blocked(ctx, addr, s.cfg.Limiter.Blocked); blocked {
 				http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
 				return
 			}
@@ -186,12 +186,12 @@ func (s *Server) releaseDownload(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Auth == nil {
 			authErr = domain.ErrUnauthenticated
 		} else {
-			p, authErr = s.cfg.Auth.Authenticate(ctx, secret)
+			p, authErr = httpauth.Resolve(ctx, httpauth.Token, secret, s.cfg.Auth.Authenticate)
 		}
 		if authErr != nil {
 			if errors.Is(authErr, domain.ErrUnauthenticated) {
 				if s.cfg.Limiter != nil {
-					s.cfg.Limiter.Fail(ctx, addr)
+					httpauth.RecordFailure(ctx, func() { s.cfg.Limiter.Fail(ctx, addr) })
 				}
 				w.Header().Set("WWW-Authenticate", `Basic realm="ermite"`)
 				http.Error(w, "Bad credentials", http.StatusUnauthorized)

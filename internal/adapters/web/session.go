@@ -17,6 +17,7 @@ import (
 
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/httpauth"
 	"bnema.dev/ermite/internal/ports"
 )
 
@@ -119,7 +120,15 @@ func (s *Server) withSession(w http.ResponseWriter, r *http.Request) *http.Reque
 	var owner domain.Principal
 	var ok bool
 	var renewal ports.SessionRenewal
-	if renewsSession(r) {
+	if verified, cachedErr, found := httpauth.Cached[ports.VerifiedSession](ctx, httpauth.Session, c.Value); found {
+		owner, ok, err = verified.Principal, cachedErr == nil, cachedErr
+		if errors.Is(err, domain.ErrUnauthenticated) {
+			err = nil
+		}
+		if ok && verified.Renew != nil && renewsSession(r) {
+			renewal = verified.Renew(ctx)
+		}
+	} else if renewsSession(r) {
 		owner, ok, renewal, err = s.cfg.Sessions.Refresh(ctx, c.Value)
 	} else {
 		owner, ok, err = s.cfg.Sessions.Verify(ctx, c.Value)
@@ -332,7 +341,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, ports.ErrLinkRejected):
-		s.cfg.Limiter.Fail(ctx, addr)
+		httpauth.RecordFailure(ctx, func() { s.cfg.Limiter.Fail(ctx, addr) })
 		s.secretPage(w, r, http.StatusNotFound, s.loginRejectedPage())
 		return
 	case err != nil:

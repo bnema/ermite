@@ -53,6 +53,9 @@ type Config struct {
 	// API serves the ConnectRPC API under /-/api/ (the prefix is stripped, so
 	// it sees "/ermite.RepoService/ListRepos"). Nil serves none.
 	API http.Handler
+	// AnonLimit limits the requests without a valid credential per client;
+	// the zero value limits none.
+	AnonLimit AnonLimit
 	// OnShutdown functions run, each in its own goroutine, when the graceful
 	// shutdown begins. Use them to end long-lived responses such as event
 	// streams, which the shutdown would otherwise wait for.
@@ -88,7 +91,9 @@ func New(cfg Config) *Server {
 	for _, r := range cfg.Routes {
 		mux.Handle(r.Pattern, r.Handler)
 	}
-	return &Server{addr: cfg.Addr, handler: withRequestLog(withSecurityHeaders(mux, isHTTPS(cfg.PublicURL), cfg.VideoHosts)), onShutdown: cfg.OnShutdown}
+	h := withAnonLimit(mux, cfg.AnonLimit)
+	h = withRequestLog(withSecurityHeaders(h, isHTTPS(cfg.PublicURL), cfg.VideoHosts))
+	return &Server{addr: cfg.Addr, handler: h, onShutdown: cfg.OnShutdown}
 }
 
 // Handler returns the root handler, for tests.

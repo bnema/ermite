@@ -13,6 +13,7 @@ import (
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/httpauth"
 	"bnema.dev/ermite/internal/ports"
 )
 
@@ -47,6 +48,9 @@ var runnerSecretProcedures = map[string]bool{
 	ermiteconnect.JobArtifactServiceDeleteJobArtifactProcedure:      true,
 }
 
+// UsesRunnerSecret reports whether a procedure authenticates with a runner or job secret.
+func UsesRunnerSecret(procedure string) bool { return runnerSecretProcedures[procedure] }
+
 // ciError maps an error of the CI use cases. A call on a job that ended gets
 // failed_precondition with a JobEnded detail, as runner.proto says.
 func ciError(ctx context.Context, err error) error {
@@ -74,7 +78,7 @@ type runnerService struct {
 func (s *runnerService) failed(ctx context.Context, err error) error {
 	if errors.Is(err, domain.ErrUnauthenticated) && s.limiter != nil {
 		if addr := addrFromContext(ctx); addr != "" {
-			s.limiter.Fail(ctx, addr)
+			httpauth.RecordFailure(ctx, func() { s.limiter.Fail(ctx, addr) })
 		}
 	}
 	return ciError(ctx, err)

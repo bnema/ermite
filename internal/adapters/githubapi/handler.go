@@ -142,7 +142,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	addr := clientlimit.ClientAddr(r, h.cfg.TrustedProxies)
-	if blocked, _ := h.limiter.Blocked(ctx, addr); blocked {
+	if blocked, _ := httpauth.Blocked(ctx, addr, h.limiter.Blocked); blocked {
 		jsonError(w, http.StatusTooManyRequests, "API rate limit exceeded")
 		return
 	}
@@ -340,10 +340,10 @@ func (h *Handler) authenticate(r *http.Request, addr string) (domain.Principal, 
 	if !present {
 		return domain.Anonymous(), nil
 	}
-	p, err := h.cfg.Auth.Authenticate(r.Context(), secret)
+	p, err := httpauth.Resolve(r.Context(), httpauth.Token, secret, h.cfg.Auth.Authenticate)
 	if err != nil {
 		if errors.Is(err, domain.ErrUnauthenticated) {
-			h.limiter.Fail(r.Context(), addr)
+			httpauth.RecordFailure(r.Context(), func() { h.limiter.Fail(r.Context(), addr) })
 		}
 		return domain.Anonymous(), err
 	}
