@@ -24,6 +24,9 @@ func SetAfterRepoTokenSnapshot(f func()) (restore func()) {
 	return func() { afterRepoTokenSnapshot = nil }
 }
 
+// ApplyTriesForTest is how many times CI.Apply stages a batch at most.
+const ApplyTriesForTest = applyTries
+
 // SetUpgradeLimitsForTest lowers ermite-kv's batch limit and the upgrade chunk
 // size of Open, and returns the function that restores them.
 func SetUpgradeLimitsForTest(maxBatchBytes, chunkBytes int) (restore func()) {

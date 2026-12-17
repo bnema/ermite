@@ -592,12 +592,16 @@ const applyTries = 8
 //
 // The batch guards each repository on the record its scope was read from
 // (repoScopes), so a metadata write to the repository in between (activity,
-// settings) fails it. Apply then stages the batch again, from w, and retries,
-// but only while every guarded repository still has the ID read first and at
-// least one of them has a new version: a conflict on anything else (a run or
-// job version, a token key) is domain.ErrConflict at once, and the retried
-// batch keeps the versions of w, so it cannot overtake such a write either. A
-// repository deleted or created again under its name is domain.ErrConflict.
+// settings) fails it. After a conflict Apply stages the batch again from w and
+// retries when, read again, every guarded repository has the ID read first, at
+// least one of them has a new version, and every run and job of w is still at
+// the version w gives it. So a run or job written meanwhile is
+// domain.ErrConflict at once. The conflict is not otherwise attributed: the
+// other preconditions (a token that must be absent, a stored check at the
+// version read) are staged again with every attempt, so a token key taken
+// meanwhile fails each attempt and ends in domain.ErrConflict too. A
+// repository deleted or created again under its name is domain.ErrConflict,
+// and so is a repository whose record moves on every attempt.
 func (c *CI) Apply(ctx context.Context, w ports.CIWrite) (uint64, error) {
 	var ids map[domain.RepoName]domain.RepoID
 	for range applyTries {
@@ -619,6 +623,8 @@ func (c *CI) Apply(ctx context.Context, w ports.CIWrite) (uint64, error) {
 		}
 		v, err := c.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
+			// Retry only a guarded record that moved under the same ID, with
+			// the runs and jobs of w intact; see above.
 			if scopes.onlyRecordsMoved(ctx, guarded) && c.recordVersionsHold(ctx, scopes, w) {
 				continue
 			}

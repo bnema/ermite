@@ -318,8 +318,8 @@ func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
 }
 
 // The retry of a flush after a metadata write never hides another conflict:
-// a run written meanwhile, or the repository created again under its name,
-// is domain.ErrConflict, and the tokens of the batch are not written.
+// a run or a job written meanwhile, or the repository created again under its
+// name, is domain.ErrConflict, and the tokens of the batch are not written.
 func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -329,6 +329,15 @@ func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 		{"the run moved", func(t *testing.T, s *kvstore.Store, ci *kvstore.CI, n domain.RepoName, run domain.CIRun) {
 			run.Status = domain.CICompleted
 			_, err := ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}})
+			require.NoError(t, err)
+		}},
+		{"the job moved", func(t *testing.T, _ *kvstore.Store, ci *kvstore.CI, _ domain.RepoName, run domain.CIRun) {
+			jobs, err := ci.ListJobs(ctx, run.ID, run.Attempt)
+			require.NoError(t, err)
+			require.Len(t, jobs, 1)
+			j := jobs[0]
+			j.Phase = domain.CIPhaseWaiting
+			_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j}})
 			require.NoError(t, err)
 		}},
 		{"the repository was created again", func(t *testing.T, s *kvstore.Store, _ *kvstore.CI, n domain.RepoName, _ domain.CIRun) {
@@ -362,8 +371,10 @@ func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 			defer restore()
 			run := d.Run
 			run.Status = domain.CIInProgress
+			job := d.Jobs[0]
+			job.Name = "build (renamed)"
 			tok := repoToken("tok", "ermitegh_tok", ref, n, false)
-			_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, RepoTokens: []domain.CIRepoToken{tok}})
+			_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}, RepoTokens: []domain.CIRepoToken{tok}})
 			require.ErrorIs(t, err, domain.ErrConflict)
 			assert.Equal(t, 1, calls, "not staged again")
 			restore()
@@ -371,4 +382,41 @@ func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 			assert.ErrorIs(t, err, domain.ErrNotFound)
 		})
 	}
+}
+
+// A repository whose record moves before every attempt of a flush exhausts
+// the retries of Apply: domain.ErrConflict, and nothing of the batch is
+// committed.
+func TestCIApplyGivesUpWhenTheRepositoryKeepsMoving(t *testing.T) {
+	ctx := context.Background()
+	s, ci, n := ciRepo(t)
+	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	require.NoError(t, err)
+	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
+	calls := 0
+	restore := kvstore.SetAfterRepoTokenSnapshot(func() {
+		calls++
+		_, merr := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+			r.ActiveAt = r.ActiveAt.Add(time.Minute)
+			return true, nil
+		})
+		require.NoError(t, merr)
+	})
+	defer restore()
+	run := d.Run
+	run.Status = domain.CIInProgress
+	tok := repoToken("tok", "ermitegh_tok", ref, n, false)
+	_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, RepoTokens: []domain.CIRepoToken{tok}})
+	require.ErrorIs(t, err, domain.ErrConflict)
+	restore()
+	assert.Equal(t, kvstore.ApplyTriesForTest, calls, "every attempt staged, none more")
+	stored, err := ci.GetRun(ctx, n, run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, d.Run.Status, stored.Status)
+	assert.Equal(t, d.Run.Version, stored.Version)
+	_, err = ci.GetRepoToken(ctx, tok.ID)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	count, err := ci.CountRepoTokens(ctx, n)
+	require.NoError(t, err)
+	assert.Zero(t, count)
 }

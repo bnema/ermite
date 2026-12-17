@@ -34,8 +34,10 @@ type CIRunDraft struct {
 
 // CIWrite is a set of records written in one atomic batch. A run or a job with
 // Version 0 must not exist yet; any other must be unchanged since it was read.
-// Checks are derived from the jobs and upserted without a precondition.
-// Apply returns domain.ErrConflict otherwise and domain.ErrNotFound when the
+// Checks are derived from the jobs and upserted, whatever they held: their
+// only precondition is that their repository is still the one they were
+// staged for. Apply returns domain.ErrConflict otherwise (a repository deleted
+// or created again under its name included) and domain.ErrNotFound when the
 // repository no longer exists.
 //
 // RepoTokens are job repository tokens created with the batch (they must not

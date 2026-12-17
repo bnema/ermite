@@ -151,3 +151,42 @@ func TestListOpenRunsSkipsAnEntryOfARecreatedRepository(t *testing.T) {
 	}
 	assert.Equal(t, []string{fmt.Sprint(fresh.Run.ID)}, ids)
 }
+
+// A repository replaced under its name while CreateRun builds the draft of
+// its first attempt fails the run with domain.ErrConflict: the retry does not
+// move it to the new repository, no run id is taken, and the run numbers of
+// the new repository's workflow do not start.
+func TestCreateRunDoesNotMoveToAReplacedRepository(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	repo := mustRepoName(t, "proj")
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+	ci := s.CI()
+	seq, seqOK := s.db.Get(ctx, []byte(runSeqKey))
+	calls := 0
+	_, err := ci.CreateRun(ctx, repo, "w.yml", func(id, number int64) ports.CIRunDraft {
+		calls++
+		if calls == 1 {
+			require.NoError(t, s.Delete(ctx, repo))
+			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+		}
+		return ports.CIRunDraft{Run: domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
+	})
+	require.ErrorIs(t, err, domain.ErrConflict)
+	assert.Equal(t, 1, calls, "no draft for the new repository")
+
+	after, afterOK := s.db.Get(ctx, []byte(runSeqKey))
+	assert.Equal(t, seqOK, afterOK)
+	assert.Equal(t, seq.Version, after.Version, "no run id taken")
+	sc := scopeOfRepo(t, s, repo)
+	_, ok := s.db.Get(ctx, runNumKey(sc, "w.yml"))
+	assert.False(t, ok, "the workflow of the new repository has no run number")
+	ids, err := ci.RunIDs(ctx, repo)
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+	n := 0
+	for range s.db.Snapshot(ctx).Prefix(ctx, []byte(runPrefix)) {
+		n++
+	}
+	assert.Zero(t, n)
+}
