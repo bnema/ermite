@@ -102,7 +102,7 @@ func TestResolvePrecedenceAndSelection(t *testing.T) {
 	page, err := e.s.ListEnvironments(ctx, root, e.repo, 0, "")
 	require.NoError(t, err)
 	assert.Len(t, page.Environments, 1)
-	_, err = e.s.Resolve(ctx, ports.JobSettingsRequest{Repo: e.repo, Environment: "New", CreateEnvironment: true})
+	_, err = e.s.Resolve(ctx, ports.JobSettingsRequest{Repo: e.repo, RepoID: testRepoID(e.repo.String()), Environment: "New", CreateEnvironment: true})
 	require.NoError(t, err)
 	page, err = e.s.ListEnvironments(ctx, root, e.repo, 0, "")
 	require.NoError(t, err)
@@ -300,7 +300,7 @@ func TestSecretManagementRejectsAReplacementRepository(t *testing.T) {
 			meta.EXPECT().Get(mock.Anything, e.repo).RunAndReturn(func(ctx context.Context, _ domain.RepoName) (domain.Repo, error) {
 				require.NoError(t, e.store.Delete(ctx, e.repo))
 				require.NoError(t, e.store.Create(ctx, replacement))
-				_, err := st.CreateEnvironment(ctx, e.repo, scope.Env, now)
+				_, err := st.CreateEnvironment(ctx, e.repo, replacement.ID, scope.Env, now)
 				require.NoError(t, err)
 				if op != "list empty scope" {
 					_, err := st.PutSecret(ctx, scope, replacement.ID, "TOKEN", []byte("replacement"), now)
@@ -357,4 +357,146 @@ func TestResolveRejectsCiphertextTransplantedBetweenRepositories(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, got.Secrets, "TOKEN")
 	}
+}
+
+func TestSettingsWritesRejectAReplacementRepository(t *testing.T) {
+	for _, op := range []string{"set variable", "delete variable", "create environment"} {
+		t.Run(op, func(t *testing.T) {
+			ctx := t.Context()
+			e := newSettings(t, 1)
+			st := e.store.Settings()
+			old, err := e.store.Get(ctx, e.repo)
+			require.NoError(t, err)
+			scope := domain.RepoScope(e.repo)
+			meta := mocks.NewRepoMetaStore(t)
+			meta.EXPECT().Get(mock.Anything, e.repo).RunAndReturn(func(ctx context.Context, _ domain.RepoName) (domain.Repo, error) {
+				id := replaceSettingsRepo(t, e, old)
+				_, err := st.PutVariable(ctx, scope, id, "TARGET", "replacement", now)
+				require.NoError(t, err)
+				return old, nil
+			}).Once()
+			svc, err := usecase.NewCISettings(ctx, meta, st, nil, &fakeClock{t: now})
+			require.NoError(t, err)
+			p := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeSecretsWrite}, RepoIDs: []domain.RepoID{old.ID}})
+			switch op {
+			case "set variable":
+				_, err = svc.SetVariable(ctx, p, scope, "TARGET", "stale")
+			case "delete variable":
+				err = svc.DeleteVariable(ctx, p, scope, "TARGET")
+			case "create environment":
+				_, err = svc.CreateEnvironment(ctx, p, e.repo, "prod")
+			}
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			v, err := st.GetVariable(ctx, scope, "TARGET")
+			require.NoError(t, err)
+			assert.Equal(t, "replacement", v.Value)
+			envs, err := st.ListEnvironments(ctx, e.repo)
+			require.NoError(t, err)
+			assert.Empty(t, envs)
+		})
+	}
+}
+
+func TestResolveDoesNotCreateAnEnvironmentOnAReplacementRepository(t *testing.T) {
+	ctx := t.Context()
+	e := newSettings(t, 1)
+	old, err := e.store.Get(ctx, e.repo)
+	require.NoError(t, err)
+	ci := e.store.CI()
+	draft, err := ci.CreateRun(ctx, old.Name, "w.yml", func(id, number int64) ports.CIRunDraft {
+		return ports.CIRunDraft{Run: domain.CIRun{Repo: old.Name, ID: id, Number: number, WorkflowPath: "w.yml", Attempt: 1, CreatedAt: now}}
+	})
+	require.NoError(t, err)
+	src, err := ci.GetRunSource(ctx, draft.Run.ID)
+	require.NoError(t, err)
+	require.Equal(t, old.ID, src.RepoID)
+	req := ports.JobSettingsRequest{Repo: src.Repo, RepoID: src.RepoID, Environment: "prod", CreateEnvironment: true}
+	replaceSettingsRepo(t, e, old)
+	_, err = e.s.Resolve(ctx, req)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	envs, err := e.store.Settings().ListEnvironments(ctx, e.repo)
+	require.NoError(t, err)
+	assert.Empty(t, envs)
+}
+
+func replaceSettingsRepo(t *testing.T, e *settingsEnv, old domain.Repo) domain.RepoID {
+	t.Helper()
+	replacement := old
+	replacement.ID = domain.NewRepoID()
+	require.NoError(t, e.store.Delete(t.Context(), old.Name))
+	require.NoError(t, e.store.Create(t.Context(), replacement))
+	return replacement.ID
+}
+
+func TestDispatchSkipsAJobWhoseRepositoryIsFenced(t *testing.T) {
+	for _, repeat := range []bool{false, true} {
+		label := "ready job"
+		if repeat {
+			label = "repeated poll"
+		}
+		t.Run(label, func(t *testing.T) {
+			store := mocks.NewCISettingsStore(t)
+			sealer := mocks.NewSecretSealer(t)
+			sealer.EXPECT().KeyCheck().Return([]byte("key check")).Once()
+			store.EXPECT().BindSecretsKey(mock.Anything, []byte("key check")).Return(nil).Once()
+			r := newDepsRig(t, []string{"linux"}, func(c *usecase.CIConfig) {
+				clock := mocks.NewClock(t)
+				clock.EXPECT().Now().Return(now).Maybe()
+				svc, err := usecase.NewCISettings(t.Context(), nil, store, sealer, clock)
+				require.NoError(t, err)
+				c.Settings = svc
+			})
+			stale := queueSettingsJob(t, r, r.repo, "prod", now)
+			repo, err := r.store.Get(r.ctx, r.repo)
+			require.NoError(t, err)
+			other := name(t, "healthy")
+			require.NoError(t, r.store.Create(r.ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
+			good := queueSettingsJob(t, r, other, "", now.Add(time.Second))
+			poll := ports.FetchJobParams{PollID: "poll-1"}
+			store.EXPECT().ListVariables(mock.Anything, domain.InstanceScope()).Return(nil, nil)
+			store.EXPECT().GetSealedSecret(mock.Anything, domain.InstanceScope(), "A").Return(ports.SealedSecret{}, domain.ErrNotFound)
+			if repeat {
+				store.EXPECT().CreateEnvironment(mock.Anything, r.repo, repo.ID, "prod", now).Return(domain.Environment{}, nil).Once()
+				store.EXPECT().ListVariables(mock.Anything, domain.RepoScope(r.repo)).Return(nil, nil).Once()
+				store.EXPECT().ListVariables(mock.Anything, domain.EnvironmentScope(r.repo, "prod")).Return(nil, nil).Once()
+				for _, scope := range []domain.SettingsScope{domain.RepoScope(r.repo), domain.EnvironmentScope(r.repo, "prod")} {
+					store.EXPECT().GetSealedSecret(mock.Anything, scope, "A").Return(ports.SealedSecret{}, domain.ErrNotFound).Once()
+				}
+				first, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+				require.NoError(t, err)
+				require.NotNil(t, first.Job)
+				require.Equal(t, stale.ID, first.Job.Job.RunID)
+			}
+			// Simulate the KV guard seeing a deletion fence while the run and its
+			// ready/assigned job are still visible. No stale settings reads are expected.
+			store.EXPECT().CreateEnvironment(mock.Anything, r.repo, repo.ID, "prod", now).Return(domain.Environment{}, domain.ErrNotFound).Once()
+			store.EXPECT().ListVariables(mock.Anything, domain.RepoScope(other)).Return(nil, nil).Once()
+			store.EXPECT().GetSealedSecret(mock.Anything, domain.RepoScope(other), "A").Return(ports.SealedSecret{}, domain.ErrNotFound).Once()
+			got, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+			require.NoError(t, err)
+			require.NotNil(t, got.Job)
+			assert.Equal(t, good.ID, got.Job.Job.RunID)
+			assert.Empty(t, got.Job.Secrets)
+			if !repeat {
+				job := r.job(stale)
+				assert.Equal(t, domain.CIPhaseReady, job.Phase)
+				assert.False(t, job.HasToken())
+			}
+		})
+	}
+}
+
+func queueSettingsJob(t *testing.T, r *depsRig, repo domain.RepoName, env string, ready time.Time) domain.CIRun {
+	t.Helper()
+	const path = ".github/workflows/test.yml"
+	draft, err := r.store.CI().CreateRun(r.ctx, repo, path, func(id, number int64) ports.CIRunDraft {
+		return ports.CIRunDraft{
+			Run:    domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: path, Event: "push", Trusted: true, Status: domain.CIQueued},
+			Source: domain.CIRunSource{Repo: repo, GithubJSON: "{}", WorkflowYAML: "on: push\njobs:\n  j:\n    steps:\n      - run: echo ${{ secrets.A }}\n"},
+			Jobs: []domain.CIJob{{ID: domain.NewJobID(id, 0, 0), RunID: id, RunAttempt: 1, Attempt: 1, Repo: repo,
+				Key: "j", Phase: domain.CIPhaseReady, Planned: true, Labels: []string{"linux"}, Environment: env, ReadyAt: ready}},
+		}
+	})
+	require.NoError(t, err)
+	return draft.Run
 }

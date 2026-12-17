@@ -151,6 +151,7 @@ func TestRekeyBackfillsTheRepositoryIDFromTheScopedSide(t *testing.T) {
 		got, err := s.CI().GetRunSource(ctx, run)
 		require.NoError(t, err)
 		assert.Equal(t, r, got.Repo)
+		assert.Equal(t, domain.RepoID(id), got.RepoID)
 		_, err = s.CI().GetRun(ctx, got.Repo, run)
 		require.NoError(t, err)
 		_, err = s.Artifacts().GetArtifact(ctx, ci[r].artifact)

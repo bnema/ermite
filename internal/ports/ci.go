@@ -907,17 +907,21 @@ type CISettingsStore interface {
 	// DeleteSecret deletes a secret, or returns domain.ErrNotFound if it is
 	// missing or the current repository ID differs from the authorized one.
 	DeleteSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error
-	// PutVariable creates or replaces a variable.
-	PutVariable(ctx context.Context, scope domain.SettingsScope, name, value string, at time.Time) (domain.Variable, error)
+	// PutVariable creates or replaces a variable. Repository and environment
+	// scopes require the authorized repoID; a mismatch is domain.ErrNotFound.
+	// Instance scope does not use repoID.
+	PutVariable(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name, value string, at time.Time) (domain.Variable, error)
 	// GetVariable returns a variable, or domain.ErrNotFound.
 	GetVariable(ctx context.Context, scope domain.SettingsScope, name string) (domain.Variable, error)
 	// ListVariables lists the variables of one scope ordered by name.
 	ListVariables(ctx context.Context, scope domain.SettingsScope) ([]domain.Variable, error)
-	// DeleteVariable deletes a variable, or returns domain.ErrNotFound.
-	DeleteVariable(ctx context.Context, scope domain.SettingsScope, name string) error
+	// DeleteVariable deletes a variable, or returns domain.ErrNotFound if it
+	// is missing or the repository no longer matches repoID.
+	DeleteVariable(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error
 	// CreateEnvironment creates the environment, or returns the existing one
-	// (compared without regard to case) unchanged.
-	CreateEnvironment(ctx context.Context, repo domain.RepoName, name string, at time.Time) (domain.Environment, error)
+	// (compared without regard to case) unchanged. A repository that does not
+	// match repoID is domain.ErrNotFound.
+	CreateEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string, at time.Time) (domain.Environment, error)
 	// ListEnvironments lists the environments of a repository ordered by name.
 	ListEnvironments(ctx context.Context, repo domain.RepoName) ([]domain.Environment, error)
 	// DeleteEnvironment deletes the environment with its secrets and
@@ -930,6 +934,8 @@ type CISettingsStore interface {
 // sees.
 type JobSettingsRequest struct {
 	Repo domain.RepoName
+	// RepoID is the run repository ID; required when creating an environment.
+	RepoID domain.RepoID
 	// Environment is the environment of the job, "" for none.
 	Environment string
 	// CreateEnvironment creates the environment first when it does not exist

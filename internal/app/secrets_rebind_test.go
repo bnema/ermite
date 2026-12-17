@@ -42,7 +42,7 @@ func TestForgeRebindsCISecretsBeforeServing(t *testing.T) {
 	repoScope := domain.RepoScope(repo.Name)
 	inst := domain.InstanceScope()
 	at := time.Date(2026, 8, 24, 12, 0, 0, 12345, time.UTC)
-	_, err = st.CreateEnvironment(ctx, repo.Name, env.Env, at)
+	_, err = st.CreateEnvironment(ctx, repo.Name, repo.ID, env.Env, at)
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -307,7 +307,7 @@ func TestRebindSecretsWithoutAKey(t *testing.T) {
 				}
 				if tc.kind == domain.ScopeKindEnvironment {
 					scope = domain.EnvironmentScope(repo.Name, "Prod EU")
-					_, err := st.CreateEnvironment(ctx, repo.Name, scope.Env, time.Now())
+					_, err := st.CreateEnvironment(ctx, repo.Name, repo.ID, scope.Env, time.Now())
 					require.NoError(t, err)
 				}
 				_, err := st.PutSecret(ctx, scope, id, "TOKEN", []byte("ciphertext"), time.Now())
