@@ -25,14 +25,63 @@ const repoPrefix = "repo/"
 func repoKey(name domain.RepoName) []byte { return []byte(repoPrefix + name.String()) }
 
 // repoIDPrefix holds the reservation of each repository ID, repoid/<scope>,
-// with an empty value. Create writes it with the repository record and
-// requires it absent, so that no two repositories share an ID (their keys
-// would mix under one scope); the re-key writes it for the repositories it
-// moves (rekeyRepos). Delete removes it with the repository record.
+// whose value is the current name of the repository: the reverse index from
+// the ID to the name (nameOfScope). Create writes it with the repository
+// record and requires it absent, so that no two repositories share an ID
+// (their keys would mix under one scope); the re-key writes it, or names it,
+// for every repository (rekeyRepos). A rename rewrites it with the repo/<name>
+// record. Delete removes it with the repository record.
 const repoIDPrefix = "repoid/"
 
 // repoIDKey is the reservation of the ID of the repository of scope sc.
 func repoIDKey(sc repoScope) []byte { return sc.key(repoIDPrefix) }
+
+// nameOfScope returns the current name of the repository of scope sc, read
+// from its ID reservation (repoIDKey) in one read. It is domain.ErrNotFound
+// when no repository has that ID.
+func nameOfScope(ctx context.Context, r kvReader, sc repoScope) (domain.RepoName, error) {
+	item, ok := r.Get(ctx, repoIDKey(sc))
+	if !ok {
+		return domain.RepoName{}, domain.ErrNotFound
+	}
+	name, err := domain.ParseRepoName(string(item.Value))
+	if err != nil {
+		return domain.RepoName{}, fmt.Errorf("%w: reservation %s names no repository: %w", domain.ErrInvalid, repoIDKey(sc), err)
+	}
+	return name, nil
+}
+
+// scopeNames resolves repository IDs to the current names of their
+// repositories (nameOfScope) in one reader, each ID once: the readers of the
+// global records that store the ID of their repository.
+type scopeNames struct {
+	r   kvReader
+	got map[domain.RepoID]scopeName
+}
+
+type scopeName struct {
+	name domain.RepoName
+	err  error
+}
+
+func newScopeNames(r kvReader) *scopeNames {
+	return &scopeNames{r: r, got: map[domain.RepoID]scopeName{}}
+}
+
+// of returns the current name of the repository with that ID, or
+// domain.ErrNotFound when no repository has it (an empty ID included: a
+// record bound to no repository).
+func (n *scopeNames) of(ctx context.Context, id domain.RepoID) (domain.RepoName, error) {
+	if id == "" {
+		return domain.RepoName{}, domain.ErrNotFound
+	}
+	if got, ok := n.got[id]; ok {
+		return got.name, got.err
+	}
+	name, err := nameOfScope(ctx, n.r, scopeOf(id))
+	n.got[id] = scopeName{name: name, err: err}
+	return name, err
+}
 
 // repoFencePrefix holds the deletion fence of a repository, repodel/<scope>.
 // Delete writes it before it deletes the keys of the repository in chunks, and
@@ -75,7 +124,7 @@ func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 	b.RequireAbsent(key)
 	b.RequireAbsent(idKey)
 	b.Put(key, val)
-	b.Put(idKey, nil)
+	b.Put(idKey, []byte(repo.Name.String()))
 	if _, err := s.db.Apply(ctx, &b); err != nil {
 		if errors.Is(err, kv.ErrConflict) {
 			snap := s.db.Snapshot(ctx)
