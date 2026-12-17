@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite-api/gen/ermite"
 )
@@ -40,6 +42,17 @@ func (f *fakeAPI) ListRunners(ctx context.Context, r *ermite.ListRunnersRequest)
 			return &ermite.ListRunnersResponse{Runners: f.runners}, nil
 		}
 		return &ermite.ListRunnersResponse{Runners: []*ermite.Runner{{Id: "r1", Name: "alpha"}}}, nil
+	})
+}
+
+// UpdateRunner answers the runner r1 with the priority asked, and not_found
+// for any other id.
+func (f *fakeAPI) UpdateRunner(ctx context.Context, r *ermite.UpdateRunnerRequest) (*ermite.UpdateRunnerResponse, error) {
+	return respond(ctx, f, "UpdateRunner", r, func(r *ermite.UpdateRunnerRequest) (*ermite.UpdateRunnerResponse, error) {
+		if r.GetRunnerId() != "r1" {
+			return nil, connect.NewError(connect.CodeNotFound, "no such runner")
+		}
+		return &ermite.UpdateRunnerResponse{Runner: &ermite.Runner{Id: "r1", Name: "alpha", Priority: r.GetPriority()}}, nil
 	})
 }
 
@@ -105,6 +118,7 @@ func TestCICompletionNeverRunsTokenCmd(t *testing.T) {
 		"run list":      {"__complete", "run", "list", ""},
 		"run cancel":    {"__complete", "run", "cancel", ""},
 		"runner remove": {"__complete", "runner", "remove", ""},
+		"runner edit":   {"__complete", "runner", "edit", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := testEnv(t, nil)
@@ -138,4 +152,66 @@ func TestRunnerListShowsTheServersVerdict(t *testing.T) {
 
 	js := runCLIWith(t, env, "", "runner", "list", "--json").ok(t).stdout
 	assert.Contains(t, js, `"online": true`)
+}
+
+func TestRunnerListShowsThePriority(t *testing.T) {
+	f := &fakeAPI{runners: []*ermite.Runner{{Id: "r1", Name: "fast", Priority: 10}, {Id: "r2", Name: "slow", Priority: -5}}}
+	env := testEnv(t, map[string]string{"ERMITE_URL": f.serve(t), "ERMITE_TOKEN": "ermite_x"})
+	lines := strings.Split(strings.TrimSpace(runCLIWith(t, env, "", "runner", "list").ok(t).stdout), "\n")
+	assert.Equal(t, []string{"ID", "NAME", "STATE", "PRIORITY"}, strings.Fields(lines[0])[:4])
+	assert.Equal(t, []string{"r1", "fast", "offline", "10"}, strings.Fields(lines[1])[:4])
+	assert.Equal(t, []string{"r2", "slow", "offline", "-5"}, strings.Fields(lines[2])[:4])
+
+	js := runCLIWith(t, env, "", "runner", "list", "--json").ok(t).stdout
+	assert.Contains(t, js, `"priority": 10`)
+	assert.Contains(t, js, `"priority": -5`)
+}
+
+// `runner edit --priority` checks the feature, sends the priority, even 0, and
+// confirms on stderr or prints the runner with --json.
+func TestRunnerEditPriority(t *testing.T) {
+	f := versionFake("ci.runners", "ci.runners.priority")
+	env := testEnv(t, map[string]string{"ERMITE_URL": f.serve(t), "ERMITE_TOKEN": "ermite_x"})
+
+	res := runCLIWith(t, env, "", "runner", "edit", "r1", "--priority", "10").ok(t)
+	assert.Equal(t, "ermite: runner r1 (alpha) priority 10\n", res.stderr)
+	assert.Empty(t, res.stdout)
+	req := lastRequest[ermite.UpdateRunnerRequest](t, f, "UpdateRunner")
+	assert.Equal(t, "r1", req.GetRunnerId())
+	require.NotNil(t, req.Priority)
+	assert.EqualValues(t, 10, req.GetPriority())
+
+	runCLIWith(t, env, "", "runner", "edit", "r1", "--priority", "0").ok(t)
+	req = lastRequest[ermite.UpdateRunnerRequest](t, f, "UpdateRunner")
+	require.NotNil(t, req.Priority, "0 is a value, not unset")
+
+	js := runCLIWith(t, env, "", "runner", "edit", "r1", "--priority=-100", "--json").ok(t).stdout
+	assert.Contains(t, js, `"priority": -100`)
+	assert.Contains(t, js, `"id": "r1"`)
+
+	res = runCLIWith(t, env, "", "runner", "edit", "gone", "--priority", "1")
+	require.Error(t, res.err)
+	assert.Contains(t, res.err.Error(), `no runner has the id "gone"`)
+}
+
+func TestRunnerEditRefusals(t *testing.T) {
+	f := versionFake("ci.runners")
+	env := testEnv(t, map[string]string{"ERMITE_URL": f.serve(t), "ERMITE_TOKEN": "ermite_x"})
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no flag":     {[]string{"runner", "edit", "r1"}, "nothing to change: pass --priority"},
+		"above range": {[]string{"runner", "edit", "r1", "--priority", "101"}, "--priority must be between -100 and 100"},
+		"below range": {[]string{"runner", "edit", "r1", "--priority=-101"}, "--priority must be between -100 and 100"},
+		"old server":  {[]string{"runner", "edit", "r1", "--priority", "1"}, "does not support ci.runners.priority"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := runCLIWith(t, env, "", tc.args...)
+			require.Error(t, res.err)
+			assert.Contains(t, res.err.Error(), tc.want)
+		})
+	}
+	calls, _ := f.snapshot()
+	assert.NotContains(t, calls, "UpdateRunner")
 }

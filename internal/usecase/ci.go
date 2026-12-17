@@ -138,6 +138,9 @@ type CIConfig struct {
 	Blobs          ports.BlobStore
 	ArtifactLimits ports.ArtifactLimits
 
+	// Runner priority defaults to a 90s poll window and a 30s grace.
+	RunnerPriorityWindow, RunnerPriorityGrace time.Duration
+
 	// The durations below default to the contract's; tests shorten them.
 	PollTimeout       time.Duration
 	Tick              time.Duration
@@ -200,6 +203,8 @@ func (c CIConfig) withDefaults() CIConfig {
 		}
 	}
 	def(&c.PollTimeout, DefaultCIPollTimeout)
+	def(&c.RunnerPriorityWindow, 90*time.Second)
+	def(&c.RunnerPriorityGrace, 30*time.Second)
 	def(&c.Tick, DefaultCITick)
 	def(&c.Keepalive, DefaultCIKeepalive)
 	def(&c.AckTimeout, domain.CIAckTimeout)
@@ -275,13 +280,19 @@ type CI struct {
 	pending     notifier // woken when a job may be ready or a runner was removed
 	flows       *wfCache
 
-	pushes     map[domain.RepoName]int
-	pulls      map[pullKey]int
-	autoMerge  ports.AutoMergeTrigger
-	mu         sync.Mutex
-	heartbeats map[string]time.Time // job reference -> last heartbeat
-	seen       map[string]time.Time // runner id -> last seen
-	polls      map[string]pollRecord
+	pushes           map[domain.RepoName]int
+	pulls            map[pullKey]int
+	autoMerge        ports.AutoMergeTrigger
+	mu               sync.Mutex
+	heartbeats       map[string]time.Time // job reference -> last heartbeat
+	seen             map[string]time.Time // runner id -> last seen
+	polls            map[string]pollRecord
+	runnerPolls      map[string]*runnerPollActivity
+	runnerPriorities map[string]int // nonzero priorities; guarded by mu
+	prioritiesLoaded bool           // the index was read from the store; guarded by mu
+	priorityWaiters  int
+	priorityRevision uint64
+	priorityWake     chan struct{}
 	// archiveTokens are the secrets of the tokens given for the archives of
 	// ermite actions, per job reference then "<repository>@<sha>", so that a job
 	// that resolves the same commit twice gets one token (memory only: a
@@ -330,7 +341,7 @@ func NewCI(ctx context.Context, cfg CIConfig) *CI {
 		pushes: map[domain.RepoName]int{}, uploadSlots: make(chan struct{}, ciArtifactUploadSlots), pulls: map[pullKey]int{}, autoMerge: cfg.AutoMerge,
 		cfg: cfg, boot: cfg.Clock.Now(), queue: make(chan ciTrigger, cfg.TriggerQueue), runEvents: make(chan runEvent, cfg.TriggerQueue), sched: newScheduler(cfg.Clock.Now()), pull: newPullQueue(cfg.TriggerQueue, cfg.PullRefreshes, cfg.PullAttempts),
 		ctx: run, stop: stop, flows: newWfCache(64), remoteSlots: make(chan struct{}, cfg.RemoteConcurrency), remoteCache: newRefsCache(),
-		heartbeats: map[string]time.Time{}, seen: map[string]time.Time{}, polls: map[string]pollRecord{},
+		heartbeats: map[string]time.Time{}, seen: map[string]time.Time{}, polls: map[string]pollRecord{}, runnerPolls: map[string]*runnerPollActivity{},
 		archiveTokens: map[string]map[string]string{},
 		perClient:     map[string]int{},
 	}
@@ -339,6 +350,7 @@ func NewCI(ctx context.Context, cfg CIConfig) *CI {
 // Start runs the trigger worker and the watchdog, and plans again the runs
 // that were open when the server stopped.
 func (c *CI) Start() {
+	c.loadRunnerPriorities()
 	c.wg.Add(6)
 	go c.scheduleLoop()
 	go c.runEventLoop()

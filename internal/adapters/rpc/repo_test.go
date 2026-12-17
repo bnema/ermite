@@ -128,6 +128,7 @@ func TestRepoServiceCreateRepo(t *testing.T) {
 
 func TestRepoServiceUpdateRepoValidatesMask(t *testing.T) {
 	t.Parallel()
+	assert.NotContains(t, Features, "repo.rename", "new_name is refused, so the feature is not listed")
 	tests := []struct {
 		name     string
 		req      *pb.UpdateRepoRequest
@@ -136,6 +137,12 @@ func TestRepoServiceUpdateRepoValidatesMask(t *testing.T) {
 		wantCall bool
 	}{
 		{name: "empty mask", req: &pb.UpdateRepoRequest{Repo: "demo"}, wantCode: connect.CodeInvalidArgument},
+		{name: "rename alone", req: &pb.UpdateRepoRequest{Repo: "demo", NewName: new("other")}, wantCode: connect.CodeUnimplemented},
+		{
+			name:     "rename with other fields",
+			req:      &pb.UpdateRepoRequest{Repo: "demo", NewName: new("other"), UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"description"}}, Description: "new"},
+			wantCode: connect.CodeUnimplemented,
+		},
 		{
 			name:     "unknown path",
 			req:      &pb.UpdateRepoRequest{Repo: "demo", UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"name"}}},
@@ -341,6 +348,12 @@ func TestRepoToPBLanguages(t *testing.T) {
 	assert.InDelta(t, 25, got.GetLanguages()[1].GetPercent(), 1e-9)
 	assert.Empty(t, repoToPB(ports.RepoView{Repo: domain.Repo{Name: mustRepoName(t, "demo")}}).GetLanguages())
 	assert.Contains(t, Features, "repos.languages")
+}
+
+func TestRepoToPBID(t *testing.T) {
+	t.Parallel()
+	got := repoToPB(ports.RepoView{Repo: domain.Repo{ID: "0123abcd", Name: mustRepoName(t, "demo")}})
+	assert.Equal(t, "0123abcd", got.GetId())
 }
 
 func TestRepoTrafficRanges(t *testing.T) {

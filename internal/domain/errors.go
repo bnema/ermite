@@ -41,6 +41,8 @@ var (
 	// ErrResourceExhausted means a limit of the server is reached, for example
 	// the number of event watchers; the caller may retry later.
 	ErrResourceExhausted = errors.New("resource exhausted")
+	// ErrAnonymousWatchLimit distinguishes a client limit from server-wide capacity.
+	ErrAnonymousWatchLimit = fmt.Errorf("%w: too many anonymous event streams", ErrResourceExhausted)
 	// ErrUnavailable means something the operation depends on, outside the
 	// forge (github.com for an action), could not be reached; the caller may
 	// retry later.

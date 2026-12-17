@@ -23,7 +23,10 @@ type jsonToken struct {
 	ID     string   `json:"id"`
 	Label  string   `json:"label"`
 	Scopes []string `json:"scopes" help:"names like repo:read"`
-	Repos  []string `json:"repos" help:"empty means every repository"`
+	Repos  []string `json:"repos" help:"names of the repositories that still exist"`
+	// ReposRestricted is true for a token limited to repositories, even when
+	// all of them were deleted and repos is empty.
+	ReposRestricted bool `json:"repos_restricted" help:"false means every repository"`
 	// BranchPrefixes limits the branches the token may write; empty means all.
 	BranchPrefixes []string    `json:"branch_prefixes" help:"empty means every branch"`
 	ExpiresAt      jsonInstant `json:"expires_at" help:"null if it never expires"`
@@ -50,9 +53,28 @@ func toJSONToken(t *ermite.Token) jsonToken {
 		prefixes = []string{}
 	}
 	return jsonToken{
-		ID: t.GetId(), Label: t.GetLabel(), Scopes: scopes, Repos: repos, BranchPrefixes: prefixes,
+		ID: t.GetId(), Label: t.GetLabel(), Scopes: scopes, Repos: repos, ReposRestricted: reposRestricted(t), BranchPrefixes: prefixes,
 		ExpiresAt: jsonTime(t.GetExpiresAt()), CreatedAt: jsonTime(t.GetCreatedAt()), LastUsedAt: jsonTime(t.GetLastUsedAt()),
 	}
+}
+
+// reposRestricted reports whether t is limited to repositories. A server
+// without "repos.id" never sets repos_restricted: there a list of names is
+// the only limit.
+func reposRestricted(t *ermite.Token) bool {
+	return t.GetReposRestricted() || len(t.GetRepos()) > 0
+}
+
+// tokenRepos describes the repository limit of t for humans: "all", the
+// names joined by sep, or a note when every listed repository was deleted.
+func tokenRepos(t *ermite.Token, sep string) string {
+	switch {
+	case len(t.GetRepos()) > 0:
+		return strings.Join(t.GetRepos(), sep)
+	case reposRestricted(t):
+		return "none (repositories deleted)"
+	}
+	return "all"
 }
 
 func newTokenCmd(env *cliEnv) *cobra.Command {
@@ -253,10 +275,7 @@ func printCreatedToken(cmd *cobra.Command, res *ermite.CreateTokenResponse, asJS
 		return writeJSON(cmd.OutOrStdout(), jsonCreatedToken{jsonToken: toJSONToken(res.GetToken()), Secret: res.GetSecret()})
 	}
 	t := res.GetToken()
-	repos := "all"
-	if len(t.GetRepos()) > 0 {
-		repos = strings.Join(t.GetRepos(), ", ")
-	}
+	repos := tokenRepos(t, ", ")
 	branches := "all"
 	if len(t.GetBranchPrefixes()) > 0 {
 		branches = strings.Join(t.GetBranchPrefixes(), ", ")
@@ -313,10 +332,7 @@ func newTokenListCmd(env *cliEnv) *cobra.Command {
 		}
 		rows := make([][]string, 0, len(tokens))
 		for _, t := range tokens {
-			repos := "all"
-			if len(t.GetRepos()) > 0 {
-				repos = strings.Join(t.GetRepos(), ",")
-			}
+			repos := tokenRepos(t, ",")
 			branches := "all"
 			if len(t.GetBranchPrefixes()) > 0 {
 				branches = strings.Join(t.GetBranchPrefixes(), ",")

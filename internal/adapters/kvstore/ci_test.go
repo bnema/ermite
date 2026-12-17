@@ -526,3 +526,55 @@ func TestDecodeLegacyDepsJob(t *testing.T) {
 	require.Empty(t, kvstore.EncodeDepsJob(got).GetUpdates()) //nolint:staticcheck // new jobs leave the deprecated field empty
 	require.Len(t, kvstore.EncodeDepsJob(got).GetDetails(), 1)
 }
+
+func TestCISetRunnerPriority(t *testing.T) {
+	ctx := context.Background()
+	_, ci, _ := ciRepo(t)
+	h := domain.HashTokenSecret("ermiterun_priority")
+	_, err := ci.CreateRunner(ctx, domain.CIRunner{ID: "r1", Name: "alpha", TokenHash: h}, false)
+	require.NoError(t, err)
+	original, err := ci.GetRunner(ctx, "r1")
+	require.NoError(t, err)
+	require.Zero(t, original.Priority)
+	for _, priority := range []int{100, -100, 0} {
+		set, err := ci.SetRunnerPriority(ctx, "r1", priority)
+		require.NoError(t, err)
+		got, err := ci.FindRunnerByToken(ctx, h)
+		require.NoError(t, err)
+		want := original
+		want.Priority = priority
+		assert.Equal(t, want, got)
+		assert.Equal(t, want, set, "the runner as stored")
+		before, ok := ci.RawVersionForTest(ctx, "r1")
+		require.True(t, ok)
+		set, err = ci.SetRunnerPriority(ctx, "r1", priority)
+		require.NoError(t, err)
+		assert.Equal(t, want, set, "unchanged still answers the runner")
+		after, _ := ci.RawVersionForTest(ctx, "r1")
+		assert.Equal(t, before, after)
+	}
+	for priority, tc := range map[int]struct {
+		id   string
+		want error
+	}{101: {"r1", domain.ErrInvalid}, -101: {"r1", domain.ErrInvalid}, 0: {"gone", domain.ErrNotFound}} {
+		_, err := ci.SetRunnerPriority(ctx, tc.id, priority)
+		assert.ErrorIs(t, err, tc.want, priority)
+	}
+}
+
+func TestCIReplaceRunnerKeepsPriority(t *testing.T) {
+	ctx := context.Background()
+	_, ci, _ := ciRepo(t)
+	r1 := domain.CIRunner{ID: "r1", Name: "alpha", TokenHash: domain.HashTokenSecret("ermiterun_1"), RegisteredAt: created}
+	_, err := ci.CreateRunner(ctx, r1, false)
+	require.NoError(t, err)
+	_, err = ci.SetRunnerPriority(ctx, "r1", 7)
+	require.NoError(t, err)
+	removed, err := ci.CreateRunner(ctx, domain.CIRunner{ID: "r2", Name: "alpha", TokenHash: domain.HashTokenSecret("ermiterun_2"), RegisteredAt: created}, true)
+	require.NoError(t, err)
+	require.Len(t, removed, 1)
+	assert.Equal(t, 7, removed[0].Priority)
+	got, err := ci.GetRunner(ctx, "r2")
+	require.NoError(t, err)
+	assert.Equal(t, 7, got.Priority)
+}

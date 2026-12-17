@@ -55,6 +55,14 @@ func TestTokenExpired(t *testing.T) {
 	assert.True(t, domain.Token{ExpiresAt: now.Add(-time.Second)}.Expired(now))
 }
 
+func TestTokenRepoLimited(t *testing.T) {
+	t.Parallel()
+	assert.False(t, domain.Token{}.RepoLimited(), "no grant means every repository")
+	assert.True(t, domain.Token{ReposRestricted: true}.RepoLimited(), "every repository deleted")
+	assert.True(t, domain.Token{RepoIDs: []domain.RepoID{"r1"}}.RepoLimited())
+	assert.True(t, domain.Token{Repos: []domain.RepoName{mustRepo(t, "demo")}}.RepoLimited(), "names without IDs fail closed")
+}
+
 func TestPrincipalScopes(t *testing.T) {
 	t.Parallel()
 	a, b := mustName(t, "a"), mustName(t, "b")
