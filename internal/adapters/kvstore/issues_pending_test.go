@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"sync"
+	"strings"
 	"testing"
 	"time"
 
@@ -292,6 +293,33 @@ func TestPendingIssueCountSkipsOrphans(t *testing.T) {
 	page, err := ps.List(ctx, domain.RepoName{}, ports.ListPendingParams{})
 	require.NoError(t, err)
 	require.Len(t, page.Issues, 1)
+	cnt, err := ps.Count(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, len(page.Issues), cnt, "Count counts what List lists")
+}
+
+// Count reads the ID reservations, not the repository records, and agrees
+// with List: a repository being deleted (its fence written, its keys not yet
+// removed) counts like List shows it, orphans of a missing ID or left under a
+// name count nothing, and several keys of one scope count each.
+func TestPendingIssueCountOfAFencedRepositoryAndOrphans(t *testing.T) {
+	ctx := context.Background()
+	s, _, n := repoWithMRs(t)
+	fenced := name(t, "fenced")
+	fencedID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: fencedID, Name: fenced, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	ps := s.PendingIssues()
+	require.NoError(t, ps.Put(ctx, newPending(t, n, "a", "", created)))
+	require.NoError(t, ps.Put(ctx, newPending(t, n, "b", "", created)))
+	require.NoError(t, ps.Put(ctx, newPending(t, fenced, "c", "", created)))
+	require.NoError(t, s.PutRawForTest(ctx, strings.TrimSuffix(kvstore.ScopePrefixForTest("repodel/", fencedID), "/"), nil)) // Delete's fence, its keys not yet removed
+	orphan := newPending(t, n, "orphan", "", created).ID.String()
+	require.NoError(t, s.PutRawForTest(ctx, "ispend/"+n.String()+"/"+orphan, []byte{1}))
+	require.NoError(t, s.PutRawForTest(ctx, kvstore.ScopePrefixForTest("ispend/", domain.NewRepoID())+orphan, []byte{1}))
+
+	page, err := ps.List(ctx, domain.RepoName{}, ports.ListPendingParams{})
+	require.NoError(t, err)
+	require.Len(t, page.Issues, 3)
 	cnt, err := ps.Count(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, len(page.Issues), cnt, "Count counts what List lists")

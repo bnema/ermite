@@ -211,24 +211,33 @@ func splitPendingKey(key []byte) (repoScope, domain.PendingIssueID, error) {
 }
 
 // Count counts the pending issues that List lists over every repository,
-// stopping after MaxPendingIssues+1: the keys under ispend/ of a scope that a
-// repository of the same snapshot has. A key of an ID that no repository has,
-// one left under a repository name (rekeyOrphans) and one of a repository
-// whose record does not decode count no more than List shows them: no
-// leftover fills the cap that nobody can moderate.
+// stopping after MaxPendingIssues+1: the keys under ispend/ of a scope whose
+// ID a repository holds (its repoid/ reservation, written and deleted with the
+// repository record) in the same snapshot. It reads ispend/ only, and each
+// distinct scope's reservation once, never the repo/ records: a key of an ID
+// that no repository has and one left under a repository name (rekeyOrphans)
+// count no more than List shows them, so no leftover fills the cap that
+// nobody can moderate. A repository being deleted (fenced) still has its
+// record and reservation, so List and Count both include it until Delete
+// removes its keys.
 func (s *PendingIssues) Count(ctx context.Context) (int, error) {
 	snap := s.db.Snapshot(ctx)
-	names, _, err := repoNamesByScope(ctx, snap, pendingPrefix)
-	if err != nil {
-		return 0, err
-	}
+	owned := map[repoScope]bool{}
 	n := 0
 	for key := range snap.Prefix(ctx, []byte(pendingPrefix)) {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
 		sc, _, ok := cutScope(key, pendingPrefix)
-		if _, owned := names[sc]; !ok || !owned {
+		if !ok {
+			continue
+		}
+		has, seen := owned[sc]
+		if !seen {
+			_, has = snap.Get(ctx, repoIDKey(sc))
+			owned[sc] = has
+		}
+		if !has {
 			continue
 		}
 		n++
