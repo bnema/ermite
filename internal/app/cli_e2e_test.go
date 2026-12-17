@@ -363,7 +363,7 @@ func TestAC6CLIEndToEnd(t *testing.T) {
 	stdout, stderr, code = c.bin(t, secret, "token", "create", "tmp", "--preset", "ci", "--repo", "proj", "--expires", "7d", "--json")
 	require.Equal(t, 0, code, stderr)
 	res = result{stdout: stdout}
-	assert.Equal(t, []string{"branch_prefixes", "created_at", "expires_at", "id", "label", "last_used_at", "repos", "scopes", "secret"}, keys(t, res.stdout))
+	assert.Equal(t, []string{"branch_prefixes", "created_at", "expires_at", "id", "label", "last_used_at", "repos", "repos_restricted", "scopes", "secret"}, keys(t, res.stdout))
 	tmp := decode[tokenOut](t, res.stdout)
 	assert.Equal(t, []string{"repo:read"}, tmp.Scopes)
 	assert.Equal(t, []string{"proj"}, tmp.Repos)

@@ -48,7 +48,7 @@ Languages come from the default branch head, computed in the background (may lag
 | Command | Scope | Notes |
 |---|---|---|
 | `token create <label> [--preset P] [--scope S]… [--repo R]… [--branch-prefix P/]… [--expires 30d\|2w\|12h\|2027-01-31] [--json]` | `token:admin` | secret printed once on stdout; no default scope; never expires by default |
-| `token list [--json]` | `token:admin` | no secrets; admin token not listed |
+| `token list [--json]` | `token:admin` | no secrets; admin token not listed; REPOS shows `none (repositories deleted)` when every listed repo is gone |
 | `token revoke <id>` | `token:admin` | revoking an owner-rights token also signs every browser out |
 
 Presets (add up with `--scope`): `cli` every scope, `mr:force-merge` included (owner's daily use); `agent` `repo:write`, `mr:write` (no verdicts, no force-merge); `ci` `repo:read`; `runner` `runner:register`.
@@ -77,7 +77,7 @@ Rules:
 - Owner rights = admin token, or every scope with no `--repo` and no `--branch-prefix`.
 - Agent token: `ermite token create claude --preset agent --scope repo:read --repo <repo> --branch-prefix agent/claude/`.
 
-JSON: `id`, `label`, `scopes`, `repos`, `branch_prefixes`, `expires_at`, `created_at`, `last_used_at`.
+JSON: `id`, `label`, `scopes`, `repos` (repos that still exist), `repos_restricted` (false = every repo; stays true when all listed repos are deleted), `branch_prefixes`, `expires_at`, `created_at`, `last_used_at`.
 
 ## Merge requests
 
