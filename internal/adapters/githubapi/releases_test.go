@@ -237,6 +237,9 @@ func TestReleaseErrors(t *testing.T) {
 		{"count", "release-upload", domain.Root(), fmt.Errorf("%w: release asset count limit is 1000", domain.ErrResourceExhausted), 422, `{"message":"resource exhausted: release asset count limit is 1000"}`},
 		{"quota", "release-upload", domain.Root(), fmt.Errorf("%w: release quota is 20 GiB", domain.ErrResourceExhausted), 422, `{"message":"resource exhausted: release quota is 20 GiB"}`},
 		{"upload cap", "release-upload", domain.Root(), fmt.Errorf("%w: too many uploads in progress, retry", domain.ErrResourceExhausted), 429, `{"message":"resource exhausted: too many uploads in progress, retry"}`},
+		{"conflict", "release-id", domain.Root(), fmt.Errorf("%w: the upload already finished", domain.ErrConflict), 409, `{"message":"conflict: the upload already finished"}`},
+		{"busy", "release-upload", domain.Root(), fmt.Errorf("%w: releases of proj keep changing, try again", domain.ErrUnavailable), 503, `{"message":"unavailable: releases of proj keep changing, try again"}`},
+		{"foreign asset", "release-asset", domain.Root(), fmt.Errorf("%w: release belongs to another repository", domain.ErrNotFound), 404, notFoundBody},
 		{"internal", "release-id", domain.Root(), errors.New("secret internal error"), 500, `{"message":"Server Error"}`},
 	}
 	for _, tc := range cases {
@@ -245,8 +248,10 @@ func TestReleaseErrors(t *testing.T) {
 			New(Config{}).failRelease(t.Context(), w, tc.p, tc.err, tc.kind, "")
 			require.Equal(t, tc.status, w.Code)
 			require.Equal(t, tc.body, w.Body.String())
-			if tc.status == 429 {
+			if tc.status == 429 || tc.status == 503 {
 				require.Equal(t, retryAfter, w.Header().Get("Retry-After"))
+			} else {
+				require.Empty(t, w.Header().Get("Retry-After"))
 			}
 		})
 	}

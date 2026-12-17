@@ -361,18 +361,27 @@ func (c *Releases) AllAssets(ctx context.Context) ([]domain.ReleaseAsset, error)
 
 // ApplyReleases atomically changes metadata and its quota gate. The keys are
 // named by the scope of the repository record read from the same snapshot as
-// the indexes, and the batch guards that record: a repository deleted, or
-// created again under its name, since that read fails the batch with
-// domain.ErrConflict. It is not retried: the usage version of the write was
-// read by the caller.
+// the indexes, and the batch guards that record. The record must have the ID
+// w.RepoID (required): a repository of another ID under the name, or none,
+// fails with domain.ErrNotFound, a terminal error, so that a write authorized
+// on a repository never lands on the one created again under its name. A
+// repository deleted, or created again, after that read fails the batch with
+// domain.ErrConflict, and the caller's next attempt finds the other ID. It is
+// not retried here: the usage version of the write was read by the caller.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter enforces storage version preconditions and unique secondary indexes, not release policy
 func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) error {
 	log := zerowrap.FromCtx(ctx)
+	if w.RepoID == "" {
+		return fmt.Errorf("%w: release write of %s names no repository ID", domain.ErrInvalid, w.Repo)
+	}
 	snap := c.db.Snapshot(ctx)
 	sc, repoItem, err := repoScopeOf(ctx, snap, w.Repo)
 	if err != nil {
 		return err
+	}
+	if sc != scopeOf(w.RepoID) {
+		return fmt.Errorf("%w: repository %s was replaced", domain.ErrNotFound, w.Repo)
 	}
 	var b kv.Batch
 	guardRepoItem(&b, w.Repo, repoItem)
@@ -398,13 +407,28 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 		b.Delete(relTagKey(sc, r.Tag))
 		b.Delete(relIDKey(r.ID))
 	}
+	freedNames := map[string]bool{}
 	for _, r := range w.DeleteAssets {
 		if r.Repo != w.Repo || r.Version == 0 {
 			return domain.ErrInvalid
 		}
+		// The global record names its repository: the name index removed is
+		// that of the stored record, never one the caller names.
+		old, ok := snap.Get(ctx, relAssetKey(r.ID))
+		if !ok || old.Version != r.Version {
+			return domain.ErrConflict
+		}
+		stored, err := decodeReleaseAsset(old)
+		if err != nil {
+			return err
+		}
+		if stored.Repo != w.Repo {
+			return domain.ErrInvalid // an asset id of another repository
+		}
 		b.RequireVersion(relAssetKey(r.ID), r.Version)
 		b.Delete(relAssetKey(r.ID))
-		b.Delete(relNameKey(sc, r.ReleaseID, r.Name))
+		b.Delete(relNameKey(sc, stored.ReleaseID, stored.Name))
+		freedNames[string(relNameKey(sc, stored.ReleaseID, stored.Name))] = true
 	}
 	seenReleases := map[string]int64{}
 	for _, r := range w.PutReleases {
@@ -454,16 +478,8 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 			return domain.ErrAlreadyExists
 		}
 		seenAssets[string(idxKey)] = r.ID
-		if item, ok := snap.Get(ctx, idxKey); ok && string(item.Value) != fmt.Sprintf(idFormat, r.ID) {
-			removed := false
-			for _, d := range w.DeleteAssets {
-				if string(relNameKey(sc, d.ReleaseID, d.Name)) == string(idxKey) {
-					removed = true
-				}
-			}
-			if !removed {
-				return domain.ErrAlreadyExists
-			}
+		if item, ok := snap.Get(ctx, idxKey); ok && string(item.Value) != fmt.Sprintf(idFormat, r.ID) && !freedNames[string(idxKey)] {
+			return domain.ErrAlreadyExists
 		}
 		if old, ok := snap.Get(ctx, relAssetKey(r.ID)); ok {
 			previous, err := decodeReleaseAsset(old)

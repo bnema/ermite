@@ -38,6 +38,8 @@ func fillReleases(t *testing.T, s *Store, repo domain.RepoName) releaseFixture {
 	t.Helper()
 	ctx := context.Background()
 	rels := s.Releases()
+	meta, err := s.Get(ctx, repo)
+	require.NoError(t, err)
 	rid, err := rels.NextReleaseID(ctx)
 	require.NoError(t, err)
 	aid, err := rels.NextReleaseID(ctx)
@@ -45,7 +47,7 @@ func fillReleases(t *testing.T, s *Store, repo domain.RepoName) releaseFixture {
 	at := rekeyCreated
 	r := domain.Release{ID: rid, Repo: repo, Tag: "v1", Title: repo.String(), MakeLatest: true, TargetCommitish: "main", Author: "a", CreatedAt: at, PublishedAt: at, UpdatedAt: at, EverPublished: true}
 	a := domain.ReleaseAsset{ID: aid, ReleaseID: rid, Repo: repo, Name: repo.String() + ".bin", ContentType: "application/octet-stream", Size: 1, State: domain.ReleaseAssetUploading, Uploader: "a", Charged: 1, CreatedAt: at, UpdatedAt: at}
-	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, SetLatest: true, LatestID: rid, Used: 7, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
+	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: meta.ID, SetLatest: true, LatestID: rid, Used: 7, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
 	return releaseFixture{release: rid, asset: aid}
 }
 
@@ -148,7 +150,8 @@ func TestReleasesOfARecreatedRepository(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 	f := fillReleases(t, s, repo)
 	// The repository record replaced without Delete's cleanup.
-	rec, err := encodeRepo(domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated})
+	newID := domain.NewRepoID()
+	rec, err := encodeRepo(domain.Repo{ID: newID, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated})
 	require.NoError(t, err)
 	require.NoError(t, s.PutRawForTest(ctx, string(repoKey(repo)), rec))
 	rels := s.Releases()
@@ -166,7 +169,7 @@ func TestReleasesOfARecreatedRepository(t *testing.T) {
 	assert.Zero(t, used)
 	assert.Zero(t, version)
 	// The new repository writes its own usage gate from scratch.
-	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, Used: 1}))
+	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: newID, Used: 1}))
 
 	// A release left under a name: the rebuild of the latest index skips it.
 	require.NoError(t, s.PutRawForTest(ctx, "rel/gone/00000000000000000099", encodeRelease(domain.Release{ID: 99, Repo: mustRepoName(t, "gone"), Tag: "x"})))

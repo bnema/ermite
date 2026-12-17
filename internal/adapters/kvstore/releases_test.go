@@ -18,7 +18,8 @@ func TestReleaseStorage(t *testing.T) {
 	dir := t.TempDir()
 	s := openStore(t, dir)
 	repo := name(t, "release-test")
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
+	repoID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: repoID, Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
 	st := s.Releases()
 	id, err := st.NextReleaseID(ctx)
 	require.NoError(t, err)
@@ -26,7 +27,7 @@ func TestReleaseStorage(t *testing.T) {
 	assetID, err := st.NextReleaseID(ctx)
 	require.NoError(t, err)
 	a := domain.ReleaseAsset{ID: assetID, ReleaseID: id, Repo: repo, Name: "binary", Label: "label", ContentType: "application/octet-stream", Size: 3, Digest: "sha256:abc", State: domain.ReleaseAssetUploading, Uploader: "owner", Charged: 3, MultipartID: "multipart", CreatedAt: created, UpdatedAt: created}
-	w := ports.ReleaseWrite{Repo: repo, Used: 3, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}
+	w := ports.ReleaseWrite{Repo: repo, RepoID: repoID, Used: 3, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}
 	require.NoError(t, st.ApplyReleases(ctx, w))
 	got, err := st.GetReleaseByTag(ctx, repo, "v1")
 	require.NoError(t, err)
@@ -55,20 +56,20 @@ func TestReleaseStorage(t *testing.T) {
 	duplicate := r
 	duplicate.ID += 10
 	duplicate.Version = 0
-	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, UsageVersion: version, PutReleases: []domain.Release{duplicate}}), domain.ErrAlreadyExists)
+	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, PutReleases: []domain.Release{duplicate}}), domain.ErrAlreadyExists)
 	da := a
 	da.ID += 10
 	da.Version = 0
-	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, UsageVersion: version, PutAssets: []domain.ReleaseAsset{da}}), domain.ErrAlreadyExists)
+	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, PutAssets: []domain.ReleaseAsset{da}}), domain.ErrAlreadyExists)
 	stale := r
 	stale.Version++
-	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, UsageVersion: version, PutReleases: []domain.Release{stale}}), domain.ErrConflict)
+	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, PutReleases: []domain.Release{stale}}), domain.ErrConflict)
 	staleAsset := a
 	staleAsset.Version++
-	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, UsageVersion: version, DeleteAssets: []domain.ReleaseAsset{staleAsset}}), domain.ErrConflict)
+	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, DeleteAssets: []domain.ReleaseAsset{staleAsset}}), domain.ErrConflict)
 	r.Tag = "v2"
 	a.Name = "renamed"
-	require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, UsageVersion: version, Used: 3, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
+	require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, Used: 3, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
 	_, err = st.GetReleaseByTag(ctx, repo, "v1")
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = st.GetAssetByName(ctx, repo, id, "binary")
@@ -79,7 +80,7 @@ func TestReleaseStorage(t *testing.T) {
 	require.NoError(t, err)
 	_, version, err = st.ReleaseUsage(ctx, repo)
 	require.NoError(t, err)
-	require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, UsageVersion: version, DeleteReleases: []domain.Release{renamedRelease}, DeleteAssets: []domain.ReleaseAsset{renamedAsset}}))
+	require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, DeleteReleases: []domain.Release{renamedRelease}, DeleteAssets: []domain.ReleaseAsset{renamedAsset}}))
 	_, err = st.GetRelease(ctx, repo, id)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = st.GetAsset(ctx, a.ID)
@@ -87,7 +88,7 @@ func TestReleaseStorage(t *testing.T) {
 	_, version, err = st.ReleaseUsage(ctx, repo)
 	require.NoError(t, err)
 	r.Version, a.Version = 0, 0
-	require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, UsageVersion: version, Used: 3, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
+	require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, Used: 3, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
 	require.NoError(t, s.Delete(ctx, repo))
 	_, err = st.GetRelease(ctx, repo, id)
 	require.ErrorIs(t, err, domain.ErrNotFound)
@@ -102,7 +103,7 @@ func TestReleaseStorage(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, used)
 	require.Zero(t, version)
-	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo}), domain.ErrNotFound)
+	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID}), domain.ErrNotFound)
 	require.NoError(t, s.Close(ctx))
 	db, err := kv.Open(ctx, dir, kv.Options{})
 	require.NoError(t, err)
@@ -128,4 +129,86 @@ func TestConcurrentReleaseIDs(t *testing.T) {
 		seen[id] = true
 	}
 	require.Len(t, seen, 32)
+}
+
+// A release write names the ID of the repository it was authorized on: none is
+// invalid, and another ID under the name is not found, never a conflict to
+// retry, and writes nothing.
+func TestApplyReleasesPinsTheRepositoryID(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t, t.TempDir())
+	repo := name(t, "pinned")
+	repoID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: repoID, Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: created}))
+	st := s.Releases()
+	r := domain.Release{ID: 1, Repo: repo, Tag: "v1"}
+	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, PutReleases: []domain.Release{r}}), domain.ErrInvalid)
+	err := st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: domain.NewRepoID(), Used: 1, SetLatest: true, LatestID: 1, PutReleases: []domain.Release{r}})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	require.NotErrorIs(t, err, domain.ErrConflict)
+	list, err := st.ListReleases(ctx, repo)
+	require.NoError(t, err)
+	require.Empty(t, list)
+	_, err = st.GetLatestRelease(ctx, repo)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	_, version, err := st.ReleaseUsage(ctx, repo)
+	require.NoError(t, err)
+	require.Zero(t, version)
+}
+
+// DeleteAssets of a write of one repository naming the asset of another, at
+// its current version, is refused, and both repositories keep their records
+// and name indexes.
+func TestApplyReleasesRefusesAForeignAssetDelete(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t, t.TempDir())
+	st := s.Releases()
+	type fixture struct {
+		repo  domain.RepoName
+		id    domain.RepoID
+		asset domain.ReleaseAsset
+	}
+	var fx []fixture
+	for _, n := range []string{"alpha", "beta"} {
+		f := fixture{repo: name(t, n), id: domain.NewRepoID()}
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: f.id, Name: f.repo, Visibility: domain.VisibilityPublic, CreatedAt: created}))
+		rid, err := st.NextReleaseID(ctx)
+		require.NoError(t, err)
+		aid, err := st.NextReleaseID(ctx)
+		require.NoError(t, err)
+		r := domain.Release{ID: rid, Repo: f.repo, Tag: "v1"}
+		a := domain.ReleaseAsset{ID: aid, ReleaseID: rid, Repo: f.repo, Name: "bin", State: domain.ReleaseAssetUploaded, Charged: 1}
+		require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: f.repo, RepoID: f.id, Used: 1, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
+		f.asset, err = st.GetAsset(ctx, aid)
+		require.NoError(t, err)
+		fx = append(fx, f)
+	}
+	alpha, beta := fx[0], fx[1]
+	// Beta's asset, relabelled as alpha's, at its true version.
+	foreign := beta.asset
+	foreign.Repo = alpha.repo
+	foreign.ReleaseID = alpha.asset.ReleaseID
+	foreign.Name = alpha.asset.Name
+	_, version, err := st.ReleaseUsage(ctx, alpha.repo)
+	require.NoError(t, err)
+	err = st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: alpha.repo, RepoID: alpha.id, UsageVersion: version, DeleteAssets: []domain.ReleaseAsset{foreign}})
+	require.ErrorIs(t, err, domain.ErrInvalid)
+	for _, f := range fx {
+		got, err := st.GetAsset(ctx, f.asset.ID)
+		require.NoError(t, err)
+		require.Equal(t, f.asset, got)
+		byName, err := st.GetAssetByName(ctx, f.repo, f.asset.ReleaseID, f.asset.Name)
+		require.NoError(t, err)
+		require.Equal(t, f.asset, byName)
+		used, _, err := st.ReleaseUsage(ctx, f.repo)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, used)
+	}
+	// An absent or stale asset stays a conflict.
+	stale := alpha.asset
+	stale.Version++
+	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: alpha.repo, RepoID: alpha.id, UsageVersion: version, DeleteAssets: []domain.ReleaseAsset{stale}}), domain.ErrConflict)
+	gone := alpha.asset
+	gone.ID = 999
+	require.ErrorIs(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: alpha.repo, RepoID: alpha.id, UsageVersion: version, DeleteAssets: []domain.ReleaseAsset{gone}}), domain.ErrConflict)
 }

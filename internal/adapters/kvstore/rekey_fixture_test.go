@@ -78,7 +78,8 @@ func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) foreignReader
 	t.Helper()
 	ctx := context.Background()
 	at := rekeyCreated
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: at, Settings: domain.DefaultRepoSettings()}))
+	repoID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: repoID, Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: at, Settings: domain.DefaultRepoSettings()}))
 	oid := func(c string) domain.ObjectID {
 		id, err := domain.ParseObjectID(strings.Repeat(c, 40))
 		require.NoError(t, err)
@@ -126,7 +127,7 @@ func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) foreignReader
 	require.NoError(t, err)
 	r := domain.Release{ID: rid, Repo: repo, Tag: "v1", Title: "v1", MakeLatest: true, TargetCommitish: "main", Author: "a", CreatedAt: at, PublishedAt: at, UpdatedAt: at, EverPublished: true}
 	asset := domain.ReleaseAsset{ID: aid, ReleaseID: rid, Repo: repo, Name: "bin", ContentType: "application/octet-stream", Size: 1, State: domain.ReleaseAssetUploading, Uploader: "a", Charged: 1, CreatedAt: at, UpdatedAt: at}
-	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, SetLatest: true, LatestID: rid, Used: 1, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{asset}}))
+	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, SetLatest: true, LatestID: rid, Used: 1, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{asset}}))
 
 	// CI settings.
 	st := s.Settings()

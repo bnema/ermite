@@ -111,7 +111,13 @@ func (r *Releases) writable(ctx context.Context, p domain.Principal, name domain
 	}
 	return repo, releaseAccess{}, domain.ErrForbidden
 }
-func (r *Releases) updateReleases(ctx context.Context, repo domain.RepoName, fn func(*ports.ReleaseWrite) error) error {
+
+// updateReleases runs fn and applies its write, again on a concurrent change.
+// Every attempt is pinned to the ID of meta, the repository the caller loaded
+// and authorized: once another repository holds its name, the write fails with
+// domain.ErrNotFound and is not retried.
+func (r *Releases) updateReleases(ctx context.Context, meta domain.Repo, fn func(*ports.ReleaseWrite) error) error {
+	repo := meta.Name
 	const releaseTries = 256
 	for range releaseTries {
 		if err := ctx.Err(); err != nil {
@@ -121,7 +127,7 @@ func (r *Releases) updateReleases(ctx context.Context, repo domain.RepoName, fn 
 		if err != nil {
 			return err
 		}
-		w := ports.ReleaseWrite{Repo: repo, Used: used, UsageVersion: v}
+		w := ports.ReleaseWrite{Repo: repo, RepoID: meta.ID, Used: used, UsageVersion: v}
 		if err = fn(&w); err != nil {
 			return err
 		}
@@ -302,7 +308,7 @@ func (r *Releases) CreateRelease(ctx context.Context, p domain.Principal, name d
 	if err != nil {
 		return rel, err
 	}
-	err = r.updateReleases(ctx, name, func(w *ports.ReleaseWrite) error {
+	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		if err := r.pin(ctx, w, rel); err != nil {
 			return err
 		}
@@ -421,7 +427,7 @@ func (r *Releases) UpdateRelease(ctx context.Context, p domain.Principal, name d
 	}
 	var rel domain.Release
 	kind := "updated"
-	err = r.updateReleases(ctx, name, func(w *ports.ReleaseWrite) error {
+	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		var err error
 		rel, err = r.store.GetRelease(ctx, name, id)
 		if err != nil {
@@ -507,7 +513,7 @@ func (r *Releases) DeleteRelease(ctx context.Context, p domain.Principal, name d
 	}
 	var rel domain.Release
 	var assets []domain.ReleaseAsset
-	err = r.updateReleases(ctx, name, func(w *ports.ReleaseWrite) error {
+	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		var err error
 		rel, err = r.store.GetRelease(ctx, name, id)
 		if err != nil {
@@ -533,14 +539,26 @@ func (r *Releases) DeleteRelease(ctx context.Context, p domain.Principal, name d
 }
 
 // OnRefsMoved unpublishes releases of deleted tags; recreated tags stay drafts.
+// The writes are pinned to the repository found under name at the first
+// deleted tag.
 func (r *Releases) OnRefsMoved(ctx context.Context, name domain.RepoName, updates []domain.RefUpdate) {
+	var repo domain.Repo
 	for _, u := range updates {
 		if !strings.HasPrefix(u.Ref, "refs/tags/") || u.New != domain.ZeroOID {
 			continue
 		}
+		if repo.ID == "" {
+			var err error
+			if repo, err = lookupRepo(ctx, r.repos, name); err != nil {
+				if !errors.Is(err, domain.ErrNotFound) {
+					ctxLog(ctx).Error().Err(err).Msg("unpublish release after tag deletion")
+				}
+				return
+			}
+		}
 		var changed bool
 		var rel domain.Release
-		err := r.updateReleases(ctx, name, func(w *ports.ReleaseWrite) error {
+		err := r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 			changed = false
 			var err error
 			rel, err = r.store.GetReleaseByTag(ctx, name, strings.TrimPrefix(u.Ref, "refs/tags/"))
@@ -568,10 +586,7 @@ func (r *Releases) OnRefsMoved(ctx context.Context, name domain.RepoName, update
 			continue
 		}
 		if changed {
-			repo, err := lookupRepo(ctx, r.repos, name)
-			if err == nil {
-				r.emit(ctx, repo, rel, "unpublished")
-			}
+			r.emit(ctx, repo, rel, "unpublished")
 		}
 	}
 }

@@ -22,6 +22,7 @@ import (
 type releaseRig struct {
 	ctx    context.Context
 	repo   domain.RepoName
+	repoID domain.RepoID
 	store  *kvstore.Store
 	blobs  ports.BlobStore
 	reader *mocks.RepoReader
@@ -47,7 +48,7 @@ func newReleaseRig(t *testing.T, limits ports.ReleaseLimits) *releaseRig {
 	pushes := mocks.NewReleaseTagPushes(t)
 	bus := eventbus.NewWithBuffer(1024)
 	b := blobdisk.New(t.TempDir())
-	r := &releaseRig{ctx: ctx, repo: n, store: store, blobs: b, reader: reader, tags: tags, pushes: pushes, clock: clock, events: bus.Subscribe(ctx)}
+	r := &releaseRig{ctx: ctx, repo: n, repoID: testRepoID("releases"), store: store, blobs: b, reader: reader, tags: tags, pushes: pushes, clock: clock, events: bus.Subscribe(ctx)}
 	r.svc = usecase.NewReleases(store.Releases(), b, store, reader, tags, pushes, bus, clock, limits)
 	return r
 }

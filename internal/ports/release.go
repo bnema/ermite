@@ -10,9 +10,13 @@ import (
 
 // ReleaseWrite atomically changes one repository's metadata. Every write
 // requires UsageVersion (zero requires absence), and each record's Version.
-// Used includes both uploading and uploaded assets.
+// Used includes both uploading and uploaded assets. RepoID is required: it is
+// the ID of the repository the write was authorized on, and a write that finds
+// another repository under Repo fails with domain.ErrNotFound, not
+// domain.ErrConflict, so that it is never retried onto that repository.
 type ReleaseWrite struct {
 	Repo                        domain.RepoName
+	RepoID                      domain.RepoID
 	SetLatest                   bool  // false leaves the latest index unchanged
 	LatestID                    int64 // zero means no eligible release when SetLatest
 	Used                        int64
