@@ -192,7 +192,8 @@ func notFoundOrInvalid(err error) error {
 
 // SetVariable creates the variable or replaces its value.
 func (s *CISettings) SetVariable(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name, value string) (domain.Variable, error) {
-	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
+	id, err := s.settingsAccess(ctx, p, scope)
+	if err != nil {
 		return domain.Variable{}, err
 	}
 	var v domain.Violations
@@ -206,7 +207,7 @@ func (s *CISettings) SetVariable(ctx context.Context, p domain.Principal, scope 
 	if err := v.Err(); err != nil {
 		return domain.Variable{}, err
 	}
-	out, err := s.store.PutVariable(ctx, scope, up, value, s.clock.Now().UTC())
+	out, err := s.store.PutVariable(ctx, scope, id, up, value, s.clock.Now().UTC())
 	if err != nil {
 		return domain.Variable{}, err
 	}
@@ -253,14 +254,15 @@ func (s *CISettings) ListVariables(ctx context.Context, p domain.Principal, scop
 
 // DeleteVariable deletes a variable.
 func (s *CISettings) DeleteVariable(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name string) error {
-	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
+	id, err := s.settingsAccess(ctx, p, scope)
+	if err != nil {
 		return err
 	}
 	up, err := domain.ParseSettingName(name)
 	if err != nil {
 		return notFoundOrInvalid(err)
 	}
-	if err := s.store.DeleteVariable(ctx, scope, up); err != nil {
+	if err := s.store.DeleteVariable(ctx, scope, id, up); err != nil {
 		return err
 	}
 	logSetting(ctx, p, "variable deleted", scope, up)
@@ -270,7 +272,8 @@ func (s *CISettings) DeleteVariable(ctx context.Context, p domain.Principal, sco
 // CreateEnvironment creates an environment; one that exists (without regard to
 // case) is returned unchanged.
 func (s *CISettings) CreateEnvironment(ctx context.Context, p domain.Principal, repo domain.RepoName, name string) (domain.Environment, error) {
-	if _, err := s.repoAccess(ctx, p, repo); err != nil {
+	id, err := s.repoAccess(ctx, p, repo)
+	if err != nil {
 		return domain.Environment{}, err
 	}
 	env, err := domain.ParseEnvironmentName(name)
@@ -279,7 +282,7 @@ func (s *CISettings) CreateEnvironment(ctx context.Context, p domain.Principal, 
 		v.AddErr("name", err)
 		return domain.Environment{}, v.Err()
 	}
-	out, err := s.store.CreateEnvironment(ctx, repo, env, s.clock.Now().UTC())
+	out, err := s.store.CreateEnvironment(ctx, repo, id, env, s.clock.Now().UTC())
 	if err != nil {
 		return domain.Environment{}, err
 	}
@@ -353,6 +356,10 @@ func decodeNameCursor(tok, prefix string) (string, error) {
 	return raw, nil
 }
 
+// errStaleJobRepository marks a run whose environment cannot be created because
+// its repository is missing, replaced, or fenced for deletion.
+var errStaleJobRepository = errors.New("job repository is no longer available")
+
 // Resolve gives the variables, and the secrets when wanted, that a job sees:
 // the instance's, overridden by the repository's, overridden by the
 // environment's. A job that names an environment creates it on first use.
@@ -363,7 +370,10 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 	scopes := []domain.SettingsScope{domain.InstanceScope(), domain.RepoScope(req.Repo)}
 	if req.Environment != "" {
 		if req.CreateEnvironment {
-			if _, err := s.store.CreateEnvironment(ctx, req.Repo, req.Environment, s.clock.Now().UTC()); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			if _, err := s.store.CreateEnvironment(ctx, req.Repo, req.RepoID, req.Environment, s.clock.Now().UTC()); err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					return out, fmt.Errorf("%w: %w", errStaleJobRepository, err)
+				}
 				return out, err
 			}
 		}

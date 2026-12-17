@@ -140,12 +140,12 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 
 	// CI settings.
 	st := s.Settings()
-	_, err = st.CreateEnvironment(ctx, repo, "prod", at)
+	_, err = st.CreateEnvironment(ctx, repo, repoID, "prod", at)
 	require.NoError(t, err)
 	for _, sc := range []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "prod")} {
 		_, err = st.PutSecret(ctx, sc, repoID, "S", []byte("x"), at)
 		require.NoError(t, err)
-		_, err = st.PutVariable(ctx, sc, "V", "v", at)
+		_, err = st.PutVariable(ctx, sc, repoID, "V", "v", at)
 		require.NoError(t, err)
 	}
 

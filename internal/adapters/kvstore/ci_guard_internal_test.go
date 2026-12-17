@@ -79,7 +79,7 @@ func TestRekeyKeepsSealedSecretsOpenable(t *testing.T) {
 	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeyLen))
 	require.NoError(t, err)
 	st := s.Settings()
-	_, err = st.CreateEnvironment(ctx, repo, "Prod", rekeyCreated)
+	_, err = st.CreateEnvironment(ctx, repo, repoID, "Prod", rekeyCreated)
 	require.NoError(t, err)
 	scopes := []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "Prod")}
 	for _, sc := range scopes {

@@ -104,12 +104,12 @@ func fillRepoCI(t *testing.T, s *Store, repo domain.RepoName) ciFixture {
 	rec, err := s.Get(ctx, repo)
 	require.NoError(t, err)
 	st := s.Settings()
-	_, err = st.CreateEnvironment(ctx, repo, "prod", at)
+	_, err = st.CreateEnvironment(ctx, repo, rec.ID, "prod", at)
 	require.NoError(t, err)
 	for _, sc := range []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "prod")} {
 		_, err = st.PutSecret(ctx, sc, rec.ID, "S", []byte(repo.String()), at)
 		require.NoError(t, err)
-		_, err = st.PutVariable(ctx, sc, "V", repo.String(), at)
+		_, err = st.PutVariable(ctx, sc, rec.ID, "V", repo.String(), at)
 		require.NoError(t, err)
 	}
 	return ciFixture{run: d.Run.ID, sha: sha, token: tok, artifact: aid}

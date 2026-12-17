@@ -125,7 +125,7 @@ func (s *Settings) stage(ctx context.Context, b *kv.Batch, scope domain.Settings
 	if err != nil {
 		return "", err
 	}
-	if expected != "" && sc != expected {
+	if sc != expected {
 		return "", domain.ErrNotFound
 	}
 	if scope.Kind == domain.ScopeKindEnvironment {
@@ -255,9 +255,9 @@ func (s *Settings) deleteOne(ctx context.Context, scope domain.SettingsScope, ex
 }
 
 // PutVariable implements ports.CISettingsStore.
-func (s *Settings) PutVariable(ctx context.Context, scope domain.SettingsScope, name, value string, at time.Time) (domain.Variable, error) {
+func (s *Settings) PutVariable(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name, value string, at time.Time) (domain.Variable, error) {
 	val := mustMarshal(&storagepb.VariableRecord{Value: value, UpdatedAt: encodeTime(at)})
-	err := s.write(ctx, scope, "", "store variable", func(b *kv.Batch, where string) error {
+	err := s.write(ctx, scope, scopeOf(repoID), "store variable", func(b *kv.Batch, where string) error {
 		b.Put(settingKey(variablePrefix, where, name), val)
 		return nil
 	})
@@ -309,8 +309,8 @@ func (s *Settings) ListVariables(ctx context.Context, scope domain.SettingsScope
 }
 
 // DeleteVariable implements ports.CISettingsStore.
-func (s *Settings) DeleteVariable(ctx context.Context, scope domain.SettingsScope, name string) error {
-	return s.deleteOne(ctx, scope, "", variablePrefix, name, "delete variable")
+func (s *Settings) DeleteVariable(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error {
+	return s.deleteOne(ctx, scope, scopeOf(repoID), variablePrefix, name, "delete variable")
 }
 
 func decodeEnvironment(val []byte, repo domain.RepoName) (domain.Environment, error) {
@@ -322,12 +322,15 @@ func decodeEnvironment(val []byte, repo domain.RepoName) (domain.Environment, er
 }
 
 // CreateEnvironment implements ports.CISettingsStore.
-func (s *Settings) CreateEnvironment(ctx context.Context, repo domain.RepoName, name string, at time.Time) (domain.Environment, error) {
+func (s *Settings) CreateEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string, at time.Time) (domain.Environment, error) {
 	for range updateAttempts {
 		var b kv.Batch
 		sc, err := guardRepoScope(ctx, s.db, &b, repo)
 		if err != nil {
 			return domain.Environment{}, err
+		}
+		if sc.id() != repoID {
+			return domain.Environment{}, domain.ErrNotFound
 		}
 		key := envKey(sc, name)
 		if item, ok := s.db.Get(ctx, key); ok {
