@@ -891,8 +891,10 @@ var ErrStaleSettingsRepository = errors.New("stale settings repository")
 
 // CISettingsStore keeps the secrets, variables and environments of CI (ADR
 // 0019). A scope that names a missing repository or environment is
-// domain.ErrNotFound for every write and every read of its content. Names are
-// already upper-cased (domain.ParseSettingName).
+// domain.ErrNotFound for every write and every read of its content, except
+// the dispatch reads below, which report a missing repository as
+// ErrStaleSettingsRepository. Names are already upper-cased
+// (domain.ParseSettingName).
 type CISettingsStore interface {
 	// Dispatch reads check repoID in the same snapshot as the setting. Instance
 	// scope ignores repoID; other scopes require it. A missing, replaced, or
