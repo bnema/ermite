@@ -17,18 +17,19 @@ import (
 
 // Repos are the repository use cases.
 type Repos struct {
-	meta      ports.RepoMetaStore
-	git       ports.GitRepos
-	bus       ports.EventBus
-	clock     ports.Clock
-	newRepoID func() domain.RepoID
-	ci        ports.CIRunCleaner // nil: no CI logs to remove
-	autoMerge ports.AutoMergeTrigger
-	mergeGate ports.MergeGate
-	mirror    ports.MirrorTrigger      // nil: no outbound mirror
-	langs     ports.LanguageTrigger    // nil: no language count
-	langStore ports.LanguageStore      // nil: no languages in views
-	releases  ports.ReleaseRepoCleaner // nil: no release blobs to remove
+	meta            ports.RepoMetaStore
+	git             ports.GitRepos
+	bus             ports.EventBus
+	clock           ports.Clock
+	newRepoID       func() domain.RepoID
+	ci              ports.CIRunCleaner // nil: no CI logs to remove
+	autoMerge       ports.AutoMergeTrigger
+	mergeGate       ports.MergeGate
+	mirror          ports.MirrorTrigger      // nil: no outbound mirror
+	langs           ports.LanguageTrigger    // nil: no language count
+	langStore       ports.LanguageStore      // nil: no languages in views
+	releases        ports.ReleaseRepoCleaner // nil: no release blobs to remove
+	attachmentBlobs ports.BlobStore
 }
 
 var _ ports.RepoService = (*Repos)(nil)
@@ -63,6 +64,13 @@ func (r *Repos) WithLanguages(t ports.LanguageTrigger, s ports.LanguageStore) *R
 // Call it before the first request; it returns r.
 func (r *Repos) WithReleases(c ports.ReleaseRepoCleaner) *Repos {
 	r.releases = c
+	return r
+}
+
+// WithAttachmentBlobs enables attachment blob cleanup after repository deletion.
+// Call it before the first request.
+func (r *Repos) WithAttachmentBlobs(blobs ports.BlobStore) *Repos {
+	r.attachmentBlobs = blobs
 	return r
 }
 
