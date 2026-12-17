@@ -106,7 +106,7 @@ head -c 32 /dev/urandom | base64
 - Keep the same key when upgrading to schema 18 so startup can [bind CI secrets to repository IDs](storage.md#ci-secrets).
 - Losing the key loses every secret. A backup without the key reveals none.
 
-## Blob storage and releases
+## Blob storage, releases and attachments
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -120,6 +120,8 @@ head -c 32 /dev/urandom | base64
 | `ERMITE_RELEASE_ASSET_MAX` | `2GiB` | one release asset |
 | `ERMITE_RELEASE_ASSETS_MAX` | `1000` | positive integer, per release |
 | `ERMITE_RELEASE_QUOTA` | `20GiB` | per repository, including uploads in progress |
+| `ERMITE_ATTACHMENT_MAX` | `10MiB` | per image attachment |
+| `ERMITE_ATTACHMENT_QUOTA` | `500MiB` | per repository, including uploads in progress |
 
 Sizes accept bytes or `KiB`, `MiB`, `GiB`, `TiB`, from 1 MiB to 1 PiB.
 See [storage](storage.md) for AWS, Scaleway, R2, MinIO, permissions and backups,

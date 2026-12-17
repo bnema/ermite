@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/mediapolicy"
 )
 
@@ -76,6 +77,8 @@ const (
 	EnvReleaseAssetMax     = "ERMITE_RELEASE_ASSET_MAX"
 	EnvReleaseAssetsMax    = "ERMITE_RELEASE_ASSETS_MAX"
 	EnvReleaseQuota        = "ERMITE_RELEASE_QUOTA"
+	EnvAttachmentMax       = "ERMITE_ATTACHMENT_MAX"
+	EnvAttachmentQuota     = "ERMITE_ATTACHMENT_QUOTA"
 	// EnvRobotsTxtFile is a file whose content replaces the default
 	// robots.txt, read once at startup.
 	EnvRobotsTxtFile = "ERMITE_ROBOTS_TXT_FILE"
@@ -231,8 +234,9 @@ type Config struct {
 	S3Bucket, S3Endpoint, S3Region, S3AccessKeyID, S3SecretAccessKey, S3Prefix string
 	S3ForcePathStyle                                                           bool
 	// Zero release limits leave defaults to the release use case.
-	ReleaseAssetMax, ReleaseQuota int64
-	ReleaseAssetsMax              int
+	ReleaseAssetMax, ReleaseQuota  int64
+	ReleaseAssetsMax               int
+	AttachmentMax, AttachmentQuota int64
 	// RobotsTxt is the content of ERMITE_ROBOTS_TXT_FILE; nil when unset, which
 	// serves the default robots.txt.
 	RobotsTxt []byte
@@ -731,10 +735,14 @@ func loadStorage(get func(string) string, c *Config, problems *[]string) {
 			}
 		}
 	}
+	c.AttachmentMax, c.AttachmentQuota = domain.DefaultAttachmentMax, domain.DefaultAttachmentQuota
 	for _, v := range []struct {
 		key string
 		dst *int64
-	}{{EnvReleaseAssetMax, &c.ReleaseAssetMax}, {EnvReleaseQuota, &c.ReleaseQuota}} {
+	}{
+		{EnvReleaseAssetMax, &c.ReleaseAssetMax}, {EnvReleaseQuota, &c.ReleaseQuota},
+		{EnvAttachmentMax, &c.AttachmentMax}, {EnvAttachmentQuota, &c.AttachmentQuota},
+	} {
 		if raw := strings.TrimSpace(get(v.key)); raw != "" {
 			n, err := parseSize(raw)
 			if err != nil {
