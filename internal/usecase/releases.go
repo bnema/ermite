@@ -196,6 +196,17 @@ func (r *Releases) authorizedRepo(ctx context.Context, name domain.RepoName, id 
 	return repo, nil
 }
 
+// stillAuthorized returns err, a result read from the repository named name
+// (a validation failure), unless that repository is no longer the one of ID
+// id: then the result belongs to another repository and the caller gets
+// domain.ErrNotFound, as for any write to a replaced repository.
+func (r *Releases) stillAuthorized(ctx context.Context, name domain.RepoName, id domain.RepoID, err error) error {
+	if _, e := r.authorizedRepo(ctx, name, id); e != nil {
+		return e
+	}
+	return err
+}
+
 // bind resolves the release tag. A draft of a missing tag keeps the requested
 // target, checked only when given (check); publishing creates the tag there,
 // under the ref rules of a push of that tag by p (access is the release
@@ -211,21 +222,21 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 		if rel.Draft {
 			if check && target != "" {
 				if _, err = r.resolveTarget(ctx, rel.Repo, target); err != nil {
-					return err
+					return r.stillAuthorized(ctx, rel.Repo, id, err)
 				}
 			}
 			rel.TargetCommitish = target
 			return nil
 		}
 		if target == "" {
-			return fmt.Errorf("%w: tag %q does not exist; give target_commitish to create it", domain.ErrPreconditionFailed, rel.Tag)
+			return r.stillAuthorized(ctx, rel.Repo, id, fmt.Errorf("%w: tag %q does not exist; give target_commitish to create it", domain.ErrPreconditionFailed, rel.Tag))
 		}
 		if r.pushes == nil {
 			return fmt.Errorf("%w: release tag creation is not configured", domain.ErrUnavailable)
 		}
 		oid, err = r.resolveTarget(ctx, rel.Repo, target)
 		if err != nil {
-			return err
+			return r.stillAuthorized(ctx, rel.Repo, id, err)
 		}
 		// The commit is in the repository already: nothing is in quarantine.
 		update := []domain.RefUpdate{{Ref: "refs/tags/" + rel.Tag, Old: domain.ZeroOID, New: oid.String()}}
@@ -233,7 +244,7 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 			return err
 		}
 		if err := r.pushes.CheckRefRules(ctx, p, rel.Repo, update, ports.PushObjects{}); err != nil {
-			return err
+			return r.stillAuthorized(ctx, rel.Repo, id, err)
 		}
 		if _, err := r.authorizedRepo(ctx, rel.Repo, id); err != nil {
 			return err
@@ -318,7 +329,7 @@ func (r *Releases) CreateRelease(ctx context.Context, p domain.Principal, name d
 		return rel, err
 	}
 	if _, err = r.store.GetReleaseByTag(ctx, name, rel.Tag); err == nil {
-		return rel, domain.ErrAlreadyExists
+		return rel, r.stillAuthorized(ctx, name, repo.ID, domain.ErrAlreadyExists)
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return rel, err
 	}
