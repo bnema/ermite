@@ -16,8 +16,8 @@ import (
 )
 
 // Languages is the ermite-kv backed ports.LanguageStore. It shares the
-// database of the Store it comes from. The record lives under lang/<repo>,
-// apart from the repository record: it is derived data that a background
+// database of the Store it comes from. The record lives under lang/<scope>
+// (repoScope: the repository's ID), apart from the repository record: it is derived data that a background
 // writer rewrites.
 type Languages struct {
 	db *kv.DB
@@ -31,14 +31,20 @@ func (s *Store) Languages() *Languages { return &Languages{db: s.db} }
 
 const languagesPrefix = "lang/"
 
-func languagesKey(repo domain.RepoName) []byte { return []byte(languagesPrefix + repo.String()) }
+func languagesKey(sc repoScope) []byte { return sc.key(languagesPrefix) }
 
-// Get returns the record of repo; ok is false when there is none.
+// Get returns the record of repo; ok is false when there is none, or no
+// repository has the name.
 func (l *Languages) Get(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.RepoLanguages{}, false, err
 	}
-	item, ok := l.db.Get(ctx, languagesKey(repo))
+	snap := l.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil || !found {
+		return domain.RepoLanguages{}, false, err
+	}
+	item, ok := snap.Get(ctx, languagesKey(sc))
 	if !ok {
 		return domain.RepoLanguages{}, false, nil
 	}
@@ -72,11 +78,15 @@ func (l *Languages) Put(ctx context.Context, rec domain.RepoLanguages) error {
 		if !repo.CreatedAt.Equal(rec.RepoCreatedAt) {
 			return domain.ErrNotFound
 		}
+		sc, err := scopeOfItem(rec.Repo, item)
+		if err != nil {
+			return err
+		}
 		// Guard the very item that was validated, not a fresh read.
 		var b kv.Batch
 		b.RequireVersion(repoKey(rec.Repo), item.Version)
 		b.Put(repoKey(rec.Repo), item.Value)
-		b.Put(languagesKey(rec.Repo), val)
+		b.Put(languagesKey(sc), val)
 		if _, err := l.db.Apply(ctx, &b); err != nil {
 			if errors.Is(err, kv.ErrConflict) {
 				continue
@@ -88,10 +98,15 @@ func (l *Languages) Put(ctx context.Context, rec domain.RepoLanguages) error {
 	return domain.ErrConflict
 }
 
-// Delete removes the record of repo; a missing record is not an error.
+// Delete removes the record of repo; a missing record, or repository, is not
+// an error.
 func (l *Languages) Delete(ctx context.Context, repo domain.RepoName) error {
+	sc, found, err := lookupScope(ctx, l.db.Snapshot(ctx), repo)
+	if err != nil || !found {
+		return err
+	}
 	var b kv.Batch
-	b.Delete(languagesKey(repo))
+	b.Delete(languagesKey(sc))
 	if _, err := l.db.Apply(ctx, &b); err != nil {
 		return fmt.Errorf("delete languages of %q: %w", repo, err)
 	}

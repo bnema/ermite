@@ -529,6 +529,9 @@ func TestSchema12UpgradesDepsRecords(t *testing.T) {
 				{Repo: "oneline", State: failed, Error: "boom"},
 				{Repo: "idle", State: idle, Mr: 9, Error: "kept\nas it is", Updates: []*storagepb.DepUpdate{{Ref: &storagepb.DepRef{Name: "pkg", Version: "v1"}}}, MrVersions: []*storagepb.DepRef{{Name: "pkg", Version: "v1"}}},
 			} {
+				// The record is by name in these schemas; the re-key moves it
+				// under the ID of its repository.
+				putRaw(t, dir, "repo/"+rec.GetRepo(), mustProto(t, &storagepb.Repo{Name: rec.GetRepo(), Id: "id-" + rec.GetRepo()}))
 				putRaw(t, dir, "dpend/"+rec.GetRepo(), mustProto(t, rec))
 			}
 
@@ -576,7 +579,7 @@ func TestSchema12UpgradesDepsRecords(t *testing.T) {
 				scopes := readTokenScopes(t, dir, "owner")["owner"]
 				assert.Equal(t, from < 10, slices.Contains(scopes, "journal:read"))
 				for repo := range want {
-					raw, ok := rawGet(t, dir, "dpend/"+repo)
+					raw, ok := rawGet(t, dir, "dpend/@id-"+repo)
 					require.True(t, ok)
 					var pb storagepb.RepoDeps
 					require.NoError(t, proto.Unmarshal(raw, &pb))
@@ -608,6 +611,7 @@ func TestUpgradeDepsFamilies(t *testing.T) {
 	oldKey := func(dir, name string) string { return "gomod/" + dir + "/" + name + "@v2" }
 	otelA, otelB, otelC := up("", "go.opentelemetry.io/otel"), up("", "go.opentelemetry.io/otel/sdk"), up("tools", "go.opentelemetry.io/otel/trace")
 	charm1, charm2 := up("", "github.com/charmbracelet/bubbletea"), up("", "github.com/charmbracelet/lipgloss")
+	putRaw(t, dir, "repo/fam", mustProto(t, &storagepb.Repo{Name: "fam", Id: "id-fam"}))
 	putRaw(t, dir, "dpend/fam", mustProto(t, &storagepb.RepoDeps{Repo: "fam", Batches: []*storagepb.DepBatch{
 		{},
 		// Two open MRs in one family: MR 4 wins, MR 8 keeps its key.

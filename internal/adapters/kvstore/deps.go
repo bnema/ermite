@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,28 +32,28 @@ func (s *Store) Deps() *Deps { return &Deps{db: s.db} }
 
 // Key layout of the Bernard records:
 //
-//	dpend/<repo>                                          whole RepoDeps record
-//	dign/<repo>/<eco>/<dir>/<name>@<version>              ignore marker (empty value)
+//	dpend/<scope>                                         whole RepoDeps record
+//	dign/<scope>/<eco>/<dir>/<name>@<version>             ignore marker (empty value)
 //	dseen/<eco>/<name>@<version>@<sha>                    first-seen time, global
 //
-// Every free-form component (eco, dir, name, version, sha) goes through
-// escapeDepsPart, so a "/" or "@" inside a module path, directory or version
-// cannot move a boundary and make two refs share a key. Repository names
-// cannot contain "/" so <repo> needs no escaping.
+// <scope> is that of the repository (repoScope: its ID), so a rename leaves
+// the records where they are; it holds no "/". Every write under it guards the
+// repository record it was read from (guardRepoScope). Every free-form
+// component (eco, dir, name, version, sha) goes through escapeDepsPart, so a
+// "/" or "@" inside a module path, directory or version cannot move a boundary
+// and make two refs share a key.
 const (
 	depsPendPrefix = "dpend/"
 	depsIgnPrefix  = "dign/"
 	depsSeenPrefix = "dseen/"
 )
 
-func depsPendKey(repo domain.RepoName) []byte { return []byte(depsPendPrefix + repo.String()) }
+func depsPendKey(sc repoScope) []byte { return sc.key(depsPendPrefix) }
 
-func depsIgnoreRepoPrefix(repo domain.RepoName) string {
-	return depsIgnPrefix + repo.String() + "/"
-}
+func depsIgnoreRepoPrefix(sc repoScope) string { return sc.prefix(depsIgnPrefix) }
 
-func depsIgnoreKey(repo domain.RepoName, ref domain.DepRef) []byte {
-	return []byte(depsIgnoreRepoPrefix(repo) +
+func depsIgnoreKey(sc repoScope, ref domain.DepRef) []byte {
+	return []byte(depsIgnoreRepoPrefix(sc) +
 		escapeDepsPart(string(ref.Ecosystem)) + "/" +
 		escapeDepsPart(ref.Directory) + "/" +
 		escapeDepsPart(ref.Name) + "@" + escapeDepsPart(ref.Version))
@@ -88,37 +89,65 @@ func escapeDepsPart(s string) string {
 	return b.String()
 }
 
-// Get returns the record of repo, with an empty base batch when absent.
+// Get returns the record of repo, with an empty base batch when absent or when
+// no repository has the name.
 func (d *Deps) Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, error) {
-	item, ok := d.db.Get(ctx, depsPendKey(repo))
-	if !ok {
+	snap := d.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil {
+		return domain.RepoDeps{}, err
+	}
+	item, ok := snap.Get(ctx, depsPendKey(sc))
+	if !found || !ok {
 		return domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{}}}, nil
 	}
 	return decodeRepoDeps(item.Value)
 }
 
-// List returns every record ordered by repository.
+// List returns every record ordered by repository. The scope of a record is
+// named through the repo/ records of the same snapshot: a record of a scope no
+// repository has is skipped, and a repo/ record that does not decode is
+// logged and the record of its repository skipped.
 func (d *Deps) List(ctx context.Context) ([]domain.RepoDeps, error) {
+	snap := d.db.Snapshot(ctx)
+	names, bad := repoNamesByScope(ctx, snap)
+	warnBadRepoRecords(ctx, "dependency records", bad)
 	var out []domain.RepoDeps
-	for key, item := range d.db.Snapshot(ctx).Prefix(ctx, []byte(depsPendPrefix)) {
+	for key, item := range snap.Prefix(ctx, []byte(depsPendPrefix)) {
+		if _, ok := names[repoScope(strings.TrimPrefix(string(key), depsPendPrefix))]; !ok {
+			continue
+		}
 		rd, err := decodeRepoDeps(item.Value)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
 		out = append(out, rd)
 	}
+	slices.SortFunc(out, func(a, b domain.RepoDeps) int { return strings.Compare(a.Repo.String(), b.Repo.String()) })
 	return out, nil
 }
 
 // Mutate applies fn under the version it read (or the absence of the record,
-// which it creates). changed=false writes nothing.
+// which it creates). changed=false writes nothing. The record is keyed by the
+// scope of the repository record read with it, which the write guards: a
+// change to a repository that does not exist, or was deleted meanwhile, is
+// domain.ErrNotFound.
 func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
-	key := depsPendKey(repo)
 	for range repoMutationTries {
 		if err := ctx.Err(); err != nil {
 			return domain.RepoDeps{}, err
 		}
-		item, ok := d.db.Get(ctx, key)
+		snap := d.db.Snapshot(ctx)
+		sc, repoItem, err := repoScopeOf(ctx, snap, repo)
+		found := err == nil
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return domain.RepoDeps{}, err
+		}
+		key := depsPendKey(sc)
+		item, ok := kv.Item{}, false
+		if found {
+			item, ok = snap.Get(ctx, key)
+		}
 		rd := domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{}}}
 		if ok {
 			var err error
@@ -139,11 +168,15 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 			}
 			return domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{}}}, nil
 		}
+		if !found {
+			return domain.RepoDeps{}, domain.ErrNotFound
+		}
 		val, err := encodeRepoDeps(rd)
 		if err != nil {
 			return domain.RepoDeps{}, err
 		}
 		var b kv.Batch
+		guardRepoItem(&b, repo, repoItem)
 		if ok {
 			b.RequireVersion(key, item.Version)
 		} else {
@@ -162,27 +195,45 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 }
 
 // Ignore records refs as ignored for repo; writing an existing marker again
-// changes nothing.
+// changes nothing. The markers go under the scope of the repository record the
+// batch guards: domain.ErrNotFound when the repository does not exist.
 func (d *Deps) Ignore(ctx context.Context, repo domain.RepoName, refs []domain.DepRef) error {
 	if len(refs) == 0 {
 		return nil
 	}
-	var b kv.Batch
-	for _, ref := range refs {
-		b.Put(depsIgnoreKey(repo, ref), nil)
+	for range repoMutationTries {
+		var b kv.Batch
+		sc, err := guardRepoScope(ctx, d.db, &b, repo)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			b.Put(depsIgnoreKey(sc, ref), nil)
+		}
+		_, err = d.db.Apply(ctx, &b)
+		if errors.Is(err, kv.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("ignore dependencies of %q: %w", repo, err)
+		}
+		return nil
 	}
-	if _, err := d.db.Apply(ctx, &b); err != nil {
-		return fmt.Errorf("ignore dependencies of %q: %w", repo, err)
-	}
-	return nil
+	return domain.ErrConflict
 }
 
-// IsIgnored reports whether ref is ignored for repo.
+// IsIgnored reports whether ref is ignored for repo; nothing is ignored for a
+// repository that does not exist.
 func (d *Deps) IsIgnored(ctx context.Context, repo domain.RepoName, ref domain.DepRef) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	_, ok := d.db.Get(ctx, depsIgnoreKey(repo, ref))
+	snap := d.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil || !found {
+		return false, err
+	}
+	_, ok := snap.Get(ctx, depsIgnoreKey(sc, ref))
 	return ok, nil
 }
 

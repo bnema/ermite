@@ -111,6 +111,10 @@ var rekeyFamilies = []rekeyFamily{
 	prefixFamily("CI repository tokens", repoTokenRepoPrefix),
 	prefixFamily("CI artifacts", artifactPrefix, artifactUsePrefix),
 	prefixFamily("CI settings", secretPrefix+"r/", variablePrefix+"r/", secretPrefix+"e/", variablePrefix+"e/", envPrefix),
+	prefixFamily("mirror", mirrorRepoPrefix, mirrorStatePrefix, mirrorSnapshotPrefix),
+	prefixFamily("dependencies", depsPendPrefix, depsIgnPrefix),
+	prefixFamily("languages", languagesPrefix),
+	prefixFamily("traffic", trafficUniquePrefix, trafficAggPrefix),
 }
 
 // repoScopeMarker starts the scope segment. Names never contain it, so a

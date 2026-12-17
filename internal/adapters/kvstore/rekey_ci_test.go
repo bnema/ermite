@@ -118,13 +118,21 @@ func fillRepoCI(t *testing.T, s *Store, repo domain.RepoName) ciFixture {
 // returns the keys and values as they were by scope.
 func unrekeyCI(t *testing.T, s *Store) map[string]string {
 	t.Helper()
+	return unrekeyPrefixes(t, s, ciPrefixes(t))
+}
+
+// unrekeyPrefixes rewrites every key under prefixes from the scope to the
+// name, and the schema to schemaTokenRepoIDs: the store a schema 16 build
+// wrote. It returns the keys and values as they were by scope.
+func unrekeyPrefixes(t *testing.T, s *Store, prefixes []string) map[string]string {
+	t.Helper()
 	ctx := context.Background()
 	snap := s.db.Snapshot(ctx)
 	names, bad := repoNamesByScope(ctx, snap)
 	require.Empty(t, bad)
 	scoped := map[string]string{}
 	var b kv.Batch
-	for _, p := range ciPrefixes(t) {
+	for _, p := range prefixes {
 		for key, item := range snap.Prefix(ctx, []byte(p)) {
 			rest := strings.TrimPrefix(string(key), p)
 			seg, tail, _ := strings.Cut(rest, "/")

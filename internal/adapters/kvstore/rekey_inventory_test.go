@@ -18,9 +18,6 @@ import (
 var rekeyPending = []string{
 	// releases
 	"rel/", "reltag/", "relassets/", "reluse/", "rellatest/",
-	// mirror, dependencies, languages, traffic
-	mirrorRepoPrefix, mirrorStatePrefix, mirrorSnapshotPrefix, depsPendPrefix, depsIgnPrefix, languagesPrefix,
-	trafficUniquePrefix, trafficAggPrefix,
 }
 
 // rekeyByGlobalID are the prefixes of the keys that Delete removes with the
@@ -112,10 +109,11 @@ func TestRekeyOwnsEveryDeclaredPrefix(t *testing.T) {
 func TestRekeyOwnersReportDuplicates(t *testing.T) {
 	restore := rekeyFamilies
 	t.Cleanup(func() { rekeyFamilies = restore })
-	rekeyFamilies = append(slices.Clone(restore), prefixFamily("languages", languagesPrefix))
+	pending := rekeyPending[0]
+	rekeyFamilies = append(slices.Clone(restore), prefixFamily("pending", pending))
 	var dups []string
 	rekeyOwners(func(p string, _, _ rekeyOwner) { dups = append(dups, p) })
-	assert.Equal(t, []string{languagesPrefix}, dups, "a registered prefix still pending is owned twice")
+	assert.Equal(t, []string{pending}, dups, "a registered prefix still pending is owned twice")
 }
 
 // rekeyProbe names the repository of the inventory test: no prefix or global

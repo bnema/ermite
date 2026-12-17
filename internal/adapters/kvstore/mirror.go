@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,13 +22,35 @@ import (
 var _ ports.MirrorStore = (*Store)(nil)
 var _ ports.MirrorKeyStore = (*Store)(nil)
 
+// Key layout of the mirror records. <scope> is that of the repository
+// (repoScope): a rename leaves them where they are.
+//
+//	mirror/config              MirrorGlobal
+//	mirror/repo/<scope>        MirrorRepo
+//	mirror/state/<scope>       MirrorState
+//	mirror/snapshot/<scope>    MirrorSnapshot
 const mirrorConfigKey = "mirror/config"
 const mirrorRepoPrefix = "mirror/repo/"
 const mirrorStatePrefix = "mirror/state/"
 const mirrorSnapshotPrefix = "mirror/snapshot/"
 
-func (s *Store) readMirror(ctx context.Context, key string, pb proto.Message) error {
-	item, ok := s.db.Get(ctx, []byte(key))
+// readMirror reads the record of key, a global key, or with repo not zero
+// the key <prefix><scope> of the repository, from one snapshot. A repository
+// that does not exist has no record: domain.ErrNotFound.
+func (s *Store) readMirror(ctx context.Context, prefix string, repo domain.RepoName, pb proto.Message) error {
+	snap := s.db.Snapshot(ctx)
+	key := []byte(prefix)
+	if !repo.IsZero() {
+		sc, found, err := lookupScope(ctx, snap, repo)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return domain.ErrNotFound
+		}
+		key = sc.key(prefix)
+	}
+	item, ok := snap.Get(ctx, key)
 	if !ok {
 		return domain.ErrNotFound
 	}
@@ -36,19 +60,25 @@ func (s *Store) readMirror(ctx context.Context, key string, pb proto.Message) er
 	return nil
 }
 
-func (s *Store) writeMirror(ctx context.Context, key string, repo domain.RepoName, pb proto.Message) error {
+// writeMirror writes the record: the global key mirrorConfigKey when repo is
+// zero, else <prefix><scope> under the scope of the repository record the
+// batch guards.
+func (s *Store) writeMirror(ctx context.Context, prefix string, repo domain.RepoName, pb proto.Message) error {
 	val, err := marshalMirror(pb)
 	if err != nil {
 		return err
 	}
 	for range updateAttempts {
 		var b kv.Batch
-		if key != mirrorConfigKey {
-			if err := guardRepoKey(ctx, s.db, &b, repo); err != nil {
+		key := []byte(prefix)
+		if !repo.IsZero() {
+			sc, err := guardRepoScope(ctx, s.db, &b, repo)
+			if err != nil {
 				return err
 			}
+			key = sc.key(prefix)
 		}
-		b.Put([]byte(key), val)
+		b.Put(key, val)
 		_, err := s.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
 			continue
@@ -73,7 +103,7 @@ func marshalMirror(pb proto.Message) ([]byte, error) {
 
 func (s *Store) GetGlobal(ctx context.Context) (domain.MirrorGlobalConfig, error) {
 	var pb storagepb.MirrorGlobal
-	err := s.readMirror(ctx, mirrorConfigKey, &pb)
+	err := s.readMirror(ctx, mirrorConfigKey, domain.RepoName{}, &pb)
 	if errors.Is(err, domain.ErrNotFound) {
 		err = nil
 	}
@@ -87,34 +117,59 @@ func decodeMirrorRepo(repo domain.RepoName, pb *storagepb.MirrorRepo) domain.Mir
 }
 func (s *Store) GetRepoConfig(ctx context.Context, repo domain.RepoName) (domain.MirrorRepoConfig, error) {
 	var pb storagepb.MirrorRepo
-	err := s.readMirror(ctx, mirrorRepoPrefix+repo.String(), &pb)
+	err := s.readMirror(ctx, mirrorRepoPrefix, repo, &pb)
 	return decodeMirrorRepo(repo, &pb), err
 }
 func (s *Store) PutRepoConfig(ctx context.Context, c domain.MirrorRepoConfig) error {
-	return s.writeMirror(ctx, mirrorRepoPrefix+c.Repo.String(), c.Repo, &storagepb.MirrorRepo{Url: c.URL, Cron: c.Cron, AllBranches: c.AllBranches, Excluded: c.Excluded, UpdatedAt: encodeTime(c.UpdatedAt)})
+	return s.writeMirror(ctx, mirrorRepoPrefix, c.Repo, &storagepb.MirrorRepo{Url: c.URL, Cron: c.Cron, AllBranches: c.AllBranches, Excluded: c.Excluded, UpdatedAt: encodeTime(c.UpdatedAt)})
 }
+// DeleteRepoConfig deletes the config of the repository. A repository that
+// does not exist has none: Delete removed it with the repository.
 func (s *Store) DeleteRepoConfig(ctx context.Context, repo domain.RepoName) error {
+	sc, found, err := lookupScope(ctx, s.db.Snapshot(ctx), repo)
+	if err != nil || !found {
+		return err
+	}
 	var b kv.Batch
-	b.Delete([]byte(mirrorRepoPrefix + repo.String()))
-	_, err := s.db.Apply(ctx, &b)
-	if err != nil {
+	b.Delete(sc.key(mirrorRepoPrefix))
+	if _, err := s.db.Apply(ctx, &b); err != nil {
 		return fmt.Errorf("delete mirror config: %w", err)
 	}
 	return nil
 }
+
+// mirrorRecords yields, for each record under prefix (<prefix><scope>) of the
+// snapshot, the name of its repository through the repo/ records of the same
+// snapshot. A record of a scope no repository has is skipped; a repo/ record
+// that does not decode is logged and its records skipped.
+func (s *Store) mirrorRecords(ctx context.Context, prefix, scan string) iter.Seq2[domain.RepoName, kv.Item] {
+	return func(yield func(domain.RepoName, kv.Item) bool) {
+		snap := s.db.Snapshot(ctx)
+		names, bad := repoNamesByScope(ctx, snap)
+		warnBadRepoRecords(ctx, scan, bad)
+		for key, item := range snap.Prefix(ctx, []byte(prefix)) {
+			repo, ok := names[repoScope(strings.TrimPrefix(string(key), prefix))]
+			if !ok {
+				continue
+			}
+			if !yield(repo, item) {
+				return
+			}
+		}
+	}
+}
+
+// ListRepoConfigs returns the config of every repository that has one.
 func (s *Store) ListRepoConfigs(ctx context.Context) ([]domain.MirrorRepoConfig, error) {
 	var out []domain.MirrorRepoConfig
-	for key, item := range s.db.Snapshot(ctx).Prefix(ctx, []byte(mirrorRepoPrefix)) {
-		repo, err := domain.ParseRepoName(strings.TrimPrefix(string(key), mirrorRepoPrefix))
-		if err != nil {
-			return nil, err
-		}
+	for repo, item := range s.mirrorRecords(ctx, mirrorRepoPrefix, "mirror configs") {
 		var pb storagepb.MirrorRepo
 		if err := proto.Unmarshal(item.Value, &pb); err != nil {
 			return nil, fmt.Errorf("decode mirror config: %w", err)
 		}
 		out = append(out, decodeMirrorRepo(repo, &pb))
 	}
+	slices.SortFunc(out, func(a, b domain.MirrorRepoConfig) int { return strings.Compare(a.Repo.String(), b.Repo.String()) })
 	return out, nil
 }
 func decodeMirrorStatus(repo domain.RepoName, pb *storagepb.MirrorState) domain.MirrorStatus {
@@ -122,7 +177,7 @@ func decodeMirrorStatus(repo domain.RepoName, pb *storagepb.MirrorState) domain.
 }
 func (s *Store) GetStatus(ctx context.Context, repo domain.RepoName) (domain.MirrorStatus, error) {
 	var pb storagepb.MirrorState
-	err := s.readMirror(ctx, mirrorStatePrefix+repo.String(), &pb)
+	err := s.readMirror(ctx, mirrorStatePrefix, repo, &pb)
 	return decodeMirrorStatus(repo, &pb), err
 }
 func (s *Store) PutStatus(ctx context.Context, c domain.MirrorStatus) error {
@@ -130,26 +185,23 @@ func (s *Store) PutStatus(ctx context.Context, c domain.MirrorStatus) error {
 	// the status (which would stall the incident).
 	c.Detail = strings.ToValidUTF8(c.Detail, "?")
 	c.Reason = strings.ToValidUTF8(c.Reason, "?")
-	return s.writeMirror(ctx, mirrorStatePrefix+c.Repo.String(), c.Repo, &storagepb.MirrorState{State: string(c.State), Class: string(c.Class), Reason: c.Reason, Detail: c.Detail, ConsecutiveFailures: int32(c.ConsecutiveFailures), LastAttemptAt: encodeTime(c.LastAttemptAt), LastSuccessAt: encodeTime(c.LastSuccessAt), NextRetryAt: encodeTime(c.NextRetryAt), PausedAt: encodeTime(c.PausedAt), UpdatedAt: encodeTime(c.UpdatedAt)})
+	return s.writeMirror(ctx, mirrorStatePrefix, c.Repo, &storagepb.MirrorState{State: string(c.State), Class: string(c.Class), Reason: c.Reason, Detail: c.Detail, ConsecutiveFailures: int32(c.ConsecutiveFailures), LastAttemptAt: encodeTime(c.LastAttemptAt), LastSuccessAt: encodeTime(c.LastSuccessAt), NextRetryAt: encodeTime(c.NextRetryAt), PausedAt: encodeTime(c.PausedAt), UpdatedAt: encodeTime(c.UpdatedAt)})
 }
 func (s *Store) ListStatus(ctx context.Context) ([]domain.MirrorStatus, error) {
 	var out []domain.MirrorStatus
-	for key, item := range s.db.Snapshot(ctx).Prefix(ctx, []byte(mirrorStatePrefix)) {
-		repo, err := domain.ParseRepoName(strings.TrimPrefix(string(key), mirrorStatePrefix))
-		if err != nil {
-			return nil, err
-		}
+	for repo, item := range s.mirrorRecords(ctx, mirrorStatePrefix, "mirror statuses") {
 		var pb storagepb.MirrorState
 		if err := proto.Unmarshal(item.Value, &pb); err != nil {
 			return nil, fmt.Errorf("decode mirror state: %w", err)
 		}
 		out = append(out, decodeMirrorStatus(repo, &pb))
 	}
+	slices.SortFunc(out, func(a, b domain.MirrorStatus) int { return strings.Compare(a.Repo.String(), b.Repo.String()) })
 	return out, nil
 }
 func (s *Store) GetSnapshot(ctx context.Context, repo domain.RepoName) (domain.MirrorSnapshot, error) {
 	var pb storagepb.MirrorSnapshot
-	err := s.readMirror(ctx, mirrorSnapshotPrefix+repo.String(), &pb)
+	err := s.readMirror(ctx, mirrorSnapshotPrefix, repo, &pb)
 	out := domain.MirrorSnapshot{URL: pb.Url, AllBranches: pb.AllBranches, At: decodeTime(pb.At)}
 	for _, ref := range pb.Refs {
 		id, parseErr := domain.ParseObjectID(ref.Id)
@@ -165,11 +217,11 @@ func (s *Store) PutSnapshot(ctx context.Context, repo domain.RepoName, c domain.
 	for _, ref := range c.Refs {
 		pb.Refs = append(pb.Refs, &storagepb.MirrorSnapshotRef{Name: ref.Name, Id: ref.ID.String()})
 	}
-	return s.writeMirror(ctx, mirrorSnapshotPrefix+repo.String(), repo, pb)
+	return s.writeMirror(ctx, mirrorSnapshotPrefix, repo, pb)
 }
 func (s *Store) GetMirrorKey(ctx context.Context) ([]byte, time.Time, error) {
 	var pb storagepb.MirrorKey
-	err := s.readMirror(ctx, domain.MirrorKeyPath, &pb)
+	err := s.readMirror(ctx, domain.MirrorKeyPath, domain.RepoName{}, &pb)
 	return pb.Sealed, decodeTime(pb.CreatedAt), err
 }
 func (s *Store) PutMirrorKey(ctx context.Context, sealed []byte, at time.Time, ifAbsent bool) error {

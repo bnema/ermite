@@ -62,6 +62,16 @@ func (c *CI) RawVersionForTest(ctx context.Context, id string) (uint64, bool) {
 // that ID are under prefix.
 func ScopePrefixForTest(prefix string, id domain.RepoID) string { return scopeOf(id).prefix(prefix) }
 
+// RepoPrefixForTest is <prefix><scope>/ for the repository that has the name
+// now: where its keys are under prefix.
+func (s *Store) RepoPrefixForTest(ctx context.Context, prefix string, repo domain.RepoName) (string, error) {
+	sc, _, err := repoScopeOf(ctx, s.db.Snapshot(ctx), repo)
+	if err != nil {
+		return "", err
+	}
+	return sc.prefix(prefix), nil
+}
+
 // CountKeysForTest counts the keys of the database under prefix.
 func (s *Store) CountKeysForTest(ctx context.Context, prefix string) int {
 	n := 0

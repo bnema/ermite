@@ -10,8 +10,20 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
 )
+
+// depsStore opens a store with a repository of each name: the dependency
+// records are keyed by the repository's ID, so they need one.
+func depsStore(t *testing.T, names ...string) *kvstore.Deps {
+	t.Helper()
+	s := openStore(t, t.TempDir())
+	for _, n := range names {
+		require.NoError(t, s.Create(t.Context(), domain.Repo{ID: domain.NewRepoID(), Name: name(t, n), Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	}
+	return s.Deps()
+}
 
 func fullDeps(n domain.RepoName) domain.RepoDeps {
 	return domain.RepoDeps{
@@ -35,7 +47,7 @@ func fullDeps(n domain.RepoName) domain.RepoDeps {
 
 func TestDepsRoundTripAndAbsent(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "proj")
 	n := name(t, "proj")
 	got, err := d.Get(ctx, n)
 	require.NoError(t, err)
@@ -51,7 +63,7 @@ func TestDepsRoundTripAndAbsent(t *testing.T) {
 
 func TestDepsAutoOpenWindowAtRoundTrip(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "window")
 	n := name(t, "window")
 	for _, tc := range []struct {
 		name string
@@ -76,7 +88,7 @@ func TestDepsAutoOpenWindowAtRoundTrip(t *testing.T) {
 
 func TestDepsQueueFieldsRoundTrip(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "queued")
 	n := name(t, "queued")
 	for _, tc := range []struct {
 		name  string
@@ -107,7 +119,7 @@ func TestDepsQueueFieldsRoundTrip(t *testing.T) {
 
 func TestDepsListOrder(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "zeta", "alpha", "mid")
 	for _, s := range []string{"zeta", "alpha", "mid"} {
 		_, err := d.Mutate(ctx, name(t, s), func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 1; return true, nil })
 		require.NoError(t, err)
@@ -122,7 +134,7 @@ func TestDepsListOrder(t *testing.T) {
 
 func TestDepsMutate(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "proj")
 	n := name(t, "proj")
 
 	got, err := d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) {
@@ -152,7 +164,7 @@ func TestDepsMutate(t *testing.T) {
 
 func TestDepsMutateInterleavedRetries(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "proj")
 	n := name(t, "proj")
 	calls := 0
 	got, err := d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) {
@@ -172,7 +184,7 @@ func TestDepsMutateInterleavedRetries(t *testing.T) {
 
 func TestDepsMutateConcurrent(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "proj")
 	n := name(t, "proj")
 	var wg sync.WaitGroup
 	const workers = 4
@@ -192,7 +204,7 @@ func TestDepsMutateConcurrent(t *testing.T) {
 
 func TestDepsIgnore(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "proj", "other")
 	n := name(t, "proj")
 	other := name(t, "other")
 	root := domain.DepRef{Ecosystem: domain.EcosystemGoMod, Name: "example.com/a/b", Version: "v1.0.0"}
@@ -286,6 +298,14 @@ func TestDepsDeletedWithRepository(t *testing.T) {
 	ok, err := d.IsIgnored(ctx, n, ref)
 	require.NoError(t, err)
 	require.False(t, ok)
+	// No record outlives the repository: a write to it is refused.
+	_, err = d.Mutate(ctx, n, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 4; return true, nil })
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	require.ErrorIs(t, d.Ignore(ctx, n, []domain.DepRef{ref}), domain.ErrNotFound)
+	list, err := d.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.Equal(t, keep, list[0].Repo)
 	got, err = d.Get(ctx, keep)
 	require.NoError(t, err)
 	require.EqualValues(t, 3, got.Base().MR)
@@ -299,7 +319,7 @@ func TestDepsDeletedWithRepository(t *testing.T) {
 
 func TestDepsBatchRoundTripAndMutations(t *testing.T) {
 	ctx := t.Context()
-	d := openStore(t, t.TempDir()).Deps()
+	d := depsStore(t, "batches")
 	n := name(t, "batches")
 	u := domain.DepUpdate{DepRef: domain.DepRef{Ecosystem: domain.EcosystemGoMod, Name: "example.com/pkg", Version: "v2.1.0"}, NewName: "example.com/pkg/v2", Current: "v1.0.0", Kind: domain.DepMajor}
 	major := domain.DepBatch{Key: domain.FamilyBatchKey(u, nil), Updates: []domain.DepUpdate{u}, State: domain.DepsApplying, RunID: 12, RunUpdates: []domain.DepUpdate{u}, MR: 5, MRVersions: []domain.DepRef{u.DepRef}, MRUpdates: []domain.DepUpdate{u}, Error: "major error"}

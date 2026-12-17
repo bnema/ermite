@@ -297,14 +297,14 @@ var repoDataFamilies = []repoDataFamily{
 	{prefix: variablePrefix + "e/", shape: repoKeyNested, byScope: true},
 	{prefix: envPrefix, shape: repoKeyNested, byScope: true},
 	// Mirror, dependencies (dseen/ is global and stays), languages, traffic.
-	{prefix: mirrorRepoPrefix, shape: repoKeyAlone},
-	{prefix: mirrorStatePrefix, shape: repoKeyAlone},
-	{prefix: mirrorSnapshotPrefix, shape: repoKeyAlone},
-	{prefix: depsPendPrefix, shape: repoKeyAlone},
-	{prefix: depsIgnPrefix, shape: repoKeyNested},
-	{prefix: languagesPrefix, shape: repoKeyAlone},
-	{prefix: trafficUniquePrefix, shape: repoKeyNested},
-	{prefix: trafficAggPrefix, shape: repoKeyNested},
+	{prefix: mirrorRepoPrefix, shape: repoKeyAlone, byScope: true},
+	{prefix: mirrorStatePrefix, shape: repoKeyAlone, byScope: true},
+	{prefix: mirrorSnapshotPrefix, shape: repoKeyAlone, byScope: true},
+	{prefix: depsPendPrefix, shape: repoKeyAlone, byScope: true},
+	{prefix: depsIgnPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: languagesPrefix, shape: repoKeyAlone, byScope: true},
+	{prefix: trafficUniquePrefix, shape: repoKeyNested, byScope: true},
+	{prefix: trafficAggPrefix, shape: repoKeyNested, byScope: true},
 }
 
 // repoDataScans are the scanned families of Delete.
