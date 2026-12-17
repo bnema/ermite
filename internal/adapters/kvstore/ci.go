@@ -958,8 +958,8 @@ func (c *CI) ListOpenRuns(ctx context.Context) ([]domain.CIRun, error) {
 			continue // left under a name: no scope to read the run under
 		}
 		repo, err := names.of(ctx, sc.id())
-		if errors.Is(err, domain.ErrNotFound) {
-			continue // the repository is gone
+		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalid) {
+			continue // the repository is gone, or its reservation names none
 		}
 		if err != nil {
 			return nil, err

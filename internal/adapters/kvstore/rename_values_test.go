@@ -209,6 +209,39 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 	assert.Equal(t, inventory2, existingKeys(ctx, snap, keys2), "proj-2 keeps every key")
 }
 
+// A repository whose ID reservation names no repository is skipped by the
+// scans across repositories; the other repositories' records still list.
+func TestScansSkipAnInvalidReservation(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	bad, good := mustRepoName(t, "proj"), mustRepoName(t, "proj-2")
+	fillEveryFamilyWith(t, s, bad, "foreign")
+	fillEveryFamilyWith(t, s, good, "foreign-2")
+	rec, err := s.Get(ctx, bad)
+	require.NoError(t, err)
+	var b kv.Batch
+	b.Put(repoIDKey(scopeOf(rec.ID)), []byte("not a name"))
+	_, err = s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+
+	open, err := s.CI().ListOpenRuns(ctx)
+	require.NoError(t, err)
+	var runRepos []domain.RepoName
+	for _, r := range open {
+		runRepos = append(runRepos, r.Repo)
+	}
+	assert.Contains(t, runRepos, good)
+	assert.NotContains(t, runRepos, bad)
+	all, err := s.Artifacts().AllArtifacts(ctx)
+	require.NoError(t, err)
+	var artRepos []domain.RepoName
+	for _, a := range all {
+		artRepos = append(artRepos, a.Repo)
+	}
+	assert.Contains(t, artRepos, good)
+	assert.NotContains(t, artRepos, bad)
+}
+
 func TestScopedRecordsSurviveARename(t *testing.T) {
 	s := openInternal(t)
 	old, renamed := mustRepoName(t, "proj"), mustRepoName(t, "renamed")

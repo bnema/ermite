@@ -261,8 +261,8 @@ func (c *CIArtifacts) list(ctx context.Context, snap *kv.Snapshot, prefix string
 			}
 			var err error
 			name, err = names.of(ctx, sc.id())
-			if errors.Is(err, domain.ErrNotFound) {
-				continue
+			if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalid) {
+				continue // the repository is gone, or its reservation names none
 			}
 			if err != nil {
 				return nil, err
