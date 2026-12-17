@@ -176,10 +176,15 @@ type badRepoRecord struct {
 // the keys. A repo/ record that does not decode, or has no ID, names no scope:
 // it is returned in bad, so that the caller reports it, and the keys of its
 // repository are skipped by those scans (the reads of that one repository
-// report it too). A key whose scope no record names is skipped silently: its
-// repository is gone.
+// report it too). Two records with the same ID name no scope either: both are
+// returned in bad, and the keys of that scope are skipped, since they cannot
+// be told apart (Create and the re-key reserve each ID, so this takes a store
+// written around them). A key whose scope no record names is skipped
+// silently: its repository is gone.
 func repoNamesByScope(ctx context.Context, snap *kv.Snapshot) (names map[repoScope]domain.RepoName, bad []badRepoRecord) {
 	names = map[repoScope]domain.RepoName{}
+	first := map[repoScope]string{} // the key of the record that named each scope
+	dup := map[repoScope]bool{}
 	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
 		repo, err := decodeRepo(item.Value)
 		if err == nil && repo.ID == "" {
@@ -189,7 +194,20 @@ func repoNamesByScope(ctx context.Context, snap *kv.Snapshot) (names map[repoSco
 			bad = append(bad, badRepoRecord{key: string(key), err: err})
 			continue
 		}
-		names[scopeOf(repo.ID)] = repo.Name
+		sc := scopeOf(repo.ID)
+		if other, seen := first[sc]; seen {
+			err := fmt.Errorf("%w: repository ID %s is also the ID of %s", domain.ErrInvalid, repo.ID, other)
+			bad = append(bad, badRepoRecord{key: string(key), err: err})
+			if !dup[sc] {
+				dup[sc] = true
+				err := fmt.Errorf("%w: repository ID %s is also the ID of %s", domain.ErrInvalid, repo.ID, key)
+				bad = append(bad, badRepoRecord{key: other, err: err})
+			}
+			delete(names, sc)
+			continue
+		}
+		first[sc] = string(key)
+		names[sc] = repo.Name
 	}
 	return names, bad
 }
@@ -346,6 +364,13 @@ func (c *upgradeChunks) move(src []byte, version uint64, dst, value []byte) {
 	c.size += len(src) + len(dst) + len(value) + 2*upgradeOpOverhead
 }
 
+// reserve writes the ID reservation key (repoIDKey), which must be absent.
+func (c *upgradeChunks) reserve(key []byte) {
+	c.b.RequireAbsent(key)
+	c.b.Put(key, nil)
+	c.size += len(key) + upgradeOpOverhead
+}
+
 // rekeyRepos runs the re-key from schema (the schema key, at version from:
 // schemaTokenRepoIDs or schemaRekeyStarted) to schemaRekeyed. A kv.ErrConflict
 // means the store changed meanwhile: read the schema again and resume.
@@ -383,6 +408,12 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 			return fmt.Errorf("re-key %s: %w: no repository ID", rk, domain.ErrInvalid)
 		}
 		scope := scopeOf(repo.ID)
+		if _, ok := snap.Get(ctx, repoIDKey(scope)); !ok {
+			c.reserve(repoIDKey(scope))
+			if err := c.next(ctx); err != nil {
+				return err
+			}
+		}
 		for _, f := range rekeyFamilies {
 			for src, it := range f.keys(ctx, snap, repo.Name) {
 				dst, err := f.rekey(src, repo.Name, scope)

@@ -162,11 +162,17 @@ func TestRekeyCoversTheDeleteInventory(t *testing.T) {
 	for _, p := range rekeyByGlobalID {
 		assert.True(t, hitPrefix[p], "prefix %q has no record: extend fillEveryFamily", p)
 	}
+	records := map[string]bool{}
+	for _, k := range repoRecordKeys(repo, sc) {
+		records[string(k)] = true
+	}
+	_, reserved := snap.Get(ctx, repoIDKey(sc))
+	assert.True(t, reserved, "the ID of the repository is reserved")
 	for k := range snap.Prefix(ctx, nil) {
 		ks := string(k)
 		names := strings.Contains(ks, rekeyProbe) || strings.Contains(ks, string(sc))
-		if !names || ks == string(repoKey(repo)) || strings.HasPrefix(ks, journalPrefix) {
-			continue
+		if !names || records[ks] || strings.HasPrefix(ks, journalPrefix) {
+			continue // the records go with the last batch of Delete
 		}
 		assert.True(t, inInventory[ks], "key %q names the repository but Delete does not list it", ks)
 	}

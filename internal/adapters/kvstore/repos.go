@@ -23,6 +23,16 @@ const repoPrefix = "repo/"
 
 func repoKey(name domain.RepoName) []byte { return []byte(repoPrefix + name.String()) }
 
+// repoIDPrefix holds the reservation of each repository ID, repoid/<scope>,
+// with an empty value. Create writes it with the repository record and
+// requires it absent, so that no two repositories share an ID (their keys
+// would mix under one scope); the re-key writes it for the repositories it
+// moves (rekeyRepos). Delete removes it with the repository record.
+const repoIDPrefix = "repoid/"
+
+// repoIDKey is the reservation of the ID of the repository of scope sc.
+func repoIDKey(sc repoScope) []byte { return sc.key(repoIDPrefix) }
+
 // repoFencePrefix holds the deletion fence of a repository, repodel/<scope>.
 // Delete writes it before it deletes the keys of the repository in chunks, and
 // removes it with the repo/<name> record. Every write that names the
@@ -48,18 +58,30 @@ func repoFenced(ctx context.Context, r kvReader, sc repoScope) bool {
 }
 
 // Create stores repo with an "absent" precondition: a repository with that
-// name, or a concurrent Create that commits first, yields domain.ErrAlreadyExists.
+// name, or a concurrent Create that commits first, yields
+// domain.ErrAlreadyExists. The ID must be able to name a scope (validRepoID,
+// checked by encodeRepo) and be used by no other repository: Create reserves
+// it in the same batch (repoIDKey), and an ID reserved already is
+// domain.ErrConflict.
 func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 	val, err := encodeRepo(repo)
 	if err != nil {
 		return err
 	}
 	key := repoKey(repo.Name)
+	idKey := repoIDKey(scopeOf(repo.ID))
 	var b kv.Batch
 	b.RequireAbsent(key)
+	b.RequireAbsent(idKey)
 	b.Put(key, val)
+	b.Put(idKey, nil)
 	if _, err := s.db.Apply(ctx, &b); err != nil {
 		if errors.Is(err, kv.ErrConflict) {
+			snap := s.db.Snapshot(ctx)
+			_, named := snap.Get(ctx, key)
+			if _, used := snap.Get(ctx, idKey); used && !named {
+				return fmt.Errorf("create repository %q: %w: its ID %s is used by another repository", repo.Name, domain.ErrConflict, repo.ID)
+			}
 			return domain.ErrAlreadyExists
 		}
 		return fmt.Errorf("create repository %q: %w", repo.Name, err)
@@ -198,7 +220,8 @@ const deleteTries = 32
 // Delete first fences the repository (fenceRepo): from then on every write
 // of the repository fails with domain.ErrNotFound. The keys are then deleted
 // in chunks, each key after the keys reached only through it, and the
-// repository record goes with the last chunk, together with the fence: a
+// repository record goes with the last chunk, together with its ID
+// reservation and the fence (repoRecordKeys): a
 // delete that fails half way leaves the repository, fenced, which the caller
 // can delete again. The last batch requires the repository key at the version
 // the keys were listed at: a metadata write that got in after the listing
@@ -293,16 +316,28 @@ func (s *Store) deleteFenced(ctx context.Context, name domain.RepoName, sc repoS
 	if repoOK {
 		b.RequireVersion(repoKey(name), repoItem.Version)
 		b.RequireVersion(repoFenceKey(sc), fence.Version)
-		b.Delete(repoFenceKey(sc))
 	} else {
 		b.RequireAbsent(repoKey(name))
 	}
 	for _, k := range keys {
 		b.Delete(k)
 	}
-	b.Delete(repoKey(name))
+	for _, k := range repoRecordKeys(name, sc) {
+		b.Delete(k)
+	}
 	_, err = s.db.Apply(ctx, &b)
 	return err
+}
+
+// repoRecordKeys are the keys of the repository itself, which the last batch
+// of Delete removes after every other key (repoDataKeys): its repo/<name>
+// record and, under its scope sc ("" for a missing repository: none), its ID
+// reservation and its deletion fence.
+func repoRecordKeys(name domain.RepoName, sc repoScope) [][]byte {
+	if sc == "" {
+		return [][]byte{repoKey(name)}
+	}
+	return [][]byte{repoKey(name), repoIDKey(sc), repoFenceKey(sc)}
 }
 
 // repoKeyShape tells how the keys of a family name their repository.
@@ -455,8 +490,8 @@ func encodeRepo(r domain.Repo) ([]byte, error) {
 	if r.Name.IsZero() {
 		return nil, fmt.Errorf("%w: empty name", domain.ErrInvalidName)
 	}
-	if r.ID == "" {
-		return nil, fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, r.Name)
+	if !validRepoID(r.ID) {
+		return nil, fmt.Errorf("%w: repository %s has no valid ID: %q", domain.ErrInvalid, r.Name, r.ID)
 	}
 	if !utf8.ValidString(r.Description) {
 		return nil, errors.New("repository description is not valid UTF-8")
