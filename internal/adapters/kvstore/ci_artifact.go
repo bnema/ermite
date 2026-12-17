@@ -199,14 +199,20 @@ func (c *CIArtifacts) GetArtifact(ctx context.Context, id int64) (domain.CIArtif
 	if err != nil {
 		return domain.CIArtifact{}, err
 	}
-	if _, live := snap.Get(ctx, repoIDKey(sc)); !live {
-		return domain.CIArtifact{}, domain.ErrNotFound
+	name, err := nameOfScope(ctx, snap, sc)
+	if err != nil {
+		return domain.CIArtifact{}, err
 	}
 	item, ok := snap.Get(ctx, artifactKey(sc, runID, id))
 	if !ok {
 		return domain.CIArtifact{}, domain.ErrNotFound
 	}
-	return decodeArtifact(item)
+	a, err := decodeArtifact(item)
+	if err != nil {
+		return domain.CIArtifact{}, err
+	}
+	a.Repo = name
+	return a, nil
 }
 
 // encodeArtifactIndex is the value of the id index of an artifact of run

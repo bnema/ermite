@@ -129,6 +129,7 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 	got, err := arts.GetArtifact(ctx, listed[0].ID)
 	require.NoError(t, err)
 	assert.Equal(t, listed[0].ID, got.ID)
+	assert.Equal(t, renamed, got.Repo, "an artifact names the current repository")
 
 	// The release assets.
 	releases, err := rels.ListReleases(ctx, renamed)
