@@ -103,11 +103,12 @@ var afterRepoTokenSnapshot func()
 // stageRepoTokens stages the creation of the tokens, the deletion of the
 // tokens of the jobs to revoke, and the resolutions to keep.
 //
-// A new token is bound to the ID of its repository as read here. No version of
-// the repository record is required for it: the repository is guarded like the
-// other CI records (guarded, then guardRepo), and a token whose ID no longer
-// matches the current repository is refused when read (liveCIRepoToken), so a
-// concurrent metadata write (activity, settings) does not fail the flush.
+// A new token is bound to the ID of its repository as read here (scopes). The
+// batch guards the repository on that record like the other CI records
+// (guarded, then repoScopes.guard), so a concurrent metadata write (activity,
+// settings) fails the batch; Apply stages it again while the repository keeps
+// its ID, so it does not fail the flush. A token whose ID no longer matches
+// the current repository is also refused when read (liveCIRepoToken).
 func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite, guarded map[domain.RepoName]bool) error {
 	snap := c.db.Snapshot(ctx)
 	if afterRepoTokenSnapshot != nil {

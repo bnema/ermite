@@ -151,10 +151,13 @@ func (s SettingsScope) Valid() bool {
 	return false
 }
 
-// Key is the scope as the storage and the encryption name it: "i",
-// "r/<repo>" or "e/<repo>/<environment>". The environment is lower-cased and
-// escaped so that its key holds no "/" and two names that differ by case are
-// one scope.
+// Key is the logical scope: "i", "r/<repo>" or "e/<repo>/<environment>",
+// naming the repository. The encryption binds a secret to it (SecretAAD), so it
+// must not change for a stored secret. It is not where the storage keeps the
+// values: the storage names the repository by its ID (its <where> scope), so a
+// key of the storage and this one differ. The environment is lower-cased and
+// escaped so that it holds no "/" and two names that differ by case are one
+// scope.
 func (s SettingsScope) Key() string {
 	switch s.Kind {
 	case ScopeKindInstance:

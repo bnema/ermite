@@ -560,39 +560,102 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, 
 	}
 	c.stageAnnotations(ctx, b, w, guarded)
 	// Checks are derived from the jobs, written in the same batch and under
-	// the lock of their run: they are upserted without a precondition.
+	// the lock of their run: they are upserted, whatever they held. The key
+	// names the scope read above, so the batch still fails once that
+	// repository is deleted: a new check guards it, like a new run or job,
+	// and a stored one is required at the version read, which Delete changes
+	// by deleting it. Neither lands under the ID of a deleted repository, and
+	// rewriting a stored check does not rewrite the repository record, which
+	// would make the concurrent writes of the checks of other runs conflict.
 	for _, ck := range w.Checks {
 		sc, err := scopes.scope(ctx, ck.Repo)
 		if err != nil {
 			return nil, err
 		}
-		b.Put(checkKey(sc, ck.Sha, ck.ID), encodeCheck(ck))
+		key := checkKey(sc, ck.Sha, ck.ID)
+		if item, ok := c.db.Get(ctx, key); ok {
+			b.RequireVersion(key, item.Version)
+		} else {
+			guarded[ck.Repo] = true
+		}
+		b.Put(key, encodeCheck(ck))
 	}
 	return guarded, nil
 }
 
+// applyTries bounds the attempts of Apply: one more per metadata write to a
+// guarded repository that got in between the staging and the batch.
+const applyTries = 8
+
 // Apply writes the records in one batch. A record of a repository that does
 // not exist is domain.ErrNotFound: its keys are named by the repository's ID.
+//
+// The batch guards each repository on the record its scope was read from
+// (repoScopes), so a metadata write to the repository in between (activity,
+// settings) fails it. Apply then stages the batch again, from w, and retries,
+// but only while every guarded repository still has the ID read first and at
+// least one of them has a new version: a conflict on anything else (a run or
+// job version, a token key) is domain.ErrConflict at once, and the retried
+// batch keeps the versions of w, so it cannot overtake such a write either. A
+// repository deleted or created again under its name is domain.ErrConflict.
 func (c *CI) Apply(ctx context.Context, w ports.CIWrite) (uint64, error) {
-	var b kv.Batch
-	scopes := newRepoScopes(c.db)
-	guarded, err := c.stageRecords(ctx, &b, scopes, w)
-	if err != nil {
-		return 0, err
-	}
-	for repo := range guarded {
-		if err := scopes.guard(ctx, &b, repo); err != nil {
+	var ids map[domain.RepoName]domain.RepoID
+	for range applyTries {
+		var b kv.Batch
+		scopes := newRepoScopes(c.db)
+		guarded, err := c.stageRecords(ctx, &b, scopes, w)
+		if err != nil {
 			return 0, err
 		}
+		for repo := range guarded {
+			if err := scopes.guard(ctx, &b, repo); err != nil {
+				return 0, err
+			}
+		}
+		if ids == nil {
+			ids = scopes.ids()
+		} else if !scopes.sameIDs(ids) {
+			return 0, domain.ErrConflict
+		}
+		v, err := c.db.Apply(ctx, &b)
+		if errors.Is(err, kv.ErrConflict) {
+			if scopes.onlyRecordsMoved(ctx, guarded) && c.recordVersionsHold(ctx, scopes, w) {
+				continue
+			}
+			return 0, domain.ErrConflict
+		}
+		if err != nil {
+			return 0, fmt.Errorf("write CI records: %w", err)
+		}
+		return v, nil
 	}
-	v, err := c.db.Apply(ctx, &b)
-	if errors.Is(err, kv.ErrConflict) {
-		return 0, domain.ErrConflict
+	return 0, domain.ErrConflict
+}
+
+// recordVersionsHold tells whether every run and job of w is still at the
+// version w gives it (absent for version 0), under the scopes of scopes: a
+// conflict on one of them is not retried by Apply.
+func (c *CI) recordVersionsHold(ctx context.Context, scopes *repoScopes, w ports.CIWrite) bool {
+	snap := c.db.Snapshot(ctx)
+	at := func(key []byte, version uint64) bool {
+		item, ok := snap.Get(ctx, key)
+		if version == 0 {
+			return !ok
+		}
+		return ok && item.Version == version
 	}
-	if err != nil {
-		return 0, fmt.Errorf("write CI records: %w", err)
+	for _, r := range w.Runs {
+		s, ok := scopes.got[r.Repo]
+		if !ok || !at(runKey(s.sc, r.ID), r.Version) {
+			return false
+		}
 	}
-	return v, nil
+	for _, j := range w.Jobs {
+		if !at(jobKey(j.RunID, j.RunAttempt, j.ID), j.Version) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *CI) readSeq(ctx context.Context, key []byte) (last int64, item kv.Item, ok bool, err error) {
@@ -624,11 +687,19 @@ const createRunTries = 20
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter atomic precondition only: maps a conflict on the disabled-workflow key to its domain error; the usecase decides
 func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
+	var first domain.RepoID
 	for range createRunTries {
 		scopes := newRepoScopes(c.db)
 		sc, err := scopes.scope(ctx, repo)
 		if err != nil {
 			return ports.CIRunDraft{}, err
+		}
+		// A retry never moves the run to a repository created again under
+		// the name: the caller read the workflow of the first one.
+		if id := scopes.got[repo].id; first == "" {
+			first = id
+		} else if id != first {
+			return ports.CIRunDraft{}, fmt.Errorf("create run of %q: %w", repo, domain.ErrConflict)
 		}
 		offKey := workflowOffKey(sc, workflowPath)
 		lastID, idItem, idOK, err := c.readSeq(ctx, []byte(runSeqKey))

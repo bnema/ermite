@@ -32,11 +32,12 @@ import (
 // entry holds its group from the moment it may run until the run or job has
 // ended, and the head of the line takes it then.
 //
-// The record of a group lives under "concur/<repo>/<key(group)>" and is
-// changed with a version-checked write (Store.UpdateConcurrency). Cancelling
-// another entry needs the lock of another run, which the caller of a change
-// does not hold in order (two runs would wait for each other): those effects
-// are queued with later and run after the lock is released.
+// The record of a group lives under "concur/<scope>/<key(group)>" (<scope>
+// names the repository by its ID) and is changed with a version-checked write
+// (Store.UpdateConcurrency). Cancelling another entry needs the lock of
+// another run, which the caller of a change does not hold in order (two runs
+// would wait for each other): those effects are queued with later and run
+// after the lock is released.
 
 // errEmptyGroup and errLongGroup are GitHub's errors for a group that
 // evaluates to nothing or too much (actions/runner,

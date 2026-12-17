@@ -537,3 +537,50 @@ func (r *repoScopes) guard(ctx context.Context, b *kv.Batch, repo domain.RepoNam
 	b.Put(repoKey(repo), item.Value)
 	return nil
 }
+
+// ids returns the ID of every repository read so far.
+func (r *repoScopes) ids() map[domain.RepoName]domain.RepoID {
+	out := make(map[domain.RepoName]domain.RepoID, len(r.got))
+	for repo, s := range r.got {
+		out[repo] = s.id
+	}
+	return out
+}
+
+// sameIDs tells whether every repository read so far that ids also names has
+// the ID ids gives it.
+func (r *repoScopes) sameIDs(ids map[domain.RepoName]domain.RepoID) bool {
+	for repo, s := range r.got {
+		if id, ok := ids[repo]; ok && id != s.id {
+			return false
+		}
+	}
+	return true
+}
+
+// onlyRecordsMoved tells, after a batch guarded on repos failed, whether the
+// guarded records explain it: every one of them is still there with the ID
+// read, and at least one has another version (a metadata write). It is false
+// when a repository is gone or has another ID, or when none of them moved, so
+// that the conflict came from another precondition of the batch.
+func (r *repoScopes) onlyRecordsMoved(ctx context.Context, repos map[domain.RepoName]bool) bool {
+	moved := false
+	for repo := range repos {
+		was, ok := r.got[repo]
+		if !ok {
+			return false
+		}
+		item, ok := r.db.Get(ctx, repoKey(repo))
+		if !ok {
+			return false
+		}
+		rec, err := decodeRepo(item.Value)
+		if err != nil || rec.ID != was.id {
+			return false
+		}
+		if item.Version != was.item.Version {
+			moved = true
+		}
+	}
+	return moved
+}

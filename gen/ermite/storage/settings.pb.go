@@ -30,7 +30,8 @@ const (
 // SecretRecord is stored under "secret/<where>/<NAME>" (<where>: "i", "r/@<repo id>"
 // or "e/@<repo id>/<environment>"): the value sealed with
 // AES-256-GCM (version byte, nonce, ciphertext and tag), bound by its additional
-// data to the scope and the name.
+// data to the logical scope (SettingsScope.Key, which names the repository, not
+// the <where> of the key) and the name.
 type SecretRecord struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sealed        []byte                 `protobuf:"bytes,1,opt,name=sealed,proto3" json:"sealed,omitempty"`

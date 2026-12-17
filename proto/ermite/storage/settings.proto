@@ -14,7 +14,8 @@ option go_package = "bnema.dev/ermite/gen/ermite/storage;storagepb";
 // SecretRecord is stored under "secret/<where>/<NAME>" (<where>: "i", "r/@<repo id>"
 // or "e/@<repo id>/<environment>"): the value sealed with
 // AES-256-GCM (version byte, nonce, ciphertext and tag), bound by its additional
-// data to the scope and the name.
+// data to the logical scope (SettingsScope.Key, which names the repository, not
+// the <where> of the key) and the name.
 message SecretRecord {
   bytes sealed = 1;
   google.protobuf.Timestamp updated_at = 2;
