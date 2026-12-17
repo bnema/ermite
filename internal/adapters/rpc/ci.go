@@ -412,6 +412,19 @@ func (s *runService) ListRunners(ctx context.Context, req *pb.ListRunnersRequest
 	return out, nil
 }
 
+func (s *runService) UpdateRunner(ctx context.Context, req *pb.UpdateRunnerRequest) (*pb.UpdateRunnerResponse, error) {
+	var params ports.UpdateRunnerParams
+	if req.Priority != nil {
+		p := int(req.GetPriority())
+		params.Priority = &p
+	}
+	r, err := s.runs.UpdateRunner(ctx, caller(ctx), req.GetRunnerId(), params)
+	if err != nil {
+		return nil, ciError(ctx, err)
+	}
+	return &pb.UpdateRunnerResponse{Runner: runnerToPB(r)}, nil
+}
+
 func (s *runService) RemoveRunner(ctx context.Context, req *pb.RemoveRunnerRequest) (*pb.RemoveRunnerResponse, error) {
 	if err := s.runs.RemoveRunner(ctx, caller(ctx), req.GetRunnerId()); err != nil {
 		return nil, ciError(ctx, err)

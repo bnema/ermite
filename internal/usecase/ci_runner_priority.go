@@ -81,7 +81,7 @@ func (c *CI) pollMattersLocked(id string) bool {
 }
 
 // SetRunnerPriority persists a scheduling preference and updates the index.
-// The future RPC should use this method, not write directly to the store.
+// UpdateRunner calls it; nothing else writes the priority to the store.
 func (c *CI) SetRunnerPriority(ctx context.Context, principal domain.Principal, id string, priority int) error {
 	if err := canManageRunners(principal); err != nil {
 		return err

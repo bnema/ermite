@@ -843,7 +843,17 @@ type RunService interface {
 	// passes 0, no bound).
 	GetStepSummaries(ctx context.Context, p domain.Principal, repo domain.RepoName, jobID string, attempt int32, maxBytes int64) (SummaryList, error)
 	ListRunners(ctx context.Context, p domain.Principal, size int, token string) (RunnerPage, error)
+	// UpdateRunner changes the fields of params that are set. No field set or
+	// a priority out of range is domain.ErrInvalid, an unknown id
+	// domain.ErrNotFound. It needs what ListRunners needs.
+	UpdateRunner(ctx context.Context, p domain.Principal, id string, params UpdateRunnerParams) (RunnerView, error)
 	RemoveRunner(ctx context.Context, p domain.Principal, id string) error
+}
+
+// UpdateRunnerParams are the runner fields to change; nil leaves one as is.
+type UpdateRunnerParams struct {
+	// Priority is from domain.CIRunnerMinPriority to CIRunnerMaxPriority.
+	Priority *int
 }
 
 // ErrSecretNotOpened means a sealed secret does not open: another key, other

@@ -598,6 +598,20 @@ func (c *CI) ListRunners(ctx context.Context, p domain.Principal, size int, toke
 	if err != nil {
 		return ports.RunnerPage{}, err
 	}
+	var page ports.RunnerPage
+	var rows []domain.CIRunner
+	rows, page.NextPageToken = pageAfter(all, n,
+		func(r domain.CIRunner) bool { return after == "" || strings.ToLower(r.Name) > after },
+		func(r domain.CIRunner) string {
+			return base64.RawURLEncoding.EncodeToString([]byte("rn1:" + strings.ToLower(r.Name)))
+		})
+	page.Runners = c.runnerViews(ctx, rows)
+	return page, nil
+}
+
+// runnerViews adds to the runners what is known of them now. A failure to
+// read the active jobs shows every runner idle.
+func (c *CI) runnerViews(ctx context.Context, rows []domain.CIRunner) []ports.RunnerView {
 	busy := map[string]bool{}
 	if active, err := c.cfg.Store.ListActiveJobs(ctx); err == nil {
 		for _, j := range active {
@@ -606,20 +620,37 @@ func (c *CI) ListRunners(ctx context.Context, p domain.Principal, size int, toke
 			}
 		}
 	}
-	var page ports.RunnerPage
-	var rows []domain.CIRunner
-	rows, page.NextPageToken = pageAfter(all, n,
-		func(r domain.CIRunner) bool { return after == "" || strings.ToLower(r.Name) > after },
-		func(r domain.CIRunner) string {
-			return base64.RawURLEncoding.EncodeToString([]byte("rn1:" + strings.ToLower(r.Name)))
-		})
 	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	views := make([]ports.RunnerView, 0, len(rows))
 	for _, r := range rows {
-		page.Runners = append(page.Runners, ports.RunnerView{CIRunner: r, LastSeen: c.seen[r.ID], Busy: busy[r.ID], Online: c.runnerOnline(c.seen[r.ID], now)})
+		views = append(views, ports.RunnerView{CIRunner: r, LastSeen: c.seen[r.ID], Busy: busy[r.ID], Online: c.runnerOnline(c.seen[r.ID], now)})
 	}
-	return page, nil
+	return views
+}
+
+// UpdateRunner changes the fields of params that are set and returns the
+// runner after the change. The principal needs what ListRunners needs.
+func (c *CI) UpdateRunner(ctx context.Context, p domain.Principal, id string, params ports.UpdateRunnerParams) (ports.RunnerView, error) {
+	if err := canManageRunners(p); err != nil {
+		return ports.RunnerView{}, err
+	}
+	if params.Priority == nil {
+		return ports.RunnerView{}, fmt.Errorf("%w: no runner field to update", domain.ErrInvalid)
+	}
+	if err := domain.CheckRunnerPriority(*params.Priority); err != nil {
+		return ports.RunnerView{}, err
+	}
+	if err := c.SetRunnerPriority(ctx, p, id, *params.Priority); err != nil {
+		return ports.RunnerView{}, err
+	}
+	r, err := c.cfg.Store.GetRunner(ctx, id)
+	if err != nil {
+		return ports.RunnerView{}, err
+	}
+	ctxLog(ctx).Info().Str("runner_id", r.ID).Str("runner", r.Name).Int("priority", r.Priority).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("runner updated")
+	return c.runnerViews(ctx, []domain.CIRunner{r})[0], nil
 }
 
 // RemoveRunner removes a runner: its token stops working at once and a poll of
