@@ -41,6 +41,11 @@ cannot write releases. Read access to a private repository needs `repo:read`;
 unreadable releases, including drafts, answer not found. Older servers without
 the `releases` feature are refused by the CLI.
 
+A release write targets the repository it was authorized on. When that
+repository is deleted or replaced under its name meanwhile, the write answers
+not found (REST 404, RPC `not_found`) and changes nothing in the new one.
+Resolve the repository again rather than retrying a 404.
+
 ## Limits and storage
 
 | Variable | Default |
@@ -142,6 +147,10 @@ jobs:
           files: dist/*
           body: Release built by CI
 ```
+
+The REST API answers 409 when a release changed concurrently (retry the
+request) and 503 with `Retry-After` when writes cannot settle (retry after that
+delay). Error bodies carry fixed messages.
 
 `contents: read` is insufficient and gets 403. Automatic release-note generation,
 discussions, reactions, immutability and attestations are not supported.

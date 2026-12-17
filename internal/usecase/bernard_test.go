@@ -447,6 +447,52 @@ func TestBernardScheduleLogsAFailedCheckAsAnError(t *testing.T) {
 	assert.NotContains(t, logs.String(), "check dropped")
 }
 
+// A domain.ErrNotFound that does not say the repository is gone, here one of
+// the detection, is still logged as an error by the schedule.
+func TestBernardScheduleLogsANotFoundOfTheDetectionAsAnError(t *testing.T) {
+	r := newBernardRig(t, "0 6 * * *")
+	tp, err := domain.ParseTreePath("go.mod")
+	require.NoError(t, err)
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}}, nil).Once()
+	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Once()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Once()
+	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{}, nil).Once()
+	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod"}}, nil).Once()
+	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, tp).Return(domain.BlobInfo{Size: 4}, io.NopCloser(bytes.NewReader([]byte("mod\n"))), nil).Once()
+	r.eco.EXPECT().Manifests(mock.Anything).Return([]ports.DepsInput{{Path: tp}}).Once()
+	r.eco.EXPECT().Detect(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil, fmt.Errorf("module index: %w", domain.ErrNotFound)).Once()
+
+	var logs bytes.Buffer
+	ctx := zerowrap.WithCtx(context.Background(), zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &logs}))
+	r.at = time.Date(2026, 10, 24, 6, 0, 10, 0, time.UTC)
+	r.b.ScheduleNow(ctx)
+
+	assert.Contains(t, logs.String(), `"level":"error"`)
+	assert.Contains(t, logs.String(), "bernard check failed")
+	assert.NotContains(t, logs.String(), "check dropped")
+}
+
+// A manual check of a repository gone at its lookup, or at its last write,
+// still reports domain.ErrNotFound.
+func TestBernardCheckOfAGoneRepositoryIsNotFound(t *testing.T) {
+	t.Run("lookup", func(t *testing.T) {
+		r := newBernardRig(t, "0 6 * * *")
+		r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		_, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+	t.Run("last write", func(t *testing.T) {
+		r := newBernardRig(t, "0 6 * * *")
+		r.repoReads()
+		r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.21.0"))}
+		r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+		r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
+		r.mutateErr = domain.ErrNotFound
+		_, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+}
+
 func TestBernardOwnerOnly(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	ctx := context.Background()

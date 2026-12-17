@@ -150,3 +150,97 @@ func TestReleaseTagCreationOnAReplacedRepository(t *testing.T) {
 		})
 	}
 }
+
+// A tag deleted by a push whose pushed_at record keeps losing to concurrent
+// writes still unpublishes its release: the hook runs on the repository the
+// record observed, not on none.
+func TestTagDeletionUnpublishesWhenThePushRecordFails(t *testing.T) {
+	r := newReleaseRig(t, ports.ReleaseLimits{})
+	published := r.create(t, "v1", false)
+	meta := mocks.NewRepoMetaStore(t)
+	meta.EXPECT().Mutate(mock.Anything, r.repo, mock.Anything).RunAndReturn(func(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+		repo, err := r.store.Get(ctx, name)
+		require.NoError(t, err)
+		_, err = fn(&repo)
+		require.NoError(t, err)
+		return domain.Repo{}, domain.ErrConflict
+	}).Once()
+	git := mocks.NewGitRepos(t)
+	git.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil).Once()
+	bus := mocks.NewEventBus(t)
+	bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
+	sched := mocks.NewMaintenanceScheduler(t)
+	sched.EXPECT().Schedule(mock.Anything, r.repo).Return().Once()
+	repos := usecase.NewRepos(meta, git, bus, r.clock)
+	pushes := usecase.NewPushes(meta, repos, git, bus, r.clock, sched, mocks.NewRevalidator(t)).WithReleases(r.svc)
+	err := pushes.Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
+	require.ErrorIs(t, err, domain.ErrConflict)
+	got, err := r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: published.ID})
+	require.NoError(t, err)
+	require.True(t, got.Draft)
+	require.Empty(t, got.TargetCommitish)
+}
+
+// A release created on a repository replaced under its name after the
+// authorization gets NotFound, not the replacement's validation result: its
+// release of the same tag (already exists), its missing tag (precondition) or
+// its missing target (invalid) are not reported.
+func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
+	tag, err := domain.ParseRevision("refs/tags/v1")
+	require.NoError(t, err)
+	main, err := domain.ParseRevision("main")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name   string
+		params ports.CreateReleaseParams
+		before error // the error before the replacement check
+		setup  func(t *testing.T, r *releaseRig) *usecase.Releases
+	}{
+		{
+			name: "the replacement has the tag", params: ports.CreateReleaseParams{Tag: "v1", Draft: true}, before: domain.ErrAlreadyExists,
+			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
+				r.resolve(t, "v1", nil)
+				real := r.store.Releases()
+				store := mocks.NewReleaseStore(t)
+				// The tag lookup is the first read of the releases: the
+				// repository is replaced there, and the replacement has a v1.
+				store.EXPECT().GetReleaseByTag(mock.Anything, r.repo, "v1").RunAndReturn(func(ctx context.Context, name domain.RepoName, tag string) (domain.Release, error) {
+					r.replaceRepo(t)
+					_, err := r.svc.CreateRelease(context.WithoutCancel(ctx), domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1", Draft: true})
+					require.NoError(t, err)
+					return real.GetReleaseByTag(ctx, name, tag)
+				}).Once()
+				return usecase.NewReleases(store, r.blobs, r.store, r.reader, r.tags, r.pushes, nil, r.clock, ports.ReleaseLimits{})
+			},
+		},
+		{
+			name: "the replacement lacks the tag", params: ports.CreateReleaseParams{Tag: "v1"}, before: domain.ErrPreconditionFailed,
+			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
+				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, tag).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+					r.replaceRepo(t)
+					return domain.ResolvedRevision{}, domain.ErrNotFound
+				}).Once()
+				return r.svc
+			},
+		},
+		{
+			name: "the replacement lacks the target", params: ports.CreateReleaseParams{Tag: "v1", Draft: true, TargetCommitish: "main"}, before: domain.ErrInvalid,
+			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
+				r.resolve(t, "v1", domain.ErrNotFound)
+				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, main).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+					r.replaceRepo(t)
+					return domain.ResolvedRevision{}, domain.ErrNotFound
+				}).Once()
+				return r.svc
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newReleaseRig(t, ports.ReleaseLimits{})
+			svc := tc.setup(t, r)
+			_, err := svc.CreateRelease(r.ctx, domain.Root(), r.repo, tc.params)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			require.NotErrorIs(t, err, tc.before)
+		})
+	}
+}

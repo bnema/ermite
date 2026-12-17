@@ -458,7 +458,8 @@ func (x *DepDraft) GetCreated() bool {
 	return false
 }
 
-// RepoDeps is the whole record under dpend/<repo>.
+// RepoDeps is the whole record under dpend/<scope> (<scope>: "@" and the
+// repository ID).
 type RepoDeps struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Repo  string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`

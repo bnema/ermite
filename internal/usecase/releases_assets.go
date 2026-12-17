@@ -49,14 +49,10 @@ func (r *Releases) UploadAsset(ctx context.Context, p domain.Principal, name dom
 	var replaced []domain.ReleaseAsset
 	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		replaced = nil
+		// A release of another repository is as missing as one that never
+		// existed: the response does not tell them apart.
 		rel, err := r.store.GetRelease(ctx, name, a.ReleaseID)
 		if err != nil {
-			if errors.Is(err, domain.ErrNotFound) {
-				owner, lookupErr := r.store.ReleaseRepo(ctx, a.ReleaseID)
-				if lookupErr == nil && owner != name {
-					return fmt.Errorf("%w: release belongs to another repository", domain.ErrNotFound)
-				}
-			}
 			return err
 		}
 		if err = access.draft(rel); err != nil {
@@ -96,7 +92,7 @@ func (r *Releases) UploadAsset(ctx context.Context, p domain.Principal, name dom
 	defer func() {
 		if err != nil {
 			clean := context.WithoutCancel(ctx)
-			if e := r.removeAssetRecord(clean, repo.ID, a, nil); e != nil && !errors.Is(e, domain.ErrNotFound) {
+			if e := r.removeAsset(clean, repo, a, nil); e != nil && !errors.Is(e, domain.ErrNotFound) {
 				ctxLog(ctx).Error().Err(e).Int64("asset", a.ID).Msg("refund failed release upload")
 			}
 			r.removeAssetBlobs(clean, []domain.ReleaseAsset{a})
@@ -271,30 +267,19 @@ func (r *Releases) changeAsset(ctx context.Context, id int64, repo domain.Repo, 
 	})
 }
 
-// removeAssetRecord conditionally removes the current record of a, in the
-// repository of ID repoID; sweep predicates are evaluated again after a
-// conflict so a just-completed upload is protected.
-func (r *Releases) removeAssetRecord(ctx context.Context, repoID domain.RepoID, a domain.ReleaseAsset, predicate func(domain.ReleaseAsset) bool) error {
-	return r.removeAssetRecordWith(ctx, repoID, a, predicate, nil)
-}
-
-// removeAssetRecordChecked removes the current record when check, run inside
-// the versioned write, allows it.
-func (r *Releases) removeAssetRecordChecked(ctx context.Context, repoID domain.RepoID, a domain.ReleaseAsset, check func(domain.ReleaseAsset) error) error {
-	return r.removeAssetRecordWith(ctx, repoID, a, nil, check)
-}
-
-func (r *Releases) removeAssetRecordWith(ctx context.Context, repoID domain.RepoID, a domain.ReleaseAsset, predicate func(domain.ReleaseAsset) bool, check func(domain.ReleaseAsset) error) error {
-	return r.updateReleases(ctx, domain.Repo{ID: repoID, Name: a.Repo}, func(w *ports.ReleaseWrite) error {
+// removeAsset removes the current record of a from repo, the repository
+// resolved and authorized, and refunds its quota. check, when not nil, runs
+// inside the versioned write on the current record and refuses the removal
+// with its error; it runs again after a conflict, so a sweep does not remove
+// an upload that completed meanwhile.
+func (r *Releases) removeAsset(ctx context.Context, repo domain.Repo, a domain.ReleaseAsset, check func(domain.ReleaseAsset) error) error {
+	return r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		current, err := r.store.GetAsset(ctx, a.ID)
 		if err != nil {
 			return err
 		}
-		if current.Repo != a.Repo {
+		if current.Repo != repo.Name {
 			return domain.ErrNotFound
-		}
-		if predicate != nil && !predicate(current) {
-			return domain.ErrConflict
 		}
 		if check != nil {
 			if err := check(current); err != nil {
@@ -421,7 +406,7 @@ func (r *Releases) DeleteAsset(ctx context.Context, p domain.Principal, repo dom
 	if access.draftOnly {
 		guard = func(current domain.ReleaseAsset) error { return r.draftRelease(ctx, access, repo, current.ReleaseID) }
 	}
-	if err = r.removeAssetRecordChecked(ctx, meta.ID, a, guard); err != nil {
+	if err = r.removeAsset(ctx, meta, a, guard); err != nil {
 		return err
 	}
 	r.removeAssetBlobs(context.WithoutCancel(ctx), []domain.ReleaseAsset{a})
