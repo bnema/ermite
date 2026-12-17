@@ -31,7 +31,7 @@ import (
 //	env/<scope>/<environment>     EnvironmentRecord
 //	secretskey                    the key check of ERMITE_SECRETS_KEY
 //
-// Writes under a repository guard its key (guardRepoKey), like the merge
+// Writes under a repository guard its key (guardRepoScope), like the merge
 // requests and the CI runs, so a deleted repository leaves nothing behind.
 // Writes in an environment scope also require the environment record at the
 // version they read, so deleting the environment cannot leave a stray value.
@@ -374,7 +374,7 @@ func (s *Settings) DeleteEnvironment(ctx context.Context, repo domain.RepoName, 
 		// The repository record is read from the same snapshot as the keys
 		// listed below, then required at that version and rewritten, as
 		// Store.Delete does: a value written after the snapshot rewrote the
-		// record (guardRepoKey), so this batch conflicts and lists again.
+		// record (guardRepoScope), so this batch conflicts and lists again.
 		sc, repoItem, err := repoScopeOf(ctx, snap, repo)
 		if err != nil {
 			return err

@@ -45,12 +45,10 @@ import (
 // schemaTokenRepoIDs; the first registered family raises SchemaVersion to
 // schemaRekeyed (TestRekeyRegistryMatchesSchema).
 //
-// The re-key ships as one release. schemaRekeyed means "every family moved",
-// but a store re-keyed by an intermediate build of the branch that registers
-// only some families would also read 18, and a later build would never move
-// the others. So the intermediate commits that register some families are
-// not deployable to a persistent store; the task that registers the last
-// family also removes the rekeyPending allowlist of the tests.
+// The re-key ships as one release. schemaRekeyed means "every family moved":
+// every per-repository prefix of repoDataFamilies is registered here or named
+// by a global ID (TestRekeyOwnsEveryDeclaredPrefix), so no build that writes
+// schemaRekeyed leaves a family under the name.
 const (
 	// schemaRekeyStarted marks a store whose keys may be partly moved.
 	schemaRekeyStarted = 17
@@ -115,6 +113,7 @@ var rekeyFamilies = []rekeyFamily{
 	prefixFamily("dependencies", depsPendPrefix, depsIgnPrefix),
 	prefixFamily("languages", languagesPrefix),
 	prefixFamily("traffic", trafficUniquePrefix, trafficAggPrefix),
+	prefixFamily("releases", relUsePrefix, relLatestPrefix, relPrefix, relTagPrefix, relAssetsPrefix),
 }
 
 // repoScopeMarker starts the scope segment. Names never contain it, so a

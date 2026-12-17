@@ -43,7 +43,7 @@ func issueRefKey(sc repoScope, issue, mr int64) []byte {
 func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr int64, issues, closes []int64, ref ports.ReferenceEvent) (added, removed []domain.IssueLink, err error) {
 	// The repository is read once, from the snapshot the references are
 	// read from: its scope names the keys and its version guards the batch
-	// (see guardRepoKey). A missing one is reported after the arguments.
+	// (see guardRepoScope). A missing one is reported after the arguments.
 	snap := l.db.Snapshot(ctx)
 	sc, repoItem, repoErr := repoScopeOf(ctx, snap, repo)
 	if repoErr != nil && !errors.Is(repoErr, domain.ErrNotFound) {
@@ -82,7 +82,7 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 	}
 	var b kv.Batch
 	b.RequireVersion(repoKey(repo), repoItem.Version)
-	b.Put(repoKey(repo), repoItem.Value) // see guardRepoKey
+	b.Put(repoKey(repo), repoItem.Value) // see guardRepoScope
 	if exists {
 		b.RequireVersion(key, item.Version)
 	} else {

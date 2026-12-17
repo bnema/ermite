@@ -28,15 +28,16 @@ func TestReleaseLatestIndexBackfill(t *testing.T) {
 	}
 	var b kv.Batch
 	for i, repo := range repos {
+		sc := scopeOfRepo(t, s, repo)
 		for j := 1; j <= 5; j++ {
 			rel := domain.Release{ID: int64(i*10 + j), Repo: repo, Tag: string(rune('a' + j)), CreatedAt: time.Unix(int64(j), 0)}
 			rel.Draft = j == 5 || i == 1
 			rel.Prerelease = j == 4
 			rel.MakeLatest = j == 1 && i == 0
-			b.Put(relKey(repo, rel.ID), encodeRelease(rel))
+			b.Put(relKey(sc, rel.ID), encodeRelease(rel))
 		}
 		// A stale key must also be removed for a repo with no eligible release.
-		b.Put(relLatestKey(repo), []byte("999"))
+		b.Put(relLatestKey(sc), []byte("999"))
 	}
 	b.Delete([]byte(releaseLatestIndexMarker))
 	_, err = s.db.Apply(ctx, &b)
@@ -86,12 +87,12 @@ func TestGetLatestReleaseAtomicUpdate(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, got.ID)
 	// An asset-only/usage write leaves the index untouched, including its version.
-	before, ok := s.db.Get(ctx, relLatestKey(repo))
+	before, ok := s.db.Get(ctx, relLatestKey(scopeOfRepo(t, s, repo)))
 	require.True(t, ok)
 	_, version, err = store.ReleaseUsage(ctx, repo)
 	require.NoError(t, err)
 	require.NoError(t, store.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, UsageVersion: version, Used: 10}))
-	after, ok := s.db.Get(ctx, relLatestKey(repo))
+	after, ok := s.db.Get(ctx, relLatestKey(scopeOfRepo(t, s, repo)))
 	require.True(t, ok)
 	require.Equal(t, before, after)
 }

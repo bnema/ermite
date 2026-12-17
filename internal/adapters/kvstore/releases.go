@@ -22,27 +22,57 @@ var _ ports.ReleaseStore = (*Releases)(nil)
 
 // Releases returns the release metadata store.
 func (s *Store) Releases() *Releases { return &Releases{db: s.db} }
-func relKey(repo domain.RepoName, id int64) []byte {
-	return []byte("rel/" + repo.String() + "/" + fmt.Sprintf(idFormat, id))
+
+// Key layout of the release metadata. <scope> is that of the repository
+// (repoScope: its ID), so a rename leaves the keys where they are; the keys
+// named by a global ID stay global.
+//
+//	rel/<scope>/<id:020d>                    Release
+//	reltag/<scope>/<tag>                     release id: the tag index
+//	relassets/<scope>/<release:020d>/<name>  asset id: the name index
+//	rellatest/<scope>                        release id: the latest release
+//	reluse/<scope>                           ReleaseUsage: the quota gate
+//	relid/<id:020d>                          repository name of a release
+//	relasset/<id:020d>                       ReleaseAsset
+//	relseq                                   the id sequence
+const (
+	relPrefix       = "rel/"
+	relTagPrefix    = "reltag/"
+	relAssetsPrefix = "relassets/"
+	relLatestPrefix = "rellatest/"
+	relUsePrefix    = "reluse/"
+	relIDPrefix     = "relid/"
+	relAssetPrefix  = "relasset/"
+)
+
+func relKey(sc repoScope, id int64) []byte {
+	return []byte(sc.prefix(relPrefix) + fmt.Sprintf(idFormat, id))
 }
-func relIDKey(id int64) []byte { return []byte("relid/" + fmt.Sprintf(idFormat, id)) }
-func relTagKey(repo domain.RepoName, tag string) []byte {
-	return []byte("reltag/" + repo.String() + "/" + tag)
+func relIDKey(id int64) []byte { return []byte(relIDPrefix + fmt.Sprintf(idFormat, id)) }
+func relTagKey(sc repoScope, tag string) []byte {
+	return []byte(sc.prefix(relTagPrefix) + tag)
 }
-func relAssetKey(id int64) []byte { return []byte("relasset/" + fmt.Sprintf(idFormat, id)) }
-func relNamePrefix(repo domain.RepoName, id int64) string {
-	return "relassets/" + repo.String() + "/" + fmt.Sprintf(idFormat, id) + "/"
+func relAssetKey(id int64) []byte { return []byte(relAssetPrefix + fmt.Sprintf(idFormat, id)) }
+func relNamePrefix(sc repoScope, id int64) string {
+	return sc.prefix(relAssetsPrefix) + fmt.Sprintf(idFormat, id) + "/"
 }
-func relNameKey(a domain.ReleaseAsset) []byte {
-	return []byte(relNamePrefix(a.Repo, a.ReleaseID) + a.Name)
+func relNameKey(sc repoScope, releaseID int64, name string) []byte {
+	return []byte(relNamePrefix(sc, releaseID) + name)
 }
-func relLatestKey(repo domain.RepoName) []byte { return []byte("rellatest/" + repo.String()) }
-func relUseKey(repo domain.RepoName) []byte    { return []byte("reluse/" + repo.String()) }
+func relLatestKey(sc repoScope) []byte { return sc.key(relLatestPrefix) }
+func relUseKey(sc repoScope) []byte    { return sc.key(relUsePrefix) }
 
 // GetLatestRelease resolves the index and release from the same snapshot.
 func (c *Releases) GetLatestRelease(ctx context.Context, repo domain.RepoName) (domain.Release, error) {
 	snap := c.db.Snapshot(ctx)
-	item, ok := snap.Get(ctx, relLatestKey(repo))
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil {
+		return domain.Release{}, err
+	}
+	if !found {
+		return domain.Release{}, domain.ErrNotFound
+	}
+	item, ok := snap.Get(ctx, relLatestKey(sc))
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
@@ -50,7 +80,7 @@ func (c *Releases) GetLatestRelease(ctx context.Context, repo domain.RepoName) (
 	if err != nil {
 		return domain.Release{}, err
 	}
-	item, ok = snap.Get(ctx, relKey(repo, id))
+	item, ok = snap.Get(ctx, relKey(sc, id))
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
@@ -166,9 +196,15 @@ func (c *Releases) NextReleaseID(ctx context.Context) (int64, error) {
 	return 0, domain.ErrConflict
 }
 
-// ReleaseUsage reads the repository's quota gate.
+// ReleaseUsage reads the repository's quota gate; a repository that does not
+// exist has used nothing.
 func (c *Releases) ReleaseUsage(ctx context.Context, repo domain.RepoName) (int64, uint64, error) {
-	item, ok := c.db.Get(ctx, relUseKey(repo))
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil || !found {
+		return 0, 0, err
+	}
+	item, ok := snap.Get(ctx, relUseKey(sc))
 	if !ok {
 		return 0, 0, nil
 	}
@@ -181,7 +217,15 @@ func (c *Releases) ReleaseUsage(ctx context.Context, repo domain.RepoName) (int6
 
 // GetRelease reads a release in its repository.
 func (c *Releases) GetRelease(ctx context.Context, repo domain.RepoName, id int64) (domain.Release, error) {
-	item, ok := c.db.Get(ctx, relKey(repo, id))
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil {
+		return domain.Release{}, err
+	}
+	if !found {
+		return domain.Release{}, domain.ErrNotFound
+	}
+	item, ok := snap.Get(ctx, relKey(sc, id))
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
@@ -200,7 +244,14 @@ func (c *Releases) ReleaseRepo(ctx context.Context, id int64) (domain.RepoName, 
 // GetReleaseByTag resolves a repository tag.
 func (c *Releases) GetReleaseByTag(ctx context.Context, repo domain.RepoName, tag string) (domain.Release, error) {
 	snap := c.db.Snapshot(ctx)
-	idx, ok := snap.Get(ctx, relTagKey(repo, tag))
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil {
+		return domain.Release{}, err
+	}
+	if !found {
+		return domain.Release{}, domain.ErrNotFound
+	}
+	idx, ok := snap.Get(ctx, relTagKey(sc, tag))
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
@@ -208,17 +259,23 @@ func (c *Releases) GetReleaseByTag(ctx context.Context, repo domain.RepoName, ta
 	if err != nil {
 		return domain.Release{}, err
 	}
-	item, ok := snap.Get(ctx, relKey(repo, id))
+	item, ok := snap.Get(ctx, relKey(sc, id))
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
 	return decodeRelease(item)
 }
 
-// ListReleases returns all releases by descending id.
+// ListReleases returns all releases by descending id; none for a repository
+// that does not exist.
 func (c *Releases) ListReleases(ctx context.Context, repo domain.RepoName) ([]domain.Release, error) {
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil || !found {
+		return nil, err
+	}
 	var out []domain.Release
-	for _, item := range c.db.Snapshot(ctx).Prefix(ctx, []byte("rel/"+repo.String()+"/")) {
+	for _, item := range snap.Prefix(ctx, []byte(sc.prefix(relPrefix))) {
 		r, err := decodeRelease(item)
 		if err != nil {
 			return nil, err
@@ -241,7 +298,14 @@ func (c *Releases) GetAsset(ctx context.Context, id int64) (domain.ReleaseAsset,
 // GetAssetByName resolves the unique name index.
 func (c *Releases) GetAssetByName(ctx context.Context, repo domain.RepoName, releaseID int64, name string) (domain.ReleaseAsset, error) {
 	snap := c.db.Snapshot(ctx)
-	idx, ok := snap.Get(ctx, relNameKey(domain.ReleaseAsset{Repo: repo, ReleaseID: releaseID, Name: name}))
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil {
+		return domain.ReleaseAsset{}, err
+	}
+	if !found {
+		return domain.ReleaseAsset{}, domain.ErrNotFound
+	}
+	idx, ok := snap.Get(ctx, relNameKey(sc, releaseID, name))
 	if !ok {
 		return domain.ReleaseAsset{}, domain.ErrNotFound
 	}
@@ -259,8 +323,12 @@ func (c *Releases) GetAssetByName(ctx context.Context, repo domain.RepoName, rel
 // ListAssets returns every state in name order.
 func (c *Releases) ListAssets(ctx context.Context, repo domain.RepoName, releaseID int64) ([]domain.ReleaseAsset, error) {
 	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil || !found {
+		return nil, err
+	}
 	var out []domain.ReleaseAsset
-	for _, idx := range snap.Prefix(ctx, []byte(relNamePrefix(repo, releaseID))) {
+	for _, idx := range snap.Prefix(ctx, []byte(relNamePrefix(sc, releaseID))) {
 		id, err := strconv.ParseInt(string(idx.Value), 10, 64)
 		if err != nil {
 			return nil, err
@@ -281,7 +349,7 @@ func (c *Releases) ListAssets(ctx context.Context, repo domain.RepoName, release
 // AllAssets returns every asset for garbage collection.
 func (c *Releases) AllAssets(ctx context.Context) ([]domain.ReleaseAsset, error) {
 	var out []domain.ReleaseAsset
-	for _, item := range c.db.Snapshot(ctx).Prefix(ctx, []byte("relasset/")) {
+	for _, item := range c.db.Snapshot(ctx).Prefix(ctx, []byte(relAssetPrefix)) {
 		a, err := decodeReleaseAsset(item)
 		if err != nil {
 			return nil, err
@@ -291,36 +359,43 @@ func (c *Releases) AllAssets(ctx context.Context) ([]domain.ReleaseAsset, error)
 	return out, nil
 }
 
-// ApplyReleases atomically changes metadata and its quota gate.
+// ApplyReleases atomically changes metadata and its quota gate. The keys are
+// named by the scope of the repository record read from the same snapshot as
+// the indexes, and the batch guards that record: a repository deleted, or
+// created again under its name, since that read fails the batch with
+// domain.ErrConflict. It is not retried: the usage version of the write was
+// read by the caller.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter enforces storage version preconditions and unique secondary indexes, not release policy
 func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) error {
 	log := zerowrap.FromCtx(ctx)
-	var b kv.Batch
-	if err := guardRepoKey(ctx, c.db, &b, w.Repo); err != nil {
+	snap := c.db.Snapshot(ctx)
+	sc, repoItem, err := repoScopeOf(ctx, snap, w.Repo)
+	if err != nil {
 		return err
 	}
+	var b kv.Batch
+	guardRepoItem(&b, w.Repo, repoItem)
 	if w.UsageVersion == 0 {
-		b.RequireAbsent(relUseKey(w.Repo))
+		b.RequireAbsent(relUseKey(sc))
 	} else {
-		b.RequireVersion(relUseKey(w.Repo), w.UsageVersion)
+		b.RequireVersion(relUseKey(sc), w.UsageVersion)
 	}
-	b.Put(relUseKey(w.Repo), mustMarshal(&storagepb.ReleaseUsage{Used: w.Used}))
+	b.Put(relUseKey(sc), mustMarshal(&storagepb.ReleaseUsage{Used: w.Used}))
 	if w.SetLatest {
 		if w.LatestID > 0 {
-			b.Put(relLatestKey(w.Repo), []byte(strconv.FormatInt(w.LatestID, 10)))
+			b.Put(relLatestKey(sc), []byte(strconv.FormatInt(w.LatestID, 10)))
 		} else {
-			b.Delete(relLatestKey(w.Repo))
+			b.Delete(relLatestKey(sc))
 		}
 	}
-	snap := c.db.Snapshot(ctx)
 	for _, r := range w.DeleteReleases {
 		if r.Repo != w.Repo || r.Version == 0 {
 			return domain.ErrInvalid
 		}
-		b.RequireVersion(relKey(r.Repo, r.ID), r.Version)
-		b.Delete(relKey(r.Repo, r.ID))
-		b.Delete(relTagKey(r.Repo, r.Tag))
+		b.RequireVersion(relKey(sc, r.ID), r.Version)
+		b.Delete(relKey(sc, r.ID))
+		b.Delete(relTagKey(sc, r.Tag))
 		b.Delete(relIDKey(r.ID))
 	}
 	for _, r := range w.DeleteAssets {
@@ -329,14 +404,14 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 		}
 		b.RequireVersion(relAssetKey(r.ID), r.Version)
 		b.Delete(relAssetKey(r.ID))
-		b.Delete(relNameKey(r))
+		b.Delete(relNameKey(sc, r.ReleaseID, r.Name))
 	}
 	seenReleases := map[string]int64{}
 	for _, r := range w.PutReleases {
 		if r.Repo != w.Repo || r.ID < 1 {
 			return domain.ErrInvalid
 		}
-		idxKey := relTagKey(r.Repo, r.Tag)
+		idxKey := relTagKey(sc, r.Tag)
 		if id, ok := seenReleases[string(idxKey)]; ok && id != r.ID {
 			return domain.ErrAlreadyExists
 		}
@@ -344,7 +419,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 		if item, ok := snap.Get(ctx, idxKey); ok && string(item.Value) != fmt.Sprintf(idFormat, r.ID) {
 			removed := false
 			for _, d := range w.DeleteReleases {
-				if string(relTagKey(d.Repo, d.Tag)) == string(idxKey) {
+				if string(relTagKey(sc, d.Tag)) == string(idxKey) {
 					removed = true
 				}
 			}
@@ -352,17 +427,17 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 				return domain.ErrAlreadyExists
 			}
 		}
-		if old, ok := snap.Get(ctx, relKey(r.Repo, r.ID)); ok {
+		if old, ok := snap.Get(ctx, relKey(sc, r.ID)); ok {
 			previous, err := decodeRelease(old)
 			if err != nil {
 				return err
 			}
-			oldKey := relTagKey(previous.Repo, previous.Tag)
+			oldKey := relTagKey(sc, previous.Tag)
 			if string(oldKey) != string(idxKey) {
 				b.Delete(oldKey)
 			}
 		}
-		stage(&b, relKey(r.Repo, r.ID), encodeRelease(r), r.Version)
+		stage(&b, relKey(sc, r.ID), encodeRelease(r), r.Version)
 		b.Put(idxKey, []byte(fmt.Sprintf(idFormat, r.ID)))
 		if r.Version == 0 {
 			b.RequireAbsent(relIDKey(r.ID))
@@ -374,7 +449,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 		if r.Repo != w.Repo || r.ID < 1 {
 			return domain.ErrInvalid
 		}
-		idxKey := relNameKey(r)
+		idxKey := relNameKey(sc, r.ReleaseID, r.Name)
 		if id, ok := seenAssets[string(idxKey)]; ok && id != r.ID {
 			return domain.ErrAlreadyExists
 		}
@@ -382,7 +457,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 		if item, ok := snap.Get(ctx, idxKey); ok && string(item.Value) != fmt.Sprintf(idFormat, r.ID) {
 			removed := false
 			for _, d := range w.DeleteAssets {
-				if string(relNameKey(d)) == string(idxKey) {
+				if string(relNameKey(sc, d.ReleaseID, d.Name)) == string(idxKey) {
 					removed = true
 				}
 			}
@@ -395,7 +470,10 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 			if err != nil {
 				return err
 			}
-			oldKey := relNameKey(previous)
+			if previous.Repo != w.Repo {
+				return domain.ErrInvalid // an asset id of another repository
+			}
+			oldKey := relNameKey(sc, previous.ReleaseID, previous.Name)
 			if string(oldKey) != string(idxKey) {
 				b.Delete(oldKey)
 			}
@@ -403,7 +481,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 		stage(&b, relAssetKey(r.ID), encodeReleaseAsset(r), r.Version)
 		b.Put(idxKey, []byte(fmt.Sprintf(idFormat, r.ID)))
 	}
-	_, err := c.db.Apply(ctx, &b)
+	_, err = c.db.Apply(ctx, &b)
 	if errors.Is(err, kv.ErrConflict) {
 		return domain.ErrConflict
 	}

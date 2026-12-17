@@ -273,7 +273,7 @@ func (w *trafficWrite) repo(ctx context.Context, name domain.RepoName) (*traffic
 	return r, nil
 }
 
-// guardRepoItem is guardRepoKey for a repository item read from a snapshot.
+// guardRepoItem is guardRepoScope for a repository item read from a snapshot.
 func guardRepoItem(b *kv.Batch, name domain.RepoName, item kv.Item) {
 	b.RequireVersion(repoKey(name), item.Version)
 	b.Put(repoKey(name), item.Value)

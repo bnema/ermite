@@ -12,28 +12,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// rekeyPending are the repoDataFamilies prefixes still named by the repository
-// name. Each later task of the re-key moves a family from here to
-// rekeyFamilies; the last one deletes this list (see rekeyRepos).
-var rekeyPending = []string{
-	// releases
-	"rel/", "reltag/", "relassets/", "reluse/", "rellatest/",
-}
-
 // rekeyByGlobalID are the prefixes of the keys that Delete removes with the
 // repository but that are named by a global ID (run, job, token, artifact,
 // release), never by the repository: they stay as they are.
 var rekeyByGlobalID = []string{
 	runSrcPrefix, openPrefix, jobPrefix, jobCtxPrefix, readyPrefix, activePrefix, jobTokPrefix, annotPrefix,
 	repoTokenPrefix, repoTokenHashPrefix, repoTokenJobPrefix, resolutionPrefix,
-	artifactIDPrefix, artifactBlkPrefix, "relid/", "relasset/",
+	artifactIDPrefix, artifactBlkPrefix, relIDPrefix, relAssetPrefix,
 }
 
-// rekeyOwner names the set that owns a prefix: a registered family, pending,
-// or global.
+// rekeyOwner names the set that owns a prefix: a registered family, or global.
+// No prefix is left under the repository name: there is no third set.
 type rekeyOwner struct{ set, family string }
 
-// rekeyOwners maps every prefix of the three sets to its owner. A prefix owned
+// rekeyOwners maps every prefix of the two sets to its owner. A prefix owned
 // twice, or owned by a set and also a prefix of another one of the sets, is
 // reported through dup.
 func rekeyOwners(dup func(prefix string, a, b rekeyOwner)) map[string]rekeyOwner {
@@ -51,9 +43,6 @@ func rekeyOwners(dup func(prefix string, a, b rekeyOwner)) map[string]rekeyOwner
 			add(p, rekeyOwner{"registered", f.name})
 		}
 	}
-	for _, p := range rekeyPending {
-		add(p, rekeyOwner{set: "pending"})
-	}
 	for _, p := range rekeyByGlobalID {
 		add(p, rekeyOwner{set: "global"})
 	}
@@ -62,7 +51,9 @@ func rekeyOwners(dup func(prefix string, a, b rekeyOwner)) map[string]rekeyOwner
 
 // Every prefix that Delete's inventory declares, its global dependents and its
 // scans included, has exactly one owner, and every owned prefix is declared,
-// whatever data a store holds.
+// whatever data a store holds. The re-key is complete: every prefix named by
+// the repository is registered (and declared byScope), every other one is
+// named by a global ID; none is left under the name.
 func TestRekeyOwnsEveryDeclaredPrefix(t *testing.T) {
 	owners := rekeyOwners(func(p string, a, b rekeyOwner) {
 		t.Errorf("prefix %q is owned twice: %v and %v", p, a, b)
@@ -81,6 +72,7 @@ func TestRekeyOwnsEveryDeclaredPrefix(t *testing.T) {
 	}
 	for _, f := range repoDataFamilies {
 		declare(f.prefix, "named")
+		assert.True(t, f.byScope, "prefix %q of repoDataFamilies is still keyed by the repository name", f.prefix)
 		for _, g := range f.globals {
 			declare(g, "global")
 		}
@@ -91,14 +83,14 @@ func TestRekeyOwnsEveryDeclaredPrefix(t *testing.T) {
 	for p, kind := range declared {
 		o, ok := owners[p]
 		if !ok {
-			t.Errorf("declared prefix %q is in no rekey family, nor in rekeyPending or rekeyByGlobalID", p)
+			t.Errorf("declared prefix %q is in no rekey family, nor in rekeyByGlobalID", p)
 			continue
 		}
 		if kind == "global" && o.set != "global" {
 			t.Errorf("prefix %q is named by a global ID but owned by %v", p, o)
 		}
-		if kind == "named" && o.set == "global" {
-			t.Errorf("prefix %q is named by the repository but listed in rekeyByGlobalID", p)
+		if kind == "named" && o.set != "registered" {
+			t.Errorf("prefix %q is named by the repository but owned by %v, not a registered family", p, o)
 		}
 	}
 	for p := range owners {
@@ -109,11 +101,11 @@ func TestRekeyOwnsEveryDeclaredPrefix(t *testing.T) {
 func TestRekeyOwnersReportDuplicates(t *testing.T) {
 	restore := rekeyFamilies
 	t.Cleanup(func() { rekeyFamilies = restore })
-	pending := rekeyPending[0]
-	rekeyFamilies = append(slices.Clone(restore), prefixFamily("pending", pending))
+	global := rekeyByGlobalID[0]
+	rekeyFamilies = append(slices.Clone(restore), prefixFamily("global", global))
 	var dups []string
 	rekeyOwners(func(p string, _, _ rekeyOwner) { dups = append(dups, p) })
-	assert.Equal(t, []string{pending}, dups, "a registered prefix still pending is owned twice")
+	assert.Equal(t, []string{global}, dups, "a registered prefix also global is owned twice")
 }
 
 // rekeyProbe names the repository of the inventory test: no prefix or global
@@ -151,10 +143,6 @@ func TestRekeyCoversTheDeleteInventory(t *testing.T) {
 				owners = append(owners, "registered "+f.name)
 			}
 		}
-		if p, ok := namedPrefix(k, rekeyPending); ok {
-			hitPrefix[p] = true
-			owners = append(owners, "pending "+p)
-		}
 		if p, ok := globalPrefix(k, rekeyByGlobalID); ok {
 			assert.NotContains(t, k, rekeyProbe, "a key under a global ID prefix names the repository")
 			hitPrefix[p] = true
@@ -162,7 +150,7 @@ func TestRekeyCoversTheDeleteInventory(t *testing.T) {
 		}
 		switch len(owners) {
 		case 0:
-			t.Errorf("key %q of the Delete inventory is in no rekey family, nor in rekeyPending or rekeyByGlobalID", k)
+			t.Errorf("key %q of the Delete inventory is in no rekey family, nor in rekeyByGlobalID", k)
 		case 1:
 		default:
 			t.Errorf("key %q is owned more than once: %v", k, owners)
@@ -171,7 +159,7 @@ func TestRekeyCoversTheDeleteInventory(t *testing.T) {
 	for _, f := range rekeyFamilies {
 		assert.True(t, hitFamily[f.name], "registered family %q has no record: extend fillEveryFamily", f.name)
 	}
-	for _, p := range slices.Concat(rekeyPending, rekeyByGlobalID) {
+	for _, p := range rekeyByGlobalID {
 		assert.True(t, hitPrefix[p], "prefix %q has no record: extend fillEveryFamily", p)
 	}
 	for k := range snap.Prefix(ctx, nil) {
@@ -182,12 +170,6 @@ func TestRekeyCoversTheDeleteInventory(t *testing.T) {
 		}
 		assert.True(t, inInventory[ks], "key %q names the repository but Delete does not list it", ks)
 	}
-}
-
-// namedPrefix returns the prefix of prefixes that names the key by repository:
-// <prefix><name> or <prefix><name>/....
-func namedPrefix(key string, prefixes []string) (string, bool) {
-	return segmentPrefix(key, prefixes, rekeyProbe)
 }
 
 // segmentPrefix returns the prefix of prefixes under which the key is

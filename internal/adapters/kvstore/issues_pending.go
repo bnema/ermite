@@ -50,7 +50,7 @@ func pendingKey(sc repoScope, id domain.PendingIssueID) []byte {
 }
 
 // Put stores the pending issue under a new key. The repository must exist (see
-// guardRepoKey): domain.ErrNotFound otherwise.
+// guardRepoScope): domain.ErrNotFound otherwise.
 func (s *PendingIssues) Put(ctx context.Context, p domain.PendingIssue) error {
 	val, err := encodePending(p)
 	if err != nil {

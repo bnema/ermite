@@ -232,7 +232,7 @@ func (i *Issues) ListOpenAll(ctx context.Context) ([]domain.Issue, error) {
 }
 
 // Update replaces the issue with a version precondition and moves its index key
-// in the same batch. The repository must exist (see guardRepoKey), so that a
+// in the same batch. The repository must exist (see guardRepoScope), so that a
 // concurrent delete of the repository leaves no index key behind.
 func (i *Issues) Update(ctx context.Context, issue domain.Issue, events ...domain.IssueEvent) error {
 	val, err := encodeIssue(issue)
@@ -289,7 +289,7 @@ func (i *Issues) ListComments(ctx context.Context, repo domain.RepoName, number 
 
 // SaveComment writes the comment and the issue in one batch, each with its
 // version precondition (absent for a new comment), and requires the repository
-// to exist (see guardRepoKey): domain.ErrNotFound otherwise.
+// to exist (see guardRepoScope): domain.ErrNotFound otherwise.
 func (i *Issues) SaveComment(ctx context.Context, issue domain.Issue, c domain.IssueComment) error {
 	issueVal, err := encodeIssue(issue)
 	if err != nil {

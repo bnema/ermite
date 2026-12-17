@@ -114,10 +114,11 @@ func (s *Store) Mutate(ctx context.Context, name domain.RepoName, fn func(*domai
 	return domain.Repo{}, domain.ErrConflict
 }
 
-// guardRepoKey makes the batch depend on the repository: it requires the
+// guardRepoScope makes the batch depend on the repository: it requires the
 // repository key to be at the version just read and rewrites it, which gives it
 // a new version. Every write that adds a key under the repository (a merge
-// request, a comment, a read position, a CI run, job or check) goes through it,
+// request, a comment, a read position, a CI run, job or check, a release)
+// goes through it or guards the record it read the same way (guardRepoItem),
 // so that
 //
 //   - such a write fails with domain.ErrNotFound once the repository is deleted,
@@ -126,20 +127,9 @@ func (s *Store) Mutate(ctx context.Context, name domain.RepoName, fn func(*domai
 //   - Store.Delete, which requires the version of the repository key it listed
 //     the keys at, notices a write that got in after the listing and lists again.
 //
-// It returns domain.ErrNotFound when the repository does not exist.
-func guardRepoKey(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.RepoName) error {
-	item, ok := db.Get(ctx, repoKey(repo))
-	if !ok {
-		return domain.ErrNotFound
-	}
-	b.RequireVersion(repoKey(repo), item.Version)
-	b.Put(repoKey(repo), item.Value)
-	return nil
-}
-
-// guardRepoScope is guardRepoKey for the writes keyed by the repository's
-// scope: it also returns the scope of the repository record it guards on, so
-// that the keys of the batch name the repository the batch requires.
+// It returns the scope of the record it guards on, so that the keys of the
+// batch name the repository the batch requires, and domain.ErrNotFound when
+// the repository does not exist.
 func guardRepoScope(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.RepoName) (repoScope, error) {
 	item, ok := db.Get(ctx, repoKey(repo))
 	if !ok {
@@ -174,7 +164,7 @@ const deleteTries = 32
 // the last chunk: a delete that fails half way leaves the repository, which
 // the caller can delete again. The last batch requires the repository key to
 // be at the version the keys were listed at. Every write of a merge request key
-// rewrites the repository key (see guardRepoKey), so a write that
+// rewrites the repository key (see guardRepoScope), so a write that
 // got in after the listing makes the batch fail and the keys are listed again,
 // and a write after the batch finds no repository: no key outlives the
 // repository to attach itself to a repository created again.
@@ -285,11 +275,11 @@ var repoDataFamilies = []repoDataFamily{
 	{prefix: refTipPrefix, shape: repoKeyNested, byScope: true},
 	{prefix: workflowOffPrefix, shape: repoKeyNested, byScope: true},
 	// Releases.
-	{prefix: "reluse/", shape: repoKeyAlone},
-	{prefix: "rellatest/", shape: repoKeyAlone},
-	{prefix: "rel/", shape: repoKeyNested, globals: []string{"relid/"}, dependents: releaseDependents},
-	{prefix: "reltag/", shape: repoKeyNested},
-	{prefix: "relassets/", shape: repoKeyNested},
+	{prefix: relUsePrefix, shape: repoKeyAlone, byScope: true},
+	{prefix: relLatestPrefix, shape: repoKeyAlone, byScope: true},
+	{prefix: relPrefix, shape: repoKeyNested, byScope: true, globals: []string{relIDPrefix}, dependents: releaseDependents},
+	{prefix: relTagPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: relAssetsPrefix, shape: repoKeyNested, byScope: true},
 	// CI settings: the repository's own and its environments'.
 	{prefix: secretPrefix + "r/", shape: repoKeyNested, byScope: true},
 	{prefix: variablePrefix + "r/", shape: repoKeyNested, byScope: true},
@@ -309,7 +299,7 @@ var repoDataFamilies = []repoDataFamily{
 
 // repoDataScans are the scanned families of Delete.
 var repoDataScans = []repoDataScan{
-	{prefix: "relasset/", owns: releaseAssetOf},
+	{prefix: relAssetPrefix, owns: releaseAssetOf},
 }
 
 // records yields the keys of the family that belong to the repository: seg is
@@ -480,7 +470,7 @@ func (s *Store) upgradeRepoIDs(ctx context.Context) error {
 // repoScopes resolves the scopes of the repositories one batch writes under.
 // Each repository is read once, from its repo/<name> record: the keys of the
 // batch are named by the scope of that record, and guard requires that same
-// record at the version read (see guardRepoKey), so a batch never writes under
+// record at the version read (see guardRepoScope), so a batch never writes under
 // the scope of a repository it does not require.
 type repoScopes struct {
 	db  *kv.DB
@@ -526,7 +516,7 @@ func (r *repoScopes) id(ctx context.Context, repo domain.RepoName) (domain.RepoI
 	return r.got[repo].id, nil
 }
 
-// guard stages the guard of the repository (guardRepoKey) on the record its
+// guard stages the guard of the repository (guardRepoScope) on the record its
 // scope was read from.
 func (r *repoScopes) guard(ctx context.Context, b *kv.Batch, repo domain.RepoName) error {
 	if _, err := r.scope(ctx, repo); err != nil {

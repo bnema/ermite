@@ -230,7 +230,7 @@ func (m *MergeRequests) Create(ctx context.Context, mr domain.MergeRequest) (dom
 // shared by the merge requests and the issues, and lets add put the record
 // under it, in the scope of the repository it read, into a batch that requires the sequence to be unchanged since it was
 // read (absent for the first number) and the repository to be unchanged (see
-// guardRepoKey): two concurrent creations, of either kind, never share a
+// guardRepoScope): two concurrent creations, of either kind, never share a
 // number. It retries when the batch conflicts; a missing repository gives
 // domain.ErrNotFound.
 //
@@ -261,7 +261,7 @@ func createNumbered(ctx context.Context, db *kv.DB, locks *numberLocks, repo dom
 		number := last + 1
 		var b kv.Batch
 		b.RequireVersion(repoKey(repo), repoItem.Version)
-		b.Put(repoKey(repo), repoItem.Value) // see guardRepoKey
+		b.Put(repoKey(repo), repoItem.Value) // see guardRepoScope
 		if ok {
 			b.RequireVersion(seqKey(sc), item.Version)
 		} else {
