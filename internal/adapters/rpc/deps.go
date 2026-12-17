@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"connectrpc.com/connect/v2"
+
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/domain"
@@ -168,6 +170,12 @@ func (s *depsService) SetDependencyAutoOpen(ctx context.Context, req *pb.SetDepe
 		return nil, connectError(ctx, err)
 	}
 	return &pb.SetDependencyAutoOpenResponse{Updates: repoDepsToPB(d)}, nil
+}
+
+// SetDependencyGenerate is not implemented: the server does not advertise
+// "deps.generate".
+func (s *depsService) SetDependencyGenerate(context.Context, *pb.SetDependencyGenerateRequest) (*pb.SetDependencyGenerateResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "dependency generators are not implemented")
 }
 
 func (s *depsService) SplitDependency(ctx context.Context, req *pb.SplitDependencyRequest) (*pb.SplitDependencyResponse, error) {
