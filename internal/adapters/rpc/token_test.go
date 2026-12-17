@@ -3,6 +3,7 @@
 package rpc
 
 import (
+	"fmt"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -31,6 +32,8 @@ func TestTokenServiceCreateToken(t *testing.T) {
 		{name: "forbidden", req: &pb.CreateTokenRequest{Label: "ci"}, usecase: domain.ErrForbidden, wantCode: connect.CodePermissionDenied, wantCall: true},
 		{name: "anonymous", req: &pb.CreateTokenRequest{Label: "ci"}, usecase: domain.ErrUnauthenticated, wantCode: connect.CodeUnauthenticated, wantCall: true},
 		{name: "invalid fields", req: &pb.CreateTokenRequest{}, usecase: domain.ErrInvalid, wantCode: connect.CodeInvalidArgument, wantCall: true},
+		{name: "unknown repo", req: &pb.CreateTokenRequest{Label: "ci", Scopes: []pb.Scope{pb.Scope_SCOPE_REPO_READ}, Repos: []string{"gone"}}, usecase: fmt.Errorf("repository gone: %w", domain.ErrNotFound), wantCode: connect.CodeNotFound, wantCall: true},
+		{name: "unknown repo for a limited creator", req: &pb.CreateTokenRequest{Label: "ci", Scopes: []pb.Scope{pb.Scope_SCOPE_REPO_READ}, Repos: []string{"gone"}}, usecase: fmt.Errorf("%w: repository grant exceeds the creating token", domain.ErrForbidden), wantCode: connect.CodePermissionDenied, wantCall: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -134,4 +137,41 @@ func TestTokenServiceListTokens(t *testing.T) {
 	tokens.EXPECT().ListPage(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(ports.TokenPage{}, domain.ErrInvalidPageToken).Once()
 	_, err = (&tokenService{tokens}).ListTokens(ownerCtx(), &pb.ListTokensRequest{})
 	requireCode(t, connect.CodeInvalidArgument, err)
+}
+
+func TestTokenToPBReposRestricted(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		tok            domain.Token
+		wantRestricted bool
+		wantRepos      []string
+	}{
+		{name: "unrestricted", tok: domain.Token{ID: "a"}},
+		{name: "live repos", tok: domain.Token{ID: "b", ReposRestricted: true, RepoIDs: []domain.RepoID{"r1"}, Repos: []domain.RepoName{mustRepoName(t, "demo")}}, wantRestricted: true, wantRepos: []string{"demo"}},
+		{name: "every repo deleted", tok: domain.Token{ID: "c", ReposRestricted: true, RepoIDs: []domain.RepoID{"gone"}}, wantRestricted: true},
+		{name: "empty grant", tok: domain.Token{ID: "d", ReposRestricted: true}, wantRestricted: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := tokenToPB(tt.tok)
+			assert.Equal(t, tt.wantRestricted, got.GetReposRestricted())
+			assert.Equal(t, tt.wantRepos, got.GetRepos())
+		})
+	}
+}
+
+func TestTokenServiceListTokensReposRestricted(t *testing.T) {
+	t.Parallel()
+	tokens := mocks.NewTokenService(t)
+	tokens.EXPECT().ListPage(mock.Anything, domain.Owner(), 0, "").
+		Return(ports.TokenPage{Tokens: []domain.Token{{ID: "dead", ReposRestricted: true, RepoIDs: []domain.RepoID{"gone"}}, {ID: "all"}}}, nil).Once()
+	resp, err := (&tokenService{tokens}).ListTokens(ownerCtx(), &pb.ListTokensRequest{})
+	require.NoError(t, err)
+	require.Len(t, resp.GetTokens(), 2)
+	assert.True(t, resp.GetTokens()[0].GetReposRestricted())
+	assert.Empty(t, resp.GetTokens()[0].GetRepos())
+	assert.False(t, resp.GetTokens()[1].GetReposRestricted())
+	assert.Contains(t, Features, "repos.id")
 }
