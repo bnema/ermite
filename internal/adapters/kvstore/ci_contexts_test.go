@@ -87,8 +87,10 @@ func TestCIJobLegacyContexts(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close(ctx)) })
 	ci := s.CI()
+	repoID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: repoID, Name: mustRepoName(t, "proj"), Visibility: domain.VisibilityPrivate}))
 	var b kv.Batch
-	b.Put(jobKey(1, 1, "build"), mustMarshal(&storagepb.CIJob{Id: "build", Repo: "proj", RunId: 1, RunAttempt: 1, ContextsJson: `{"legacy":true}`}))
+	b.Put(jobKey(1, 1, "build"), mustMarshal(&storagepb.CIJob{Id: "build", Repo: "proj", RepoId: string(repoID), RunId: 1, RunAttempt: 1, ContextsJson: `{"legacy":true}`}))
 	_, err = ci.db.Apply(ctx, &b)
 	require.NoError(t, err)
 	j, err := ci.GetJob(ctx, 1, 1, "build")
@@ -105,7 +107,7 @@ func TestCIJobLegacyContexts(t *testing.T) {
 	require.Equal(t, j.ContextsJSON, got.ContextsJSON)
 	item, ok := ci.db.Get(ctx, jobKey(1, 1, "build"))
 	require.True(t, ok)
-	pbJob, err := decodeJob(item)
+	pbJob, _, err := decodeJobRecord(item)
 	require.NoError(t, err)
 	require.Empty(t, pbJob.ContextsJSON)
 }

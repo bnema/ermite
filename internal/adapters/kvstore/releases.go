@@ -25,22 +25,25 @@ func (s *Store) Releases() *Releases { return &Releases{db: s.db} }
 
 // Key layout of the release metadata. <scope> is that of the repository
 // (repoScope: its ID), so a rename leaves the keys where they are; the keys
-// named by a global ID stay global.
+// named by a global ID stay global, and name their repository by its ID.
 //
 //	rel/<scope>/<id:020d>                    Release
 //	reltag/<scope>/<tag>                     release id: the tag index
 //	relassets/<scope>/<release:020d>/<name>  asset id: the name index
 //	rellatest/<scope>                        release id: the latest release
 //	reluse/<scope>                           ReleaseUsage: the quota gate
-//	relid/<id:020d>                          repository name of a release
-//	relasset/<id:020d>                       ReleaseAsset
+//	relasset/<id:020d>                       ReleaseAsset (repo_id: the repository)
 //	relseq                                   the id sequence
+//
+// relid/<id:020d>, the repository name of each release, is no longer written
+// nor read: the re-key deletes it (rekeyDrops).
 const (
 	relPrefix       = "rel/"
 	relTagPrefix    = "reltag/"
 	relAssetsPrefix = "relassets/"
 	relLatestPrefix = "rellatest/"
 	relUsePrefix    = "reluse/"
+	// relIDPrefix is the dropped relid/ index; see above.
 	relIDPrefix     = "relid/"
 	relAssetPrefix  = "relasset/"
 )
@@ -48,7 +51,6 @@ const (
 func relKey(sc repoScope, id int64) []byte {
 	return []byte(sc.prefix(relPrefix) + fmt.Sprintf(idFormat, id))
 }
-func relIDKey(id int64) []byte { return []byte(relIDPrefix + fmt.Sprintf(idFormat, id)) }
 func relTagKey(sc repoScope, tag string) []byte {
 	return []byte(sc.prefix(relTagPrefix) + tag)
 }
@@ -130,11 +132,14 @@ func decodeRelease(item kv.Item) (domain.Release, error) {
 		EverPublished:   pb.GetEverPublished(),
 	}, nil
 }
-func encodeReleaseAsset(r domain.ReleaseAsset) []byte {
+// encodeReleaseAsset encodes the asset of the repository with ID repoID,
+// which readers name it by; the name of r is stored too, but not read.
+func encodeReleaseAsset(r domain.ReleaseAsset, repoID domain.RepoID) []byte {
 	return mustMarshal(&storagepb.ReleaseAsset{
 		Id:          r.ID,
 		ReleaseId:   r.ReleaseID,
 		Repo:        r.Repo.String(),
+		RepoId:      string(repoID),
 		Name:        r.Name,
 		Label:       r.Label,
 		ContentType: r.ContentType,
@@ -148,19 +153,30 @@ func encodeReleaseAsset(r domain.ReleaseAsset) []byte {
 		UpdatedAt:   encodeTime(r.UpdatedAt),
 	})
 }
-func decodeReleaseAsset(item kv.Item) (domain.ReleaseAsset, error) {
-	var pb storagepb.ReleaseAsset
-	if err := proto.Unmarshal(item.Value, &pb); err != nil {
-		return domain.ReleaseAsset{}, err
-	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
+// decodeReleaseAsset decodes an asset and names its repository by its
+// current name (names). An asset whose repository no longer exists is
+// domain.ErrNotFound.
+func decodeReleaseAsset(ctx context.Context, names *scopeNames, item kv.Item) (domain.ReleaseAsset, error) {
+	a, repoID, err := decodeReleaseAssetRecord(item)
 	if err != nil {
 		return domain.ReleaseAsset{}, err
+	}
+	if a.Repo, err = names.of(ctx, repoID); err != nil {
+		return domain.ReleaseAsset{}, err
+	}
+	return a, nil
+}
+
+// decodeReleaseAssetRecord decodes an asset without naming its repository:
+// its Repo is left empty, and the ID of its repository is returned.
+func decodeReleaseAssetRecord(item kv.Item) (domain.ReleaseAsset, domain.RepoID, error) {
+	var pb storagepb.ReleaseAsset
+	if err := proto.Unmarshal(item.Value, &pb); err != nil {
+		return domain.ReleaseAsset{}, "", err
 	}
 	return domain.ReleaseAsset{Version: item.Version,
 		ID:          pb.GetId(),
 		ReleaseID:   pb.GetReleaseId(),
-		Repo:        repo,
 		Name:        pb.GetName(),
 		Label:       pb.GetLabel(),
 		ContentType: pb.GetContentType(),
@@ -172,7 +188,7 @@ func decodeReleaseAsset(item kv.Item) (domain.ReleaseAsset, error) {
 		MultipartID: pb.GetMultipartId(),
 		CreatedAt:   decodeTime(pb.GetCreatedAt()),
 		UpdatedAt:   decodeTime(pb.GetUpdatedAt()),
-	}, nil
+	}, domain.RepoID(pb.GetRepoId()), nil
 }
 
 // NextReleaseID allocates a global monotonically increasing id.
@@ -277,13 +293,15 @@ func (c *Releases) ListReleases(ctx context.Context, repo domain.RepoName) ([]do
 	return out, nil
 }
 
-// GetAsset reads asset metadata in every state.
+// GetAsset reads asset metadata in every state. An asset whose repository no
+// longer exists is domain.ErrNotFound.
 func (c *Releases) GetAsset(ctx context.Context, id int64) (domain.ReleaseAsset, error) {
-	item, ok := c.db.Get(ctx, relAssetKey(id))
+	snap := c.db.Snapshot(ctx)
+	item, ok := snap.Get(ctx, relAssetKey(id))
 	if !ok {
 		return domain.ReleaseAsset{}, domain.ErrNotFound
 	}
-	return decodeReleaseAsset(item)
+	return decodeReleaseAsset(ctx, newScopeNames(snap), item)
 }
 
 // GetAssetByName resolves the unique name index.
@@ -308,7 +326,7 @@ func (c *Releases) GetAssetByName(ctx context.Context, repo domain.RepoName, rel
 	if !ok {
 		return domain.ReleaseAsset{}, domain.ErrNotFound
 	}
-	return decodeReleaseAsset(item)
+	return decodeReleaseAsset(ctx, newScopeNames(snap), item)
 }
 
 // ListAssets returns every state in name order.
@@ -319,6 +337,7 @@ func (c *Releases) ListAssets(ctx context.Context, repo domain.RepoName, release
 		return nil, err
 	}
 	var out []domain.ReleaseAsset
+	names := newScopeNames(snap)
 	for _, idx := range snap.Prefix(ctx, []byte(relNamePrefix(sc, releaseID))) {
 		id, err := strconv.ParseInt(string(idx.Value), 10, 64)
 		if err != nil {
@@ -328,7 +347,7 @@ func (c *Releases) ListAssets(ctx context.Context, repo domain.RepoName, release
 		if !ok {
 			return nil, domain.ErrNotFound
 		}
-		a, err := decodeReleaseAsset(item)
+		a, err := decodeReleaseAsset(ctx, names, item)
 		if err != nil {
 			return nil, err
 		}
@@ -337,11 +356,18 @@ func (c *Releases) ListAssets(ctx context.Context, repo domain.RepoName, release
 	return out, nil
 }
 
-// AllAssets returns every asset for garbage collection.
+// AllAssets returns every asset for garbage collection, each named by the
+// current name of its repository. The assets of a repository that no longer
+// exists are skipped: no repository reads them.
 func (c *Releases) AllAssets(ctx context.Context) ([]domain.ReleaseAsset, error) {
 	var out []domain.ReleaseAsset
-	for _, item := range c.db.Snapshot(ctx).Prefix(ctx, []byte(relAssetPrefix)) {
-		a, err := decodeReleaseAsset(item)
+	snap := c.db.Snapshot(ctx)
+	names := newScopeNames(snap)
+	for _, item := range snap.Prefix(ctx, []byte(relAssetPrefix)) {
+		a, err := decodeReleaseAsset(ctx, names, item)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -403,24 +429,23 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 		b.RequireVersion(relKey(sc, r.ID), r.Version)
 		b.Delete(relKey(sc, r.ID))
 		b.Delete(relTagKey(sc, r.Tag))
-		b.Delete(relIDKey(r.ID))
 	}
 	freedNames := map[string]bool{}
 	for _, r := range w.DeleteAssets {
 		if r.Repo != w.Repo || r.Version == 0 {
 			return domain.ErrInvalid
 		}
-		// The global record names its repository: the name index removed is
-		// that of the stored record, never one the caller names.
+		// The global record names its repository by ID: the name index
+		// removed is that of the stored record, never one the caller names.
 		old, ok := snap.Get(ctx, relAssetKey(r.ID))
 		if !ok || old.Version != r.Version {
 			return domain.ErrConflict
 		}
-		stored, err := decodeReleaseAsset(old)
+		stored, storedID, err := decodeReleaseAssetRecord(old)
 		if err != nil {
 			return err
 		}
-		if stored.Repo != w.Repo {
+		if storedID != w.RepoID {
 			return domain.ErrInvalid // an asset id of another repository
 		}
 		b.RequireVersion(relAssetKey(r.ID), r.Version)
@@ -461,10 +486,6 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 		}
 		stage(&b, relKey(sc, r.ID), encodeRelease(r), r.Version)
 		b.Put(idxKey, []byte(fmt.Sprintf(idFormat, r.ID)))
-		if r.Version == 0 {
-			b.RequireAbsent(relIDKey(r.ID))
-		}
-		b.Put(relIDKey(r.ID), []byte(r.Repo.String()))
 	}
 	seenAssets := map[string]int64{}
 	for _, r := range w.PutAssets {
@@ -480,11 +501,11 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 			return domain.ErrAlreadyExists
 		}
 		if old, ok := snap.Get(ctx, relAssetKey(r.ID)); ok {
-			previous, err := decodeReleaseAsset(old)
+			previous, previousID, err := decodeReleaseAssetRecord(old)
 			if err != nil {
 				return err
 			}
-			if previous.Repo != w.Repo {
+			if previousID != w.RepoID {
 				return domain.ErrInvalid // an asset id of another repository
 			}
 			oldKey := relNameKey(sc, previous.ReleaseID, previous.Name)
@@ -492,7 +513,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 				b.Delete(oldKey)
 			}
 		}
-		stage(&b, relAssetKey(r.ID), encodeReleaseAsset(r), r.Version)
+		stage(&b, relAssetKey(r.ID), encodeReleaseAsset(r, w.RepoID), r.Version)
 		b.Put(idxKey, []byte(fmt.Sprintf(idFormat, r.ID)))
 	}
 	_, err = c.db.Apply(ctx, &b)
@@ -506,18 +527,9 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 	return nil
 }
 
-// releaseDependents lists the relid/ index of a release record, for Delete
-// (repoDataFamilies).
-func releaseDependents(_ context.Context, _ *kv.Snapshot, _ []byte, item kv.Item) [][]byte {
-	if r, err := decodeRelease(item); err == nil {
-		return [][]byte{relIDKey(r.ID)}
-	}
-	return nil
-}
-
 // releaseAssetOf reports whether the relasset/ record belongs to the
-// repository, for Delete (repoDataScans).
-func releaseAssetOf(item kv.Item, repo domain.RepoName) bool {
-	a, err := decodeReleaseAsset(item)
-	return err == nil && a.Repo == repo
+// repository of scope sc, by the ID it stores, for Delete (repoDataScans).
+func releaseAssetOf(item kv.Item, sc repoScope) bool {
+	_, id, err := decodeReleaseAssetRecord(item)
+	return err == nil && id != "" && scopeOf(id) == sc
 }

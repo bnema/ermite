@@ -214,14 +214,14 @@ func TestDeleteFenceStopsAJobUpdateBetweenChunks(t *testing.T) {
 		}
 		item, ok := s.db.Get(ctx, []byte(k))
 		require.True(t, ok)
-		j, err := decodeJob(item)
+		j, err := decodeJob(ctx, newScopeNames(s.db), item)
 		require.NoError(t, err)
 		return j.Repo == repo
 	})
 	require.GreaterOrEqual(t, record, 0, "the fixture holds a job of the repository")
 	item, ok := s.db.Get(ctx, []byte(order[record]))
 	require.True(t, ok)
-	job, err := decodeJob(item)
+	job, err := decodeJob(ctx, newScopeNames(s.db), item)
 	require.NoError(t, err)
 	deleteRaw(t, s, order[:record]) // the chunks committed before the job record
 

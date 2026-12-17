@@ -62,15 +62,6 @@ func (c *CI) RawVersionForTest(ctx context.Context, id string) (uint64, bool) {
 // that ID are under prefix.
 func ScopePrefixForTest(prefix string, id domain.RepoID) string { return scopeOf(id).prefix(prefix) }
 
-// ReleaseRepoForTest reads the global relid/ index of a release.
-func (c *Releases) ReleaseRepoForTest(ctx context.Context, id int64) (domain.RepoName, error) {
-	item, ok := c.db.Get(ctx, relIDKey(id))
-	if !ok {
-		return domain.RepoName{}, domain.ErrNotFound
-	}
-	return domain.ParseRepoName(string(item.Value))
-}
-
 // RepoPrefixForTest is <prefix><scope>/ for the repository that has the name
 // now: where its keys are under prefix.
 func (s *Store) RepoPrefixForTest(ctx context.Context, prefix string, repo domain.RepoName) (string, error) {

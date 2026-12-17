@@ -420,10 +420,10 @@ type repoDataFamily struct {
 }
 
 // repoDataScan is a family of keys named by a global ID whose records name
-// their repository in the value only: Delete scans it whole.
+// their repository, by its ID, in the value only: Delete scans it whole.
 type repoDataScan struct {
 	prefix string
-	owns   func(item kv.Item, name domain.RepoName) bool
+	owns   func(item kv.Item, sc repoScope) bool
 }
 
 // repoDataFamilies is the inventory of the per-repository keys, in the order
@@ -464,7 +464,7 @@ var repoDataFamilies = []repoDataFamily{
 	// Releases.
 	{prefix: relUsePrefix, shape: repoKeyAlone, byScope: true},
 	{prefix: relLatestPrefix, shape: repoKeyAlone, byScope: true},
-	{prefix: relPrefix, shape: repoKeyNested, byScope: true, globals: []string{relIDPrefix}, dependents: releaseDependents},
+	{prefix: relPrefix, shape: repoKeyNested, byScope: true},
 	{prefix: relTagPrefix, shape: repoKeyNested, byScope: true},
 	{prefix: relAssetsPrefix, shape: repoKeyNested, byScope: true},
 	// CI settings: the repository's own and its environments'.
@@ -535,9 +535,12 @@ func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) 
 			keys = append(keys, key)
 		}
 	}
-	for _, sc := range repoDataScans {
-		for key, item := range snap.Prefix(ctx, []byte(sc.prefix)) {
-			if sc.owns(item, name) {
+	if !found {
+		return keys, nil
+	}
+	for _, scan := range repoDataScans {
+		for key, item := range snap.Prefix(ctx, []byte(scan.prefix)) {
+			if scan.owns(item, sc) {
 				keys = append(keys, key)
 			}
 		}

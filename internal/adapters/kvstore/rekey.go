@@ -411,6 +411,17 @@ func warnRekeyOrphans(ctx context.Context, snap *kv.Snapshot) {
 	}
 }
 
+// parseScope reads a scope stored as a value (<scope>, as the ciopen/ index
+// holds it). ok is false for a value that names no scope: a repository name,
+// which never contains the scope marker, or an invalid ID.
+func parseScope(v string) (repoScope, bool) {
+	id, ok := strings.CutPrefix(v, repoScopeMarker)
+	if !ok || !validRepoID(domain.RepoID(id)) {
+		return "", false
+	}
+	return repoScope(v), true
+}
+
 // cutScope cuts a key <prefix><scope>/<rest> of a family of several keys into
 // its scope and rest. ok is false when the key has no '/' after the scope.
 func cutScope(key []byte, prefix string) (sc repoScope, rest string, ok bool) {

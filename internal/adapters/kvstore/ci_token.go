@@ -210,7 +210,7 @@ func (c *CI) FindRepoTokenByHash(ctx context.Context, hash domain.TokenHash) (do
 	if err != nil {
 		return domain.CIRepoToken{}, err
 	}
-	if t.Hash != hash || !liveCIRepoToken(ctx, snap, t) {
+	if t.Hash != hash || !liveCIRepoToken(ctx, snap, &t) {
 		return domain.CIRepoToken{}, domain.ErrNotFound
 	}
 	return t, nil
@@ -227,7 +227,7 @@ func (c *CI) GetRepoToken(ctx context.Context, id string) (domain.CIRepoToken, e
 		return domain.CIRepoToken{}, domain.ErrNotFound
 	}
 	t, err := decodeRepoToken(it.Value)
-	if err == nil && !liveCIRepoToken(ctx, snap, t) {
+	if err == nil && !liveCIRepoToken(ctx, snap, &t) {
 		return domain.CIRepoToken{}, domain.ErrNotFound
 	}
 	return t, err
@@ -316,13 +316,27 @@ func (c *CI) CountRepoTokens(ctx context.Context, repo domain.RepoName) (int, er
 	return n, nil
 }
 
-func liveCIRepoToken(ctx context.Context, snap *kv.Snapshot, token domain.CIRepoToken) bool {
-	item, ok := snap.Get(ctx, repoKey(token.Repo))
-	if !ok || token.RepoID == "" {
+// liveCIRepoToken tells whether the repository the token is bound to
+// (token.RepoID) still exists in snap, and names it in token by its current
+// name: the name stored with the token is that of when the token was given,
+// which a rename does not rewrite. The name is read from the ID reservation
+// (nameOfScope), and the repository record of that name must have the ID: a
+// token is a credential, so the two indexes must agree. A token bound to no
+// ID is not live.
+func liveCIRepoToken(ctx context.Context, snap *kv.Snapshot, token *domain.CIRepoToken) bool {
+	name, err := newScopeNames(snap).of(ctx, token.RepoID)
+	if err != nil {
 		return false
 	}
-	repo, err := decodeRepo(item.Value)
-	return err == nil && repo.ID == token.RepoID
+	item, ok := snap.Get(ctx, repoKey(name))
+	if !ok {
+		return false
+	}
+	if _, id, err := decodeRepoNameID(item.Value); err != nil || id != token.RepoID {
+		return false
+	}
+	token.Repo = name
+	return true
 }
 
 // upgradeCIRepoTokenLimits binds each job repository token to the ID of the
