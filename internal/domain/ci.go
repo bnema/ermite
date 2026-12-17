@@ -256,6 +256,7 @@ func (r CIRun) CheckSha() string {
 type CIRunSource struct {
 	RunID        int64
 	Repo         RepoName
+	RepoID       RepoID
 	WorkflowYAML string
 	GithubJSON   string
 	// Pusher is who pushed the commit: what the actions of other repositories

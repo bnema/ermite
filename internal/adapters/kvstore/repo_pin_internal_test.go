@@ -105,3 +105,23 @@ func TestWritePinnedRepoBudgetAndErrors(t *testing.T) {
 	require.ErrorIs(t, err, boom)
 	assert.Zero(t, s.CountKeysForTest(ctx, "pin/"))
 }
+
+func TestSettingsWriteRetryRejectsAReplacementRepository(t *testing.T) {
+	ctx := t.Context()
+	s, repo := pinRepo(t)
+	first := scopeOfRepo(t, s, repo)
+	scope := domain.RepoScope(repo)
+	attempts := 0
+	err := s.Settings().write(ctx, scope, first, "store variable", func(b *kv.Batch, where string) error {
+		attempts++
+		if attempts == 1 {
+			require.NoError(t, s.Delete(ctx, repo))
+			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+		}
+		b.Put(settingKey(variablePrefix, where, "LATE"), []byte("v"))
+		return nil
+	})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, 1, attempts, "the retry refuses before staging a write")
+	assert.Zero(t, s.CountKeysForTest(ctx, variablePrefix))
+}

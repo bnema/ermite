@@ -289,7 +289,7 @@ func (c *CI) settingsOf(ctx context.Context, rs *runState, j domain.CIJob) (port
 		return ports.JobSettings{}, nil
 	}
 	req := ports.JobSettingsRequest{
-		Repo: rs.run.Repo, Environment: j.Environment,
+		Repo: rs.run.Repo, RepoID: rs.src.RepoID, Environment: j.Environment,
 		// An environment is created on first use, by a run of the owner: a run
 		// that is not trusted does not add environments to the repository.
 		CreateEnvironment: j.Environment != "" && rs.run.TrustedNow(),
