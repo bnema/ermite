@@ -313,13 +313,9 @@ func (s *Settings) DeleteVariable(ctx context.Context, scope domain.SettingsScop
 	return s.deleteOne(ctx, scope, "", variablePrefix, name, "delete variable")
 }
 
-func decodeEnvironment(val []byte) (domain.Environment, error) {
+func decodeEnvironment(val []byte, repo domain.RepoName) (domain.Environment, error) {
 	var pb storagepb.EnvironmentRecord
 	if err := proto.Unmarshal(val, &pb); err != nil {
-		return domain.Environment{}, fmt.Errorf("decode environment: %w", err)
-	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
-	if err != nil {
 		return domain.Environment{}, fmt.Errorf("decode environment: %w", err)
 	}
 	return domain.Environment{Repo: repo, Name: pb.GetName(), CreatedAt: decodeTime(pb.GetCreatedAt())}, nil
@@ -335,7 +331,7 @@ func (s *Settings) CreateEnvironment(ctx context.Context, repo domain.RepoName, 
 		}
 		key := envKey(sc, name)
 		if item, ok := s.db.Get(ctx, key); ok {
-			return decodeEnvironment(item.Value)
+			return decodeEnvironment(item.Value, repo)
 		}
 		b.RequireAbsent(key)
 		b.Put(key, mustMarshal(&storagepb.EnvironmentRecord{Repo: repo.String(), Name: name, CreatedAt: encodeTime(at)}))
@@ -360,7 +356,7 @@ func (s *Settings) ListEnvironments(ctx context.Context, repo domain.RepoName) (
 	}
 	var out []domain.Environment
 	for _, item := range snap.Prefix(ctx, []byte(envRepoPrefix(sc))) {
-		e, err := decodeEnvironment(item.Value)
+		e, err := decodeEnvironment(item.Value, repo)
 		if err != nil {
 			return nil, err
 		}

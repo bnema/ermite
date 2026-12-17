@@ -6,10 +6,10 @@ import (
 	storagepb "bnema.dev/ermite/gen/ermite/storage"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/zerowrap"
 	"context"
 	"errors"
 	"fmt"
-	"bnema.dev/zerowrap"
 	"google.golang.org/protobuf/proto"
 	"slices"
 	"strconv"
@@ -44,8 +44,8 @@ const (
 	relLatestPrefix = "rellatest/"
 	relUsePrefix    = "reluse/"
 	// relIDPrefix is the dropped relid/ index; see above.
-	relIDPrefix     = "relid/"
-	relAssetPrefix  = "relasset/"
+	relIDPrefix    = "relid/"
+	relAssetPrefix = "relasset/"
 )
 
 func relKey(sc repoScope, id int64) []byte {
@@ -86,7 +86,7 @@ func (c *Releases) GetLatestRelease(ctx context.Context, repo domain.RepoName) (
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
-	return decodeRelease(item)
+	return decodeRelease(item, repo)
 }
 func encodeRelease(r domain.Release) []byte {
 	return mustMarshal(&storagepb.Release{
@@ -106,13 +106,9 @@ func encodeRelease(r domain.Release) []byte {
 		EverPublished:   r.EverPublished,
 	})
 }
-func decodeRelease(item kv.Item) (domain.Release, error) {
+func decodeRelease(item kv.Item, repo domain.RepoName) (domain.Release, error) {
 	var pb storagepb.Release
 	if err := proto.Unmarshal(item.Value, &pb); err != nil {
-		return domain.Release{}, err
-	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
-	if err != nil {
 		return domain.Release{}, err
 	}
 	return domain.Release{Version: item.Version,
@@ -132,6 +128,7 @@ func decodeRelease(item kv.Item) (domain.Release, error) {
 		EverPublished:   pb.GetEverPublished(),
 	}, nil
 }
+
 // encodeReleaseAsset encodes the asset of the repository with ID repoID,
 // which readers name it by; the name of r is stored too, but not read.
 func encodeReleaseAsset(r domain.ReleaseAsset, repoID domain.RepoID) []byte {
@@ -153,6 +150,7 @@ func encodeReleaseAsset(r domain.ReleaseAsset, repoID domain.RepoID) []byte {
 		UpdatedAt:   encodeTime(r.UpdatedAt),
 	})
 }
+
 // decodeReleaseAsset decodes an asset and names its repository by its
 // current name (names). An asset whose repository no longer exists is
 // domain.ErrNotFound.
@@ -245,7 +243,7 @@ func (c *Releases) GetRelease(ctx context.Context, repo domain.RepoName, id int6
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
-	return decodeRelease(item)
+	return decodeRelease(item, repo)
 }
 
 // GetReleaseByTag resolves a repository tag.
@@ -270,7 +268,7 @@ func (c *Releases) GetReleaseByTag(ctx context.Context, repo domain.RepoName, ta
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
-	return decodeRelease(item)
+	return decodeRelease(item, repo)
 }
 
 // ListReleases returns all releases by descending id; none for a repository
@@ -283,7 +281,7 @@ func (c *Releases) ListReleases(ctx context.Context, repo domain.RepoName) ([]do
 	}
 	var out []domain.Release
 	for _, item := range snap.Prefix(ctx, []byte(sc.prefix(relPrefix))) {
-		r, err := decodeRelease(item)
+		r, err := decodeRelease(item, repo)
 		if err != nil {
 			return nil, err
 		}
@@ -475,7 +473,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 			}
 		}
 		if old, ok := snap.Get(ctx, relKey(sc, r.ID)); ok {
-			previous, err := decodeRelease(old)
+			previous, err := decodeRelease(old, w.Repo)
 			if err != nil {
 				return err
 			}

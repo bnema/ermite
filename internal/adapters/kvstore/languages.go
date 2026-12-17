@@ -48,7 +48,7 @@ func (l *Languages) Get(ctx context.Context, repo domain.RepoName) (domain.RepoL
 	if !ok {
 		return domain.RepoLanguages{}, false, nil
 	}
-	rec, err := decodeRepoLanguages(item.Value)
+	rec, err := decodeRepoLanguages(item.Value, repo)
 	if err != nil {
 		return domain.RepoLanguages{}, false, err
 	}
@@ -137,17 +137,14 @@ func encodeRepoLanguages(r domain.RepoLanguages) ([]byte, error) {
 	return val, nil
 }
 
-func decodeRepoLanguages(val []byte) (domain.RepoLanguages, error) {
+func decodeRepoLanguages(val []byte, repo domain.RepoName) (domain.RepoLanguages, error) {
 	var pb storagepb.RepoLanguages
 	if err := proto.Unmarshal(val, &pb); err != nil {
 		return domain.RepoLanguages{}, fmt.Errorf("decode languages record: %w", err)
 	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
-	if err != nil {
-		return domain.RepoLanguages{}, fmt.Errorf("decode languages record: %w", err)
-	}
 	var commit domain.ObjectID
 	if pb.GetCommit() != "" {
+		var err error
 		if commit, err = domain.ParseObjectID(pb.GetCommit()); err != nil {
 			return domain.RepoLanguages{}, fmt.Errorf("decode languages record: %w", err)
 		}
