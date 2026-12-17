@@ -345,3 +345,23 @@ func TestDepsBatchRoundTripAndMutations(t *testing.T) {
 	require.Equal(t, []domain.DepBatch{base, major}, got.Batches)
 	require.Equal(t, base.MR, got.Base().MR)
 }
+
+func TestDepsGenerateRoundTrip(t *testing.T) {
+	d := depsStore(t, "proj", "other")
+	repo := name(t, "proj")
+	ctx := t.Context()
+	gen := &domain.DependencyGenerate{Command: "make generate", Paths: []string{"**/*_templ.go", "docs/*.md"}}
+	for _, setting := range []*domain.DependencyGenerate{gen, nil} {
+		_, err := d.Mutate(ctx, repo, func(r *domain.RepoDeps) (bool, error) {
+			r.Generate = setting
+			return true, nil
+		})
+		require.NoError(t, err)
+		got, err := d.Get(ctx, repo)
+		require.NoError(t, err)
+		require.Equal(t, setting, got.Generate)
+		list, err := d.List(ctx)
+		require.NoError(t, err)
+		require.Equal(t, []domain.RepoDeps{got}, list)
+	}
+}

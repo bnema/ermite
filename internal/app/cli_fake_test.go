@@ -87,13 +87,14 @@ type fakeAPI struct {
 	addTrustedKey    func(*ermite.AddTrustedKeyRequest) (*ermite.AddTrustedKeyResponse, error)
 	removeTrustedKey func(*ermite.RemoveTrustedKeyRequest) (*ermite.RemoveTrustedKeyResponse, error)
 
-	listDeps   func(*ermite.ListDependencyUpdatesRequest) (*ermite.ListDependencyUpdatesResponse, error)
-	checkDeps  func(*ermite.CheckDependenciesRequest) (*ermite.CheckDependenciesResponse, error)
-	openDeps   func(*ermite.OpenDependencyUpdatesRequest) (*ermite.OpenDependencyUpdatesResponse, error)
-	ignoreDeps func(*ermite.IgnoreDependencyUpdatesRequest) (*ermite.IgnoreDependencyUpdatesResponse, error)
-	snoozeDeps func(*ermite.SnoozeDependencyUpdatesRequest) (*ermite.SnoozeDependencyUpdatesResponse, error)
-	autoDeps   func(*ermite.SetDependencyAutoOpenRequest) (*ermite.SetDependencyAutoOpenResponse, error)
-	splitDeps  func(*ermite.SplitDependencyRequest) (*ermite.SplitDependencyResponse, error)
+	listDeps     func(*ermite.ListDependencyUpdatesRequest) (*ermite.ListDependencyUpdatesResponse, error)
+	checkDeps    func(*ermite.CheckDependenciesRequest) (*ermite.CheckDependenciesResponse, error)
+	openDeps     func(*ermite.OpenDependencyUpdatesRequest) (*ermite.OpenDependencyUpdatesResponse, error)
+	ignoreDeps   func(*ermite.IgnoreDependencyUpdatesRequest) (*ermite.IgnoreDependencyUpdatesResponse, error)
+	snoozeDeps   func(*ermite.SnoozeDependencyUpdatesRequest) (*ermite.SnoozeDependencyUpdatesResponse, error)
+	autoDeps     func(*ermite.SetDependencyAutoOpenRequest) (*ermite.SetDependencyAutoOpenResponse, error)
+	generateDeps func(*ermite.SetDependencyGenerateRequest) (*ermite.SetDependencyGenerateResponse, error)
+	splitDeps    func(*ermite.SplitDependencyRequest) (*ermite.SplitDependencyResponse, error)
 
 	listActivity   func(*ermite.ListActivityRequest) (*ermite.ListActivityResponse, error)
 	listUnreleased func(*ermite.ListUnreleasedRequest) (*ermite.ListUnreleasedResponse, error)
@@ -350,6 +351,9 @@ func (f *fakeAPI) IgnoreDependencyUpdates(ctx context.Context, r *ermite.IgnoreD
 }
 func (f *fakeAPI) SetDependencyAutoOpen(ctx context.Context, r *ermite.SetDependencyAutoOpenRequest) (*ermite.SetDependencyAutoOpenResponse, error) {
 	return respond(ctx, f, "SetDependencyAutoOpen", r, f.autoDeps)
+}
+func (f *fakeAPI) SetDependencyGenerate(ctx context.Context, r *ermite.SetDependencyGenerateRequest) (*ermite.SetDependencyGenerateResponse, error) {
+	return respond(ctx, f, "SetDependencyGenerate", r, f.generateDeps)
 }
 func (f *fakeAPI) SplitDependency(ctx context.Context, r *ermite.SplitDependencyRequest) (*ermite.SplitDependencyResponse, error) {
 	return respond(ctx, f, "SplitDependency", r, f.splitDeps)

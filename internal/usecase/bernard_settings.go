@@ -39,6 +39,33 @@ func (b *Bernard) SetAutoOpen(ctx context.Context, p domain.Principal, repo doma
 	return rec, nil
 }
 
+// SetGenerate saves the owner’s generator setting; an empty command clears it.
+func (b *Bernard) SetGenerate(ctx context.Context, p domain.Principal, repo domain.RepoName, generate domain.DependencyGenerate) error {
+	if !p.HasOwnerRights() {
+		return domain.ErrNotFound
+	}
+	if _, err := lookupRepo(ctx, b.cfg.Meta, repo); err != nil {
+		return err
+	}
+	var setting *domain.DependencyGenerate
+	if generate.Command != "" {
+		if err := generate.Validate(); err != nil {
+			return err
+		}
+		generate.Paths = slices.Clone(generate.Paths)
+		setting = &generate
+	}
+	defer b.repoLock(repo)()
+	if _, err := b.cfg.Store.Mutate(ctx, repo, func(d *domain.RepoDeps) (bool, error) {
+		d.Generate = setting
+		return true, nil
+	}); err != nil {
+		return fmt.Errorf("set the dependency generator: %w", err)
+	}
+	b.changed(ctx, repo)
+	return nil
+}
+
 // autoWindowDue reports whether the repository has an unused opening window.
 // The first check consumes a window even if no batch can be queued.
 func (b *Bernard) autoWindowDue(d domain.RepoDeps, now time.Time) bool {

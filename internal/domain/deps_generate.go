@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package domain
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// DependencyGenerate configures a repository's dependency generator. Report
+// validation must exclude .git/**, .github/** and symlinks regardless of what
+// the globs match.
+type DependencyGenerate struct {
+	Command string
+	Paths   []string
+}
+
+// Validate checks a configured generator, not the empty command used to clear it.
+func (g DependencyGenerate) Validate() error {
+	const maxCommand = 1024
+	const maxPaths = 32
+	if len(g.Command) == 0 || len(g.Command) > maxCommand || !utf8.ValidString(g.Command) || strings.ContainsRune(g.Command, 0) {
+		return fmt.Errorf("%w: generator command must be nonempty UTF-8 without NUL and at most %d bytes", ErrInvalid, maxCommand)
+	}
+	if len(g.Paths) == 0 || len(g.Paths) > maxPaths {
+		return fmt.Errorf("%w: provide 1–%d generator path globs", ErrInvalid, maxPaths)
+	}
+	for i, glob := range g.Paths {
+		if !validGenerateGlob(glob) {
+			return fmt.Errorf("%w: invalid generator path glob %d (use a relative glob of 1–200 characters)", ErrInvalid, i+1)
+		}
+	}
+	return nil
+}
+
+func validGenerateGlob(glob string) bool {
+	if !IsAddressablePath(glob) || utf8.RuneCountInString(glob) > 200 || strings.ContainsAny(glob, `[]\`) {
+		return false
+	}
+	for segment := range strings.SplitSeq(glob, "/") {
+		if segment != "**" && strings.Contains(segment, "**") {
+			return false
+		}
+	}
+	return true
+}

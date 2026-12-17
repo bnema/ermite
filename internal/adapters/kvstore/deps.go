@@ -295,6 +295,9 @@ func encodeRepoDeps(rd domain.RepoDeps) ([]byte, error) {
 		AutoOpenDisabled: rd.AutoOpenDisabled,
 		AutoOpenWindowAt: encodeTime(rd.AutoOpenWindowAt),
 	}
+	if g := rd.Generate; g != nil {
+		pb.Generate = &storagepb.DependencyGenerate{Command: g.Command, Paths: g.Paths}
+	}
 	for _, n := range rd.SplitOut {
 		pb.SplitOut = append(pb.SplitOut, &storagepb.DepName{Ecosystem: string(n.Ecosystem), Name: n.Name})
 	}
@@ -321,6 +324,9 @@ func decodeRepoDeps(val []byte, repo domain.RepoName) (domain.RepoDeps, error) {
 		SnoozedUntil:     decodeTime(pb.GetSnoozedUntil()),
 		AutoOpenDisabled: pb.GetAutoOpenDisabled(),
 		AutoOpenWindowAt: decodeTime(pb.GetAutoOpenWindowAt()),
+	}
+	if g := pb.GetGenerate(); g != nil {
+		rd.Generate = &domain.DependencyGenerate{Command: g.GetCommand(), Paths: g.GetPaths()}
 	}
 	for _, n := range pb.GetSplitOut() {
 		rd.SplitOut = append(rd.SplitOut, domain.DepName{Ecosystem: domain.DepsEcosystem(n.GetEcosystem()), Name: n.GetName()})

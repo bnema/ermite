@@ -333,3 +333,40 @@ func TestDepsSplit(t *testing.T) {
 	assert.False(t, got[1].GetSplit())
 	require.Error(t, runCLI(t, envFor(url), "", "deps", "split", "alpha", "gomod").err)
 }
+
+func TestDepsGenerate(t *testing.T) {
+	var setting *ermite.DependencyGenerate
+	f := &fakeAPI{
+		getVersion: func(*ermite.GetVersionRequest) (*ermite.GetVersionResponse, error) {
+			return &ermite.GetVersionResponse{Features: []string{"deps", "deps.generate"}}, nil
+		},
+		generateDeps: func(r *ermite.SetDependencyGenerateRequest) (*ermite.SetDependencyGenerateResponse, error) {
+			setting = r.GetGenerate()
+			return &ermite.SetDependencyGenerateResponse{}, nil
+		},
+		listDeps: func(r *ermite.ListDependencyUpdatesRequest) (*ermite.ListDependencyUpdatesResponse, error) {
+			return &ermite.ListDependencyUpdatesResponse{Repos: []*ermite.RepoDependencyUpdates{{Repo: r.GetRepo(), Generate: setting}}}, nil
+		},
+	}
+	env := envFor(f.serve(t))
+	runCLI(t, env, "", "deps", "generate", "alpha", "--cmd", "make generate", "--paths", "**/*_templ.go", "--paths", "docs/a,b.md").ok(t)
+	res := runCLI(t, env, "", "deps", "list", "--repo", "alpha", "--json").ok(t)
+	assert.Contains(t, res.stdout, `"command": "make generate"`)
+	assert.Contains(t, res.stdout, `"**/*_templ.go"`)
+	assert.Contains(t, res.stdout, `"docs/a,b.md"`)
+	runCLI(t, env, "", "deps", "generate", "alpha", "--clear", "--json").ok(t)
+	res = runCLI(t, env, "", "deps", "list", "--repo", "alpha", "--json").ok(t)
+	assert.NotContains(t, res.stdout, `"generate":`)
+}
+
+func TestDepsGenerateFeatureGateAndFlags(t *testing.T) {
+	f := &fakeAPI{getVersion: func(*ermite.GetVersionRequest) (*ermite.GetVersionResponse, error) {
+		return &ermite.GetVersionResponse{Features: []string{"deps"}}, nil
+	}}
+	env := envFor(f.serve(t))
+	require.Error(t, runCLI(t, env, "", "deps", "generate", "alpha", "--cmd", "make").err)
+	require.Error(t, runCLI(t, env, "", "deps", "generate", "alpha", "--clear", "--paths", "a").err)
+	require.ErrorContains(t, runCLI(t, env, "", "deps", "generate", "alpha", "--clear").err, "does not support deps.generate")
+	calls, _ := f.snapshot()
+	require.Len(t, calls, 1, "only the feature check should reach the server")
+}
