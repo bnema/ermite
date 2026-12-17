@@ -184,3 +184,11 @@ func TestDepsSplitValidatesTheDependency(t *testing.T) {
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%v", req)
 	}
 }
+
+// SetDependencyGenerate is in the contract but not served: the server does not
+// list "deps.generate".
+func TestDepsSetGenerateIsUnimplemented(t *testing.T) {
+	_, err := (&depsService{mocks.NewDepsService(t)}).SetDependencyGenerate(context.Background(), &pb.SetDependencyGenerateRequest{Repo: "app"})
+	assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
+	assert.NotContains(t, Features, "deps.generate")
+}

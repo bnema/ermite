@@ -1185,3 +1185,79 @@ func TestEditEventVisibilityAndTopics(t *testing.T) {
 		}
 	}
 }
+
+func TestAnonymousWatchLifecycle(t *testing.T) {
+	noop := func(ports.WatchEvent) error { return nil }
+	for _, ending := range []string{"cancel", "send error", "ready panic", "shutdown"} {
+		t.Run(ending, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newEventRigConfig(t, usecase.EventsConfig{AnonWatchMax: 1})
+				p := domain.Anonymous()
+				params := ports.WatchParams{Client: "client"}
+				switch ending {
+				case "cancel", "shutdown":
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					w := r.watch(ctx, p, params)
+					synctest.Wait()
+					require.Equal(t, 1, r.events.AnonymousWatchClients())
+					if ending == "shutdown" {
+						r.events.Close(ctx)
+					} else {
+						cancel()
+					}
+					require.NoError(t, <-w.done)
+				case "send error":
+					params.ResumeAfter = "invalid cursor" // sends a gap immediately
+					sendErr := errors.New("send failed")
+					require.ErrorIs(t, r.events.Watch(t.Context(), p, params, func(ports.WatchEvent) error { return sendErr }), sendErr)
+				case "ready panic":
+					params.Ready = func() { panic("ready failed") }
+					require.PanicsWithValue(t, "ready failed", func() { _ = r.events.Watch(t.Context(), p, params, noop) })
+				}
+				require.Zero(t, r.events.AnonymousWatchClients())
+				require.Zero(t, r.events.Watchers())
+				if ending != "shutdown" {
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					params = ports.WatchParams{Client: "client", Ready: cancel}
+					require.NoError(t, r.events.Watch(ctx, p, params, noop))
+					require.Zero(t, r.events.AnonymousWatchClients())
+				}
+			})
+		})
+	}
+}
+
+func TestAnonymousWatchConcurrentLastSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newEventRigConfig(t, usecase.EventsConfig{AnonWatchMax: 2})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		params := ports.WatchParams{Client: "client"}
+		root := r.watch(ctx, domain.Root(), params)
+		first := r.watch(ctx, domain.Anonymous(), params)
+		synctest.Wait()
+		require.Equal(t, 2, r.events.Watchers())
+		results := make(chan error, 2)
+		start := make(chan struct{})
+		for range 2 {
+			go func() {
+				<-start
+				results <- r.events.Watch(ctx, domain.Anonymous(), params, func(ports.WatchEvent) error { return nil })
+			}()
+		}
+		close(start)
+		synctest.Wait()
+		require.Len(t, results, 1)
+		require.ErrorIs(t, <-results, domain.ErrAnonymousWatchLimit)
+		require.Equal(t, 3, r.events.Watchers())
+		require.Equal(t, 1, r.events.AnonymousWatchClients())
+		cancel()
+		require.NoError(t, <-root.done)
+		require.NoError(t, <-first.done)
+		require.NoError(t, <-results)
+		require.Zero(t, r.events.Watchers())
+		require.Zero(t, r.events.AnonymousWatchClients())
+	})
+}

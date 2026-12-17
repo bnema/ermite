@@ -116,6 +116,18 @@ func TestLoadProblems(t *testing.T) {
 		{"bad source url", map[string]string{config.EnvSourceURL: "nope"}, config.EnvSourceURL, "scheme"},
 		{"bad level", map[string]string{config.EnvLogLevel: "loud"}, config.EnvLogLevel, "trace, debug"},
 		{"bad format", map[string]string{config.EnvLogFormat: "xml"}, config.EnvLogFormat, "json or console"},
+		{"anon rate not a number", map[string]string{config.EnvAnonRateLimit: "fast"}, config.EnvAnonRateLimit, "requests per second"},
+		{"anon rate negative", map[string]string{config.EnvAnonRateLimit: "-1"}, config.EnvAnonRateLimit, "1/3600"},
+		{"anon rate NaN", map[string]string{config.EnvAnonRateLimit: "NaN"}, config.EnvAnonRateLimit, `"NaN"`},
+		{"anon rate too high", map[string]string{config.EnvAnonRateLimit: "1e9"}, config.EnvAnonRateLimit, "10000"},
+		{"anon rate too low", map[string]string{config.EnvAnonRateLimit: "0.00027"}, config.EnvAnonRateLimit, "1/3600"},
+		{"anon rate underflow", map[string]string{config.EnvAnonRateLimit: "1e-9999"}, config.EnvAnonRateLimit, "1/3600"},
+		{"anon rate hex underflow", map[string]string{config.EnvAnonRateLimit: "0xep-9999"}, config.EnvAnonRateLimit, "1/3600"},
+		{"anon rate infinite", map[string]string{config.EnvAnonRateLimit: "+Inf"}, config.EnvAnonRateLimit, "10000"},
+		{"anon watch above general cap", map[string]string{config.EnvAnonWatchMax: "17"}, config.EnvAnonWatchMax, "16"},
+		{"anon burst zero", map[string]string{config.EnvAnonRateBurst: "0"}, config.EnvAnonRateBurst, "from 1"},
+		{"anon burst fraction", map[string]string{config.EnvAnonRateBurst: "1.5"}, config.EnvAnonRateBurst, "whole number"},
+		{"anon watch negative", map[string]string{config.EnvAnonWatchMax: "-1"}, config.EnvAnonWatchMax, "from 0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -127,6 +139,28 @@ func TestLoadProblems(t *testing.T) {
 			assert.True(t, strings.HasPrefix(ce.Problems[0], tt.want+":"), ce.Problems[0])
 			assert.Contains(t, ce.Problems[0], tt.msg)
 		})
+	}
+}
+
+func TestLoadAnonRate(t *testing.T) {
+	c, err := config.Load(lookup(valid(nil)))
+	require.NoError(t, err)
+	assert.Equal(t, 2.0, c.AnonRateLimit)
+	assert.Equal(t, 60, c.AnonRateBurst)
+
+	c, err = config.Load(lookup(valid(map[string]string{config.EnvAnonRateLimit: " 0.5 ", config.EnvAnonRateBurst: "200"})))
+	require.NoError(t, err)
+	assert.Equal(t, 0.5, c.AnonRateLimit)
+	assert.Equal(t, 200, c.AnonRateBurst)
+
+	c, err = config.Load(lookup(valid(map[string]string{config.EnvAnonRateLimit: "0"})))
+	require.NoError(t, err)
+	assert.Zero(t, c.AnonRateLimit, "0 turns the limit off")
+	for raw, want := range map[string]float64{"0.0002777777777777778": config.MinAnonRateLimit, "10000": config.MaxAnonRateLimit, "0.00e-9999": 0} {
+		c, err := config.Load(lookup(valid(map[string]string{config.EnvAnonRateLimit: raw, config.EnvAnonWatchMax: "16"})))
+		require.NoError(t, err)
+		assert.Equal(t, want, c.AnonRateLimit)
+		assert.Equal(t, 16, c.AnonWatchMax)
 	}
 }
 
@@ -504,4 +538,40 @@ func TestLoadPprofAddr(t *testing.T) {
 			assert.Contains(t, ce.Problems[0], tt.msg)
 		})
 	}
+}
+
+func TestRunnerPriorityDurations(t *testing.T) {
+	env := map[string]string{
+		config.EnvDataDir: "/data", config.EnvPublicURL: "https://forge.example.org",
+		config.EnvAdminToken: "0123456789abcdef0123456789abcdef",
+	}
+	load := func() (config.Config, error) {
+		return config.Load(func(k string) string { return env[k] })
+	}
+	c, err := load()
+	require.NoError(t, err)
+	assert.Zero(t, c.RunnerPriorityWindow)
+	assert.Zero(t, c.RunnerPriorityGrace)
+	env[config.EnvRunnerPriorityWindow] = " 2m "
+	env[config.EnvRunnerPriorityGrace] = "5s"
+	c, err = load()
+	require.NoError(t, err)
+	assert.Equal(t, 2*time.Minute, c.RunnerPriorityWindow)
+	assert.Equal(t, 5*time.Second, c.RunnerPriorityGrace)
+	for _, key := range []string{config.EnvRunnerPriorityWindow, config.EnvRunnerPriorityGrace} {
+		for _, value := range []string{"oops", "-1s", "0s"} {
+			env[key] = value
+			_, err := load()
+			require.ErrorContains(t, err, key)
+		}
+		delete(env, key)
+	}
+	for _, value := range []string{"24h", "25h"} {
+		env[config.EnvRunnerPriorityGrace] = value
+		_, err := load()
+		require.ErrorContains(t, err, config.EnvRunnerPriorityGrace)
+	}
+	env[config.EnvRunnerPriorityGrace] = "23h59m59s"
+	_, err = load()
+	require.NoError(t, err)
 }

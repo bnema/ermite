@@ -261,7 +261,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := zerowrap.FromCtx(ctx)
 	addr := clientlimit.ClientAddr(r, h.cfg.TrustedProxies)
-	if blocked, wait := h.limiter.Blocked(ctx, addr); blocked {
+	if blocked, wait := httpauth.Blocked(ctx, addr, h.limiter.Blocked); blocked {
 		log.Warn().Str("client", addr).Msg("too many failed authentications, request blocked")
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		http.Error(w, "too many failed authentications", http.StatusTooManyRequests)
@@ -301,10 +301,10 @@ func (h *Handler) authenticate(r *http.Request, addr string) (domain.Principal, 
 	if !present {
 		return domain.Anonymous(), nil
 	}
-	p, err := h.cfg.Auth.Authenticate(r.Context(), secret)
+	p, err := httpauth.Resolve(r.Context(), httpauth.Token, secret, h.cfg.Auth.Authenticate)
 	if err != nil {
 		if errors.Is(err, domain.ErrUnauthenticated) {
-			h.limiter.Fail(r.Context(), addr)
+			httpauth.RecordFailure(r.Context(), func() { h.limiter.Fail(r.Context(), addr) })
 			log := zerowrap.FromCtx(r.Context())
 			log.Debug().Str("client", addr).Msg("invalid credentials")
 		}

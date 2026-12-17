@@ -26,7 +26,7 @@ func newServeCmd() *cobra.Command {
 			config.EnvAddr + ", " + config.EnvDataDir + ", " + config.EnvPublicURL + ", " + config.EnvAdminToken + ",\n" +
 			config.EnvTrustedProxies + ", " + config.EnvGit + ", " + config.EnvSourceURL + ", " +
 			config.EnvVideoHosts + ", " + config.EnvLogLevel + ", " + config.EnvLogFormat + ",\n" +
-			config.EnvCommitterName + ", " + config.EnvCommitterEmail + ".",
+			config.EnvCommitterName + ", " + config.EnvCommitterEmail + ", " + config.EnvAnonRateLimit + ", " + config.EnvAnonRateBurst + ", " + config.EnvAnonWatchMax + ".",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return serve(cmd.Context())

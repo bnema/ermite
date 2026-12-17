@@ -233,3 +233,48 @@ func TestIsolationConversion(t *testing.T) {
 	_, err := isolationFromPB(pb.RunnerIsolation_RUNNER_ISOLATION_UNSPECIFIED)
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 }
+
+// UpdateRunner passes the priority only when the request sets it, answers the
+// runner with its priority, and maps the refusals of the use case.
+func TestRunServiceUpdateRunner(t *testing.T) {
+	t.Parallel()
+	runs := mocks.NewRunService(t)
+	s := &runService{runs: runs}
+	seven := 7
+	runs.EXPECT().UpdateRunner(mock.Anything, domain.Owner(), "r1", ports.UpdateRunnerParams{Priority: &seven}).
+		Return(ports.RunnerView{CIRunner: domain.CIRunner{ID: "r1", Name: "fast", Priority: 7}, Online: true}, nil).Once()
+	res, err := s.UpdateRunner(ownerCtx(), &pb.UpdateRunnerRequest{RunnerId: "r1", Priority: new(int32(7))})
+	require.NoError(t, err)
+	assert.Equal(t, "fast", res.GetRunner().GetName())
+	assert.EqualValues(t, 7, res.GetRunner().GetPriority())
+	assert.True(t, res.GetRunner().GetOnline())
+
+	for name, tc := range map[string]struct {
+		err  error
+		code connect.Code
+	}{
+		"invalid":   {domain.ErrInvalid, connect.CodeInvalidArgument},
+		"not found": {domain.ErrNotFound, connect.CodeNotFound},
+		"forbidden": {domain.ErrForbidden, connect.CodePermissionDenied},
+	} {
+		runs.EXPECT().UpdateRunner(mock.Anything, domain.Owner(), name, ports.UpdateRunnerParams{}).Return(ports.RunnerView{}, tc.err).Once()
+		_, err := s.UpdateRunner(ownerCtx(), &pb.UpdateRunnerRequest{RunnerId: name})
+		requireCode(t, tc.code, err)
+	}
+}
+
+// Runner.priority is filled wherever a runner is answered, and the server
+// lists the feature that covers it.
+func TestRunServiceListRunnersHasThePriority(t *testing.T) {
+	t.Parallel()
+	runs := mocks.NewRunService(t)
+	runs.EXPECT().ListRunners(mock.Anything, domain.Owner(), 0, "").Return(ports.RunnerPage{Runners: []ports.RunnerView{
+		{CIRunner: domain.CIRunner{ID: "r1", Priority: -100}}, {CIRunner: domain.CIRunner{ID: "r2"}},
+	}}, nil).Once()
+	res, err := (&runService{runs: runs}).ListRunners(ownerCtx(), &pb.ListRunnersRequest{})
+	require.NoError(t, err)
+	require.Len(t, res.GetRunners(), 2)
+	assert.EqualValues(t, -100, res.GetRunners()[0].GetPriority())
+	assert.EqualValues(t, 0, res.GetRunners()[1].GetPriority())
+	assert.Contains(t, Features, "ci.runners.priority")
+}

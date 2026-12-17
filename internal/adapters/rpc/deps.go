@@ -172,10 +172,10 @@ func (s *depsService) SetDependencyAutoOpen(ctx context.Context, req *pb.SetDepe
 	return &pb.SetDependencyAutoOpenResponse{Updates: repoDepsToPB(d)}, nil
 }
 
-// SetDependencyGenerate is not implemented: the server does not advertise
+// SetDependencyGenerate is not served yet: this server does not list
 // "deps.generate".
 func (s *depsService) SetDependencyGenerate(context.Context, *pb.SetDependencyGenerateRequest) (*pb.SetDependencyGenerateResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "dependency generators are not implemented")
+	return nil, connect.NewError(connect.CodeUnimplemented, "this server does not support deps.generate")
 }
 
 func (s *depsService) SplitDependency(ctx context.Context, req *pb.SplitDependencyRequest) (*pb.SplitDependencyResponse, error) {

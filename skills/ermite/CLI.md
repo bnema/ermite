@@ -68,7 +68,7 @@ Presets (add up with `--scope`): `cli` every scope, `mr:force-merge` included (o
 | `journal:read` | `journal`, `release pending` |
 | `ci:write` | `run cancel/rerun`, `workflow run` |
 | `secrets:write` | secrets, variables, environments |
-| `runner:register` | runner registration, `runner list/remove` (not repo-limited) |
+| `runner:register` | runner registration, `runner list/edit/remove` (not repo-limited) |
 | `token:admin` | tokens |
 
 Rules:
@@ -184,11 +184,14 @@ Writes need `secrets:write`. `--instance` needs a token without `--repo`. Branch
 
 | Command | Notes |
 |---|---|
-| `runner list` | `runner:register`; `isolation`, `labels`, `online` (seen in last 2 min), `busy` |
+| `runner list` | `runner:register`; `isolation`, `labels`, `online` (seen in last 2 min), `busy`, `priority` |
+| `runner edit <id> --priority N [--json]` | `runner:register`; -100 to 100, default 0; `--json` prints the updated runner; needs `ci.runners.priority` feature |
 | `runner remove <id>` | token stops at once; a running job ends or fails as lost |
 | `oidc rotate-key` | owner; old key stays in JWKS for 24 h; needs `ci.oidc` feature and `ERMITE_SECRETS_KEY` |
 
 A job whose `runs-on` labels match no registered runner (online or offline) fails at once with `no registered runner matches runs-on: [...]`; the other jobs still run. A job that only an offline runner matches stays queued until a runner returns or the queue timeout fails it.
+
+Priority: among eligible runners (polling with a free slot, matching labels and kinds), the highest priority gets the job. A lower one gets it when no eligible higher-priority runner polled recently, or after the job waited `ERMITE_RUNNER_PRIORITY_GRACE` (30 s). A runner with an assigned or running job is not free.
 
 Jobs with `permissions: id-token: write` get OIDC tokens. The issuer is `<public URL>/-/oidc`.
 
@@ -297,7 +300,8 @@ The web index remembers grid or list view in the browser. The eye counts unique 
 `serve` is configured by env only:
 - Required: `ERMITE_DATA_DIR`, `ERMITE_PUBLIC_URL`, `ERMITE_ADMIN_TOKEN` (≥32 chars).
 - Common: `ERMITE_ADDR` (`:7341`), `ERMITE_PPROF_ADDR` (off; loopback `host:port` for `/debug/pprof/`), `ERMITE_TRUSTED_PROXIES` (CIDRs or self), `ERMITE_OWNER`, `ERMITE_GIT` (git ≥2.45), `ERMITE_GIT_READER` (`cli` if reads look wrong), `ERMITE_SECRETS_KEY`, `ERMITE_LOG_LEVEL`, `ERMITE_LOG_FORMAT`, `ERMITE_COMMITTER_NAME`/`_EMAIL`.
-- Families: `ERMITE_CI_*`, `ERMITE_DEPS_*`, `ERMITE_S3_*`, `ERMITE_RELEASE_*`.
+- Anonymous traffic per client: `ERMITE_ANON_RATE_LIMIT` (2 requests/s; `0` disables), `ERMITE_ANON_RATE_BURST` (60 requests), `ERMITE_ANON_WATCH_MAX` (4 concurrent RPC/web event streams combined; `0` disables).
+- Families: `ERMITE_CI_*`, `ERMITE_RUNNER_PRIORITY_*`, `ERMITE_DEPS_*`, `ERMITE_S3_*`, `ERMITE_RELEASE_*`.
 
 Full list: `docs/configuration.md` in the ermite repo.
 
