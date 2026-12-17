@@ -833,7 +833,8 @@ func TestEventsKeepTheVisibilityOfTheirTime(t *testing.T) {
 				assert.Equal(t, n, up.Repo, name)
 				require.NotNil(t, e.Repo, name)
 				assert.Equal(t, domain.VisibilityPrivate, e.Repo.Visibility, name)
-				assert.Empty(t, e.Repo.Description, "nothing but the name and the visibility", name)
+				assert.Equal(t, testRepoID("hide"), e.Repo.ID, name)
+				assert.Empty(t, e.Repo.Description, "nothing but the ID, the name and the visibility", name)
 			}
 
 			// Later events of the repository reach those who may read it now, only.

@@ -879,6 +879,7 @@ func TestTokenRepoLimitSurvivesNameReuse(t *testing.T) {
 		for _, tok := range list.GetTokens() {
 			if tok.GetId() == created.GetToken().GetId() {
 				assert.ElementsMatch(t, want, tok.GetRepos())
+				assert.True(t, tok.GetReposRestricted(), "still limited once the repository is deleted")
 				return
 			}
 		}
