@@ -106,6 +106,22 @@ server's data before upgrading; rollback requires restoring that backup.
 
 The sections below name per-repository keys with `<scope>`.
 
+## CI secrets
+
+CI secrets use AES-GCM with `ERMITE_SECRETS_KEY`. The associated data (AAD)
+includes the secret name and scope: `i` for the instance, `r/@<repository ID>`
+for a repository, or `e/@<repository ID>/<environment key>` for an environment.
+The environment key is lowercased and path-escaped. Repository names are not
+part of the binding.
+
+After the schema 18 key migration, startup re-seals repo and environment
+secrets that still use name-based AAD. It preserves their update timestamps,
+skips already re-sealed secrets, and warns by scope and name if a secret cannot
+be opened. Instance secrets are unchanged. The pass resumes after interruption
+and writes `meta/secrets-by-id` last. Without `ERMITE_SECRETS_KEY`, startup
+leaves this marker unset if repo or environment secrets exist; otherwise it
+marks the pass complete.
+
 ## Issue history (schema 8)
 
 Issue events are protobuf `IssueEvent` records under

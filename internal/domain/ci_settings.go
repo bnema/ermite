@@ -175,10 +175,16 @@ func SecretAAD(scope SettingsScope, name string) []byte {
 	return secretAAD(scope.Key(), name)
 }
 
+// SecretScopeKeyByName is the logical scope from a stored, already escaped
+// environment key. It is also the scope component of the legacy AAD.
+func SecretScopeKeyByName(kind SettingsScopeKind, repo RepoName, envKey string) string {
+	return secretScopeKey(kind, repo.String(), envKey)
+}
+
 // SecretAADByName uses the stored, already escaped environment key when
 // opening a legacy secret for re-sealing.
 func SecretAADByName(kind SettingsScopeKind, repo RepoName, envKey, name string) []byte {
-	return secretAAD(secretScopeKey(kind, repo.String(), envKey), name)
+	return secretAAD(SecretScopeKeyByName(kind, repo, envKey), name)
 }
 
 // SecretAADByID binds ciphertext to its immutable repository ID, scope and
