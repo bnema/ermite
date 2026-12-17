@@ -876,8 +876,10 @@ type SecretSealer interface {
 	KeyCheck() []byte
 }
 
-// SealedSecret is a stored secret: its value is sealed.
+// SealedSecret is a stored secret. RepoID comes from the same snapshot as the
+// ciphertext and is empty for instance secrets.
 type SealedSecret struct {
+	RepoID    domain.RepoID
 	Name      string
 	Sealed    []byte
 	UpdatedAt time.Time
@@ -892,15 +894,19 @@ type CISettingsStore interface {
 	// stored, and returns domain.ErrSecretsKeyMismatch when the stored one
 	// differs.
 	BindSecretsKey(ctx context.Context, check []byte) error
-	// PutSecret creates or replaces a secret.
-	PutSecret(ctx context.Context, scope domain.SettingsScope, name string, sealed []byte, at time.Time) (domain.Secret, error)
+	// PutSecret creates or replaces a secret. For a repository or environment,
+	// the current repository ID must match the authorized ID, or the write
+	// returns domain.ErrNotFound.
+	PutSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string, sealed []byte, at time.Time) (domain.Secret, error)
 	// GetSealedSecret reads one secret of a scope, or domain.ErrNotFound when
 	// it, the repository or the environment does not exist.
 	GetSealedSecret(ctx context.Context, scope domain.SettingsScope, name string) (SealedSecret, error)
-	// ListSealedSecrets lists the secrets of one scope ordered by name.
-	ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]SealedSecret, error)
-	// DeleteSecret deletes a secret, or returns domain.ErrNotFound.
-	DeleteSecret(ctx context.Context, scope domain.SettingsScope, name string) error
+	// ListSealedSecrets lists the secrets of one scope ordered by name and
+	// returns the repository ID from the same snapshot, even for an empty list.
+	ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]SealedSecret, domain.RepoID, error)
+	// DeleteSecret deletes a secret, or returns domain.ErrNotFound if it is
+	// missing or the current repository ID differs from the authorized one.
+	DeleteSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) error
 	// PutVariable creates or replaces a variable.
 	PutVariable(ctx context.Context, scope domain.SettingsScope, name, value string, at time.Time) (domain.Variable, error)
 	// GetVariable returns a variable, or domain.ErrNotFound.
@@ -915,8 +921,9 @@ type CISettingsStore interface {
 	// ListEnvironments lists the environments of a repository ordered by name.
 	ListEnvironments(ctx context.Context, repo domain.RepoName) ([]domain.Environment, error)
 	// DeleteEnvironment deletes the environment with its secrets and
-	// variables, or returns domain.ErrNotFound.
-	DeleteEnvironment(ctx context.Context, repo domain.RepoName, name string) error
+	// variables when the current repository ID matches the authorized one, or
+	// returns domain.ErrNotFound.
+	DeleteEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string) error
 }
 
 // JobSettingsRequest asks for the variables, and when wanted the secrets, a job

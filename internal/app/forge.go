@@ -37,7 +37,6 @@ import (
 	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/adapters/oidchttp"
 	"bnema.dev/ermite/internal/adapters/rpc"
-	"bnema.dev/ermite/internal/adapters/secretbox"
 	"bnema.dev/ermite/internal/adapters/sigverify"
 	"bnema.dev/ermite/internal/adapters/sshsig"
 	"bnema.dev/ermite/internal/adapters/web"
@@ -242,6 +241,10 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	}
 
 	clock := systemClock{}
+	sealer, err := f.setupCISettings(ctx, cfg, store, clock)
+	if err != nil {
+		return nil, err
+	}
 	f.Bus = eventbus.New()
 	f.Repos = usecase.NewRepos(store, git, f.Bus, clock)
 	report, err := f.Repos.Reconcile(ctx)
@@ -310,18 +313,6 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	f.Releases.WithJournal(journal)
 	f.Repos.WithReleases(f.Releases)
 
-	// Secrets, variables and environments (ADR 0019, CI-3). With a key the
-	// secrets are sealed under it, and the server refuses to start when the
-	// key is not the one they were sealed with; without one they cannot be set
-	// and jobs receive none.
-	var sealer ports.SecretSealer // a nil *secretbox.Box must not become a non-nil interface
-	if cfg.SecretsKey != nil {
-		box, err := secretbox.New(cfg.SecretsKey)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", config.EnvSecretsKey, err)
-		}
-		sealer = box
-	}
 	pusher := opts.pusher
 	if pusher == nil {
 		pusher = gitpush.New(gitpush.Config{
@@ -343,10 +334,6 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	f.Repos.WithMirror(f.Mirrors)
 	f.hooks.WithMirrorWarner(f.Mirrors)
 
-	f.Settings, err = usecase.NewCISettings(ctx, store, store.Settings(), sealer, clock)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", config.EnvSecretsKey, err)
-	}
 	// The OIDC provider of CI jobs (CI-4): its signing key is sealed with the
 	// secrets key, so there is none without one.
 	f.OIDC, err = usecase.NewOIDC(ctx, usecase.OIDCConfig{

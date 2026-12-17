@@ -42,7 +42,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 		{
 			name: "settings write",
 			write: func(t *testing.T, s *Store, repo domain.RepoName, fence func()) error {
-				return s.Settings().write(context.Background(), domain.RepoScope(repo), "store variable", func(b *kv.Batch, where string) error {
+				return s.Settings().write(context.Background(), domain.RepoScope(repo), "", "store variable", func(b *kv.Batch, where string) error {
 					fence()
 					b.Put(settingKey(variablePrefix, where, "LATE"), []byte("v"))
 					return nil
@@ -114,7 +114,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 				require.NoError(t, err)
 				afterSettingsSnapshot = fence
 				t.Cleanup(func() { afterSettingsSnapshot = nil })
-				return s.Settings().DeleteEnvironment(context.Background(), repo, "late")
+				return s.Settings().DeleteEnvironment(context.Background(), repo, scopeOfRepo(t, s, repo).id(), "late")
 			},
 			// The environment stays: the delete did not commit.
 			key: nil,

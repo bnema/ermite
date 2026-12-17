@@ -170,6 +170,8 @@ These follow GitHub semantics: `${{ secrets.NAME }}` and `${{ vars.NAME }}`. Eac
 
 Writes need `secrets:write`. `--instance` needs a token without `--repo`. Branch-limited tokens are refused, and their runs get no secrets. The server needs `ERMITE_SECRETS_KEY`.
 
+On upgrade, the server needs `ERMITE_SECRETS_KEY` to re-bind stored repository and environment secrets to the repository ID at startup. Replace any secret that no longer opens with `ermite secret set`.
+
 | Command | Notes |
 |---|---|
 | `secret set [NAME] -R R [-e ENV\|--instance] [-b VALUE \| < file \| -f .env]` | stdin preferred (`-b` shows in `ps`); terminal prompts silently; `-f` reads `NAME=value` lines |

@@ -78,3 +78,21 @@ func TestSecretAADBindsScopeAndName(t *testing.T) {
 	assert.NotEqual(t, a, domain.SecretAAD(domain.InstanceScope(), "TOKEN"))
 	assert.NotEqual(t, a, domain.SecretAAD(domain.EnvironmentScope(repo, "prod"), "TOKEN"))
 }
+
+func TestSecretAADByIDDoesNotCollideWithLegacyScope(t *testing.T) {
+	t.Parallel()
+	repo, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	_, err = domain.ParseRepoName("@proj")
+	require.Error(t, err)
+	assert.Equal(t, domain.SecretAAD(domain.InstanceScope(), "TOKEN"), domain.SecretAADByID(domain.ScopeKindInstance, "", "", "TOKEN"))
+	for _, scope := range []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "Prod EU")} {
+		envKey := domain.EnvironmentKey(scope.Env)
+		legacy := domain.SecretAAD(scope, "TOKEN")
+		assert.Equal(t, legacy, domain.SecretAADByName(scope.Kind, repo, envKey, "TOKEN"))
+		idAAD := domain.SecretAADByID(scope.Kind, "proj", envKey, "TOKEN")
+		assert.NotEqual(t, legacy, idAAD)
+		assert.NotEqual(t, idAAD, domain.SecretAADByID(scope.Kind, "other", envKey, "TOKEN"))
+		assert.NotEqual(t, idAAD, domain.SecretAADByID(scope.Kind, "proj", envKey, "OTHER"))
+	}
+}

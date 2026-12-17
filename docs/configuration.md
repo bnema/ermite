@@ -103,6 +103,7 @@ head -c 32 /dev/urandom | base64
 - Store it like the admin token.
 - Without it, `ermite secret set` fails, jobs get no secrets and OIDC is off. Variables and environments still work.
 - The server refuses to start with a different key than the one the secrets were sealed with.
+- Keep the same key when upgrading to schema 18 so startup can [bind CI secrets to repository IDs](storage.md#ci-secrets).
 - Losing the key loses every secret. A backup without the key reveals none.
 
 ## Blob storage and releases
