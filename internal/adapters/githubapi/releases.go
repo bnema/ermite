@@ -223,10 +223,14 @@ func (h *Handler) failRelease(ctx context.Context, w http.ResponseWriter, p doma
 	case errors.Is(err, domain.ErrAlreadyExists), domain.IsInvalid(err), errors.Is(err, domain.ErrPreconditionFailed):
 		writeReleaseValidation(w, err, kind, field)
 	case errors.Is(err, domain.ErrConflict): // a concurrent change the use case did not retry
-		releaseMessage(w, 409, err.Error())
+		log := zerowrap.FromCtx(ctx)
+		log.Warn().Err(err).Msg("github release request conflicted")
+		releaseMessage(w, 409, "Conflict: the release changed concurrently; retry")
 	case errors.Is(err, domain.ErrUnavailable): // writes that kept losing to concurrent ones
+		log := zerowrap.FromCtx(ctx)
+		log.Warn().Err(err).Msg("github release request unavailable")
 		w.Header().Set("Retry-After", retryAfter)
-		releaseMessage(w, 503, err.Error())
+		releaseMessage(w, 503, "Service Unavailable: retry later")
 	case errors.Is(err, context.Canceled):
 	default:
 		log := zerowrap.FromCtx(ctx)
