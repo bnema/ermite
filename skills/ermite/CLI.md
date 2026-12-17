@@ -234,7 +234,7 @@ Updates come in batches, one MR each: the base batch (patch and minor, branch `b
 | `deps snooze <repo>` | hide the whole repo for `ERMITE_DEPS_SNOOZE` |
 | `deps auto <repo> on\|off` | Enable/disable automatic base MRs at the first check after an opening window (`ERMITE_DEPS_AUTO_OPEN_AT`, default `0 6 * * 1`, UTC); `on` queues at once when due |
 | `deps split <repo> <ecosystem> <name> [--join]` | a dependency's majors in their own batch; `--join` puts them back in the family; refused while a batch it changes is applying or queued |
-| `deps generate <repo> --cmd COMMAND --paths GLOB [--paths GLOB ...] [--json]` or `deps generate <repo> --clear` | set or clear the generator; requires `deps.generate`. Read `generate` (`command`, `paths`) with `deps list --repo <repo> --json` |
+| `deps generate <repo> --cmd COMMAND --paths GLOB [--paths GLOB ...] [--json]` or `deps generate <repo> --clear` | set or clear the generator for runner-side dependency jobs only (not GitHub Actions-only batches); requires a runner with `deps.generate`. Read `generate` (`command`, `paths`) with `deps list --repo <repo> --json` |
 
 All `deps` subcommands take `--json`. A write to a repository that is gone returns not found; if it was replaced under the same name, the CLI reports the conflict and tells you to try again.
 
