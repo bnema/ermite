@@ -178,8 +178,16 @@ func (s *Settings) PutSecret(ctx context.Context, scope domain.SettingsScope, re
 
 // ListSealedSecrets implements ports.CISettingsStore.
 func (s *Settings) ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, domain.RepoID, error) {
+	return s.listSealedSecrets(ctx, scope, "")
+}
+
+func (s *Settings) ListJobSecrets(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]ports.SealedSecret, domain.RepoID, error) {
+	return s.listSealedSecrets(ctx, scope, scopeOf(repoID))
+}
+
+func (s *Settings) listSealedSecrets(ctx context.Context, scope domain.SettingsScope, expected repoScope) ([]ports.SealedSecret, domain.RepoID, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope, expected)
 	if err != nil {
 		return nil, "", err
 	}
@@ -197,8 +205,16 @@ func (s *Settings) ListSealedSecrets(ctx context.Context, scope domain.SettingsS
 
 // GetSealedSecret implements ports.CISettingsStore.
 func (s *Settings) GetSealedSecret(ctx context.Context, scope domain.SettingsScope, name string) (ports.SealedSecret, error) {
+	return s.getSealedSecret(ctx, scope, "", name)
+}
+
+func (s *Settings) GetJobSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) (ports.SealedSecret, error) {
+	return s.getSealedSecret(ctx, scope, scopeOf(repoID), name)
+}
+
+func (s *Settings) getSealedSecret(ctx context.Context, scope domain.SettingsScope, expected repoScope, name string) (ports.SealedSecret, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope, expected)
 	if err != nil {
 		return ports.SealedSecret{}, err
 	}
@@ -217,7 +233,7 @@ func (s *Settings) GetSealedSecret(ctx context.Context, scope domain.SettingsSco
 // check agree, and returns the repository scope in that snapshot.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter validates a settings scope and checks repository and environment keys in the same snapshot as a listing
-func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain.SettingsScope) (repoScope, error) {
+func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain.SettingsScope, expected repoScope) (repoScope, error) {
 	if !scope.Valid() {
 		return "", fmt.Errorf("%w: scope", domain.ErrInvalid)
 	}
@@ -225,6 +241,9 @@ func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain
 		return "", nil
 	}
 	sc, _, err := repoScopeOf(ctx, snap, scope.Repo)
+	if expected != "" && (errors.Is(err, domain.ErrNotFound) || (err == nil && (sc != expected || repoFenced(ctx, snap, sc)))) {
+		return "", ports.ErrStaleSettingsRepository
+	}
 	if err != nil {
 		return "", err
 	}
@@ -278,7 +297,7 @@ func decodeVariable(name string, val []byte) (domain.Variable, error) {
 // GetVariable implements ports.CISettingsStore.
 func (s *Settings) GetVariable(ctx context.Context, scope domain.SettingsScope, name string) (domain.Variable, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope, "")
 	if err != nil {
 		return domain.Variable{}, err
 	}
@@ -291,8 +310,16 @@ func (s *Settings) GetVariable(ctx context.Context, scope domain.SettingsScope, 
 
 // ListVariables implements ports.CISettingsStore.
 func (s *Settings) ListVariables(ctx context.Context, scope domain.SettingsScope) ([]domain.Variable, error) {
+	return s.listVariables(ctx, scope, "")
+}
+
+func (s *Settings) ListJobVariables(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]domain.Variable, error) {
+	return s.listVariables(ctx, scope, scopeOf(repoID))
+}
+
+func (s *Settings) listVariables(ctx context.Context, scope domain.SettingsScope, expected repoScope) ([]domain.Variable, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope, expected)
 	if err != nil {
 		return nil, err
 	}
