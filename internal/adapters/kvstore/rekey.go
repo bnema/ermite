@@ -418,11 +418,12 @@ func moveSize(src, dst []byte, valueLen int) int {
 	return putSize(len(dst), valueLen) + 1 + uvarintSize(len(src)) + len(src)
 }
 
-// fit commits the pending chunk when adding n bytes would take it over
-// upgradeChunkBytes, so that a chunk crosses the budget only with its first
-// op (which rekeyPreflight keeps under ermite-kv's batch limit).
+// fit commits the pending chunk when adding n bytes would take it over its
+// budget: upgradeChunkBytes, or less when ermite-kv's batch limit is lower
+// (rekeyChunkBudget). A chunk crosses the budget only with its first op,
+// which rekeyPreflight keeps under that limit.
 func (c *upgradeChunks) fit(ctx context.Context, n int) error {
-	if c.b.Len() > 0 && c.size+n > upgradeChunkBytes {
+	if c.b.Len() > 0 && c.size+n > rekeyChunkBudget() {
 		return c.flush(ctx)
 	}
 	return nil
@@ -451,6 +452,20 @@ const (
 	rekeyMaxBatch    = 16 << 20
 	rekeyBatchHeader = 4
 )
+
+// rekeyBatchLimit is ermite-kv's batch limit for the database Open opens.
+func rekeyBatchLimit() int {
+	if kvOptions.MaxBatchBytes > 0 {
+		return kvOptions.MaxBatchBytes
+	}
+	return rekeyMaxBatch
+}
+
+// rekeyChunkBudget is the size a chunk of the re-key stays within:
+// upgradeChunkBytes, but no more than what a batch holds after its header.
+func rekeyChunkBudget() int {
+	return min(upgradeChunkBytes, rekeyBatchLimit()-rekeyBatchHeader)
+}
 
 // rekeyMoves yields every move of the re-key in snap, repository by
 // repository: its ID reservation (repoIDKey; src is nil) when it lacks one,
@@ -482,10 +497,7 @@ func rekeyMoves(ctx context.Context, snap *kv.Snapshot) iter.Seq2[rekeyMove, kv.
 // and the move alone fits a batch. A move that does not would stop the re-key
 // half way, at schemaRekeyStarted, which only this build can open.
 func rekeyPreflight(ctx context.Context, snap *kv.Snapshot) error {
-	maxBatch := rekeyMaxBatch
-	if kvOptions.MaxBatchBytes > 0 {
-		maxBatch = kvOptions.MaxBatchBytes
-	}
+	maxBatch := rekeyBatchLimit()
 	for m, it := range rekeyMoves(ctx, snap) {
 		if err := ctx.Err(); err != nil {
 			return err

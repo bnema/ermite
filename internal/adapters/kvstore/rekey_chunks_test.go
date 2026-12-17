@@ -130,3 +130,22 @@ func TestRekeyPreflightRefusesADestinationOverTheKeyLimit(t *testing.T) {
 	v, _ = readSchemaInternal(t, s)
 	assert.Equal(t, uint32(schemaTokenRepoIDs), v, "the schema does not move")
 }
+
+// A chunk budget above ermite-kv's batch limit is cut to that limit: two
+// moves that each fit a batch, but not together, go to two chunks, so the
+// re-key completes instead of failing on an oversized batch.
+func TestRekeyChunkBudgetStaysUnderTheBatchLimit(t *testing.T) {
+	ctx := context.Background()
+	const maxBatch = 4 << 10
+	s, sc := rekeySizedStore(t, maxBatch, 64<<10, map[string]int{
+		"tx/proj/1": 2500, "tx/proj/2": 2500,
+	})
+	v, item := readSchemaInternal(t, s)
+	require.NoError(t, s.rekeyRepos(ctx, item, v))
+	v, _ = readSchemaInternal(t, s)
+	assert.Equal(t, uint32(schemaRekeyed), v)
+	for _, rest := range []string{"/1", "/2"} {
+		_, ok := rawValue(t, s, "tx/"+string(sc)+rest)
+		assert.True(t, ok, "tx/proj%s moved", rest)
+	}
+}
