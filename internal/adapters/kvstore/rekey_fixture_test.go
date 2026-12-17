@@ -88,6 +88,7 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	at := rekeyCreated
 	repoID := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: repoID, Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: at, Settings: domain.DefaultRepoSettings()}))
+	require.NoError(t, s.Attachments().ReserveAttachment(ctx, domain.Attachment{ID: string(domain.NewRepoID()), RepoID: repoID, Name: "shot.png", Size: 1}, 1))
 	oid := func(c string) domain.ObjectID {
 		id, err := domain.ParseObjectID(strings.Repeat(c, 40))
 		require.NoError(t, err)

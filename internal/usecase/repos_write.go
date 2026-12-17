@@ -272,6 +272,7 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 	if r.releases != nil {
 		r.releases.OnRepoDeleted(context.WithoutCancel(ctx), name, assets)
 	}
+	r.removeRepoAttachmentBlobs(context.WithoutCancel(ctx), repo.ID)
 	if r.ci != nil {
 		r.ci.ForgetRepo(name)
 	}
@@ -283,4 +284,24 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 	log.Info().Str("repo", name.String()).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("repository deleted")
 	r.bus.Publish(ctx, domain.RepoDeleted{Repo: name, RepoID: repo.ID, Visibility: repo.Visibility, At: r.clock.Now().UTC(), CreatedAt: repo.CreatedAt})
 	return nil
+}
+
+// Like release asset cleanup, this runs after metadata deletion. Listing by
+// immutable ID includes blobs published between authorization and the fence.
+// An upload that finishes writing after this listing cannot publish and must
+// remove its own blob.
+func (r *Repos) removeRepoAttachmentBlobs(ctx context.Context, id domain.RepoID) {
+	if r.attachmentBlobs == nil || id == "" {
+		return
+	}
+	log := zerowrap.FromCtx(ctx)
+	prefix := (domain.Attachment{RepoID: id}).BlobKey()
+	if err := r.attachmentBlobs.List(ctx, prefix, func(info ports.BlobInfo) error {
+		if err := r.attachmentBlobs.Delete(ctx, info.Key); err != nil {
+			log.Warn().Err(err).Str("blob", info.Key).Msg("remove attachment blob of deleted repository")
+		}
+		return nil
+	}); err != nil {
+		log.Warn().Err(err).Str("repo_id", string(id)).Msg("list attachment blobs of deleted repository")
+	}
 }

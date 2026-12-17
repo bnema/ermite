@@ -135,6 +135,7 @@ var rekeyFamilies = []rekeyFamily{
 	prefixFamily("dependencies", depsPendPrefix, depsIgnPrefix),
 	prefixFamily("languages", languagesPrefix),
 	prefixFamily("traffic", trafficUniquePrefix, trafficAggPrefix),
+	prefixFamily("attachments", attachmentPrefix, attachmentUsagePrefix),
 	prefixFamily("releases", relUsePrefix, relLatestPrefix, relPrefix, relTagPrefix, relAssetsPrefix),
 }
 

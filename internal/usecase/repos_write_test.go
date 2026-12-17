@@ -473,3 +473,24 @@ func TestUpdateRejectsConcurrentArchive(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrPreconditionFailed)
 	require.ErrorContains(t, err, "repository is archived")
 }
+
+func TestDeleteRemovesAttachmentBlobs(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	blobs := mocks.NewBlobStore(t)
+	f.repos.WithAttachmentBlobs(blobs)
+	n := name(t, "tools")
+	repo := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate}
+	a := domain.Attachment{RepoID: repo.ID, ID: "image"}
+	f.meta.EXPECT().Get(ctx, n).Return(repo, nil).Once()
+	f.git.EXPECT().Trash(ctx, n).Return(nil).Once()
+	deleted := f.meta.EXPECT().Delete(ctx, n).Return(nil).Once()
+	blobs.EXPECT().List(mock.Anything, "attachments/"+string(repo.ID)+"/", mock.Anything).
+		RunAndReturn(func(_ context.Context, _ string, visit func(ports.BlobInfo) error) error {
+			return visit(ports.BlobInfo{Key: a.BlobKey()})
+		}).NotBefore(deleted).Once()
+	blobs.EXPECT().Delete(mock.Anything, a.BlobKey()).Return(nil).Once()
+	f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
+	require.NoError(t, f.repos.Delete(ctx, domain.Root(), n))
+}

@@ -64,3 +64,11 @@ func SniffAttachmentImage(head []byte) (string, error) {
 		return "", fmt.Errorf("%w: attachment must be PNG, JPEG, GIF or WebP", ErrInvalid)
 	}
 }
+
+// CheckAttachmentQuota checks a positive reservation against the remaining capacity.
+func CheckAttachmentQuota(used, size, quota int64) error {
+	if quota < used || size > quota-used {
+		return ErrResourceExhausted
+	}
+	return nil
+}
