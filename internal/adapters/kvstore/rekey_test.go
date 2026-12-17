@@ -75,21 +75,32 @@ func TestRekeyKeysStopsAtTheNameBoundary(t *testing.T) {
 	}
 	_, err := s.db.Apply(ctx, &b)
 	require.NoError(t, err)
-	var got []string
-	for k := range rekeyKeys(ctx, s.db.Snapshot(ctx), "x/", mustRepoName(t, "proj")) {
-		got = append(got, string(k))
+	got := map[string]string{}
+	f := prefixFamily("test", "x/")
+	for m := range f.moves(ctx, s.db.Snapshot(ctx), mustRepoName(t, "proj"), scopeOf("id1")) {
+		got[string(m.src)] = string(m.dst)
 	}
-	assert.Equal(t, []string{"x/proj", "x/proj/1", "x/proj/a/b"}, got)
+	assert.Equal(t, map[string]string{"x/proj": "x/@id1", "x/proj/1": "x/@id1/1", "x/proj/a/b": "x/@id1/a/b"}, got)
+}
 
-	sc := scopeOf("id1")
-	k, err := rekeyedKey([]byte("x/proj/a/b"), "x/", mustRepoName(t, "proj"), sc)
+// A family declared in repoDataFamilies is looked up by its shape only: a
+// key alone under a nested prefix, or nested under an alone one, is not a
+// key of the family and does not move.
+func TestRekeyMovesFollowTheDeclaredShape(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	var b kv.Batch
+	for _, k := range []string{seqPrefix + "proj", seqPrefix + "proj/x", mrPrefix + "proj", mrPrefix + "proj/1"} {
+		b.Put([]byte(k), []byte(k))
+	}
+	_, err := s.db.Apply(ctx, &b)
 	require.NoError(t, err)
-	assert.Equal(t, "x/@id1/a/b", string(k))
-	k, err = rekeyedKey([]byte("x/proj"), "x/", mustRepoName(t, "proj"), sc)
-	require.NoError(t, err)
-	assert.Equal(t, "x/@id1", string(k))
-	_, err = rekeyedKey([]byte("x/proj-2/1"), "x/", mustRepoName(t, "proj"), sc)
-	assert.Error(t, err)
+	got := map[string]string{}
+	f := prefixFamily("test", seqPrefix, mrPrefix)
+	for m := range f.moves(ctx, s.db.Snapshot(ctx), mustRepoName(t, "proj"), scopeOf("id1")) {
+		got[string(m.src)] = string(m.dst)
+	}
+	assert.Equal(t, map[string]string{seqPrefix + "proj": seqPrefix + "@id1", mrPrefix + "proj/1": mrPrefix + "@id1/1"}, got)
 }
 
 // SchemaVersion leaves schemaTokenRepoIDs only with the re-key: dormant while
@@ -282,20 +293,20 @@ func TestRekeyReposStopsOnAStaleSource(t *testing.T) {
 	ctx := context.Background()
 	s, sc := rekeyConflictStore(t)
 	dst := "tx/" + string(sc) + "/1"
-	// The family rewrites its source once, after rekeyRepos took its snapshot
-	// and before it yields the first record from it.
+	// The family rewrites its source once, after rekeyRepos took the
+	// snapshot it moves from and before it yields the first record from it:
+	// on its second listing, the first being the preflight's.
 	plain := rekeyFamilies[0]
-	writes := 0
+	listings := 0
 	race := plain
-	race.keys = func(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) iter.Seq2[[]byte, kv.Item] {
-		if writes == 0 {
-			writes++
+	race.moves = func(ctx context.Context, snap *kv.Snapshot, name domain.RepoName, sc repoScope) iter.Seq2[rekeyMove, kv.Item] {
+		if listings++; listings == 2 {
 			var b kv.Batch
 			b.Put([]byte("tx/proj/1"), []byte("newer"))
 			_, err := s.db.Apply(ctx, &b)
 			require.NoError(t, err)
 		}
-		return plain.keys(ctx, snap, name)
+		return plain.moves(ctx, snap, name, sc)
 	}
 	rekeyFamilies = []rekeyFamily{race}
 

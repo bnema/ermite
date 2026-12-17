@@ -3,13 +3,11 @@
 package kvstore
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"iter"
 	"log/slog"
-	"slices"
 	"strings"
 
 	kv "bnema.dev/ermite-kv"
@@ -57,44 +55,63 @@ const (
 )
 
 // rekeyFamily is a family of per-repository keys that moves from the name to
-// the scope. prefixes are the repoDataFamilies prefixes it owns; keys lists
-// the keys of the repository that are still under its name in snap; rekey
-// returns the key one of them moves to. Most families are plain prefixes: see
-// prefixFamily.
+// the scope. prefixes are the repoDataFamilies prefixes it owns; moves yields
+// each key of the repository still under its name in snap, with the key it
+// moves to and its item. Most families are plain prefixes: see prefixFamily.
 type rekeyFamily struct {
 	name     string
 	prefixes []string
-	keys     func(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) iter.Seq2[[]byte, kv.Item]
-	rekey    func(key []byte, name domain.RepoName, scope repoScope) ([]byte, error)
+	moves    func(ctx context.Context, snap *kv.Snapshot, name domain.RepoName, scope repoScope) iter.Seq2[rekeyMove, kv.Item]
 }
+
+// rekeyMove is one key of the re-key: src, under the name, moves to dst,
+// under the scope.
+type rekeyMove struct{ src, dst []byte }
 
 // prefixFamily is the family of the keys <prefix><name> and
 // <prefix><name>/<rest>, for each prefix, which move to <prefix><scope> and
-// <prefix><scope>/<rest>.
+// <prefix><scope>/<rest>. The shape of the prefix in repoDataFamilies tells
+// which of the two it holds; a prefix it does not declare is looked up both
+// ways.
 func prefixFamily(name string, prefixes ...string) rekeyFamily {
 	return rekeyFamily{
 		name:     name,
 		prefixes: prefixes,
-		keys: func(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) iter.Seq2[[]byte, kv.Item] {
-			return func(yield func([]byte, kv.Item) bool) {
+		moves: func(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, scope repoScope) iter.Seq2[rekeyMove, kv.Item] {
+			return func(yield func(rekeyMove, kv.Item) bool) {
 				for _, p := range prefixes {
-					for k, it := range rekeyKeys(ctx, snap, p, repo) {
-						if !yield(k, it) {
+					alone, nested := prefixShapes(p)
+					from, to := p+repo.String(), p+string(scope)
+					if alone {
+						if item, ok := snap.Get(ctx, []byte(from)); ok && !yield(rekeyMove{src: []byte(from), dst: []byte(to)}, item) {
+							return
+						}
+					}
+					if !nested {
+						continue
+					}
+					for key, item := range snap.Prefix(ctx, []byte(from+"/")) {
+						dst := append([]byte(to), key[len(from):]...)
+						if !yield(rekeyMove{src: key, dst: dst}, item) {
 							return
 						}
 					}
 				}
 			}
 		},
-		rekey: func(key []byte, repo domain.RepoName, scope repoScope) ([]byte, error) {
-			for _, p := range prefixes {
-				if k, err := rekeyedKey(key, p, repo, scope); err == nil {
-					return k, nil
-				}
-			}
-			return nil, fmt.Errorf("re-key %s: not a key of %s in family %s", key, repo, name)
-		},
 	}
+}
+
+// prefixShapes tells whether the keys of prefix are <prefix><name> (alone),
+// <prefix><name>/<rest> (nested), from its shape in repoDataFamilies; both for
+// a prefix it does not declare.
+func prefixShapes(prefix string) (alone, nested bool) {
+	for _, f := range repoDataFamilies {
+		if f.prefix == prefix {
+			return f.shape == repoKeyAlone, f.shape == repoKeyNested
+		}
+	}
+	return true, true
 }
 
 // rekeyFamilies are the families the re-key moves; see the package comment
@@ -329,46 +346,92 @@ func cutScope(key []byte, prefix string) (sc repoScope, rest string, ok bool) {
 	return repoScope(seg), rest, ok
 }
 
-// rekeyKeys yields the keys of snap under prefix that belong to the name:
-// <prefix><name> and <prefix><name>/..., never those of a name that only
-// starts like it.
-func rekeyKeys(ctx context.Context, snap *kv.Snapshot, prefix string, name domain.RepoName) iter.Seq2[[]byte, kv.Item] {
-	return func(yield func([]byte, kv.Item) bool) {
-		exact := []byte(prefix + name.String())
-		if item, ok := snap.Get(ctx, exact); ok && !yield(exact, item) {
-			return
-		}
-		for key, item := range snap.Prefix(ctx, []byte(prefix+name.String()+"/")) {
-			if !yield(key, item) {
+// moveSize is the encoded size of the ops that move a value of valueLen bytes
+// from src to dst: a put of dst and a delete of src (see putSize).
+func moveSize(src, dst []byte, valueLen int) int {
+	return putSize(len(dst), valueLen) + 1 + uvarintSize(len(src)) + len(src)
+}
+
+// fit commits the pending chunk when adding n bytes would take it over
+// upgradeChunkBytes, so that a chunk crosses the budget only with its first
+// op (which rekeyPreflight keeps under ermite-kv's batch limit).
+func (c *upgradeChunks) fit(ctx context.Context, n int) error {
+	if c.b.Len() > 0 && c.size+n > upgradeChunkBytes {
+		return c.flush(ctx)
+	}
+	return nil
+}
+
+// move moves value from src, read at version, to dst, which must be absent,
+// in the pending chunk or, when it would not fit, in the next one (fit).
+func (c *upgradeChunks) move(ctx context.Context, src []byte, version uint64, dst, value []byte) error {
+	n := moveSize(src, dst, len(value))
+	if err := c.fit(ctx, n); err != nil {
+		return err
+	}
+	c.b.RequireVersion(src, version)
+	c.b.RequireAbsent(dst)
+	c.b.Put(dst, value)
+	c.b.Delete(src)
+	c.size += n
+	return nil
+}
+
+// rekeyMaxKey and rekeyMaxBatch are ermite-kv's limits: the longest key, and
+// the encoded size of a batch under its default MaxBatchBytes (kvOptions, read
+// by Open, may lower it). rekeyBatchHeader is the op count of a batch.
+const (
+	rekeyMaxKey      = 64 << 10
+	rekeyMaxBatch    = 16 << 20
+	rekeyBatchHeader = 4
+)
+
+// rekeyMoves yields every move of the re-key in snap, repository by
+// repository: its ID reservation (repoIDKey; src is nil) when it lacks one,
+// then the keys of every registered family.
+func rekeyMoves(ctx context.Context, snap *kv.Snapshot) iter.Seq2[rekeyMove, kv.Item] {
+	return func(yield func(rekeyMove, kv.Item) bool) {
+		for _, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+			repo, err := decodeRepo(item.Value)
+			if err != nil {
+				continue // validateRepoIndex refuses it first
+			}
+			scope := scopeOf(repo.ID)
+			if _, ok := snap.Get(ctx, repoIDKey(scope)); !ok && !yield(rekeyMove{dst: repoIDKey(scope)}, kv.Item{}) {
 				return
+			}
+			for _, f := range rekeyFamilies {
+				for m, it := range f.moves(ctx, snap, repo.Name, scope) {
+					if !yield(m, it) {
+						return
+					}
+				}
 			}
 		}
 	}
 }
 
-// rekeyedKey rewrites a key of rekeyKeys from the name to the scope.
-func rekeyedKey(key []byte, prefix string, name domain.RepoName, scope repoScope) ([]byte, error) {
-	rest, ok := bytes.CutPrefix(key, []byte(prefix+name.String()))
-	if !ok || (len(rest) > 0 && rest[0] != '/') {
-		return nil, fmt.Errorf("re-key %s: not a key of %s under %s", key, name, prefix)
+// rekeyPreflight checks, before the re-key writes anything, that every move
+// of snap fits ermite-kv: its destination key is no longer than its key limit,
+// and the move alone fits a batch. A move that does not would stop the re-key
+// half way, at schemaRekeyStarted, which only this build can open.
+func rekeyPreflight(ctx context.Context, snap *kv.Snapshot) error {
+	maxBatch := rekeyMaxBatch
+	if kvOptions.MaxBatchBytes > 0 {
+		maxBatch = kvOptions.MaxBatchBytes
 	}
-	return append([]byte(prefix+string(scope)), rest...), nil
-}
-
-// move moves value from src, read at version, to dst, which must be absent.
-func (c *upgradeChunks) move(src []byte, version uint64, dst, value []byte) {
-	c.b.RequireVersion(src, version)
-	c.b.RequireAbsent(dst)
-	c.b.Put(dst, value)
-	c.b.Delete(src)
-	c.size += len(src) + len(dst) + len(value) + 2*upgradeOpOverhead
-}
-
-// reserve writes the ID reservation key (repoIDKey), which must be absent.
-func (c *upgradeChunks) reserve(key []byte) {
-	c.b.RequireAbsent(key)
-	c.b.Put(key, nil)
-	c.size += len(key) + upgradeOpOverhead
+	for m, it := range rekeyMoves(ctx, snap) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if len(m.dst) > rekeyMaxKey {
+			return fmt.Errorf("re-key %s: destination key is %d bytes, over the %d bytes ermite-kv takes", m.src, len(m.dst), rekeyMaxKey)
+		}
+		if n := rekeyBatchHeader + moveSize(m.src, m.dst, len(it.Value)); n > maxBatch {
+			return fmt.Errorf("re-key %s: moving it takes %d bytes (value %d bytes), over the %d bytes of an ermite-kv batch", m.src, n, len(it.Value), maxBatch)
+		}
+	}
+	return nil
 }
 
 // rekeyRepos runs the re-key from schema (the schema key, at version from:
@@ -378,9 +441,12 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 	if len(rekeyFamilies) == 0 {
 		return errors.New("re-key repositories: no family registered")
 	}
-	// Validated first, before the schema moves to schemaRekeyStarted: a store
+	// Checked first, before the schema moves to schemaRekeyStarted: a store
 	// that cannot be re-keyed stays readable by the build it came from.
 	if err := validateRepoIndex(ctx, s.db.Snapshot(ctx)); err != nil {
+		return err
+	}
+	if err := rekeyPreflight(ctx, s.db.Snapshot(ctx)); err != nil {
 		return err
 	}
 	log := zerowrap.FromCtx(ctx)
@@ -396,40 +462,25 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 		schema.Version = v
 		log.Info().Uint32("from", from).Uint32("schema", schemaRekeyStarted).Msg("storage schema upgraded")
 	}
+	// The keys and values of snap are passed to the batch, which copies them:
+	// snap stays reachable until the last chunk is committed.
 	snap := s.db.Snapshot(ctx)
 	c := upgradeChunks{db: s.db}
 	moved := 0
-	for rk, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
-		repo, err := decodeRepo(item.Value)
-		if err != nil {
-			return fmt.Errorf("decode %s for re-key: %w", rk, err)
-		}
-		if repo.ID == "" {
-			return fmt.Errorf("re-key %s: %w: no repository ID", rk, domain.ErrInvalid)
-		}
-		scope := scopeOf(repo.ID)
-		if _, ok := snap.Get(ctx, repoIDKey(scope)); !ok {
-			c.reserve(repoIDKey(scope))
-			if err := c.next(ctx); err != nil {
+	for m, it := range rekeyMoves(ctx, snap) {
+		if m.src == nil {
+			if err := c.reserve(ctx, m.dst); err != nil {
 				return err
 			}
+			continue
 		}
-		for _, f := range rekeyFamilies {
-			for src, it := range f.keys(ctx, snap, repo.Name) {
-				dst, err := f.rekey(src, repo.Name, scope)
-				if err != nil {
-					return err
-				}
-				if _, taken := snap.Get(ctx, dst); taken {
-					return fmt.Errorf("re-key %s: destination %s already exists", src, dst)
-				}
-				c.move(slices.Clone(src), it.Version, dst, it.Value)
-				moved++
-				if err := c.next(ctx); err != nil {
-					return err
-				}
-			}
+		if _, taken := snap.Get(ctx, m.dst); taken {
+			return fmt.Errorf("re-key %s: destination %s already exists", m.src, m.dst)
 		}
+		if err := c.move(ctx, m.src, it.Version, m.dst, it.Value); err != nil {
+			return err
+		}
+		moved++
 	}
 	if err := c.flush(ctx); err != nil {
 		return err
@@ -442,5 +493,17 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 		return fmt.Errorf("finish re-key: %w", err)
 	}
 	log.Info().Int("keys", moved).Uint32("schema", schemaRekeyed).Msg("storage schema upgraded")
+	return nil
+}
+
+// reserve writes the ID reservation key (repoIDKey), which must be absent.
+func (c *upgradeChunks) reserve(ctx context.Context, key []byte) error {
+	n := putSize(len(key), 0)
+	if err := c.fit(ctx, n); err != nil {
+		return err
+	}
+	c.b.RequireAbsent(key)
+	c.b.Put(key, nil)
+	c.size += n
 	return nil
 }
