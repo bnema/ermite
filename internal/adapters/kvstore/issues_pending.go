@@ -25,7 +25,7 @@ import (
 
 // Key layout of the public issue form.
 const (
-	pendingPrefix = "ispend/" // ispend/<repo>/<id>
+	pendingPrefix = "ispend/" // ispend/<scope>/<id>
 	banPrefix     = "isban/"  // isban/<hex of the hash>
 	issueKeyKey   = "meta/issuekey"
 	issueKeyLen   = 32
@@ -44,34 +44,25 @@ var _ ports.PendingIssueStore = (*PendingIssues)(nil)
 // valid until the Store is closed.
 func (s *Store) PendingIssues() *PendingIssues { return &PendingIssues{db: s.db, locks: s.locks} }
 
-func pendingRepoPrefix(repo domain.RepoName) string { return pendingPrefix + repo.String() + "/" }
-func pendingKey(repo domain.RepoName, id domain.PendingIssueID) []byte {
-	return []byte(pendingRepoPrefix(repo) + id.String())
-}
-
-// pendingKeys lists every key of the snapshot that holds a pending issue of
-// the repository.
-func pendingKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for k := range snap.Prefix(ctx, []byte(pendingRepoPrefix(repo))) {
-		keys = append(keys, slices.Clone(k))
-	}
-	return keys
+func pendingRepoPrefix(sc repoScope) string { return sc.prefix(pendingPrefix) }
+func pendingKey(sc repoScope, id domain.PendingIssueID) []byte {
+	return []byte(pendingRepoPrefix(sc) + id.String())
 }
 
 // Put stores the pending issue under a new key. The repository must exist (see
-// guardRepoKey): domain.ErrNotFound otherwise.
+// guardRepoScope): domain.ErrNotFound otherwise.
 func (s *PendingIssues) Put(ctx context.Context, p domain.PendingIssue) error {
 	val, err := encodePending(p)
 	if err != nil {
 		return err
 	}
 	var b kv.Batch
-	if err := guardRepoKey(ctx, s.db, &b, p.Repo); err != nil {
+	sc, err := guardRepoScope(ctx, s.db, &b, p.Repo)
+	if err != nil {
 		return err
 	}
-	b.RequireAbsent(pendingKey(p.Repo, p.ID))
-	b.Put(pendingKey(p.Repo, p.ID), val)
+	b.RequireAbsent(pendingKey(sc, p.ID))
+	b.Put(pendingKey(sc, p.ID), val)
 	if _, err := s.db.Apply(ctx, &b); err != nil {
 		if errors.Is(err, kv.ErrConflict) {
 			return domain.ErrConflict
@@ -81,9 +72,14 @@ func (s *PendingIssues) Put(ctx context.Context, p domain.PendingIssue) error {
 	return nil
 }
 
-// Get reads ispend/<repo>/<id>.
+// Get reads ispend/<scope>/<id>.
 func (s *PendingIssues) Get(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) (domain.PendingIssue, error) {
-	item, ok := s.db.Get(ctx, pendingKey(repo, id))
+	snap := s.db.Snapshot(ctx)
+	sc, _, err := repoScopeOf(ctx, snap, repo)
+	if err != nil {
+		return domain.PendingIssue{}, err
+	}
+	item, ok := snap.Get(ctx, pendingKey(sc, id))
 	if !ok {
 		return domain.PendingIssue{}, domain.ErrNotFound
 	}
@@ -94,10 +90,28 @@ func (s *PendingIssues) Get(ctx context.Context, repo domain.RepoName, id domain
 // creation time then repository then id. There are at most
 // domain.MaxPendingIssues of them (a little more under a race), so they are
 // read and sorted. The page token is the position of the last item returned.
+// The repository of a key is named through the repo/ records of the same
+// snapshot; a key of an ID that no repository has is skipped.
 func (s *PendingIssues) List(ctx context.Context, repo domain.RepoName, page ports.ListPendingParams) (ports.PendingIssuePage, error) {
+	snap := s.db.Snapshot(ctx)
+	// One repository: its own scope only. Every repository: the names of
+	// all of them.
+	var names map[repoScope]domain.RepoName
 	prefix := pendingPrefix
-	if !repo.IsZero() {
-		prefix = pendingRepoPrefix(repo)
+	if repo.IsZero() {
+		var bad []badRepoRecord
+		var err error
+		if names, bad, err = repoNamesByScope(ctx, snap, pendingPrefix); err != nil {
+			return ports.PendingIssuePage{}, err
+		}
+		warnBadRepoRecords(ctx, "pending issues of every repository", bad)
+	} else {
+		sc, found, err := lookupScope(ctx, snap, repo)
+		if !found {
+			return ports.PendingIssuePage{}, err
+		}
+		prefix = pendingRepoPrefix(sc)
+		names = map[repoScope]domain.RepoName{sc: repo}
 	}
 	var after pendingCursor
 	if page.PageToken != "" {
@@ -107,13 +121,17 @@ func (s *PendingIssues) List(ctx context.Context, repo domain.RepoName, page por
 		}
 	}
 	var all []domain.PendingIssue
-	for key, item := range s.db.Snapshot(ctx).Prefix(ctx, []byte(prefix)) {
+	for key, item := range snap.Prefix(ctx, []byte(prefix)) {
 		if err := ctx.Err(); err != nil {
 			return ports.PendingIssuePage{}, err
 		}
-		r, id, err := splitPendingKey(string(key))
+		sc, id, err := splitPendingKey(key)
 		if err != nil {
 			return ports.PendingIssuePage{}, err
+		}
+		r, ok := names[sc]
+		if !ok {
+			continue // no repository has that ID, or a key left under a name
 		}
 		p, err := decodePending(r, id, item)
 		if err != nil {
@@ -179,29 +197,48 @@ func parsePendingCursor(s string) (pendingCursor, error) {
 	return pendingCursor{nanos: n, repo: repo, id: id}, nil
 }
 
-func splitPendingKey(key string) (domain.RepoName, domain.PendingIssueID, error) {
-	rest := strings.TrimPrefix(key, pendingPrefix)
-	repoName, idStr, ok := strings.Cut(rest, "/")
+// splitPendingKey cuts ispend/<scope>/<id> into its scope and id.
+func splitPendingKey(key []byte) (repoScope, domain.PendingIssueID, error) {
+	sc, idStr, ok := cutScope(key, pendingPrefix)
 	if !ok {
-		return domain.RepoName{}, "", fmt.Errorf("pending issue key %q", key)
-	}
-	repo, err := domain.ParseRepoName(repoName)
-	if err != nil {
-		return domain.RepoName{}, "", fmt.Errorf("pending issue key %q: %w", key, err)
+		return "", "", fmt.Errorf("pending issue key %q", key)
 	}
 	id, err := domain.ParsePendingIssueID(idStr)
 	if err != nil {
-		return domain.RepoName{}, "", fmt.Errorf("pending issue key %q: %w", key, err)
+		return "", "", fmt.Errorf("pending issue key %q: %w", key, err)
 	}
-	return repo, id, nil
+	return sc, id, nil
 }
 
-// Count counts the keys under ispend/, stopping after MaxPendingIssues+1.
+// Count counts the pending issues that List lists over every repository,
+// stopping after MaxPendingIssues+1: the keys under ispend/ of a scope whose
+// ID a repository holds (its repoid/ reservation, written and deleted with the
+// repository record) in the same snapshot. It reads ispend/ only, and each
+// distinct scope's reservation once, never the repo/ records: a key of an ID
+// that no repository has and one left under a repository name (rekeyOrphans)
+// count no more than List shows them, so no leftover fills the cap that
+// nobody can moderate. A repository being deleted (fenced) still has its
+// record and reservation, so List and Count both include it until Delete
+// removes its keys.
 func (s *PendingIssues) Count(ctx context.Context) (int, error) {
+	snap := s.db.Snapshot(ctx)
+	owned := map[repoScope]bool{}
 	n := 0
-	for range s.db.Snapshot(ctx).Prefix(ctx, []byte(pendingPrefix)) {
+	for key := range snap.Prefix(ctx, []byte(pendingPrefix)) {
 		if err := ctx.Err(); err != nil {
 			return 0, err
+		}
+		sc, _, ok := cutScope(key, pendingPrefix)
+		if !ok {
+			continue
+		}
+		has, seen := owned[sc]
+		if !seen {
+			_, has = snap.Get(ctx, repoIDKey(sc))
+			owned[sc] = has
+		}
+		if !has {
+			continue
 		}
 		n++
 		if n > domain.MaxPendingIssues {
@@ -211,13 +248,13 @@ func (s *PendingIssues) Count(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// Approve numbers the pending issue from mrseq/<repo> (see createNumbered),
+// Approve numbers the pending issue from mrseq/<scope> (see createNumbered),
 // writes the open issue and its index key and deletes the pending record, in
 // one batch that requires the pending record to be unchanged.
 func (s *PendingIssues) Approve(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID, now time.Time) (domain.Issue, error) {
 	var number int64
-	err := createNumbered(ctx, s.db, s.locks, repo, func(b *kv.Batch, n int64) error {
-		key := pendingKey(repo, id)
+	err := createNumbered(ctx, s.db, s.locks, repo, func(b *kv.Batch, sc repoScope, n int64) error {
+		key := pendingKey(sc, id)
 		item, ok := s.db.Get(ctx, key)
 		if !ok {
 			return domain.ErrNotFound
@@ -234,9 +271,9 @@ func (s *PendingIssues) Approve(ctx context.Context, repo domain.RepoName, id do
 		}
 		b.RequireVersion(key, item.Version)
 		b.Delete(key)
-		b.RequireAbsent(issueKey(repo, n))
-		b.Put(issueKey(repo, n), val)
-		indexOpenIssue(b, issue)
+		b.RequireAbsent(issueKey(sc, n))
+		b.Put(issueKey(sc, n), val)
+		indexOpenIssue(b, sc, issue)
 		number = n
 		return nil
 	})
@@ -251,8 +288,13 @@ func (s *PendingIssues) Approve(ctx context.Context, repo domain.RepoName, id do
 
 // Delete removes the pending record, or returns domain.ErrNotFound.
 func (s *PendingIssues) Delete(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) error {
-	key := pendingKey(repo, id)
-	item, ok := s.db.Get(ctx, key)
+	snap := s.db.Snapshot(ctx)
+	sc, _, err := repoScopeOf(ctx, snap, repo)
+	if err != nil {
+		return err
+	}
+	key := pendingKey(sc, id)
+	item, ok := snap.Get(ctx, key)
 	if !ok {
 		return domain.ErrNotFound
 	}

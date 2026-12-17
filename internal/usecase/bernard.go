@@ -243,9 +243,40 @@ func (b *Bernard) ScheduleNow(ctx context.Context) {
 		rctx, cancel := context.WithTimeout(ctx, depsBackgroundCheckTimeout)
 		_, err := b.check(rctx, reg, r.Name)
 		cancel()
-		if err != nil && ctx.Err() == nil {
-			log.Error().Err(err).Str("repo", r.Name.String()).Msg("bernard check failed")
+		if ctx.Err() == nil {
+			logBackgroundCheck(ctx, r.Name, err, "bernard check failed")
 		}
+	}
+}
+
+// repoGoneError marks the domain.ErrNotFound of a check whose repository is
+// gone: missing when the check starts, or when its result is stored. It still
+// unwraps to domain.ErrNotFound, for the callers of Check.
+type repoGoneError struct{ err error }
+
+func (e repoGoneError) Error() string { return e.err.Error() }
+func (e repoGoneError) Unwrap() error { return e.err }
+
+// repoGone marks err as a gone repository when it is domain.ErrNotFound.
+func repoGone(err error) error {
+	if errors.Is(err, domain.ErrNotFound) {
+		return repoGoneError{err}
+	}
+	return err
+}
+
+// logBackgroundCheck logs the error of a background check (the schedule, the
+// check after a merge). A repository deleted while it was checked, which its
+// lookup or its last write reports (repoGoneError), cancels the check: that
+// is expected, logged at info; any other error, including a domain.ErrNotFound
+// raised elsewhere, is logged as one.
+func logBackgroundCheck(ctx context.Context, repo domain.RepoName, err error, msg string) {
+	switch {
+	case err == nil:
+	case errors.As(err, new(repoGoneError)):
+		ctxLog(ctx).Info().Str("repo", repo.String()).Msg("bernard: repository deleted during its check, check dropped")
+	default:
+		ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Msg(msg)
 	}
 }
 
@@ -254,7 +285,7 @@ func (b *Bernard) ScheduleNow(ctx context.Context) {
 func (b *Bernard) check(ctx context.Context, reg ports.DepsRegistry, name domain.RepoName) (domain.RepoDeps, error) {
 	repo, err := lookupRepo(ctx, b.cfg.Meta, name)
 	if err != nil {
-		return domain.RepoDeps{}, err
+		return domain.RepoDeps{}, repoGone(err)
 	}
 	if repo.Archived {
 		return b.cfg.Store.Get(ctx, name)
@@ -298,7 +329,7 @@ func (b *Bernard) check(ctx context.Context, reg ports.DepsRegistry, name domain
 		return true, nil
 	})
 	if err != nil {
-		return domain.RepoDeps{}, fmt.Errorf("store the updates: %w", err)
+		return domain.RepoDeps{}, repoGone(fmt.Errorf("store the updates: %w", err))
 	}
 	if fresh > 0 {
 		b.cfg.Bus.Publish(ctx, domain.DependencyUpdatesFound{Repo: name, Count: fresh, At: now})

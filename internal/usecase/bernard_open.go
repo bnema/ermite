@@ -1232,8 +1232,8 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool) {
 			defer b.wg.Done()
 			cctx, cancel := context.WithTimeout(b.ctx, depsBackgroundCheckTimeout)
 			defer cancel()
-			if _, err := b.check(cctx, b.cfg.Registry(), mr.Repo); err != nil && cctx.Err() == nil {
-				log.Error().Err(err).Str("repo", mr.Repo.String()).Msg("bernard: check after a merge")
+			if _, err := b.check(cctx, b.cfg.Registry(), mr.Repo); cctx.Err() == nil {
+				logBackgroundCheck(ctx, mr.Repo, err, "bernard: check after a merge")
 			}
 		}()
 	}

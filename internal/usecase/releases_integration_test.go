@@ -22,6 +22,7 @@ import (
 type releaseRig struct {
 	ctx    context.Context
 	repo   domain.RepoName
+	repoID domain.RepoID
 	store  *kvstore.Store
 	blobs  ports.BlobStore
 	reader *mocks.RepoReader
@@ -47,7 +48,7 @@ func newReleaseRig(t *testing.T, limits ports.ReleaseLimits) *releaseRig {
 	pushes := mocks.NewReleaseTagPushes(t)
 	bus := eventbus.NewWithBuffer(1024)
 	b := blobdisk.New(t.TempDir())
-	r := &releaseRig{ctx: ctx, repo: n, store: store, blobs: b, reader: reader, tags: tags, pushes: pushes, clock: clock, events: bus.Subscribe(ctx)}
+	r := &releaseRig{ctx: ctx, repo: n, repoID: testRepoID("releases"), store: store, blobs: b, reader: reader, tags: tags, pushes: pushes, clock: clock, events: bus.Subscribe(ctx)}
 	r.svc = usecase.NewReleases(store.Releases(), b, store, reader, tags, pushes, bus, clock, limits)
 	return r
 }
@@ -147,13 +148,13 @@ func TestReleaseLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, first.ID, next.Releases[0].ID)
 	require.Empty(t, next.NextPageToken)
-	r.svc.OnRefsMoved(r.ctx, r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", New: domain.ZeroOID}})
+	r.svc.OnRefsMoved(r.ctx, r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", New: domain.ZeroOID}})
 	got, err = r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: first.ID})
 	require.NoError(t, err)
 	require.True(t, got.Draft)
 	require.True(t, got.PublishedAt.IsZero())
 	require.False(t, got.MakeLatest)
-	r.svc.OnRefsMoved(r.ctx, r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", New: oidA}})
+	r.svc.OnRefsMoved(r.ctx, r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", New: oidA}})
 	got, err = r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: first.ID})
 	require.NoError(t, err)
 	require.True(t, got.Draft)
@@ -283,7 +284,8 @@ func TestReleaseWriteRetriesUsageConflict(t *testing.T) {
 	reader := mocks.NewRepoReader(t)
 	clock := mocks.NewClock(t)
 	bus := mocks.NewEventBus(t)
-	meta.EXPECT().Get(ctx, repo).Return(domain.Repo{Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: now}, nil)
+	id := testRepoID("retry")
+	meta.EXPECT().Get(ctx, repo).Return(domain.Repo{ID: id, Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: now}, nil)
 	clock.EXPECT().Now().Return(now).Maybe()
 	rev, err := domain.ParseRevision("refs/tags/v1")
 	require.NoError(t, err)
@@ -292,9 +294,9 @@ func TestReleaseWriteRetriesUsageConflict(t *testing.T) {
 	store.EXPECT().NextReleaseID(ctx).Return(int64(1), nil)
 	store.EXPECT().ListReleases(ctx, repo).Return(nil, nil).Twice()
 	store.EXPECT().ReleaseUsage(ctx, repo).Return(int64(0), uint64(1), nil).Once()
-	store.EXPECT().ApplyReleases(ctx, mock.MatchedBy(func(w ports.ReleaseWrite) bool { return w.UsageVersion == 1 && len(w.PutReleases) == 1 })).Return(domain.ErrConflict).Once()
+	store.EXPECT().ApplyReleases(ctx, mock.MatchedBy(func(w ports.ReleaseWrite) bool { return w.RepoID == id && w.UsageVersion == 1 && len(w.PutReleases) == 1 })).Return(domain.ErrConflict).Once()
 	store.EXPECT().ReleaseUsage(ctx, repo).Return(int64(0), uint64(2), nil).Once()
-	store.EXPECT().ApplyReleases(ctx, mock.MatchedBy(func(w ports.ReleaseWrite) bool { return w.UsageVersion == 2 && len(w.PutReleases) == 1 })).Return(nil).Once()
+	store.EXPECT().ApplyReleases(ctx, mock.MatchedBy(func(w ports.ReleaseWrite) bool { return w.RepoID == id && w.UsageVersion == 2 && len(w.PutReleases) == 1 })).Return(nil).Once()
 	store.EXPECT().GetRelease(ctx, repo, int64(1)).Return(domain.Release{ID: 1, Repo: repo, Tag: "v1", Draft: true}, nil)
 	svc := usecase.NewReleases(store, nil, meta, reader, nil, nil, bus, clock, ports.ReleaseLimits{})
 	rel, err := svc.CreateRelease(ctx, domain.Root(), repo, ports.CreateReleaseParams{Tag: "v1", Draft: true})
@@ -528,7 +530,7 @@ func TestReleaseDraftKeepsTarget(t *testing.T) {
 		r := newReleaseRig(t, ports.ReleaseLimits{})
 		rel := r.create(t, "v1", false)
 		require.Equal(t, oidA, rel.TargetCommitish)
-		r.svc.OnRefsMoved(r.ctx, r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
+		r.svc.OnRefsMoved(r.ctx, r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
 		got, err := r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: rel.ID})
 		require.NoError(t, err)
 		require.True(t, got.Draft)
@@ -543,7 +545,7 @@ func TestReleaseDraftKeepsTarget(t *testing.T) {
 		r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 		rel, err := r.svc.CreateRelease(r.ctx, domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1"})
 		require.NoError(t, err)
-		r.svc.OnRefsMoved(r.ctx, r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
+		r.svc.OnRefsMoved(r.ctx, r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
 		r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
 		_, err = r.svc.UpdateRelease(r.ctx, domain.Root(), r.repo, rel.ID, ports.UpdateReleaseParams{Draft: &no})
 		require.ErrorIs(t, err, domain.ErrPreconditionFailed)
@@ -597,7 +599,7 @@ func TestReleaseDraftTagDeletionClearsTargetSilently(t *testing.T) {
 	for len(r.events) > 0 {
 		<-r.events
 	}
-	r.svc.OnRefsMoved(r.ctx, r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
+	r.svc.OnRefsMoved(r.ctx, r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
 	got, err := r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: draft.ID})
 	require.NoError(t, err)
 	require.True(t, got.Draft)

@@ -101,6 +101,8 @@ github_urls:
   download: '{{ or (index .Env "GITHUB_SERVER_URL") "https://git.example.org" }}/'
 ```
 
+Release writes target the repository originally authorized: a repository replaced under its name returns 404 (NotFound); re-resolve it rather than retrying a 404. The API returns 409 on a concurrent change and 503 with `Retry-After` when writes cannot settle; retry those. Dependency (`deps`) writes return NotFound when the repository is gone.
+
 The workflow needs `permissions: contents: write` and `GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}`. Re-enable a disabled one with `ermite workflow enable <repo> release.yml`. Full example: `docs/releases.md` in the ermite repo.
 
 ## Catch up and follow

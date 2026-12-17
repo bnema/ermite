@@ -11,9 +11,18 @@ import (
 	"testing"
 	"time"
 
+	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
 	"github.com/stretchr/testify/require"
 )
+
+// repoPrefix is <prefix><scope>/ for the repository that has the name now.
+func repoPrefix(t *testing.T, s *kvstore.Store, prefix string, repo domain.RepoName) string {
+	t.Helper()
+	p, err := s.RepoPrefixForTest(context.Background(), prefix, repo)
+	require.NoError(t, err)
+	return p
+}
 
 // trafficEpoch is a repository creation time before every hit of the tests
 // that record past traffic, so the creation-time fence keeps those hits.
@@ -138,11 +147,12 @@ func TestTrafficPruneAndDelete(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, hours, 2)
 	require.Equal(t, now.Add(-48*time.Hour), hours[0].Start)
+	uniquesOfA, aggsOfA := repoPrefix(t, s, "traffic/u/", a), repoPrefix(t, s, "traffic/a/", a)
 	require.NoError(t, s.Delete(ctx, a))
-	require.Zero(t, s.CountKeysForTest(ctx, "traffic/u/a/"))
-	require.Zero(t, s.CountKeysForTest(ctx, "traffic/a/a/"))
+	require.Zero(t, s.CountKeysForTest(ctx, uniquesOfA))
+	require.Zero(t, s.CountKeysForTest(ctx, aggsOfA))
 	for _, repo := range []domain.RepoName{b, c} {
-		require.Equal(t, 2, s.CountKeysForTest(ctx, "traffic/u/"+repo.String()+"/"))
+		require.Equal(t, 2, s.CountKeysForTest(ctx, repoPrefix(t, s, "traffic/u/", repo)))
 	}
 	require.NoError(t, tr.Record(ctx, []domain.TrafficHit{{Repo: a, Kind: domain.TrafficView, At: now}}))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: a, CreatedAt: now, Visibility: domain.VisibilityPrivate}))
@@ -192,22 +202,23 @@ func TestTrafficPruneDropsClosedUniques(t *testing.T) {
 	require.Len(t, daysBefore, 2)
 	require.Len(t, hoursBefore, 4)
 
+	u := repoPrefix(t, s, "traffic/u/", repo)
 	exact := day.Add(10*time.Hour + 2*time.Hour) // hour 10 ends at 11:00, + 1h grace
 	n, err := tr.Prune(ctx, exact)
 	require.NoError(t, err)
 	require.Zero(t, n)
-	require.Zero(t, s.CountKeysForTest(ctx, "traffic/u/proj/h/20260602T100000Z/"))
-	require.Equal(t, 2, s.CountKeysForTest(ctx, "traffic/u/proj/h/20260602T110000Z/"))
+	require.Zero(t, s.CountKeysForTest(ctx, u+"h/20260602T100000Z/"))
+	require.Equal(t, 2, s.CountKeysForTest(ctx, u+"h/20260602T110000Z/"))
 	n, err = tr.Prune(ctx, now)
 	require.NoError(t, err)
 	require.Zero(t, n)
 
-	require.Zero(t, s.CountKeysForTest(ctx, "traffic/u/proj/d/20260601T000000Z/"))
-	require.Zero(t, s.CountKeysForTest(ctx, "traffic/u/proj/h/20260601T230000Z/"))
-	require.Zero(t, s.CountKeysForTest(ctx, "traffic/u/proj/h/20260602T100000Z/"))
-	require.Equal(t, 2, s.CountKeysForTest(ctx, "traffic/u/proj/h/20260602T110000Z/"))
-	require.Equal(t, 2, s.CountKeysForTest(ctx, "traffic/u/proj/h/20260602T120000Z/"))
-	require.Equal(t, 6, s.CountKeysForTest(ctx, "traffic/u/proj/d/20260602T000000Z/"))
+	require.Zero(t, s.CountKeysForTest(ctx, u+"d/20260601T000000Z/"))
+	require.Zero(t, s.CountKeysForTest(ctx, u+"h/20260601T230000Z/"))
+	require.Zero(t, s.CountKeysForTest(ctx, u+"h/20260602T100000Z/"))
+	require.Equal(t, 2, s.CountKeysForTest(ctx, u+"h/20260602T110000Z/"))
+	require.Equal(t, 2, s.CountKeysForTest(ctx, u+"h/20260602T120000Z/"))
+	require.Equal(t, 6, s.CountKeysForTest(ctx, u+"d/20260602T000000Z/"))
 	require.Equal(t, 10, s.CountKeysForTest(ctx, "traffic/u/"))
 
 	days, err := tr.Daily(ctx, repo, day.Add(-24*time.Hour), day.Add(24*time.Hour))
@@ -236,8 +247,8 @@ func TestTrafficPruneUniquesBoundsAndBatches(t *testing.T) {
 		}
 	}
 	require.NoError(t, tr.Record(ctx, hits))
-	hourPrefix := "traffic/u/proj/h/20260601T050000Z/"
-	dayPrefix := "traffic/u/proj/d/20260601T000000Z/"
+	hourPrefix := repoPrefix(t, s, "traffic/u/", repo) + "h/20260601T050000Z/"
+	dayPrefix := repoPrefix(t, s, "traffic/u/", repo) + "d/20260601T000000Z/"
 	require.Equal(t, 10002, s.CountKeysForTest(ctx, hourPrefix))
 	before, err := tr.Hourly(ctx, repo, day, day.Add(24*time.Hour))
 	require.NoError(t, err)
@@ -402,8 +413,9 @@ func TestTrafficRangeReadsHonorBounds(t *testing.T) {
 		require.NoError(t, tr.Record(ctx, hits))
 	}
 	// A malformed record outside every requested range must never be read.
-	require.NoError(t, s.PutRawForTest(ctx, "traffic/a/proj/d/20260301T000000Z", []byte("not json")))
-	require.NoError(t, s.PutRawForTest(ctx, "traffic/a/proj/d/20260401T000000Z", []byte("not json")))
+	aggs := repoPrefix(t, s, "traffic/a/", repo)
+	require.NoError(t, s.PutRawForTest(ctx, aggs+"d/20260301T000000Z", []byte("not json")))
+	require.NoError(t, s.PutRawForTest(ctx, aggs+"d/20260401T000000Z", []byte("not json")))
 	days, err := tr.Daily(ctx, repo, day.Add(24*time.Hour), day.Add(3*24*time.Hour))
 	require.NoError(t, err)
 	require.Len(t, days, 2)

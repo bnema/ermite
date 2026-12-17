@@ -69,7 +69,6 @@ func TestUpgradeEndsAtCurrentSchema(t *testing.T) {
 		putRaw(t, dir, "token/lim", mustProto(t, &storagepb.Token{Id: "lim", Hash: h[:], Scopes: []string{"repo:read"}, Repos: []string{"old"}}))
 		s := openStore(t, dir)
 		require.NoError(t, s.Close(ctx))
-		assert.Equal(t, uint32(16), readSchema(t, dir))
 		assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
 		val, ok := rawGet(t, dir, "token/lim")
 		require.True(t, ok)
@@ -83,7 +82,7 @@ func TestUpgradeEndsAtCurrentSchema(t *testing.T) {
 		dir := t.TempDir()
 		s := openStore(t, dir)
 		require.NoError(t, s.Close(ctx))
-		assert.Equal(t, uint32(16), readSchema(t, dir))
+		assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
 	})
 
 	t.Run("store without a schema key", func(t *testing.T) {
@@ -91,13 +90,13 @@ func TestUpgradeEndsAtCurrentSchema(t *testing.T) {
 		putRaw(t, dir, "repo/old", mustProto(t, &storagepb.Repo{Name: "old"}))
 		s := openStore(t, dir)
 		require.NoError(t, s.Close(ctx))
-		assert.Equal(t, uint32(16), readSchema(t, dir))
+		assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
 		rawRepoID(t, dir, "old")
 	})
 }
 
 // A v14 store with name-limited tokens and job repository tokens upgrades to
-// 16: the tokens bind to the IDs that schema 15 backfilled, missing names are
+// 16, then to the current schema: the tokens bind to the IDs that schema 15 backfilled, missing names are
 // dropped, and the job token of a repository created again since is deleted.
 func TestUpgradeFrom14BindsTokensToBackfilledIDs(t *testing.T) {
 	ctx := t.Context()
@@ -132,7 +131,7 @@ func TestUpgradeFrom14BindsTokensToBackfilledIDs(t *testing.T) {
 
 	s := openStore(t, dir)
 	require.NoError(t, s.Close(ctx))
-	assert.Equal(t, uint32(16), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
 	alpha, beta := rawRepoID(t, dir, "alpha"), rawRepoID(t, dir, "beta")
 	assert.NotEqual(t, alpha, beta)
 
@@ -247,7 +246,7 @@ func TestLargeStoreUpgradesInChunks(t *testing.T) {
 
 	s := openStore(t, dir)
 	require.NoError(t, s.Close(t.Context()))
-	assert.Equal(t, uint32(16), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
 	assertLargeUpgraded(t, dir, n)
 }
 
@@ -279,6 +278,6 @@ func TestChunkedUpgradeResumesAfterFailure(t *testing.T) {
 	putRaw(t, dir, "token/zz-corrupt", mustProto(t, &storagepb.Token{Id: "zz-corrupt", Hash: h[:], Scopes: []string{"repo:read"}}))
 	s := openStore(t, dir)
 	require.NoError(t, s.Close(t.Context()))
-	assert.Equal(t, uint32(16), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
 	assertLargeUpgraded(t, dir, n)
 }

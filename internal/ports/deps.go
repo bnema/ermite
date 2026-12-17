@@ -96,10 +96,13 @@ type DepsStore interface {
 	List(ctx context.Context) ([]domain.RepoDeps, error)
 	// Mutate applies fn under optimistic concurrency, like RepoMetaStore.Mutate:
 	// fn is pure and may run several times; changed=false writes nothing.
-	// It creates the record when absent.
+	// It creates the record when absent. A write to a missing repository is
+	// domain.ErrNotFound; one whose repository is replaced under its name
+	// between two attempts is domain.ErrConflict, never retried onto it.
 	Mutate(ctx context.Context, repo domain.RepoName,
 		fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)
-	// Ignore records refs as ignored for repo (idempotent).
+	// Ignore records refs as ignored for repo (idempotent), with the same
+	// errors as Mutate for a missing or replaced repository.
 	Ignore(ctx context.Context, repo domain.RepoName, refs []domain.DepRef) error
 	IsIgnored(ctx context.Context, repo domain.RepoName, ref domain.DepRef) (bool, error)
 	// FirstSeen returns when version@sha of name was first seen, recording at

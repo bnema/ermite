@@ -9,9 +9,9 @@ message LanguageBytes {
   string name = 1;
   int64 bytes = 2;
 }
-// RepoLanguages is the record under lang/<repo>. Only bytes are stored: the
-// percentages are computed on read. .gitattributes linguist-* attributes are
-// not supported.
+// RepoLanguages is the record under lang/<scope> (<scope>: "@" and the
+// repository ID). Only bytes are stored: the percentages are computed on
+// read. .gitattributes linguist-* attributes are not supported.
 message RepoLanguages {
   string repo = 1;
   // created_at of the repository it was computed for: a repository deleted

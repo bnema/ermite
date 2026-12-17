@@ -20,14 +20,15 @@ import (
 // Traffic keys. Every bucket has one small aggregate key, and every distinct
 // visitor of a bucket has one empty unique key:
 //
-//	traffic/a/<repo>/<d|h>/<start>                     aggregate (JSON counts and referrers)
-//	traffic/u/<repo>/<d|h>/<start>/<v|c>/<hash hex>    unique visitor marker (empty value)
+//	traffic/a/<scope>/<d|h>/<start>                     aggregate (JSON counts and referrers)
+//	traffic/u/<scope>/<d|h>/<start>/<v|c>/<hash hex>    unique visitor marker (empty value)
 //
-// d is a daily bucket, h an hourly one; v marks a view visitor, c a clone
-// visitor. <start> is the UTC bucket start as 20060102T150405Z, so the keys of
-// one repository and bucket width sort by time and range reads use key bounds.
-// Repository names cannot contain "/", so "<repo>/" never prefixes another
-// repository's keys.
+// <scope> is that of the repository (repoScope: its ID), so a rename leaves
+// the keys where they are. d is a daily bucket, h an hourly one; v marks a
+// view visitor, c a clone visitor. <start> is the UTC bucket start as
+// 20060102T150405Z, so the keys of one repository and bucket width sort by
+// time and range reads use key bounds. A scope holds no "/", so "<scope>/"
+// never prefixes another repository's keys.
 const (
 	trafficPrefix       = "traffic/"
 	trafficAggPrefix    = trafficPrefix + "a/"
@@ -59,7 +60,8 @@ const trafficBatchBudget = 4 << 20
 // trafficAggregateMaxBytes bounds one encoded aggregate put, key included:
 // six uint64 counters and Partial (about 200 bytes of JSON), plus at most 50
 // referrers of at most 253 bytes with a uint64 count (about 14 KB), plus a key
-// of at most 132 bytes. TestTrafficAggregateBound checks it.
+// of about 60 bytes (the scope of an ID of domain.NewRepoID). TestTrafficAggregateBound
+// checks it.
 const trafficAggregateMaxBytes = 16 << 10
 
 // Traffic stores small aggregate bucket records and one key per unique visitor.
@@ -77,73 +79,52 @@ type trafficAggregate struct {
 	Referrers map[string]uint64 `json:",omitempty"`
 }
 
-func trafficAggRepoPrefix(repo domain.RepoName) string {
-	return trafficAggPrefix + repo.String() + "/"
+func trafficAggRepoPrefix(sc repoScope) string { return sc.prefix(trafficAggPrefix) }
+
+func trafficAggKindPrefix(sc repoScope, width string) string {
+	return trafficAggRepoPrefix(sc) + width + "/"
 }
 
-func trafficAggKindPrefix(repo domain.RepoName, width string) string {
-	return trafficAggRepoPrefix(repo) + width + "/"
+func trafficAggKey(sc repoScope, width string, start time.Time) string {
+	return trafficAggKindPrefix(sc, width) + start.UTC().Format(trafficTimeLayout)
 }
 
-func trafficAggKey(repo domain.RepoName, width string, start time.Time) string {
-	return trafficAggKindPrefix(repo, width) + start.UTC().Format(trafficTimeLayout)
-}
-
-func trafficUniqueRepoPrefix(repo domain.RepoName) string {
-	return trafficUniquePrefix + repo.String() + "/"
-}
+func trafficUniqueRepoPrefix(sc repoScope) string { return sc.prefix(trafficUniquePrefix) }
 
 // trafficUniqueBucketPrefix prefixes every unique key of one bucket.
-func trafficUniqueBucketPrefix(repo domain.RepoName, width string, start time.Time) string {
-	return trafficUniqueRepoPrefix(repo) + width + "/" + start.UTC().Format(trafficTimeLayout) + "/"
+func trafficUniqueBucketPrefix(sc repoScope, width string, start time.Time) string {
+	return trafficUniqueRepoPrefix(sc) + width + "/" + start.UTC().Format(trafficTimeLayout) + "/"
 }
 
-func trafficUniqueKey(h domain.TrafficHit, width string, start time.Time) string {
+func trafficUniqueKey(sc repoScope, h domain.TrafficHit, width string, start time.Time) string {
 	kind := "v"
 	if h.Kind == domain.TrafficClone {
 		kind = "c"
 	}
-	return trafficUniqueBucketPrefix(h.Repo, width, start) + kind + "/" + hex.EncodeToString(h.VisitorHash[:])
+	return trafficUniqueBucketPrefix(sc, width, start) + kind + "/" + hex.EncodeToString(h.VisitorHash[:])
 }
 
 // trafficBound returns the key of the first bucket starting at or after t, so
 // that [trafficBound(from), trafficBound(to)) selects starts in [from, to).
 // Bucket starts are whole seconds, so t is rounded up to a whole second.
-func trafficBound(repo domain.RepoName, width string, t time.Time) string {
+func trafficBound(sc repoScope, width string, t time.Time) string {
 	if s := t.Truncate(time.Second); !s.Equal(t) {
 		t = s.Add(time.Second)
 	}
-	return trafficAggKey(repo, width, t)
+	return trafficAggKey(sc, width, t)
 }
 
-// parseTrafficAggKey splits an aggregate key into repository, width and start.
-func parseTrafficAggKey(key string) (domain.RepoName, string, time.Time, error) {
+// parseTrafficAggKey splits an aggregate key into scope, width and start.
+func parseTrafficAggKey(key string) (repoScope, string, time.Time, error) {
 	parts := strings.Split(strings.TrimPrefix(key, trafficAggPrefix), "/")
-	if len(parts) != 3 {
-		return domain.RepoName{}, "", time.Time{}, fmt.Errorf("malformed traffic key %q", key)
-	}
-	repo, err := domain.ParseRepoName(parts[0])
-	if err != nil {
-		return domain.RepoName{}, "", time.Time{}, err
+	if len(parts) != 3 || !strings.HasPrefix(parts[0], repoScopeMarker) {
+		return "", "", time.Time{}, fmt.Errorf("malformed traffic key %q", key)
 	}
 	start, err := time.Parse(trafficTimeLayout, parts[2])
 	if err != nil {
-		return domain.RepoName{}, "", time.Time{}, fmt.Errorf("traffic key %q: %w", key, err)
+		return "", "", time.Time{}, fmt.Errorf("traffic key %q: %w", key, err)
 	}
-	return repo, parts[1], start, nil
-}
-
-// trafficKeys lists unique keys before aggregates so interrupted chunked repository
-// deletion cannot leave unique markers without their aggregates. Snapshot keys
-// are immutable and Batch.Delete copies them.
-func trafficKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for _, prefix := range []string{trafficUniqueRepoPrefix(repo), trafficAggRepoPrefix(repo)} {
-		for key := range snap.Prefix(ctx, []byte(prefix)) {
-			keys = append(keys, key)
-		}
-	}
-	return keys
+	return repoScope(parts[0]), parts[1], start, nil
 }
 
 // Record merges hits into UTC daily and hourly buckets. Hits for missing
@@ -216,10 +197,12 @@ func (t *Traffic) recordPrefix(ctx context.Context, hits []domain.TrafficHit, fe
 	return 0, domain.ErrConflict
 }
 
-// trafficRepo caches one repository read of a sub-batch.
+// trafficRepo caches one repository read of a sub-batch: its keys are named
+// by the scope of that record, which the sub-batch guards.
 type trafficRepo struct {
 	item      kv.Item
 	exists    bool
+	sc        repoScope
 	createdAt time.Time
 	guarded   bool
 }
@@ -259,10 +242,10 @@ func (w *trafficWrite) addHits(ctx context.Context, hits []domain.TrafficHit) (i
 		}
 		w.bytes += cost
 		if !r.guarded {
-			guardRepoItem(&w.b, h.Repo, r.item)
+			guardRepoItem(&w.b, h.Repo, r.sc, r.item)
 			r.guarded = true
 		}
-		if err := w.add(ctx, h); err != nil {
+		if err := w.add(ctx, r.sc, h); err != nil {
 			return 0, err
 		}
 	}
@@ -281,16 +264,14 @@ func (w *trafficWrite) repo(ctx context.Context, name domain.RepoName) (*traffic
 		if err != nil {
 			return nil, fmt.Errorf("traffic repository %q: %w", name, err)
 		}
-		r.createdAt = repo.CreatedAt
+		if repo.ID == "" {
+			return nil, fmt.Errorf("traffic repository %q: %w: no ID", name, domain.ErrInvalid)
+		}
+		r.createdAt, r.sc = repo.CreatedAt, scopeOf(repo.ID)
+		r.exists = !repoFenced(ctx, w.snap, r.sc) // being deleted: its hits are dropped
 	}
 	w.repos[name] = r
 	return r, nil
-}
-
-// guardRepoItem is guardRepoKey for a repository item read from a snapshot.
-func guardRepoItem(b *kv.Batch, name domain.RepoName, item kv.Item) {
-	b.RequireVersion(repoKey(name), item.Version)
-	b.Put(repoKey(name), item.Value)
 }
 
 // cost is an upper bound on the encoded bytes h adds to the sub-batch: the
@@ -303,11 +284,11 @@ func (w *trafficWrite) cost(h domain.TrafficHit, r *trafficRepo) int {
 	}
 	for _, width := range []string{trafficDaily, trafficHourly} {
 		start := trafficStart(h.At, width)
-		if w.aggs[trafficAggKey(h.Repo, width, start)] == nil {
+		if w.aggs[trafficAggKey(r.sc, width, start)] == nil {
 			n += trafficAggregateMaxBytes
 		}
 		if !isBotView(h) {
-			if key := trafficUniqueKey(h, width, start); !w.uniques[key] {
+			if key := trafficUniqueKey(r.sc, h, width, start); !w.uniques[key] {
 				n += putSize(len(key), 0)
 			}
 		}
@@ -341,11 +322,12 @@ func trafficStart(at time.Time, width string) time.Time {
 
 func isBotView(h domain.TrafficHit) bool { return h.Kind == domain.TrafficView && h.Bot }
 
-// add merges h into its daily and hourly aggregates and unique keys.
-func (w *trafficWrite) add(ctx context.Context, h domain.TrafficHit) error {
+// add merges h into its daily and hourly aggregates and unique keys, under
+// the scope sc of its repository.
+func (w *trafficWrite) add(ctx context.Context, sc repoScope, h domain.TrafficHit) error {
 	for _, width := range []string{trafficDaily, trafficHourly} {
 		start := trafficStart(h.At, width)
-		agg, err := w.aggregate(ctx, trafficAggKey(h.Repo, width, start))
+		agg, err := w.aggregate(ctx, trafficAggKey(sc, width, start))
 		if err != nil {
 			return err
 		}
@@ -353,7 +335,7 @@ func (w *trafficWrite) add(ctx context.Context, h domain.TrafficHit) error {
 			agg.Bots++
 			continue
 		}
-		w.countVisitor(ctx, agg, h, trafficUniqueKey(h, width, start))
+		w.countVisitor(ctx, agg, h, trafficUniqueKey(sc, h, width, start))
 		if width == trafficDaily {
 			agg.addReferrer(h.ReferrerDomain)
 		}
@@ -443,8 +425,13 @@ func (t *Traffic) Hourly(ctx context.Context, repo domain.RepoName, from, to tim
 }
 
 func (t *Traffic) buckets(ctx context.Context, repo domain.RepoName, width string, from, to time.Time) ([]domain.TrafficBucket, error) {
+	snap := t.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if err != nil || !found {
+		return nil, err
+	}
 	var buckets []domain.TrafficBucket
-	err := scanTrafficRange(ctx, t.db.Snapshot(ctx), repo, width, from, to, func(b domain.TrafficBucket) {
+	err = scanTrafficRange(ctx, snap, sc, width, from, to, func(b domain.TrafficBucket) {
 		buckets = append(buckets, b)
 	})
 	return buckets, err
@@ -452,14 +439,14 @@ func (t *Traffic) buckets(ctx context.Context, repo domain.RepoName, width strin
 
 // scanTrafficRange decodes the aggregates of one repository and width with a
 // start in [from, to), oldest first, reading only keys inside those bounds.
-func scanTrafficRange(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, width string, from, to time.Time, fn func(domain.TrafficBucket)) error {
+func scanTrafficRange(ctx context.Context, snap *kv.Snapshot, sc repoScope, width string, from, to time.Time, fn func(domain.TrafficBucket)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if !from.Before(to) {
 		return nil
 	}
-	for key, item := range snap.Range(ctx, []byte(trafficBound(repo, width, from)), []byte(trafficBound(repo, width, to))) {
+	for key, item := range snap.Range(ctx, []byte(trafficBound(sc, width, from)), []byte(trafficBound(sc, width, to))) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -476,11 +463,11 @@ func scanTrafficRange(ctx context.Context, snap *kv.Snapshot, repo domain.RepoNa
 	return ctx.Err()
 }
 
-// trafficRepos lists repositories with aggregates in byte order of name+"/".
-// It seeks past each repository's keys, so its cost grows with the number of
+// trafficScopes lists the scopes with aggregates, in byte order of scope+"/".
+// It seeks past each scope's keys, so its cost grows with the number of
 // repositories, not of buckets.
-func trafficRepos(ctx context.Context, snap *kv.Snapshot) ([]domain.RepoName, error) {
-	var repos []domain.RepoName
+func trafficScopes(ctx context.Context, snap *kv.Snapshot) ([]repoScope, error) {
+	var scopes []repoScope
 	start := trafficAggPrefix
 	for {
 		if err := ctx.Err(); err != nil {
@@ -492,18 +479,27 @@ func trafficRepos(ctx context.Context, snap *kv.Snapshot) ([]domain.RepoName, er
 			break
 		}
 		if next == "" {
-			return repos, nil
+			return scopes, nil
 		}
-		repo, _, _, err := parseTrafficAggKey(next)
+		// A segment that is not a scope belongs to no repository: keys left
+		// under a name the re-key did not move (rekeyOrphans). Skip them.
+		seg, _, _ := strings.Cut(strings.TrimPrefix(next, trafficAggPrefix), "/")
+		start = trafficAggPrefix + seg + "/\xff"
+		if !strings.HasPrefix(seg, repoScopeMarker) {
+			continue
+		}
+		sc, _, _, err := parseTrafficAggKey(next)
 		if err != nil {
 			return nil, err
 		}
-		repos = append(repos, repo)
-		start = trafficAggRepoPrefix(repo) + "\xff"
+		scopes = append(scopes, sc)
 	}
 }
 
-// Summaries sums daily buckets in [from, to), ordered by repository name.
+// Summaries sums daily buckets in [from, to), ordered by repository name. The
+// repository of a scope is named through the repo/ records of the same
+// snapshot: the traffic of a scope no repository has is skipped, and a repo/
+// record that does not decode is logged and its traffic skipped.
 // Unique counts are sums of daily uniques, not window-wide distinct visitors.
 func (t *Traffic) Summaries(ctx context.Context, from, to time.Time) ([]domain.TrafficSummary, error) {
 	return t.summaries(ctx, trafficDaily, from, to)
@@ -516,15 +512,27 @@ func (t *Traffic) HourlySummaries(ctx context.Context, from, to time.Time) ([]do
 
 func (t *Traffic) summaries(ctx context.Context, width string, from, to time.Time) ([]domain.TrafficSummary, error) {
 	snap := t.db.Snapshot(ctx)
-	repos, err := trafficRepos(ctx, snap)
+	scopes, err := trafficScopes(ctx, snap)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]domain.TrafficSummary, 0, len(repos))
-	for _, repo := range repos {
+	var names map[repoScope]domain.RepoName
+	if len(scopes) > 0 {
+		var bad []badRepoRecord
+		if names, bad, err = repoNamesByScope(ctx, snap, trafficAggPrefix); err != nil {
+			return nil, err
+		}
+		warnBadRepoRecords(ctx, "traffic summaries", bad)
+	}
+	result := make([]domain.TrafficSummary, 0, len(scopes))
+	for _, sc := range scopes {
+		repo, ok := names[sc]
+		if !ok {
+			continue
+		}
 		row := domain.TrafficSummary{Repo: repo, Referrers: map[string]uint64{}}
 		found := false
-		err := scanTrafficRange(ctx, snap, repo, width, from, to, func(b domain.TrafficBucket) {
+		err := scanTrafficRange(ctx, snap, sc, width, from, to, func(b domain.TrafficBucket) {
 			found = true
 			addTrafficCounts(&row.TrafficCounts, b.TrafficCounts)
 			for host, n := range b.Referrers {
@@ -564,20 +572,20 @@ func (t *Traffic) Prune(ctx context.Context, now time.Time) (int, error) {
 		return 0, err
 	}
 	snap := t.db.Snapshot(ctx)
-	repos, err := trafficRepos(ctx, snap)
+	scopes, err := trafficScopes(ctx, snap)
 	if err != nil {
 		return 0, err
 	}
 	done := 0
 	retention := map[string]time.Duration{trafficDaily: 90 * 24 * time.Hour, trafficHourly: 48 * time.Hour}
-	for _, repo := range repos {
+	for _, sc := range scopes {
 		for _, width := range []string{trafficDaily, trafficHourly} {
-			n, err := t.pruneRange(ctx, snap, repo, width, now.Add(-retention[width]))
+			n, err := t.pruneRange(ctx, snap, sc, width, now.Add(-retention[width]))
 			done += n
 			if err != nil {
 				return done, err
 			}
-			if err := t.pruneUniques(ctx, snap, repo, width, now); err != nil {
+			if err := t.pruneUniques(ctx, snap, sc, width, now); err != nil {
 				return done, err
 			}
 		}
@@ -585,11 +593,11 @@ func (t *Traffic) Prune(ctx context.Context, now time.Time) (int, error) {
 	return done, nil
 }
 
-// pruneRange deletes the buckets of one repository and width starting before cutoff.
-func (t *Traffic) pruneRange(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, width string, cutoff time.Time) (int, error) {
+// pruneRange deletes the buckets of one scope and width starting before cutoff.
+func (t *Traffic) pruneRange(ctx context.Context, snap *kv.Snapshot, sc repoScope, width string, cutoff time.Time) (int, error) {
 	done := 0
-	start := trafficAggKindPrefix(repo, width)
-	for key, item := range snap.Range(ctx, []byte(start), []byte(trafficBound(repo, width, cutoff))) {
+	start := trafficAggKindPrefix(sc, width)
+	for key, item := range snap.Range(ctx, []byte(start), []byte(trafficBound(sc, width, cutoff))) {
 		if err := ctx.Err(); err != nil {
 			return done, err
 		}
@@ -600,7 +608,7 @@ func (t *Traffic) pruneRange(ctx context.Context, snap *kv.Snapshot, repo domain
 		var b kv.Batch
 		b.RequireVersion(key, item.Version)
 		b.Delete(key)
-		for ukey := range snap.Prefix(ctx, []byte(trafficUniqueBucketPrefix(repo, width, bucket))) {
+		for ukey := range snap.Prefix(ctx, []byte(trafficUniqueBucketPrefix(sc, width, bucket))) {
 			b.Delete(ukey)
 		}
 		if _, err := t.db.Apply(ctx, &b); err != nil {
@@ -614,15 +622,15 @@ func (t *Traffic) pruneRange(ctx context.Context, snap *kv.Snapshot, repo domain
 	return done, nil
 }
 
-// pruneUniques deletes the unique keys of one repository and width whose
+// pruneUniques deletes the unique keys of one scope and width whose
 // bucket ended at least trafficUniqueGrace before now, in batches of at most
 // trafficPruneBatch deletes. A closed bucket past its grace gets no writes, so
 // the deletes need no guard.
-func (t *Traffic) pruneUniques(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, width string, now time.Time) error {
+func (t *Traffic) pruneUniques(ctx context.Context, snap *kv.Snapshot, sc repoScope, width string, now time.Time) error {
 	// Starts at or before last qualify. Every key of bucket last starts with
 	// "<last>/", and '0' follows '/', so "<last>0" bounds them all.
 	last := now.Add(-trafficWidthSize(width) - trafficUniqueGrace).Truncate(time.Second)
-	kind := trafficUniqueRepoPrefix(repo) + width + "/"
+	kind := trafficUniqueRepoPrefix(sc) + width + "/"
 	end := kind + last.UTC().Format(trafficTimeLayout) + "0"
 	var b kv.Batch
 	apply := func() error {

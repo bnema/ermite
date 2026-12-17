@@ -5,6 +5,7 @@ package kvstore_test
 import (
 	"bytes"
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 )
@@ -211,9 +213,11 @@ func TestRepoDeleteRemovesPendingIssues(t *testing.T) {
 	require.NoError(t, ps.Put(ctx, newPending(t, n, "u", "", created)))
 	keep := newPending(t, other, "k", "", created)
 	require.NoError(t, ps.Put(ctx, keep))
+	ispend := scoped(t, s, "ispend/", n)
+	require.Equal(t, 2, countKeys(t, s, ispend))
 
 	require.NoError(t, s.Delete(ctx, n))
-	assert.Zero(t, countKeys(t, s, "ispend/"+n.String()+"/"))
+	assert.Zero(t, countKeys(t, s, ispend))
 	_, err := ps.Get(ctx, other, keep.ID)
 	assert.NoError(t, err, "another repository keeps its pending issues")
 	cnt, err := ps.Count(ctx)
@@ -268,4 +272,55 @@ func TestIssueKeyPersists(t *testing.T) {
 	reopened, err := s.IssueKeys().Key(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, key, reopened, "a restart keeps the key")
+}
+
+// Count applies the ownership of List: a key left under a repository name,
+// one of an ID that no repository has and one of a repository whose record
+// does not decode fill no part of the cap, since List shows none of them.
+func TestPendingIssueCountSkipsOrphans(t *testing.T) {
+	ctx := context.Background()
+	s, _, n := repoWithMRs(t)
+	ps := s.PendingIssues()
+	kept := newPending(t, n, "kept", "", created)
+	require.NoError(t, ps.Put(ctx, kept))
+	orphan := newPending(t, n, "orphan", "", created).ID.String()
+	broken := domain.NewRepoID()
+	require.NoError(t, s.PutRawForTest(ctx, "ispend/"+n.String()+"/"+orphan, []byte{1}))
+	require.NoError(t, s.PutRawForTest(ctx, kvstore.ScopePrefixForTest("ispend/", domain.NewRepoID())+orphan, []byte{1}))
+	require.NoError(t, s.PutRawForTest(ctx, "repo/broken", []byte{0xff, 0xff}))
+	require.NoError(t, s.PutRawForTest(ctx, kvstore.ScopePrefixForTest("ispend/", broken)+orphan, []byte{1}))
+
+	page, err := ps.List(ctx, domain.RepoName{}, ports.ListPendingParams{})
+	require.NoError(t, err)
+	require.Len(t, page.Issues, 1)
+	cnt, err := ps.Count(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, len(page.Issues), cnt, "Count counts what List lists")
+}
+
+// Count reads the ID reservations, not the repository records, and agrees
+// with List: a repository being deleted (its fence written, its keys not yet
+// removed) counts like List shows it, orphans of a missing ID or left under a
+// name count nothing, and several keys of one scope count each.
+func TestPendingIssueCountOfAFencedRepositoryAndOrphans(t *testing.T) {
+	ctx := context.Background()
+	s, _, n := repoWithMRs(t)
+	fenced := name(t, "fenced")
+	fencedID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: fencedID, Name: fenced, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	ps := s.PendingIssues()
+	require.NoError(t, ps.Put(ctx, newPending(t, n, "a", "", created)))
+	require.NoError(t, ps.Put(ctx, newPending(t, n, "b", "", created)))
+	require.NoError(t, ps.Put(ctx, newPending(t, fenced, "c", "", created)))
+	require.NoError(t, s.PutRawForTest(ctx, strings.TrimSuffix(kvstore.ScopePrefixForTest("repodel/", fencedID), "/"), nil)) // Delete's fence, its keys not yet removed
+	orphan := newPending(t, n, "orphan", "", created).ID.String()
+	require.NoError(t, s.PutRawForTest(ctx, "ispend/"+n.String()+"/"+orphan, []byte{1}))
+	require.NoError(t, s.PutRawForTest(ctx, kvstore.ScopePrefixForTest("ispend/", domain.NewRepoID())+orphan, []byte{1}))
+
+	page, err := ps.List(ctx, domain.RepoName{}, ports.ListPendingParams{})
+	require.NoError(t, err)
+	require.Len(t, page.Issues, 3)
+	cnt, err := ps.Count(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, len(page.Issues), cnt, "Count counts what List lists")
 }

@@ -87,7 +87,7 @@ func TestReleaseAssetCountBoundary(t *testing.T) {
 	// Seed 999 records in one batch, then exercise the exact public boundary.
 	used, v, err := r.store.Releases().ReleaseUsage(r.ctx, r.repo)
 	require.NoError(t, err)
-	w := ports.ReleaseWrite{Repo: r.repo, Used: used, UsageVersion: v}
+	w := ports.ReleaseWrite{Repo: r.repo, RepoID: r.repoID, Used: used, UsageVersion: v}
 	for range 999 {
 		id, err := r.store.Releases().NextReleaseID(r.ctx)
 		require.NoError(t, err)
@@ -196,7 +196,7 @@ func TestReleaseAssetStaleReplacementAndReleaseDelete(t *testing.T) {
 	current.UpdatedAt = now.Add(-61 * time.Second)
 	used, v, err := r.store.Releases().ReleaseUsage(r.ctx, r.repo)
 	require.NoError(t, err)
-	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, ports.ReleaseWrite{Repo: r.repo, Used: used, UsageVersion: v, PutAssets: []domain.ReleaseAsset{current}}))
+	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, ports.ReleaseWrite{Repo: r.repo, RepoID: r.repoID, Used: used, UsageVersion: v, PutAssets: []domain.ReleaseAsset{current}}))
 	b := r.upload(t, rel, "pending", []byte("new"))
 	require.NotEqual(t, a.ID, b.ID)
 	require.NoError(t, r.svc.DeleteRelease(r.ctx, domain.Root(), r.repo, rel.ID))

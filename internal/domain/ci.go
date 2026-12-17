@@ -211,7 +211,7 @@ const (
 	CIEventDependencies = "dependencies"
 	// DepsWorkflowPath is the sentinel workflow path of dependency runs. A real
 	// workflow path starts with ".github/workflows/", so it never equals this
-	// one; it only keys the run numbers (runnum/<repo>/bernard/deps) and the
+	// one; it only keys the run numbers (runnum/<scope>/bernard/deps) and the
 	// --workflow filter.
 	DepsWorkflowPath = "bernard/deps"
 	// DepsWorkflowName is the workflow name shown for dependency runs.

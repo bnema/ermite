@@ -3,10 +3,12 @@
 package kvstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 
 	kv "bnema.dev/ermite-kv"
@@ -23,9 +25,11 @@ import (
 //	ghtoken/<id>                                        CIRepoToken
 //	ghtokenhash/<hash>                                  token id
 //	ghtokenjob/<run:020d>/<attempt:010d>/<job>/<id>     the id: the tokens of a job
-//	ghtokenrepo/<repo>/<id>                             the job key: the tokens that read a repository
+//	ghtokenrepo/<scope>/<id>                            the id: the tokens that read a repository
 //	actres/<run:020d>/<attempt:010d>/<sha256(key)>      CIActionResolution
 //
+// <scope> is that of the repository the token reads (repoScope), from the
+// repository ID the token is bound to (CIRepoToken.repo_id).
 // Stored tokens use token/ and tokenhash/: the two families never meet, so a
 // job token is never listed, revoked or managed as a stored token.
 const (
@@ -48,11 +52,19 @@ func repoTokenJobPrefixOf(runID int64, attempt int32, jobID string) string {
 func repoTokenJobKey(t domain.CIRepoToken) []byte {
 	return []byte(repoTokenJobPrefixOf(t.RunID, t.RunAttempt, t.JobID) + t.ID)
 }
-func repoTokenRepoPrefixOf(repo domain.RepoName) string {
-	return repoTokenRepoPrefix + repo.String() + "/"
+func repoTokenRepoPrefixOf(sc repoScope) string { return sc.prefix(repoTokenRepoPrefix) }
+func repoTokenRepoKey(sc repoScope, id string) []byte {
+	return []byte(repoTokenRepoPrefixOf(sc) + id)
 }
-func repoTokenRepoKey(repo domain.RepoName, id string) []byte {
-	return []byte(repoTokenRepoPrefixOf(repo) + id)
+
+// repoTokenRepoKeyOf is the entry of the token in the list of the repository
+// it reads, or nil for a token bound to no repository ID (none since schema
+// 16; liveCIRepoToken refuses such a token).
+func repoTokenRepoKeyOf(t domain.CIRepoToken) []byte {
+	if t.RepoID == "" {
+		return nil
+	}
+	return repoTokenRepoKey(scopeOf(t.RepoID), t.ID)
 }
 func resolutionKey(runID int64, attempt int32, key string) []byte {
 	sum := sha256.Sum256([]byte(key))
@@ -91,12 +103,13 @@ var afterRepoTokenSnapshot func()
 // stageRepoTokens stages the creation of the tokens, the deletion of the
 // tokens of the jobs to revoke, and the resolutions to keep.
 //
-// A new token is bound to the ID of its repository as read here. No version of
-// the repository record is required for it: the repository is guarded like the
-// other CI records (guarded, then guardRepo), and a token whose ID no longer
-// matches the current repository is refused when read (liveCIRepoToken), so a
-// concurrent metadata write (activity, settings) does not fail the flush.
-func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, w ports.CIWrite, guarded map[domain.RepoName]bool) error {
+// A new token is bound to the ID of its repository as read here (scopes). The
+// batch guards the repository on that record like the other CI records
+// (guarded, then repoScopes.guard), so a concurrent metadata write (activity,
+// settings) fails the batch; Apply stages it again while the repository keeps
+// its ID, so it does not fail the flush. A token whose ID no longer matches
+// the current repository is also refused when read (liveCIRepoToken).
+func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite, guarded map[domain.RepoName]bool) error {
 	snap := c.db.Snapshot(ctx)
 	if afterRepoTokenSnapshot != nil {
 		afterRepoTokenSnapshot()
@@ -112,36 +125,72 @@ func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, w ports.CIWrite, 
 			if it, ok := snap.Get(ctx, repoTokenKey(id)); ok {
 				if t, err := decodeRepoToken(it.Value); err == nil {
 					b.Delete(repoTokenHashKey(t.Hash))
-					b.Delete(repoTokenRepoKey(t.Repo, id))
+					if k := repoTokenRepoKeyOf(t); k != nil {
+						b.Delete(k)
+					}
 				}
 			}
 		}
 	}
 	for _, t := range w.RepoTokens {
-		item, ok := snap.Get(ctx, repoKey(t.Repo))
-		if !ok {
-			return domain.ErrNotFound
-		}
-		repo, err := decodeRepo(item.Value)
+		id, err := scopes.id(ctx, t.Repo)
 		if err != nil {
 			return err
 		}
-		if t.RepoID != "" && repo.ID != t.RepoID {
+		if t.RepoID != "" && id != t.RepoID {
 			return domain.ErrConflict
 		}
-		t.RepoID = repo.ID
+		t.RepoID = id
 		b.RequireAbsent(repoTokenKey(t.ID))
 		b.RequireAbsent(repoTokenHashKey(t.Hash))
 		b.Put(repoTokenKey(t.ID), encodeRepoToken(t))
 		b.Put(repoTokenHashKey(t.Hash), []byte(t.ID))
 		b.Put(repoTokenJobKey(t), []byte(t.ID))
-		b.Put(repoTokenRepoKey(t.Repo, t.ID), []byte(t.ID))
+		b.Put(repoTokenRepoKeyOf(t), []byte(t.ID))
 		guarded[t.Repo] = true
+	}
+	if err := c.guardResolutionRuns(ctx, b, scopes, w); err != nil {
+		return err
 	}
 	for _, r := range w.Resolutions {
 		b.Put(resolutionKey(r.RunID, r.RunAttempt, r.Key), mustMarshal(&storagepb.CIActionResolution{
 			Key: r.Key, NameWithOwner: r.NameWithOwner, ResolvedSha: r.ResolvedSHA, Source: int32(r.Source), //nolint:gosec // 1 or 2
 		}))
+	}
+	return nil
+}
+
+// guardResolutionRuns makes the batch require the run of each resolution, as
+// read now under the scope of its repository (repoScopes, which also fences
+// it): the run named by its source record (runsrc/), at the version read. The
+// resolution keys are named by the run ID only, so without it a batch of
+// resolutions alone would put them back for a run that Delete or Sweep
+// removed, or under a repository being deleted, where no later chunk lists
+// them. A run gone, or a repository gone or fenced, is domain.ErrNotFound. A
+// run the batch writes itself is already required at its version (stage).
+func (c *CI) guardResolutionRuns(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite) error {
+	done := map[int64]bool{}
+	for _, r := range w.Runs {
+		done[r.ID] = true
+	}
+	for _, r := range w.Resolutions {
+		if done[r.RunID] {
+			continue
+		}
+		done[r.RunID] = true
+		src, err := c.GetRunSource(ctx, r.RunID)
+		if err != nil {
+			return err
+		}
+		sc, err := scopes.scope(ctx, src.Repo)
+		if err != nil {
+			return err
+		}
+		item, ok := c.db.Get(ctx, runKey(sc, r.RunID))
+		if !ok {
+			return domain.ErrNotFound
+		}
+		b.RequireVersion(runKey(sc, r.RunID), item.Version)
 	}
 	return nil
 }
@@ -200,16 +249,29 @@ func (c *CI) GetActionResolution(ctx context.Context, runID int64, attempt int32
 	}, nil
 }
 
-// tokenKeys lists the keys of the token with that id: the record, its hash
-// index, its entry in the list of its job and in the list of its repository.
-func tokenKeys(ctx context.Context, snap *kv.Snapshot, id string) [][]byte {
-	keys := [][]byte{repoTokenKey(id)}
-	if it, ok := snap.Get(ctx, repoTokenKey(id)); ok {
-		if t, err := decodeRepoToken(it.Value); err == nil {
-			keys = append(keys, repoTokenHashKey(t.Hash), repoTokenJobKey(t), repoTokenRepoKey(t.Repo, id))
+// tokenKeys lists the keys of the token with that id, found through via: its
+// entry in the list of its job or of its repository, or nil. The record leads
+// to its hash index and to both entries, so it comes after them; via led to
+// the record, so it comes last and is left to the caller. A delete in chunks
+// stopped anywhere in that order keeps a key that lists the rest again: via,
+// found by its prefix, or the record.
+func tokenKeys(ctx context.Context, snap *kv.Snapshot, id string, via []byte) [][]byte {
+	record := repoTokenKey(id)
+	it, ok := snap.Get(ctx, record)
+	if !ok {
+		return [][]byte{record}
+	}
+	t, err := decodeRepoToken(it.Value)
+	if err != nil {
+		return [][]byte{record}
+	}
+	keys := [][]byte{repoTokenHashKey(t.Hash)}
+	for _, k := range [][]byte{repoTokenJobKey(t), repoTokenRepoKeyOf(t)} {
+		if k != nil && !bytes.Equal(k, via) {
+			keys = append(keys, k)
 		}
 	}
-	return keys
+	return append(keys, record)
 }
 
 // repoTokenKeys lists the keys of the repository tokens and action
@@ -217,8 +279,9 @@ func tokenKeys(ctx context.Context, snap *kv.Snapshot, id string) [][]byte {
 func repoTokenKeys(ctx context.Context, snap *kv.Snapshot, runID int64) [][]byte {
 	var keys [][]byte
 	for key, item := range snap.Prefix(ctx, []byte(fmt.Sprintf("%s%020d/", repoTokenJobPrefix, runID))) {
-		keys = append(keys, append([]byte(nil), key...))
-		keys = append(keys, tokenKeys(ctx, snap, string(item.Value))...)
+		entry := slices.Clone(key)
+		keys = append(keys, tokenKeys(ctx, snap, string(item.Value), entry)...)
+		keys = append(keys, entry)
 	}
 	for key := range snap.Prefix(ctx, []byte(fmt.Sprintf("%s%020d/", resolutionPrefix, runID))) {
 		keys = append(keys, append([]byte(nil), key...))
@@ -226,23 +289,28 @@ func repoTokenKeys(ctx context.Context, snap *kv.Snapshot, runID int64) [][]byte
 	return keys
 }
 
-// repoReaderKeys lists the keys of every repository token that reads the
-// repository, whichever job holds it: the archive tokens given to the jobs of
-// other repositories go with the repository they read.
-func repoReaderKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) [][]byte {
-	var keys [][]byte
-	for key, item := range snap.Prefix(ctx, []byte(repoTokenRepoPrefixOf(repo))) {
-		keys = append(keys, append([]byte(nil), key...))
-		keys = append(keys, tokenKeys(ctx, snap, string(item.Value))...)
-	}
-	return keys
+// repoTokenGlobals are the prefixes of the keys of a repository token.
+var repoTokenGlobals = []string{repoTokenPrefix, repoTokenHashPrefix, repoTokenJobPrefix}
+
+// repoTokenDependents lists the keys of the token that a ghtokenrepo/ entry
+// names, for Delete (repoDataFamilies): every repository token that reads the
+// repository, whichever job holds it, so the archive tokens given to the jobs
+// of other repositories go with the repository they read. The entry itself is
+// left to the family, which lists it last.
+func repoTokenDependents(ctx context.Context, snap *kv.Snapshot, key []byte, item kv.Item) [][]byte {
+	return tokenKeys(ctx, snap, string(item.Value), key)
 }
 
 // CountRepoTokens counts the job repository tokens that read the repository
 // (every job's, archive tokens included). It serves tests and diagnostics.
 func (c *CI) CountRepoTokens(ctx context.Context, repo domain.RepoName) (int, error) {
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return 0, err
+	}
 	n := 0
-	for range c.db.Snapshot(ctx).Prefix(ctx, []byte(repoTokenRepoPrefixOf(repo))) {
+	for range snap.Prefix(ctx, []byte(repoTokenRepoPrefixOf(sc))) {
 		n++
 	}
 	return n, nil
@@ -277,9 +345,12 @@ func upgradeCIRepoTokenLimits(ctx context.Context, c *upgradeChunks, snap *kv.Sn
 			c.put(key, item.Version, mustMarshal(&pb))
 		} else {
 			c.require(key, item.Version)
-			for _, k := range tokenKeys(ctx, snap, pb.GetId()) {
+			for _, k := range tokenKeys(ctx, snap, pb.GetId(), nil) {
 				c.delete(k)
 			}
+			// Schema 16 runs before the re-key: the entry of the token in
+			// the list of its repository is still under the name.
+			c.delete([]byte(repoTokenRepoPrefix + pb.GetRepo() + "/" + pb.GetId()))
 		}
 		if err := c.next(ctx); err != nil {
 			return err

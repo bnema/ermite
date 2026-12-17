@@ -48,8 +48,8 @@ func (_m *ReleaseTagTrigger) EXPECT() *ReleaseTagTrigger_Expecter {
 }
 
 // OnRefsMoved provides a mock function for the type ReleaseTagTrigger
-func (_mock *ReleaseTagTrigger) OnRefsMoved(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate) {
-	_mock.Called(ctx, repo, updates)
+func (_mock *ReleaseTagTrigger) OnRefsMoved(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) {
+	_mock.Called(ctx, repo, id, updates)
 	return
 }
 
@@ -61,12 +61,13 @@ type ReleaseTagTrigger_OnRefsMoved_Call struct {
 // OnRefsMoved is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - id domain.RepoID
 //   - updates []domain.RefUpdate
-func (_e *ReleaseTagTrigger_Expecter) OnRefsMoved(ctx any, repo any, updates any) *ReleaseTagTrigger_OnRefsMoved_Call {
-	return &ReleaseTagTrigger_OnRefsMoved_Call{Call: _e.mock.On("OnRefsMoved", ctx, repo, updates)}
+func (_e *ReleaseTagTrigger_Expecter) OnRefsMoved(ctx any, repo any, id any, updates any) *ReleaseTagTrigger_OnRefsMoved_Call {
+	return &ReleaseTagTrigger_OnRefsMoved_Call{Call: _e.mock.On("OnRefsMoved", ctx, repo, id, updates)}
 }
 
-func (_c *ReleaseTagTrigger_OnRefsMoved_Call) Run(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)) *ReleaseTagTrigger_OnRefsMoved_Call {
+func (_c *ReleaseTagTrigger_OnRefsMoved_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)) *ReleaseTagTrigger_OnRefsMoved_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -76,14 +77,19 @@ func (_c *ReleaseTagTrigger_OnRefsMoved_Call) Run(run func(ctx context.Context, 
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 []domain.RefUpdate
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].([]domain.RefUpdate)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 []domain.RefUpdate
+		if args[3] != nil {
+			arg3 = args[3].([]domain.RefUpdate)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -94,7 +100,7 @@ func (_c *ReleaseTagTrigger_OnRefsMoved_Call) Return() *ReleaseTagTrigger_OnRefs
 	return _c
 }
 
-func (_c *ReleaseTagTrigger_OnRefsMoved_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)) *ReleaseTagTrigger_OnRefsMoved_Call {
+func (_c *ReleaseTagTrigger_OnRefsMoved_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)) *ReleaseTagTrigger_OnRefsMoved_Call {
 	_c.Run(run)
 	return _c
 }

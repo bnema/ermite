@@ -18,8 +18,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const issueRefPrefix = "isref/"
-const mrRefPrefix = "mrref/"
+const issueRefPrefix = "isref/" // isref/<scope>/<issue:010d>/<mr:010d>
+const mrRefPrefix = "mrref/"    // mrref/<scope>/<mr:010d>
 
 // IssueLinks stores the derived issue-to-merge-request index.
 type IssueLinks struct{ db *kv.DB }
@@ -29,20 +29,35 @@ var _ ports.IssueLinkStore = (*IssueLinks)(nil)
 // IssueLinks returns a link store sharing this Store's database and lifetime.
 func (s *Store) IssueLinks() *IssueLinks { return &IssueLinks{db: s.db} }
 
-func mrRefKey(repo domain.RepoName, mr int64) []byte {
-	return []byte(mrRefPrefix + repo.String() + "/" + fmt.Sprintf(numberFormat, mr))
+func mrRefKey(sc repoScope, mr int64) []byte {
+	return []byte(sc.prefix(mrRefPrefix) + fmt.Sprintf(numberFormat, mr))
 }
-func issueRefKeys(repo domain.RepoName, issue int64) string {
-	return issueRefPrefix + repo.String() + "/" + fmt.Sprintf(numberFormat, issue) + "/"
+func issueRefKeys(sc repoScope, issue int64) string {
+	return sc.prefix(issueRefPrefix) + fmt.Sprintf(numberFormat, issue) + "/"
 }
-func issueRefKey(repo domain.RepoName, issue, mr int64) []byte {
-	return []byte(issueRefKeys(repo, issue) + fmt.Sprintf(numberFormat, mr))
+func issueRefKey(sc repoScope, issue, mr int64) []byte {
+	return []byte(issueRefKeys(sc, issue) + fmt.Sprintf(numberFormat, mr))
 }
 
 // ReplaceLinks atomically replaces both directions of the index.
 func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr int64, issues, closes []int64, ref ports.ReferenceEvent) (added, removed []domain.IssueLink, err error) {
-	key := mrRefKey(repo, mr)
-	item, exists := l.db.Get(ctx, key)
+	// The repository is read once, from the snapshot the references are
+	// read from: its scope names the keys and its version guards the batch
+	// (see guardRepoScope). A missing one is reported after the arguments.
+	snap := l.db.Snapshot(ctx)
+	sc, repoItem, repoErr := repoScopeOf(ctx, snap, repo)
+	if repoErr == nil && repoFenced(ctx, snap, sc) {
+		repoErr = domain.ErrNotFound // being deleted
+	}
+	if repoErr != nil && !errors.Is(repoErr, domain.ErrNotFound) {
+		return nil, nil, repoErr
+	}
+	key := mrRefKey(sc, mr)
+	var item kv.Item
+	exists := false
+	if repoErr == nil {
+		item, exists = snap.Get(ctx, key)
+	}
 	var old storagepb.MergeRequestReferences
 	if exists {
 		if err := proto.Unmarshal(item.Value, &old); err != nil {
@@ -65,10 +80,11 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 			return nil, nil, domain.ErrInvalid
 		}
 	}
-	var b kv.Batch
-	if err := guardRepoKey(ctx, l.db, &b, repo); err != nil {
-		return nil, nil, err
+	if repoErr != nil {
+		return nil, nil, repoErr
 	}
+	var b kv.Batch
+	guardRepoItem(&b, repo, sc, repoItem)
 	if exists {
 		b.RequireVersion(key, item.Version)
 	} else {
@@ -77,7 +93,7 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 	for _, n := range old.GetIssues() {
 		_, wasClosing := oldCloses[n]
 		if _, ok := issueSet[n]; !ok {
-			b.Delete(issueRefKey(repo, n, mr))
+			b.Delete(issueRefKey(sc, n, mr))
 			removed = append(removed, domain.IssueLink{Issue: n, MergeRequest: mr, Closes: wasClosing})
 		} else if _, still := closeSet[n]; wasClosing && !still {
 			removed = append(removed, domain.IssueLink{Issue: n, MergeRequest: mr, Closes: true})
@@ -85,7 +101,7 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 	}
 	for _, n := range issues {
 		_, closing := closeSet[n]
-		b.Put(issueRefKey(repo, n, mr), mustMarshal(&storagepb.IssueLink{Closes: closing}))
+		b.Put(issueRefKey(sc, n, mr), mustMarshal(&storagepb.IssueLink{Closes: closing}))
 		_, was := oldIssues[n]
 		_, wasClosing := oldCloses[n]
 		if !was || closing && !wasClosing {
@@ -93,7 +109,7 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 		}
 	}
 	for _, link := range added {
-		if err := prepareIssueEvents(ctx, l.db, &b, repo, link.Issue, []domain.IssueEvent{{Kind: domain.IssueEventReferenced, MergeRequest: mr, Closes: link.Closes, Actor: ref.Actor, CreatedAt: ref.At}}); err != nil {
+		if err := prepareIssueEvents(ctx, l.db, &b, sc, link.Issue, []domain.IssueEvent{{Kind: domain.IssueEventReferenced, MergeRequest: mr, Closes: link.Closes, Actor: ref.Actor, CreatedAt: ref.At}}); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -109,9 +125,14 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 
 // LinksOfIssue returns links ordered by merge request number.
 func (l *IssueLinks) LinksOfIssue(ctx context.Context, repo domain.RepoName, issue int64, limit int) ([]domain.IssueLink, error) {
+	snap := l.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return nil, err
+	}
 	var result []domain.IssueLink
-	prefix := issueRefKeys(repo, issue)
-	for key, item := range l.db.Snapshot(ctx).Prefix(ctx, []byte(prefix)) {
+	prefix := issueRefKeys(sc, issue)
+	for key, item := range snap.Prefix(ctx, []byte(prefix)) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -133,7 +154,12 @@ func (l *IssueLinks) LinksOfIssue(ctx context.Context, repo domain.RepoName, iss
 
 // LinksOfMergeRequest returns the links recorded by its last rebuild.
 func (l *IssueLinks) LinksOfMergeRequest(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueLink, error) {
-	item, ok := l.db.Get(ctx, mrRefKey(repo, mr))
+	snap := l.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return nil, err
+	}
+	item, ok := snap.Get(ctx, mrRefKey(sc, mr))
 	if !ok {
 		return nil, nil
 	}
@@ -159,9 +185,14 @@ func toSet(numbers []int64) map[int64]struct{} {
 // EventsOfMergeRequest returns history, including references no longer linked,
 // ordered by time, then issue and sequence, capped at MaxIssueEvents.
 func (l *IssueLinks) EventsOfMergeRequest(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueEvent, error) {
+	snap := l.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return nil, err
+	}
 	out := make(issueEventMaxHeap, 0, MaxIssueEvents)
-	prefix := mrEventsPrefix(repo, mr)
-	for key, item := range l.db.Snapshot(ctx).Prefix(ctx, []byte(prefix)) {
+	prefix := mrEventsPrefix(sc, mr)
+	for key, item := range snap.Prefix(ctx, []byte(prefix)) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

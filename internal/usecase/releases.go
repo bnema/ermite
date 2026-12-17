@@ -111,7 +111,13 @@ func (r *Releases) writable(ctx context.Context, p domain.Principal, name domain
 	}
 	return repo, releaseAccess{}, domain.ErrForbidden
 }
-func (r *Releases) updateReleases(ctx context.Context, repo domain.RepoName, fn func(*ports.ReleaseWrite) error) error {
+
+// updateReleases runs fn and applies its write, again on a concurrent change.
+// Every attempt is pinned to the ID of meta, the repository the caller loaded
+// and authorized: once another repository holds its name, the write fails with
+// domain.ErrNotFound and is not retried.
+func (r *Releases) updateReleases(ctx context.Context, meta domain.Repo, fn func(*ports.ReleaseWrite) error) error {
+	repo := meta.Name
 	const releaseTries = 256
 	for range releaseTries {
 		if err := ctx.Err(); err != nil {
@@ -121,7 +127,7 @@ func (r *Releases) updateReleases(ctx context.Context, repo domain.RepoName, fn 
 		if err != nil {
 			return err
 		}
-		w := ports.ReleaseWrite{Repo: repo, Used: used, UsageVersion: v}
+		w := ports.ReleaseWrite{Repo: repo, RepoID: meta.ID, Used: used, UsageVersion: v}
 		if err = fn(&w); err != nil {
 			return err
 		}
@@ -176,42 +182,83 @@ func (r *Releases) resolveTarget(ctx context.Context, repo domain.RepoName, targ
 	return oid, err
 }
 
+// authorizedRepo reads the repository named name and checks that it is still
+// the one of ID id, the one authorized: a repository deleted, or created again
+// under its name, is domain.ErrNotFound, like a release write (ApplyReleases).
+// A replaced repository answers the plain domain.ErrNotFound of a missing one,
+// so the caller cannot tell them apart; the detail is logged.
+func (r *Releases) authorizedRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (domain.Repo, error) {
+	repo, err := lookupRepo(ctx, r.repos, name)
+	if err != nil {
+		return repo, err
+	}
+	if repo.ID != id {
+		ctxLog(ctx).Debug().Str("repo", name.String()).Msg("release write: repository replaced since its authorization")
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	return repo, nil
+}
+
+// stillAuthorized returns err, a result read from the repository named name
+// (a validation failure), unless that repository is no longer the one of ID
+// id: then the result belongs to another repository and the caller gets
+// domain.ErrNotFound, as for any write to a replaced repository.
+func (r *Releases) stillAuthorized(ctx context.Context, name domain.RepoName, id domain.RepoID, err error) error {
+	if _, e := r.authorizedRepo(ctx, name, id); e != nil {
+		return e
+	}
+	return err
+}
+
 // bind resolves the release tag. A draft of a missing tag keeps the requested
 // target, checked only when given (check); publishing creates the tag there,
 // under the ref rules of a push of that tag by p (access is the release
-// rules': release:write needs no repo:write).
-func (r *Releases) bind(ctx context.Context, p domain.Principal, rel *domain.Release, target string, check bool) error {
+// rules': release:write needs no repo:write). id is the ID of the repository
+// authorized: it is checked again right before each step that acts on the
+// repository named rel.Repo (the ref rules, the tag, the push record). That
+// narrows the window in which a repository replaced under the name gets the
+// tag; it does not close it, which needs a guard of the repository's lifecycle
+// around the Git write.
+func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoID, rel *domain.Release, target string, check bool) error {
 	oid, err := r.resolve(ctx, rel.Repo, "refs/tags/"+rel.Tag)
 	if errors.Is(err, domain.ErrNotFound) {
 		if rel.Draft {
 			if check && target != "" {
 				if _, err = r.resolveTarget(ctx, rel.Repo, target); err != nil {
-					return err
+					return r.stillAuthorized(ctx, rel.Repo, id, err)
 				}
 			}
 			rel.TargetCommitish = target
 			return nil
 		}
 		if target == "" {
-			return fmt.Errorf("%w: tag %q does not exist; give target_commitish to create it", domain.ErrPreconditionFailed, rel.Tag)
+			return r.stillAuthorized(ctx, rel.Repo, id, fmt.Errorf("%w: tag %q does not exist; give target_commitish to create it", domain.ErrPreconditionFailed, rel.Tag))
 		}
 		if r.pushes == nil {
 			return fmt.Errorf("%w: release tag creation is not configured", domain.ErrUnavailable)
 		}
 		oid, err = r.resolveTarget(ctx, rel.Repo, target)
 		if err != nil {
-			return err
+			return r.stillAuthorized(ctx, rel.Repo, id, err)
 		}
 		// The commit is in the repository already: nothing is in quarantine.
 		update := []domain.RefUpdate{{Ref: "refs/tags/" + rel.Tag, Old: domain.ZeroOID, New: oid.String()}}
+		if _, err := r.authorizedRepo(ctx, rel.Repo, id); err != nil {
+			return err
+		}
 		if err := r.pushes.CheckRefRules(ctx, p, rel.Repo, update, ports.PushObjects{}); err != nil {
+			return r.stillAuthorized(ctx, rel.Repo, id, err)
+		}
+		if _, err := r.authorizedRepo(ctx, rel.Repo, id); err != nil {
 			return err
 		}
 		err = r.tags.CreateTag(ctx, rel.Repo, rel.Tag, oid)
 		if errors.Is(err, domain.ErrAlreadyExists) {
 			oid, err = r.resolve(ctx, rel.Repo, "refs/tags/"+rel.Tag)
 		} else if err == nil {
-			err = r.pushes.Record(ctx, p, rel.Repo, update)
+			if _, err = r.authorizedRepo(ctx, rel.Repo, id); err == nil {
+				err = r.pushes.Record(ctx, p, rel.Repo, update)
+			}
 		}
 	}
 	if err != nil {
@@ -285,11 +332,11 @@ func (r *Releases) CreateRelease(ctx context.Context, p domain.Principal, name d
 		return rel, err
 	}
 	if _, err = r.store.GetReleaseByTag(ctx, name, rel.Tag); err == nil {
-		return rel, domain.ErrAlreadyExists
+		return rel, r.stillAuthorized(ctx, name, repo.ID, domain.ErrAlreadyExists)
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return rel, err
 	}
-	if err = r.bind(ctx, p, &rel, params.TargetCommitish, true); err != nil {
+	if err = r.bind(ctx, p, repo.ID, &rel, params.TargetCommitish, true); err != nil {
 		return rel, err
 	}
 	if rel.Draft {
@@ -302,7 +349,7 @@ func (r *Releases) CreateRelease(ctx context.Context, p domain.Principal, name d
 	if err != nil {
 		return rel, err
 	}
-	err = r.updateReleases(ctx, name, func(w *ports.ReleaseWrite) error {
+	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		if err := r.pin(ctx, w, rel); err != nil {
 			return err
 		}
@@ -421,7 +468,7 @@ func (r *Releases) UpdateRelease(ctx context.Context, p domain.Principal, name d
 	}
 	var rel domain.Release
 	kind := "updated"
-	err = r.updateReleases(ctx, name, func(w *ports.ReleaseWrite) error {
+	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		var err error
 		rel, err = r.store.GetRelease(ctx, name, id)
 		if err != nil {
@@ -468,7 +515,7 @@ func (r *Releases) UpdateRelease(ctx context.Context, p domain.Principal, name d
 		} else if wasDraft && rel.Tag == oldTag {
 			target = rel.TargetCommitish
 		}
-		if err = r.bind(ctx, p, &rel, target, given); err != nil {
+		if err = r.bind(ctx, p, repo.ID, &rel, target, given); err != nil {
 			return err
 		}
 		kind = "updated"
@@ -507,7 +554,7 @@ func (r *Releases) DeleteRelease(ctx context.Context, p domain.Principal, name d
 	}
 	var rel domain.Release
 	var assets []domain.ReleaseAsset
-	err = r.updateReleases(ctx, name, func(w *ports.ReleaseWrite) error {
+	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		var err error
 		rel, err = r.store.GetRelease(ctx, name, id)
 		if err != nil {
@@ -533,14 +580,29 @@ func (r *Releases) DeleteRelease(ctx context.Context, p domain.Principal, name d
 }
 
 // OnRefsMoved unpublishes releases of deleted tags; recreated tags stay drafts.
-func (r *Releases) OnRefsMoved(ctx context.Context, name domain.RepoName, updates []domain.RefUpdate) {
+// Every write is pinned to id, the repository that was pushed: a repository
+// created again under name since then keeps its releases.
+func (r *Releases) OnRefsMoved(ctx context.Context, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) {
+	if id == "" {
+		return // the pushed repository is unknown: deleted, or its record failed
+	}
+	var repo domain.Repo
 	for _, u := range updates {
 		if !strings.HasPrefix(u.Ref, "refs/tags/") || u.New != domain.ZeroOID {
 			continue
 		}
+		if repo.ID == "" {
+			var err error
+			if repo, err = r.authorizedRepo(ctx, name, id); err != nil {
+				if !errors.Is(err, domain.ErrNotFound) {
+					ctxLog(ctx).Error().Err(err).Msg("unpublish release after tag deletion")
+				}
+				return
+			}
+		}
 		var changed bool
 		var rel domain.Release
-		err := r.updateReleases(ctx, name, func(w *ports.ReleaseWrite) error {
+		err := r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 			changed = false
 			var err error
 			rel, err = r.store.GetReleaseByTag(ctx, name, strings.TrimPrefix(u.Ref, "refs/tags/"))
@@ -568,10 +630,7 @@ func (r *Releases) OnRefsMoved(ctx context.Context, name domain.RepoName, update
 			continue
 		}
 		if changed {
-			repo, err := lookupRepo(ctx, r.repos, name)
-			if err == nil {
-				r.emit(ctx, repo, rel, "unpublished")
-			}
+			r.emit(ctx, repo, rel, "unpublished")
 		}
 	}
 }

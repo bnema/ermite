@@ -42,7 +42,7 @@ func TestReleaseSweepPendingAndOrphans(t *testing.T) {
 	fresh.UpdatedAt = time.Now().Add(25 * time.Hour)
 	used, v, err := r.store.Releases().ReleaseUsage(r.ctx, r.repo)
 	require.NoError(t, err)
-	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, ports.ReleaseWrite{Repo: r.repo, Used: used, UsageVersion: v, PutAssets: []domain.ReleaseAsset{old, fresh}}))
+	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, ports.ReleaseWrite{Repo: r.repo, RepoID: r.repoID, Used: used, UsageVersion: v, PutAssets: []domain.ReleaseAsset{old, fresh}}))
 	_, err = r.blobs.Put(r.ctx, "release/99999999999999999999", bytes.NewReader([]byte("orphan")), 6)
 	require.NoError(t, err)
 	// The clock is advanced beyond the disk adapter's real modification times.
@@ -124,7 +124,7 @@ func TestReleaseSweepGraceAndFailureIsolation(t *testing.T) {
 	a.State = domain.ReleaseAssetUploading
 	used, v, err := r.store.Releases().ReleaseUsage(r.ctx, r.repo)
 	require.NoError(t, err)
-	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, ports.ReleaseWrite{Repo: r.repo, Used: used, UsageVersion: v, PutAssets: []domain.ReleaseAsset{a}}))
+	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, ports.ReleaseWrite{Repo: r.repo, RepoID: r.repoID, Used: used, UsageVersion: v, PutAssets: []domain.ReleaseAsset{a}}))
 	b := mocks.NewBlobStore(t)
 	b.EXPECT().List(r.ctx, "release/", mock.Anything).RunAndReturn(func(_ context.Context, _ string, fn func(ports.BlobInfo) error) error {
 		require.NoError(t, fn(ports.BlobInfo{Key: "release/old", ModTime: now.Add(-25 * time.Hour)}))

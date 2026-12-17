@@ -39,6 +39,15 @@ func newIssueComment(t *testing.T, id int64, text string) domain.IssueComment {
 	return domain.IssueComment{ID: id, Author: "agent", Text: body, CreatedAt: created}
 }
 
+// scoped is the prefix of the keys of repo under prefix: by its ID. Call it
+// while the repository exists.
+func scoped(t *testing.T, s *kvstore.Store, prefix string, repo domain.RepoName) string {
+	t.Helper()
+	r, err := s.Get(context.Background(), repo)
+	require.NoError(t, err)
+	return kvstore.ScopePrefixForTest(prefix, r.ID)
+}
+
 // countKeys counts the keys of the store under prefix.
 func countKeys(t *testing.T, s *kvstore.Store, prefix string) int {
 	t.Helper()
@@ -184,6 +193,7 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 		issue.CommentSeq = 1
 		require.NoError(t, is.SaveComment(ctx, issue, newIssueComment(t, 1, "note")))
 	}
+	gone := []string{scoped(t, s, "is/", n), scoped(t, s, "isc/", n), scoped(t, s, "isopen/", n)}
 	require.NoError(t, s.Delete(ctx, n))
 
 	page, err := is.List(ctx, n, ports.ListIssuesParams{})
@@ -193,9 +203,9 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, comments)
 	assert.Empty(t, openOf(t, is, n))
-	assert.Zero(t, countKeys(t, s, "is/proj/"))
-	assert.Zero(t, countKeys(t, s, "isc/proj/"))
-	assert.Zero(t, countKeys(t, s, "isopen/proj/"))
+	for _, prefix := range gone {
+		assert.Zero(t, countKeys(t, s, prefix), prefix)
+	}
 
 	open := openOf(t, is, sib)
 	assert.Len(t, open, 1, "a repository whose name starts like the deleted one keeps its issues")
@@ -226,13 +236,14 @@ func TestOpenIssueIndexFollowsUpdates(t *testing.T) {
 		}
 		return out
 	}
+	isopen := scoped(t, s, "isopen/", n)
 	assert.Equal(t, []int64{2, 1}, numbers())
-	assert.Equal(t, 2, countKeys(t, s, "isopen/proj/"))
+	assert.Equal(t, 2, countKeys(t, s, isopen))
 
 	a.State = domain.IssueStateClosed
 	require.NoError(t, is.Update(ctx, a))
 	assert.Equal(t, []int64{2}, numbers())
-	assert.Equal(t, 1, countKeys(t, s, "isopen/proj/"))
+	assert.Equal(t, 1, countKeys(t, s, isopen))
 
 	a, err = is.Get(ctx, n, a.Number)
 	require.NoError(t, err)
@@ -245,7 +256,7 @@ func TestOpenIssueIndexFollowsUpdates(t *testing.T) {
 	b.CommentSeq = 1
 	require.NoError(t, is.SaveComment(ctx, b, newIssueComment(t, 1, "closing")))
 	assert.Equal(t, []int64{1}, numbers())
-	assert.Equal(t, 1, countKeys(t, s, "isopen/proj/"))
+	assert.Equal(t, 1, countKeys(t, s, isopen))
 }
 
 func TestRepoSettingsKeepTheIssuesMode(t *testing.T) {
@@ -383,6 +394,7 @@ func TestDeleteVersusReopenLeavesNoIssueKeys(t *testing.T) {
 		closed, err := is.Get(ctx, n, issue.Number)
 		require.NoError(t, err)
 		closed.State = domain.IssueStateOpen
+		gone := []string{scoped(t, s, "is/", n), scoped(t, s, "isc/", n), scoped(t, s, "isopen/", n)}
 
 		var wg sync.WaitGroup
 		start := make(chan struct{})
@@ -392,7 +404,7 @@ func TestDeleteVersusReopenLeavesNoIssueKeys(t *testing.T) {
 		close(start)
 		wg.Wait()
 
-		for _, prefix := range []string{"is/proj/", "isc/proj/", "isopen/proj/"} {
+		for _, prefix := range gone {
 			assert.Zero(t, countKeys(t, s, prefix), prefix)
 		}
 		assert.ErrorIs(t, is.Update(ctx, closed), domain.ErrNotFound)
@@ -470,8 +482,8 @@ func TestListOpenAllSkipsAStaleIndexEntry(t *testing.T) {
 
 	require.NoError(t, is.DropIssueRecordForTest(ctx, n, goneI.Number))
 	require.NoError(t, mrs.DropMRRecordForTest(ctx, n, goneM.Number))
-	require.Positive(t, countKeys(t, s, "isopen/proj/"), "the index entries are still there")
-	require.Positive(t, countKeys(t, s, "mropen/proj/"))
+	require.Positive(t, countKeys(t, s, scoped(t, s, "isopen/", n)), "the index entries are still there")
+	require.Positive(t, countKeys(t, s, scoped(t, s, "mropen/", n)))
 
 	issues, err := is.ListOpenAll(ctx)
 	require.NoError(t, err)

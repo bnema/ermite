@@ -19,9 +19,9 @@ func TestReleaseTagDeletionHook(t *testing.T) {
 	trigger := mocks.NewReleaseTagTrigger(t)
 	f.pushes.WithReleases(trigger)
 	updates := []domain.RefUpdate{{Old: oidA, New: domain.ZeroOID, Ref: "refs/tags/v1"}}
-	expectPushMutation(t, f.meta, domain.Repo{Name: n}, nil)
+	expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID("tools"), Name: n}, nil)
 	f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
-	trigger.EXPECT().OnRefsMoved(ctx, n, updates).Return().Once()
+	trigger.EXPECT().OnRefsMoved(ctx, n, testRepoID("tools"), updates).Return().Once()
 	f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 	f.sched.EXPECT().Schedule(ctx, n).Return().Once()
 	require.NoError(t, f.pushes.Record(ctx, domain.Root(), n, updates))

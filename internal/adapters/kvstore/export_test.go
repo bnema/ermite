@@ -24,6 +24,9 @@ func SetAfterRepoTokenSnapshot(f func()) (restore func()) {
 	return func() { afterRepoTokenSnapshot = nil }
 }
 
+// ApplyTriesForTest is how many times CI.Apply stages a batch at most.
+const ApplyTriesForTest = applyTries
+
 // SetUpgradeLimitsForTest lowers ermite-kv's batch limit and the upgrade chunk
 // size of Open, and returns the function that restores them.
 func SetUpgradeLimitsForTest(maxBatchBytes, chunkBytes int) (restore func()) {
@@ -55,6 +58,29 @@ func (c *CI) RawVersionForTest(ctx context.Context, id string) (uint64, bool) {
 	return item.Version, ok
 }
 
+// ScopePrefixForTest is <prefix>@<id>/: where the keys of the repository with
+// that ID are under prefix.
+func ScopePrefixForTest(prefix string, id domain.RepoID) string { return scopeOf(id).prefix(prefix) }
+
+// ReleaseRepoForTest reads the global relid/ index of a release.
+func (c *Releases) ReleaseRepoForTest(ctx context.Context, id int64) (domain.RepoName, error) {
+	item, ok := c.db.Get(ctx, relIDKey(id))
+	if !ok {
+		return domain.RepoName{}, domain.ErrNotFound
+	}
+	return domain.ParseRepoName(string(item.Value))
+}
+
+// RepoPrefixForTest is <prefix><scope>/ for the repository that has the name
+// now: where its keys are under prefix.
+func (s *Store) RepoPrefixForTest(ctx context.Context, prefix string, repo domain.RepoName) (string, error) {
+	sc, _, err := repoScopeOf(ctx, s.db.Snapshot(ctx), repo)
+	if err != nil {
+		return "", err
+	}
+	return sc.prefix(prefix), nil
+}
+
 // CountKeysForTest counts the keys of the database under prefix.
 func (s *Store) CountKeysForTest(ctx context.Context, prefix string) int {
 	n := 0
@@ -67,25 +93,37 @@ func (s *Store) CountKeysForTest(ctx context.Context, prefix string) int {
 // DropIssueRecordForTest deletes the issue record and leaves its open index
 // entry: the state of an index that is stale.
 func (i *Issues) DropIssueRecordForTest(ctx context.Context, repo domain.RepoName, n int64) error {
+	sc, _, err := repoScopeOf(ctx, i.db.Snapshot(ctx), repo)
+	if err != nil {
+		return err
+	}
 	var b kv.Batch
-	b.Delete(issueKey(repo, n))
-	_, err := i.db.Apply(ctx, &b)
+	b.Delete(issueKey(sc, n))
+	_, err = i.db.Apply(ctx, &b)
 	return err
 }
 
 // DropMRRecordForTest is DropIssueRecordForTest for a merge request.
 func (m *MergeRequests) DropMRRecordForTest(ctx context.Context, repo domain.RepoName, n int64) error {
+	sc, _, err := repoScopeOf(ctx, m.db.Snapshot(ctx), repo)
+	if err != nil {
+		return err
+	}
 	var b kv.Batch
-	b.Delete(mrKey(repo, n))
-	_, err := m.db.Apply(ctx, &b)
+	b.Delete(mrKey(sc, n))
+	_, err = m.db.Apply(ctx, &b)
 	return err
 }
 
 // PutRawIssueForTest stores value as the issue record, bypassing the codec.
 func (i *Issues) PutRawIssueForTest(ctx context.Context, repo domain.RepoName, n int64, value []byte) error {
+	sc, _, err := repoScopeOf(ctx, i.db.Snapshot(ctx), repo)
+	if err != nil {
+		return err
+	}
 	var b kv.Batch
-	b.Put(issueKey(repo, n), value)
-	_, err := i.db.Apply(ctx, &b)
+	b.Put(issueKey(sc, n), value)
+	_, err = i.db.Apply(ctx, &b)
 	return err
 }
 

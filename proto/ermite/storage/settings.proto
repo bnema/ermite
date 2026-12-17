@@ -11,21 +11,24 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "bnema.dev/ermite/gen/ermite/storage;storagepb";
 
-// SecretRecord is stored under "secret/<scope>/<NAME>": the value sealed with
+// SecretRecord is stored under "secret/<where>/<NAME>" (<where>: "i", "r/@<repo id>"
+// or "e/@<repo id>/<environment>"): the value sealed with
 // AES-256-GCM (version byte, nonce, ciphertext and tag), bound by its additional
-// data to the scope and the name.
+// data to the logical scope (SettingsScope.Key, which names the repository, not
+// the <where> of the key) and the name.
 message SecretRecord {
   bytes sealed = 1;
   google.protobuf.Timestamp updated_at = 2;
 }
 
-// VariableRecord is stored under "var/<scope>/<NAME>".
+// VariableRecord is stored under "var/<where>/<NAME>", like SecretRecord.
 message VariableRecord {
   string value = 1;
   google.protobuf.Timestamp updated_at = 2;
 }
 
-// EnvironmentRecord is stored under "env/<repo>/<lower-cased escaped name>";
+// EnvironmentRecord is stored under "env/<repo scope>/<lower-cased escaped
+// name>" (<repo scope>: "@" and the repository ID);
 // name keeps the case it was created with.
 message EnvironmentRecord {
   string repo = 1;

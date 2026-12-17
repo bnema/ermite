@@ -84,8 +84,9 @@ func (CIArtifactState) EnumDescriptor() ([]byte, []int) {
 	return file_ermite_storage_ci_artifact_proto_rawDescGZIP(), []int{0}
 }
 
-// CIArtifact is stored under "artifact/<repo>/<run:020d>/<id:020d>", with the
-// index "artifactid/<id:020d>" (value "<repo>/<run:020d>").
+// CIArtifact is stored under "artifact/<scope>/<run:020d>/<id:020d>" (<scope>:
+// "@" and the repository ID), with the index "artifactid/<id:020d>" (value
+// "<repository name>/<run:020d>").
 type CIArtifact struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -315,7 +316,7 @@ func (x *CIArtifactBlock) GetFile() string {
 	return ""
 }
 
-// CIArtifactUsage is stored under "artifactuse/<repo>": the bytes charged to
+// CIArtifactUsage is stored under "artifactuse/<scope>": the bytes charged to
 // the artifacts of the repository, pending uploads included. Every write of
 // the artifacts of the repository rewrites it under its version, so that two
 // writes never both decide on the same state.

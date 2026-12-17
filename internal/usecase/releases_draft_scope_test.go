@@ -155,7 +155,7 @@ func TestReleaseDraftScopeRefusesOncePublished(t *testing.T) {
 	r := newReleaseRig(t, ports.ReleaseLimits{AssetMax: 100, AssetsMax: 10, Quota: 1000})
 	rel := r.create(t, "v1", false)
 	require.True(t, rel.EverPublished)
-	r.svc.OnRefsMoved(r.ctx, r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
+	r.svc.OnRefsMoved(r.ctx, r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
 	got, err := r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: rel.ID})
 	require.NoError(t, err)
 	require.True(t, got.Draft)

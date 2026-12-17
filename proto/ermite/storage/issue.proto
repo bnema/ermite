@@ -20,9 +20,10 @@ enum IssueState {
   ISSUE_STATE_RESOLVED = 4;
 }
 
-// Issue is stored under the key "is/<repo>/<number:010d>". The numbers come
-// from the sequence of the merge requests ("mrseq/<repo>"). The open ones are
-// indexed under "isopen/<repo>/<number:010d>".
+// Issue is stored under the key "is/<scope>/<number:010d>". The numbers come
+// from the sequence of the merge requests ("mrseq/<scope>"). The open ones are
+// indexed under "isopen/<scope>/<number:010d>". <scope> is "@" followed by
+// the ID of the repository (Repo.id), here and in every key below.
 message Issue {
   int64 number = 1;
   string title = 2;
@@ -41,19 +42,19 @@ message Issue {
   int64 closed_by_merge_request = 10;
 }
 
-// IssueLink is stored under isref/<repo>/<issue:010d>/<mr:010d>.
+// IssueLink is stored under isref/<scope>/<issue:010d>/<mr:010d>.
 message IssueLink {
   bool closes = 1;
 }
 
-// MergeRequestReferences is stored under mrref/<repo>/<mr:010d>.
+// MergeRequestReferences is stored under mrref/<scope>/<mr:010d>.
 message MergeRequestReferences {
   repeated int64 issues = 1;
   repeated int64 closes = 2;
 }
 
 // IssueComment is stored under the key
-// "isc/<repo>/<number:010d>/<id:010d>".
+// "isc/<scope>/<number:010d>/<id:010d>".
 message IssueComment {
   int64 id = 1;
   string author = 2;
@@ -62,7 +63,7 @@ message IssueComment {
 }
 
 // PendingIssue is an issue submitted through the public form, stored under
-// the key "ispend/<repo>/<id>" where id is 16 random bytes in lowercase base32.
+// the key "ispend/<scope>/<id>" where id is 16 random bytes in lowercase base32.
 // It has no number until the owner approves it.
 message PendingIssue {
   string title = 1;
@@ -97,9 +98,9 @@ enum IssueEventKind {
   ISSUE_EVENT_KIND_EDITED = 5;
 }
 
-// IssueEvent is stored under "isev/<repo>/<issue:010d>/<seq:010d>" and,
+// IssueEvent is stored under "isev/<scope>/<issue:010d>/<seq:010d>" and,
 // when merge_request != 0, copied verbatim under
-// "mrev/<repo>/<mr:010d>/<issue:010d>/<seq:010d>". Append-only: never
+// "mrev/<scope>/<mr:010d>/<issue:010d>/<seq:010d>". Append-only: never
 // updated or deleted except with the repository.
 message IssueEvent {
   int64 seq = 1;

@@ -10,9 +10,14 @@ import (
 
 // ReleaseWrite atomically changes one repository's metadata. Every write
 // requires UsageVersion (zero requires absence), and each record's Version.
-// Used includes both uploading and uploaded assets.
+// Used includes both uploading and uploaded assets. RepoID is the ID of the
+// repository the write was authorized on: an empty RepoID is domain.ErrInvalid,
+// and a write that finds another repository under Repo (the authorized one was
+// replaced) fails with domain.ErrNotFound, not domain.ErrConflict, so that it
+// is never retried onto that repository.
 type ReleaseWrite struct {
 	Repo                        domain.RepoName
+	RepoID                      domain.RepoID
 	SetLatest                   bool  // false leaves the latest index unchanged
 	LatestID                    int64 // zero means no eligible release when SetLatest
 	Used                        int64
@@ -28,7 +33,6 @@ type ReleaseStore interface {
 	ReleaseUsage(ctx context.Context, repo domain.RepoName) (used int64, version uint64, err error)
 	GetRelease(ctx context.Context, repo domain.RepoName, id int64) (domain.Release, error)
 	GetReleaseByTag(ctx context.Context, repo domain.RepoName, tag string) (domain.Release, error)
-	ReleaseRepo(ctx context.Context, id int64) (domain.RepoName, error)
 	ListReleases(ctx context.Context, repo domain.RepoName) ([]domain.Release, error)
 	GetAsset(ctx context.Context, id int64) (domain.ReleaseAsset, error)
 	GetAssetByName(ctx context.Context, repo domain.RepoName, releaseID int64, name string) (domain.ReleaseAsset, error)
@@ -109,7 +113,10 @@ type ReleaseTagWriter interface {
 
 // ReleaseTagTrigger handles tag deletion; *usecase.Releases implements it.
 type ReleaseTagTrigger interface {
-	OnRefsMoved(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)
+	// OnRefsMoved handles the refs a push moved in the repository of ID id,
+	// named repo when it was pushed. It does nothing when id is empty or when
+	// the repository now named repo has another ID.
+	OnRefsMoved(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)
 }
 
 // ReleaseSweeper removes stale assets and blobs; *usecase.Releases implements it.

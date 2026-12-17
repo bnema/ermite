@@ -50,7 +50,15 @@ func (r *Releases) Sweep(ctx context.Context) {
 		if !remove {
 			continue
 		}
-		err := r.removeAssetRecord(ctx, a, func(current domain.ReleaseAsset) bool { return current.Version == a.Version })
+		repo, err := lookupRepo(ctx, r.repos, a.Repo)
+		if err == nil {
+			err = r.removeAsset(ctx, repo, a, func(current domain.ReleaseAsset) error {
+				if current.Version != a.Version {
+					return domain.ErrConflict // changed since the scan: not stale any more
+				}
+				return nil
+			})
+		}
 		if err != nil {
 			if !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, domain.ErrConflict) {
 				log.Error().Err(err).Int64("asset", a.ID).Msg("remove stale release asset")

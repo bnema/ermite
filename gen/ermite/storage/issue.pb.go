@@ -145,9 +145,10 @@ func (IssueEventKind) EnumDescriptor() ([]byte, []int) {
 	return file_ermite_storage_issue_proto_rawDescGZIP(), []int{1}
 }
 
-// Issue is stored under the key "is/<repo>/<number:010d>". The numbers come
-// from the sequence of the merge requests ("mrseq/<repo>"). The open ones are
-// indexed under "isopen/<repo>/<number:010d>".
+// Issue is stored under the key "is/<scope>/<number:010d>". The numbers come
+// from the sequence of the merge requests ("mrseq/<scope>"). The open ones are
+// indexed under "isopen/<scope>/<number:010d>". <scope> is "@" followed by
+// the ID of the repository (Repo.id), here and in every key below.
 type Issue struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Number int64                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
@@ -269,7 +270,7 @@ func (x *Issue) GetClosedByMergeRequest() int64 {
 	return 0
 }
 
-// IssueLink is stored under isref/<repo>/<issue:010d>/<mr:010d>.
+// IssueLink is stored under isref/<scope>/<issue:010d>/<mr:010d>.
 type IssueLink struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Closes        bool                   `protobuf:"varint,1,opt,name=closes,proto3" json:"closes,omitempty"`
@@ -314,7 +315,7 @@ func (x *IssueLink) GetCloses() bool {
 	return false
 }
 
-// MergeRequestReferences is stored under mrref/<repo>/<mr:010d>.
+// MergeRequestReferences is stored under mrref/<scope>/<mr:010d>.
 type MergeRequestReferences struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Issues        []int64                `protobuf:"varint,1,rep,packed,name=issues,proto3" json:"issues,omitempty"`
@@ -368,7 +369,7 @@ func (x *MergeRequestReferences) GetCloses() []int64 {
 }
 
 // IssueComment is stored under the key
-// "isc/<repo>/<number:010d>/<id:010d>".
+// "isc/<scope>/<number:010d>/<id:010d>".
 type IssueComment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -438,7 +439,7 @@ func (x *IssueComment) GetCreatedAt() *timestamppb.Timestamp {
 }
 
 // PendingIssue is an issue submitted through the public form, stored under
-// the key "ispend/<repo>/<id>" where id is 16 random bytes in lowercase base32.
+// the key "ispend/<scope>/<id>" where id is 16 random bytes in lowercase base32.
 // It has no number until the owner approves it.
 type PendingIssue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -608,9 +609,9 @@ func (x *IssueKey) GetKey() []byte {
 	return nil
 }
 
-// IssueEvent is stored under "isev/<repo>/<issue:010d>/<seq:010d>" and,
+// IssueEvent is stored under "isev/<scope>/<issue:010d>/<seq:010d>" and,
 // when merge_request != 0, copied verbatim under
-// "mrev/<repo>/<mr:010d>/<issue:010d>/<seq:010d>". Append-only: never
+// "mrev/<scope>/<mr:010d>/<issue:010d>/<seq:010d>". Append-only: never
 // updated or deleted except with the repository.
 type IssueEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`

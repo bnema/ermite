@@ -58,9 +58,14 @@ func TestIssueHistoryAtomicAndCapped(t *testing.T) {
 	issue, err = is.Get(ctx, repo, issue.Number)
 	require.NoError(t, err)
 	assert.Equal(t, domain.IssueStateOpen, issue.State)
-	require.NoError(t, s.Delete(ctx, repo))
+	var gone []string
 	for _, prefix := range []string{"is/", "isc/", "isopen/", "isev/", "mrev/"} {
-		assert.Zero(t, countKeys(t, s, prefix+repo.String()+"/"))
+		gone = append(gone, scoped(t, s, prefix, repo))
+	}
+	require.Positive(t, countKeys(t, s, gone[3]))
+	require.NoError(t, s.Delete(ctx, repo))
+	for _, prefix := range gone {
+		assert.Zero(t, countKeys(t, s, prefix), prefix)
 	}
 }
 
@@ -96,9 +101,11 @@ func TestReferenceHistoryDiff(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, events, 3)
 	assert.Equal(t, int64(3), events[2].ID)
+	isev, mrev := scoped(t, s, "isev/", repo), scoped(t, s, "mrev/", repo)
+	require.Positive(t, countKeys(t, s, mrev))
 	require.NoError(t, s.Delete(ctx, repo))
-	assert.Zero(t, countKeys(t, s, "isev/"+repo.String()+"/"))
-	assert.Zero(t, countKeys(t, s, "mrev/"+repo.String()+"/"))
+	assert.Zero(t, countKeys(t, s, isev))
+	assert.Zero(t, countKeys(t, s, mrev))
 }
 
 func TestMRHistoryOrderAndCap(t *testing.T) {
@@ -132,6 +139,7 @@ func TestResolvedMigrationAndRestart(t *testing.T) {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			dir := t.TempDir()
 			putRaw(t, dir, "meta/schema", mustProto(t, &storagepb.SchemaVersion{Version: version}))
+			putRaw(t, dir, "repo/proj", mustProto(t, &storagepb.Repo{Name: "proj"}))
 			for n := int64(1); n <= 3; n++ {
 				state := storagepb.IssueState_ISSUE_STATE_CLOSED
 				mr := int64(0)
@@ -167,7 +175,8 @@ func TestResolvedMigrationAndRestart(t *testing.T) {
 						}
 					}
 				}
-				assert.Equal(t, 1, countKeys(t, s, "isopen/proj/"))
+				assert.Equal(t, 1, countKeys(t, s, scoped(t, s, "isopen/", repo)))
+				assert.Zero(t, countKeys(t, s, "isopen/proj/"))
 				assert.Zero(t, countKeys(t, s, "isev/"))
 				assert.Zero(t, countKeys(t, s, "mrev/"))
 				require.NoError(t, s.Close(ctx))

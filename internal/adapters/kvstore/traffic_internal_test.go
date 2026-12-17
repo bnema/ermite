@@ -18,8 +18,7 @@ import (
 // TestTrafficAggregateBound checks that the largest possible aggregate put
 // fits trafficAggregateMaxBytes, which the sub-batch budget relies on.
 func TestTrafficAggregateBound(t *testing.T) {
-	repo, err := domain.ParseRepoName(strings.Repeat("r", domain.MaxRepoNameLen))
-	require.NoError(t, err)
+	sc := scopeOf(domain.NewRepoID())
 	agg := trafficAggregate{
 		TrafficCounts: domain.TrafficCounts{Views: math.MaxUint64, ViewUniques: math.MaxUint64, Clones: math.MaxUint64, CloneUniques: math.MaxUint64, Bots: math.MaxUint64, Partial: true},
 		Referrers:     map[string]uint64{},
@@ -31,7 +30,7 @@ func TestTrafficAggregateBound(t *testing.T) {
 	}
 	value, err := json.Marshal(agg)
 	require.NoError(t, err)
-	key := trafficAggKey(repo, trafficDaily, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	key := trafficAggKey(sc, trafficDaily, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	require.LessOrEqual(t, putSize(len(key), len(value)), trafficAggregateMaxBytes)
 }
 
@@ -86,12 +85,14 @@ func TestTrafficDeletionKeysKeepAggregatesUntilUniquesDeleted(t *testing.T) {
 		hits = append(hits, h)
 	}
 	require.NoError(t, s.Traffic().Record(ctx, hits))
-	keys := trafficKeys(ctx, s.db.Snapshot(ctx), repo)
+	keys, err := repoDataKeys(ctx, s.db.Snapshot(ctx), repo) // only traffic keys here
+	require.NoError(t, err)
 	require.Len(t, keys, 1202)
+	sc := scopeOfRepo(t, s, repo)
 	for i, key := range keys {
-		prefix := trafficUniqueRepoPrefix(repo)
+		prefix := trafficUniqueRepoPrefix(sc)
 		if i >= 1200 {
-			prefix = trafficAggRepoPrefix(repo)
+			prefix = trafficAggRepoPrefix(sc)
 		}
 		require.True(t, strings.HasPrefix(string(key), prefix))
 	}
@@ -104,7 +105,7 @@ func TestTrafficDeletionKeysKeepAggregatesUntilUniquesDeleted(t *testing.T) {
 	require.NoError(t, err)
 	snap := s.db.Snapshot(ctx)
 	for _, width := range []string{trafficDaily, trafficHourly} {
-		_, ok := snap.Get(ctx, []byte(trafficAggKey(repo, width, at)))
+		_, ok := snap.Get(ctx, []byte(trafficAggKey(sc, width, at)))
 		require.True(t, ok)
 	}
 }

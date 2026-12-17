@@ -72,7 +72,10 @@ import (
 // Version 15 assigns an immutable ID to each repository (schemaRepoIDs).
 // Version 16 binds repository token restrictions to repository IDs
 // (schemaTokenRepoIDs).
-const SchemaVersion = schemaTokenRepoIDs
+// Versions 17 and 18 move the per-repository keys from names to IDs
+// (schemaRekeyStarted, schemaRekeyed, see rekeyRepos): an older build would
+// look for them under the name and find nothing.
+const SchemaVersion = schemaRekeyed
 
 const (
 	// schemaRepoIDs is the schema that assigns repository IDs, see upgradeRepoIDs.
@@ -104,8 +107,11 @@ type Store struct {
 var _ ports.RepoMetaStore = (*Store)(nil)
 
 // Open opens (or creates) the database in dir and checks the storage schema:
-// a missing version is written as SchemaVersion, a lower one is upgraded to it,
-// a higher one stops with ErrSchemaTooNew. dir must exist.
+// a lower version is upgraded to SchemaVersion, a higher one stops with
+// ErrSchemaTooNew. A store without a schema key is initialized: at
+// SchemaVersion when it holds no repository, otherwise at schemaTokenRepoIDs
+// (its repositories given IDs), from where the re-key moves its keys by name
+// in the same Open. dir must exist.
 func Open(ctx context.Context, dir string) (*Store, error) {
 	db, err := kv.Open(ctx, dir, kvOptions)
 	if err != nil {
@@ -161,7 +167,8 @@ func (s *Store) Check(ctx context.Context) error {
 func (s *Store) checkSchema(ctx context.Context) error {
 	log := zerowrap.FromCtx(ctx)
 	key := []byte(schemaKey)
-	for range 6 {
+	// One round per step of the longest upgrade, plus room for conflicts.
+	for range 8 {
 		item, ok := s.db.Get(ctx, key)
 		if !ok {
 			// The schema key predates the tokens, so a store without it
@@ -171,9 +178,17 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			} else if err != nil {
 				return err
 			}
+			// A store with repositories has its keys by name: the re-key
+			// moves them on the next round. One without any has nothing
+			// to move and starts at the current schema.
+			var initial uint32 = SchemaVersion
+			for range s.db.Snapshot(ctx).Prefix(ctx, []byte(repoPrefix)) {
+				initial = schemaTokenRepoIDs
+				break
+			}
 			var b kv.Batch
 			b.RequireAbsent(key)
-			b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: SchemaVersion}))
+			b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: initial}))
 			_, err := s.db.Apply(ctx, &b)
 			if errors.Is(err, kv.ErrConflict) {
 				continue // written meanwhile: read it
@@ -181,7 +196,13 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("write storage schema: %w", err)
 			}
-			log.Info().Uint32("schema", SchemaVersion).Msg("storage schema initialized")
+			log.Info().Uint32("schema", initial).Msg("storage schema initialized")
+			if initial < SchemaVersion {
+				continue
+			}
+			// No repository, so any key under a re-keyed prefix belongs to
+			// none: report it, as the re-key does (see rekeyOrphans).
+			warnRekeyOrphans(ctx, s.db.Snapshot(ctx))
 			return nil
 		}
 		var sv storagepb.SchemaVersion
@@ -194,6 +215,15 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		case sv.GetVersion() == 0:
 			return fmt.Errorf("decode storage schema: invalid version 0")
 		}
+		if sv.GetVersion() >= schemaTokenRepoIDs && sv.GetVersion() < SchemaVersion {
+			// The re-key commits its own batches (see rekeyRepos).
+			if err := s.rekeyRepos(ctx, item, sv.GetVersion()); errors.Is(err, kv.ErrConflict) {
+				continue // changed meanwhile: read it again
+			} else if err != nil {
+				return err
+			}
+			return nil
+		}
 		if sv.GetVersion() < SchemaVersion {
 			// Older data stays readable as it is (the changes are additive);
 			// the new version is recorded so that older builds refuse it.
@@ -204,7 +234,7 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			// each readable by the previous build, which may open the store
 			// until the new version is recorded (schema 16 keeps the token
 			// names that a schema 15 build limits by).
-			target := uint32(SchemaVersion)
+			target := uint32(schemaTokenRepoIDs)
 			switch {
 			case sv.GetVersion() < 4:
 				target = 4
