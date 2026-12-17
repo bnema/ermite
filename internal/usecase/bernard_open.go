@@ -409,7 +409,7 @@ func (b *Bernard) startRunWith(ctx context.Context, name domain.RepoName, batch 
 // default branch and opens or refreshes its merge request as a draft: the
 // batch is Drafted, waiting for a run slot (runStep). The caller holds the
 // repository lock.
-func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, batch domain.DepBatch, expected []domain.DepRef) (domain.RepoDeps, error) {
+func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, expected []domain.DepRef) (domain.RepoDeps, error) {
 	params, err := b.runParams(ctx, name, batch)
 	if err != nil {
 		return domain.RepoDeps{}, err
@@ -427,7 +427,7 @@ func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, batch do
 	draft.State, draft.Error, draft.Repro = domain.DepsDrafted, "", nil
 	// The record holds the draft head before the branch moves: CI holds the
 	// runs of that head (Held) whenever it plans them.
-	_, _, err = b.writeBranch(ctx, name, draft, tip, tip, batch.Head, changes, func(r domain.RepoDeps, stored *domain.DepBatch, head domain.ObjectID, created bool) error {
+	_, _, err = b.writeBranch(ctx, name, id, draft, tip, tip, batch.Head, changes, func(r domain.RepoDeps, stored *domain.DepBatch, head domain.ObjectID, created bool) error {
 		if err := movedPrecondition(r, batch.Key, expected); err != nil {
 			return err
 		}
@@ -564,9 +564,9 @@ func (b *Bernard) ecosystem(name domain.DepsEcosystem) ports.DepsEcosystem {
 }
 
 // fail records the failure on the card: a bounded excerpt.
-func (b *Bernard) fail(ctx context.Context, name domain.RepoName, key domain.DepBatchKey, cause error) {
+func (b *Bernard) fail(ctx context.Context, name domain.RepoName, id domain.RepoID, key domain.DepBatchKey, cause error) {
 	msg := keepDepsError(cause.Error())
-	rec, err := b.cfg.Store.Mutate(context.WithoutCancel(ctx), name, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.mutateBranchRepo(context.WithoutCancel(ctx), name, id, func(d *domain.RepoDeps) (bool, error) {
 		_, i, ok := d.Batch(key)
 		if !ok {
 			return false, nil
@@ -591,7 +591,7 @@ func (b *Bernard) fail(ctx context.Context, name domain.RepoName, key domain.Dep
 // moves bernard/deps to it and opens the merge request when there is none. The
 // caller holds the repository lock. guard validates the record at the final
 // transition.
-func (b *Bernard) apply(ctx context.Context, name domain.RepoName, batch domain.DepBatch, guard func(domain.RepoDeps) error) (domain.RepoDeps, error) {
+func (b *Bernard) apply(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, guard func(domain.RepoDeps) error) (domain.RepoDeps, error) {
 	cfg := b.cfg
 	target, exists, err := cfg.Repos.DefaultBranch(ctx, name)
 	if err != nil {
@@ -608,7 +608,7 @@ func (b *Bernard) apply(ctx context.Context, name domain.RepoName, batch domain.
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	return b.publish(ctx, name, target, tip, tip, batch.Head, changes, batch, guard, nil)
+	return b.publish(ctx, name, id, target, tip, tip, batch.Head, changes, batch, guard, nil)
 }
 
 // publish commits changes on base (with parent as the commit's parent), moves
@@ -617,7 +617,7 @@ func (b *Bernard) apply(ctx context.Context, name domain.RepoName, batch domain.
 // the updates the commit holds. The caller holds the repository lock; guard is
 // checked on the record inside the final Mutate and its error stops the
 // transition.
-func (b *Bernard) publish(ctx context.Context, name domain.RepoName, target string, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte, batch domain.DepBatch, guard func(domain.RepoDeps) error, effects []domain.DepSideEffect) (domain.RepoDeps, error) {
+func (b *Bernard) publish(ctx context.Context, name domain.RepoName, id domain.RepoID, target string, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte, batch domain.DepBatch, guard func(domain.RepoDeps) error, effects []domain.DepSideEffect) (domain.RepoDeps, error) {
 	cfg := b.cfg
 	ups := batch.Updates
 	// A kept merge request (the draft) is made ready before the branch moves:
@@ -625,28 +625,12 @@ func (b *Bernard) publish(ctx context.Context, name domain.RepoName, target stri
 	var number int64
 	var err error
 	if batch.MR != 0 {
-		// The branch must still be Bernard's before its request changes.
-		cur, err := cfg.Git.BranchHead(ctx, name, batch.BranchName())
-		if err != nil && !errors.Is(err, domain.ErrNotFound) {
-			return domain.RepoDeps{}, fmt.Errorf("read %s: %w", batch.BranchName(), err)
-		}
-		if !old.IsZero() && cur != old {
-			return domain.RepoDeps{}, errBranchAdopted
-		}
-		if old.IsZero() && !cur.IsZero() {
-			if bot, err := b.botTip(ctx, name, cur); err != nil {
-				return domain.RepoDeps{}, err
-			} else if !bot {
-				return domain.RepoDeps{}, errBranchAdopted
-			}
-		}
-	}
-	if batch.MR != 0 {
-		if number, err = b.ensureMR(ctx, name, target, batch, effects, false); err != nil {
+		number, err = b.prepareExistingPublication(ctx, name, target, old, batch, effects)
+		if err != nil {
 			return domain.RepoDeps{}, err
 		}
 	}
-	head, moved, err := b.writeBranch(ctx, name, batch, base, parent, old, changes, nil)
+	head, moved, err := b.writeBranch(ctx, name, id, batch, base, parent, old, changes, nil)
 	var draft domain.DepDraft
 	if err != nil {
 		return domain.RepoDeps{}, err
@@ -660,7 +644,7 @@ func (b *Bernard) publish(ctx context.Context, name domain.RepoName, target stri
 	for i, u := range ups {
 		refs[i] = u.DepRef
 	}
-	rec, err := cfg.Store.Mutate(ctx, name, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.mutateBranchRepo(ctx, name, id, func(d *domain.RepoDeps) (bool, error) {
 		if guard != nil {
 			if err := guard(*d); err != nil {
 				return false, err
@@ -717,28 +701,31 @@ var errBranchAdopted = fmt.Errorf("%w: the branch was changed by hand", domain.E
 // the move creates the branch), so that CI, told of the push, sees it. When
 // parent is old and the tree is parent's, nothing is written and the parent
 // is returned with moved false.
-func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, batch domain.DepBatch, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte, before func(r domain.RepoDeps, stored *domain.DepBatch, head domain.ObjectID, created bool) error) (head domain.ObjectID, moved bool, err error) {
+func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.RepoName, target string, old domain.ObjectID, batch domain.DepBatch, effects []domain.DepSideEffect) (int64, error) {
+	// The branch must still be Bernard's before its request changes.
+	cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return 0, fmt.Errorf("read %s: %w", batch.BranchName(), err)
+	}
+	if !old.IsZero() && cur != old {
+		return 0, errBranchAdopted
+	}
+	if old.IsZero() && !cur.IsZero() {
+		if bot, err := b.botTip(ctx, name, cur); err != nil {
+			return 0, err
+		} else if !bot {
+			return 0, errBranchAdopted
+		}
+	}
+	return b.ensureMR(ctx, name, target, batch, effects, false)
+}
+
+func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte, before func(r domain.RepoDeps, stored *domain.DepBatch, head domain.ObjectID, created bool) error) (head domain.ObjectID, moved bool, err error) {
 	cfg := b.cfg
 	branch := batch.BranchName()
-	cur, err := cfg.Git.BranchHead(ctx, name, branch)
-	if errors.Is(err, domain.ErrNotFound) {
-		cur, err = domain.ObjectID{}, nil
-	}
+	old, err = b.publicationBranchHead(ctx, name, branch, old)
 	if err != nil {
-		return domain.ObjectID{}, false, fmt.Errorf("read %s: %w", branch, err)
-	}
-	switch {
-	case !old.IsZero() && cur != old:
-		return domain.ObjectID{}, false, errBranchAdopted
-	case old.IsZero() && !cur.IsZero():
-		bot, err := b.botTip(ctx, name, cur)
-		if err != nil {
-			return domain.ObjectID{}, false, err
-		}
-		if !bot {
-			return domain.ObjectID{}, false, errBranchAdopted
-		}
-		old = cur
+		return domain.ObjectID{}, false, err
 	}
 	tree, err := cfg.Git.WriteTree(ctx, name, base, changes)
 	if err != nil {
@@ -764,7 +751,7 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, batch d
 			err = errBranchAdopted
 		}
 	}()
-	rec, err := cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
+	_, err = b.mutateBranchRepo(ctx, name, id, func(r *domain.RepoDeps) (bool, error) {
 		_, i, ok := r.Batch(batch.Key)
 		if !ok {
 			return false, errRecordMoved
@@ -787,11 +774,46 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, batch d
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
-	head, err = b.moveBranch(ctx, name, rec.RepoID, batch.Key, branch, old, head)
+	head, err = b.moveBranch(ctx, name, id, batch.Key, branch, old, head)
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
 	return head, true, nil
+}
+
+func (b *Bernard) publicationBranchHead(ctx context.Context, name domain.RepoName, branch string, old domain.ObjectID) (domain.ObjectID, error) {
+	cur, err := b.cfg.Git.BranchHead(ctx, name, branch)
+	if errors.Is(err, domain.ErrNotFound) {
+		cur, err = domain.ObjectID{}, nil
+	}
+	if err != nil {
+		return domain.ObjectID{}, fmt.Errorf("read %s: %w", branch, err)
+	}
+	switch {
+	case !old.IsZero() && cur != old:
+		return domain.ObjectID{}, errBranchAdopted
+	case old.IsZero() && !cur.IsZero():
+		bot, err := b.botTip(ctx, name, cur)
+		if err != nil {
+			return domain.ObjectID{}, err
+		}
+		if !bot {
+			return domain.ObjectID{}, errBranchAdopted
+		}
+		old = cur
+	}
+	return old, nil
+}
+
+// mutateBranchRepo checks identity inside the mutation callback, on every
+// attempt, before the store writes the guarded dependency record.
+func (b *Bernard) mutateBranchRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+	return b.cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
+		if id == "" || r.RepoID != id {
+			return false, fmt.Errorf("%w: %w", errRecordMoved, domain.ErrNotFound)
+		}
+		return fn(r)
+	})
 }
 
 // moveBranch moves the branch from old to the pending head and records it as
@@ -799,7 +821,7 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, batch d
 func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, key domain.DepBatchKey, branch string, old, head domain.ObjectID) (domain.ObjectID, error) {
 	cfg := b.cfg
 	settle := func(moved bool) error {
-		_, err := cfg.Store.Mutate(context.WithoutCancel(ctx), name, func(r *domain.RepoDeps) (bool, error) {
+		_, err := b.mutateBranchRepo(context.WithoutCancel(ctx), name, id, func(r *domain.RepoDeps) (bool, error) {
 			_, i, ok := r.Batch(key)
 			if !ok || r.Batches[i].Pending != head {
 				return false, nil
@@ -882,6 +904,12 @@ func (b *Bernard) settlePending(ctx context.Context, name domain.RepoName, key d
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
+	return b.settlePendingRecord(ctx, d, key, tip, idle)
+}
+
+func (b *Bernard) settlePendingRecord(ctx context.Context, d domain.RepoDeps, key domain.DepBatchKey, tip *domain.ObjectID, idle bool) (domain.RepoDeps, error) {
+	name := d.Repo
+	var err error
 	batch, _, ok := d.Batch(key)
 	if !ok || batch.Pending.IsZero() {
 		return d, nil
@@ -895,7 +923,7 @@ func (b *Bernard) settlePending(ctx context.Context, name domain.RepoName, key d
 		return domain.RepoDeps{}, fmt.Errorf("read %s: %w", batch.BranchName(), err)
 	}
 	human := false
-	d, err = b.cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
+	d, err = b.mutateBranchRepo(ctx, name, d.RepoID, func(r *domain.RepoDeps) (bool, error) {
 		_, i, ok := r.Batch(key)
 		if !ok || r.Batches[i].Pending != batch.Pending {
 			return false, nil

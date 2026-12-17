@@ -95,6 +95,10 @@ func (c *CI) DeleteRefTipIf(ctx context.Context, repo domain.RepoName, id domain
 }
 
 func (c *CI) deleteRefTip(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string, sha *string) error {
+	return c.deleteRefTipWithApply(ctx, repo, id, ref, sha, c.db.Apply)
+}
+
+func (c *CI) deleteRefTipWithApply(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string, sha *string, apply func(context.Context, *kv.Batch) (uint64, error)) error {
 	for range updateAttemptsTip {
 		var b kv.Batch
 		sc, err := c.guardAuthorizedRepo(ctx, &b, repo, id)
@@ -117,7 +121,7 @@ func (c *CI) deleteRefTip(ctx context.Context, repo domain.RepoName, id domain.R
 			b.RequireVersion(key, it.Version)
 		}
 		b.Delete(key)
-		if _, err := c.db.Apply(ctx, &b); errors.Is(err, kv.ErrConflict) {
+		if _, err := apply(ctx, &b); errors.Is(err, kv.ErrConflict) {
 			continue
 		} else if err != nil {
 			return fmt.Errorf("delete ref tip: %w", err)

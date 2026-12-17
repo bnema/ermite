@@ -476,7 +476,7 @@ func TestBernardClosingTheMRWithoutARunCancelsNothing(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
-		rr.rec = domain.RepoDeps{Repo: rr.repo, Batches: []domain.DepBatch{{MR: 4, RunID: 9, MRVersions: []domain.DepRef{goUpdate().DepRef}, Updates: []domain.DepUpdate{goUpdate()}}}}
+		rr.rec = domain.RepoDeps{Repo: rr.repo, RepoID: testRepoID(rr.repo.String()), Batches: []domain.DepBatch{{MR: 4, RunID: 9, MRVersions: []domain.DepRef{goUpdate().DepRef}, Updates: []domain.DepUpdate{goUpdate()}}}}
 		rr.startWatch()
 		rr.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: rr.repo, Number: 4}}
 		synctest.Wait()

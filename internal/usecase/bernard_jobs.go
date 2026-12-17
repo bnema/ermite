@@ -232,7 +232,7 @@ func (b *Bernard) DepsJobEnded(ctx context.Context, run domain.CIRun, job domain
 	case report == nil:
 		b.failRun(ctx, run.Repo, run.ID, "the runner sent no report", details)
 	default:
-		if err := b.applyRunnerReport(ctx, rec, run, job, *report); err != nil {
+		if err := b.applyRunnerReport(ctx, rec, run, job, *report); err != nil && !errors.Is(err, errRecordMoved) {
 			b.failRun(ctx, run.Repo, run.ID, err.Error(), details)
 		}
 	}
@@ -287,10 +287,16 @@ func (b *Bernard) applyRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 	if err != nil {
 		return fmt.Errorf("read the dependency record: %w", err)
 	}
+	if d.RepoID != rec.RepoID {
+		return fmt.Errorf("%w: %w", errRecordMoved, domain.ErrNotFound)
+	}
 	if batch := applyingBatch(&d, run.ID); batch != nil && !batch.Pending.IsZero() {
-		if d, err = b.settlePending(ctx, run.Repo, batch.Key, nil, false); err != nil {
+		if d, err = b.settlePendingRecord(ctx, d, batch.Key, nil, false); err != nil {
 			return err
 		}
+	}
+	if d.RepoID != rec.RepoID {
+		return fmt.Errorf("%w: %w", errRecordMoved, domain.ErrNotFound)
 	}
 	jobGuard := func(r domain.RepoDeps) error {
 		if applyingBatch(&r, run.ID) == nil {
@@ -320,7 +326,7 @@ func (b *Bernard) applyRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 		return nil
 	}
 	final := domain.DepBatch{Key: started.Key, Updates: started.RunUpdates, MR: current.MR, Branch: current.Branch, Head: current.Head}
-	_, err = b.publish(ctx, run.Repo, target, base, parent, old, changes, final, jobGuard, effects)
+	_, err = b.publish(ctx, run.Repo, rec.RepoID, target, base, parent, old, changes, final, jobGuard, effects)
 	if errors.Is(err, errBranchAdopted) {
 		b.markAdopted(ctx, run.Repo, started.Key, false)
 		b.adoptedRunEnded(ctx, run.Repo, run.ID)
