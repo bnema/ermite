@@ -151,7 +151,10 @@ func (s *Store) BuildOpenIndex(ctx context.Context) error {
 		return nil
 	}
 	snap := s.db.Snapshot(ctx)
-	names, bad := repoNamesByScope(ctx, snap)
+	names, bad, err := repoNamesByScope(ctx, snap, mrPrefix)
+	if err != nil {
+		return err
+	}
 	warnBadRepoRecords(ctx, "build the index of open merge requests", bad)
 	for key, item := range snap.Prefix(ctx, []byte(mrPrefix)) {
 		sc, _, ok := cutScope(key, mrPrefix)
@@ -434,7 +437,10 @@ func (m *MergeRequests) ListOpen(ctx context.Context, repo domain.RepoName) ([]d
 //hexcheck:ignore suspicious-business-logic-in-adapter reads the open merge requests of all repositories through their index: a storage concern, no policy
 func (m *MergeRequests) ListOpenAll(ctx context.Context) ([]domain.MergeRequest, error) {
 	snap := m.db.Snapshot(ctx)
-	names, bad := repoNamesByScope(ctx, snap)
+	names, bad, err := repoNamesByScope(ctx, snap, mrOpenPrefix)
+	if err != nil {
+		return nil, err
+	}
 	warnBadRepoRecords(ctx, "open merge requests of every repository", bad)
 	var out []domain.MergeRequest
 	for key := range snap.Prefix(ctx, []byte(mrOpenPrefix)) {

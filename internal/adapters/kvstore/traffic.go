@@ -516,8 +516,14 @@ func (t *Traffic) summaries(ctx context.Context, width string, from, to time.Tim
 	if err != nil {
 		return nil, err
 	}
-	names, bad := repoNamesByScope(ctx, snap)
-	warnBadRepoRecords(ctx, "traffic summaries", bad)
+	var names map[repoScope]domain.RepoName
+	if len(scopes) > 0 {
+		var bad []badRepoRecord
+		if names, bad, err = repoNamesByScope(ctx, snap, trafficAggPrefix); err != nil {
+			return nil, err
+		}
+		warnBadRepoRecords(ctx, "traffic summaries", bad)
+	}
 	result := make([]domain.TrafficSummary, 0, len(scopes))
 	for _, sc := range scopes {
 		repo, ok := names[sc]

@@ -110,7 +110,10 @@ func (d *Deps) Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, 
 // logged and the record of its repository skipped.
 func (d *Deps) List(ctx context.Context) ([]domain.RepoDeps, error) {
 	snap := d.db.Snapshot(ctx)
-	names, bad := repoNamesByScope(ctx, snap)
+	names, bad, err := repoNamesByScope(ctx, snap, depsPendPrefix)
+	if err != nil {
+		return nil, err
+	}
 	warnBadRepoRecords(ctx, "dependency records", bad)
 	var out []domain.RepoDeps
 	for key, item := range snap.Prefix(ctx, []byte(depsPendPrefix)) {

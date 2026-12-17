@@ -307,7 +307,10 @@ func (c *CI) ListConcurrency(ctx context.Context) ([]ports.CIConcurrencyGroup, e
 	}
 	implicit := false
 	snap := c.db.Snapshot(ctx)
-	names, bad := repoNamesByScope(ctx, snap)
+	names, bad, err := repoNamesByScope(ctx, snap, concurPrefix, implicitConcurPrefix)
+	if err != nil {
+		return nil, err
+	}
 	warnBadRepoRecords(ctx, "concurrency groups", bad)
 	byID := map[id]*ports.CIConcurrencyGroup{}
 	get := func(sc repoScope, group string) *ports.CIConcurrencyGroup {

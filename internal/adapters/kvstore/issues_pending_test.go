@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 )
@@ -270,4 +271,28 @@ func TestIssueKeyPersists(t *testing.T) {
 	reopened, err := s.IssueKeys().Key(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, key, reopened, "a restart keeps the key")
+}
+
+// Count applies the ownership of List: a key left under a repository name,
+// one of an ID that no repository has and one of a repository whose record
+// does not decode fill no part of the cap, since List shows none of them.
+func TestPendingIssueCountSkipsOrphans(t *testing.T) {
+	ctx := context.Background()
+	s, _, n := repoWithMRs(t)
+	ps := s.PendingIssues()
+	kept := newPending(t, n, "kept", "", created)
+	require.NoError(t, ps.Put(ctx, kept))
+	orphan := newPending(t, n, "orphan", "", created).ID.String()
+	broken := domain.NewRepoID()
+	require.NoError(t, s.PutRawForTest(ctx, "ispend/"+n.String()+"/"+orphan, []byte{1}))
+	require.NoError(t, s.PutRawForTest(ctx, kvstore.ScopePrefixForTest("ispend/", domain.NewRepoID())+orphan, []byte{1}))
+	require.NoError(t, s.PutRawForTest(ctx, "repo/broken", []byte{0xff, 0xff}))
+	require.NoError(t, s.PutRawForTest(ctx, kvstore.ScopePrefixForTest("ispend/", broken)+orphan, []byte{1}))
+
+	page, err := ps.List(ctx, domain.RepoName{}, ports.ListPendingParams{})
+	require.NoError(t, err)
+	require.Len(t, page.Issues, 1)
+	cnt, err := ps.Count(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, len(page.Issues), cnt, "Count counts what List lists")
 }

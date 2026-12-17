@@ -100,7 +100,10 @@ func (s *PendingIssues) List(ctx context.Context, repo domain.RepoName, page por
 	prefix := pendingPrefix
 	if repo.IsZero() {
 		var bad []badRepoRecord
-		names, bad = repoNamesByScope(ctx, snap)
+		var err error
+		if names, bad, err = repoNamesByScope(ctx, snap, pendingPrefix); err != nil {
+			return ports.PendingIssuePage{}, err
+		}
 		warnBadRepoRecords(ctx, "pending issues of every repository", bad)
 	} else {
 		sc, found, err := lookupScope(ctx, snap, repo)
@@ -122,13 +125,13 @@ func (s *PendingIssues) List(ctx context.Context, repo domain.RepoName, page por
 		if err := ctx.Err(); err != nil {
 			return ports.PendingIssuePage{}, err
 		}
-		sc, id, err := splitPendingKey(string(key))
+		sc, id, err := splitPendingKey(key)
 		if err != nil {
 			return ports.PendingIssuePage{}, err
 		}
 		r, ok := names[sc]
 		if !ok {
-			continue // no repository has that ID
+			continue // no repository has that ID, or a key left under a name
 		}
 		p, err := decodePending(r, id, item)
 		if err != nil {
@@ -195,8 +198,8 @@ func parsePendingCursor(s string) (pendingCursor, error) {
 }
 
 // splitPendingKey cuts ispend/<scope>/<id> into its scope and id.
-func splitPendingKey(key string) (repoScope, domain.PendingIssueID, error) {
-	sc, idStr, ok := cutScope([]byte(key), pendingPrefix)
+func splitPendingKey(key []byte) (repoScope, domain.PendingIssueID, error) {
+	sc, idStr, ok := cutScope(key, pendingPrefix)
 	if !ok {
 		return "", "", fmt.Errorf("pending issue key %q", key)
 	}
@@ -207,15 +210,26 @@ func splitPendingKey(key string) (repoScope, domain.PendingIssueID, error) {
 	return sc, id, nil
 }
 
-// Count counts the keys under ispend/, stopping after MaxPendingIssues+1. It
-// counts the keys of every scope: those of an ID that no repository has
-// (none, since Delete removes them with the repository) still count against
-// the cap.
+// Count counts the pending issues that List lists over every repository,
+// stopping after MaxPendingIssues+1: the keys under ispend/ of a scope that a
+// repository of the same snapshot has. A key of an ID that no repository has,
+// one left under a repository name (rekeyOrphans) and one of a repository
+// whose record does not decode count no more than List shows them: no
+// leftover fills the cap that nobody can moderate.
 func (s *PendingIssues) Count(ctx context.Context) (int, error) {
+	snap := s.db.Snapshot(ctx)
+	names, _, err := repoNamesByScope(ctx, snap, pendingPrefix)
+	if err != nil {
+		return 0, err
+	}
 	n := 0
-	for range s.db.Snapshot(ctx).Prefix(ctx, []byte(pendingPrefix)) {
+	for key := range snap.Prefix(ctx, []byte(pendingPrefix)) {
 		if err := ctx.Err(); err != nil {
 			return 0, err
+		}
+		sc, _, ok := cutScope(key, pendingPrefix)
+		if _, owned := names[sc]; !ok || !owned {
+			continue
 		}
 		n++
 		if n > domain.MaxPendingIssues {

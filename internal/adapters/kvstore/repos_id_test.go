@@ -4,6 +4,7 @@ package kvstore
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	kv "bnema.dev/ermite-kv"
@@ -91,7 +92,13 @@ func TestRepoNamesByScopeFailsClosedOnADuplicateID(t *testing.T) {
 	_, err := s.db.Apply(ctx, &b)
 	require.NoError(t, err)
 
-	names, bad := repoNamesByScope(ctx, s.db.Snapshot(ctx))
+	b.Reset()
+	b.Put([]byte(mrPrefix+string(scopeOf(ok))+"/1"), nil) // a key to name
+	_, err = s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+
+	names, bad, err := repoNamesByScope(ctx, s.db.Snapshot(ctx), mrPrefix)
+	require.NoError(t, err)
 	assert.Equal(t, map[repoScope]domain.RepoName{scopeOf(ok): mustRepoName(t, "b")}, names)
 	var keys []string
 	for _, r := range bad {
@@ -99,4 +106,55 @@ func TestRepoNamesByScopeFailsClosedOnADuplicateID(t *testing.T) {
 		assert.ErrorIs(t, r.err, domain.ErrInvalid)
 	}
 	assert.ElementsMatch(t, []string{"repo/a", "repo/c"}, keys)
+}
+
+// repoNamesByScope reads the repo/ index only when the store holds a key
+// under one of the prefixes the caller lists, decodes only the name and the
+// ID of a record, and stops on a cancelled context.
+func TestRepoNamesByScopeReadsOnlyWhatItNeeds(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	id := domain.NewRepoID()
+	repo := domain.Repo{ID: id, Name: mustRepoName(t, "proj"), Visibility: domain.VisibilityPublic, Topics: []string{"go"}, Description: "d", Settings: domain.DefaultRepoSettings()}
+	require.NoError(t, s.Create(ctx, repo))
+	var b kv.Batch
+	b.Put(repoKey(mustRepoName(t, "broken")), []byte{0xff, 0xff})
+	_, err := s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+
+	names, bad, err := repoNamesByScope(ctx, s.db.Snapshot(ctx), mrOpenPrefix)
+	require.NoError(t, err)
+	assert.Empty(t, names, "no key listed: the index is not read")
+	assert.Empty(t, bad, "nor reported")
+
+	b.Reset()
+	b.Put([]byte(mrOpenPrefix+string(scopeOf(id))+"/x/1"), []byte{1})
+	_, err = s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+	names, bad, err = repoNamesByScope(ctx, s.db.Snapshot(ctx), mrOpenPrefix)
+	require.NoError(t, err)
+	assert.Equal(t, map[repoScope]domain.RepoName{scopeOf(id): repo.Name}, names)
+	require.Len(t, bad, 1)
+	assert.Equal(t, "repo/broken", bad[0].key)
+
+	val, err := encodeRepo(repo)
+	require.NoError(t, err)
+	n, got, err := decodeRepoNameID(val)
+	require.NoError(t, err)
+	assert.Equal(t, repo.Name, n)
+	assert.Equal(t, id, got)
+
+	b.Reset()
+	for i := range repoScanCheck {
+		name := mustRepoName(t, fmt.Sprintf("r%04d", i))
+		val, err := encodeRepo(domain.Repo{ID: domain.NewRepoID(), Name: name, Visibility: domain.VisibilityPrivate})
+		require.NoError(t, err)
+		b.Put(repoKey(name), val)
+	}
+	_, err = s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, err = repoNamesByScope(done, s.db.Snapshot(ctx), mrOpenPrefix)
+	assert.ErrorIs(t, err, context.Canceled)
 }

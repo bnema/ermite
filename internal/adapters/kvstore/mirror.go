@@ -158,11 +158,15 @@ func (s *Store) DeleteRepoConfig(ctx context.Context, repo domain.RepoName) erro
 // mirrorRecords yields, for each record under prefix (<prefix><scope>) of the
 // snapshot, the name of its repository through the repo/ records of the same
 // snapshot. A record of a scope no repository has is skipped; a repo/ record
-// that does not decode is logged and its records skipped.
+// that does not decode is logged and its records skipped. It yields nothing
+// once ctx is done: the callers return ctx.Err() after the loop.
 func (s *Store) mirrorRecords(ctx context.Context, prefix, scan string) iter.Seq2[domain.RepoName, kv.Item] {
 	return func(yield func(domain.RepoName, kv.Item) bool) {
 		snap := s.db.Snapshot(ctx)
-		names, bad := repoNamesByScope(ctx, snap)
+		names, bad, err := repoNamesByScope(ctx, snap, prefix)
+		if err != nil {
+			return
+		}
 		warnBadRepoRecords(ctx, scan, bad)
 		for key, item := range snap.Prefix(ctx, []byte(prefix)) {
 			repo, ok := names[repoScope(strings.TrimPrefix(string(key), prefix))]
@@ -185,6 +189,9 @@ func (s *Store) ListRepoConfigs(ctx context.Context) ([]domain.MirrorRepoConfig,
 			return nil, fmt.Errorf("decode mirror config: %w", err)
 		}
 		out = append(out, decodeMirrorRepo(repo, &pb))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(out, func(a, b domain.MirrorRepoConfig) int { return strings.Compare(a.Repo.String(), b.Repo.String()) })
 	return out, nil
@@ -212,6 +219,9 @@ func (s *Store) ListStatus(ctx context.Context) ([]domain.MirrorStatus, error) {
 			return nil, fmt.Errorf("decode mirror state: %w", err)
 		}
 		out = append(out, decodeMirrorStatus(repo, &pb))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(out, func(a, b domain.MirrorStatus) int { return strings.Compare(a.Repo.String(), b.Repo.String()) })
 	return out, nil

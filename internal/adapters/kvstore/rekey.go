@@ -12,6 +12,7 @@ import (
 
 	kv "bnema.dev/ermite-kv"
 	"bnema.dev/zerowrap"
+	"google.golang.org/protobuf/encoding/protowire"
 
 	storagepb "bnema.dev/ermite/gen/ermite/storage"
 	"bnema.dev/ermite/internal/domain"
@@ -190,43 +191,107 @@ type badRepoRecord struct {
 // repoNamesByScope maps the scope of every repository of snap to its name: the
 // scans over every repository (BuildOpenIndex, ListOpenAll, the global pending
 // listing) name the repository of a key through it, from the same snapshot as
-// the keys. A repo/ record that does not decode, or has no ID, names no scope:
-// it is returned in bad, so that the caller reports it, and the keys of its
+// the keys. listed are the prefixes the caller scans: when snap holds no key
+// under any of them, the repo/ index is not read at all.
+//
+// A repo/ record that does not decode, or has no ID, names no scope: it is
+// returned in bad, so that the caller reports it, and the keys of its
 // repository are skipped by those scans (the reads of that one repository
 // report it too). Two records with the same ID name no scope either: both are
 // returned in bad, and the keys of that scope are skipped, since they cannot
 // be told apart (Create and the re-key reserve each ID, so this takes a store
 // written around them). A key whose scope no record names is skipped
-// silently: its repository is gone.
-func repoNamesByScope(ctx context.Context, snap *kv.Snapshot) (names map[repoScope]domain.RepoName, bad []badRepoRecord) {
+// silently: its repository is gone. The error is that of ctx, checked every
+// repoScanCheck records.
+func repoNamesByScope(ctx context.Context, snap *kv.Snapshot, listed ...string) (names map[repoScope]domain.RepoName, bad []badRepoRecord, err error) {
 	names = map[repoScope]domain.RepoName{}
+	if !holdsAny(ctx, snap, listed) {
+		return names, nil, nil
+	}
 	first := map[repoScope]string{} // the key of the record that named each scope
 	dup := map[repoScope]bool{}
+	n := 0
 	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
-		repo, err := decodeRepo(item.Value)
-		if err == nil && repo.ID == "" {
-			err = fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, repo.Name)
+		if n++; n%repoScanCheck == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+		}
+		name, id, err := decodeRepoNameID(item.Value)
+		if err == nil && id == "" {
+			err = fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, name)
 		}
 		if err != nil {
 			bad = append(bad, badRepoRecord{key: string(key), err: err})
 			continue
 		}
-		sc := scopeOf(repo.ID)
+		sc := scopeOf(id)
 		if other, seen := first[sc]; seen {
-			err := fmt.Errorf("%w: repository ID %s is also the ID of %s", domain.ErrInvalid, repo.ID, other)
+			err := fmt.Errorf("%w: repository ID %s is also the ID of %s", domain.ErrInvalid, id, other)
 			bad = append(bad, badRepoRecord{key: string(key), err: err})
 			if !dup[sc] {
 				dup[sc] = true
-				err := fmt.Errorf("%w: repository ID %s is also the ID of %s", domain.ErrInvalid, repo.ID, key)
+				err := fmt.Errorf("%w: repository ID %s is also the ID of %s", domain.ErrInvalid, id, key)
 				bad = append(bad, badRepoRecord{key: other, err: err})
 			}
 			delete(names, sc)
 			continue
 		}
 		first[sc] = string(key)
-		names[sc] = repo.Name
+		names[sc] = name
 	}
-	return names, bad
+	return names, bad, nil
+}
+
+// repoScanCheck is how many repo/ records repoNamesByScope reads between two
+// checks of its context.
+const repoScanCheck = 256
+
+// holdsAny tells whether snap holds a key under one of prefixes.
+func holdsAny(ctx context.Context, snap *kv.Snapshot, prefixes []string) bool {
+	for _, p := range prefixes {
+		for range snap.Prefix(ctx, []byte(p)) {
+			return true
+		}
+	}
+	return false
+}
+
+// decodeRepoNameID reads the name and the ID of a repo/ record, and skips its
+// other fields: the light decodeRepo of the scans that only name scopes.
+func decodeRepoNameID(val []byte) (domain.RepoName, domain.RepoID, error) {
+	const nameField, idField = 1, 10 // storagepb.Repo
+	var name, id string
+	for len(val) > 0 {
+		num, typ, n := protowire.ConsumeTag(val)
+		if n < 0 {
+			return domain.RepoName{}, "", fmt.Errorf("decode repository: %w", protowire.ParseError(n))
+		}
+		val = val[n:]
+		if typ == protowire.BytesType && (num == nameField || num == idField) {
+			v, n := protowire.ConsumeBytes(val)
+			if n < 0 {
+				return domain.RepoName{}, "", fmt.Errorf("decode repository: %w", protowire.ParseError(n))
+			}
+			if num == nameField {
+				name = string(v)
+			} else {
+				id = string(v)
+			}
+			val = val[n:]
+			continue
+		}
+		n = protowire.ConsumeFieldValue(num, typ, val)
+		if n < 0 {
+			return domain.RepoName{}, "", fmt.Errorf("decode repository: %w", protowire.ParseError(n))
+		}
+		val = val[n:]
+	}
+	rn, err := domain.ParseRepoName(name)
+	if err != nil {
+		return domain.RepoName{}, "", fmt.Errorf("decode repository: %w", err)
+	}
+	return rn, domain.RepoID(id), nil
 }
 
 // warnBadRepoRecords logs each record of bad, which a scan over every

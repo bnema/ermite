@@ -128,7 +128,8 @@ func unrekeyPrefixes(t *testing.T, s *Store, prefixes []string) map[string]strin
 	t.Helper()
 	ctx := context.Background()
 	snap := s.db.Snapshot(ctx)
-	names, bad := repoNamesByScope(ctx, snap)
+	names, bad, err := repoNamesByScope(ctx, snap, prefixes...)
+	require.NoError(t, err)
 	require.Empty(t, bad)
 	scoped := map[string]string{}
 	var b kv.Batch
@@ -148,7 +149,7 @@ func unrekeyPrefixes(t *testing.T, s *Store, prefixes []string) map[string]strin
 		}
 	}
 	b.Put([]byte(schemaKey), mustMarshal(&storagepb.SchemaVersion{Version: schemaTokenRepoIDs}))
-	_, err := s.db.Apply(ctx, &b)
+	_, err = s.db.Apply(ctx, &b)
 	require.NoError(t, err)
 	return scoped
 }
