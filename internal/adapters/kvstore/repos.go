@@ -467,6 +467,9 @@ var repoDataFamilies = []repoDataFamily{
 	{prefix: relPrefix, shape: repoKeyNested, byScope: true},
 	{prefix: relTagPrefix, shape: repoKeyNested, byScope: true},
 	{prefix: relAssetsPrefix, shape: repoKeyNested, byScope: true},
+	// Attachments.
+	{prefix: attachmentPrefix, shape: repoKeyNested, byScope: true, globals: []string{attachmentIDPrefix}, dependents: attachmentDependents},
+	{prefix: attachmentUsagePrefix, shape: repoKeyAlone, byScope: true},
 	// CI settings: the repository's own and its environments'.
 	{prefix: secretPrefix + "r/", shape: repoKeyNested, byScope: true},
 	{prefix: variablePrefix + "r/", shape: repoKeyNested, byScope: true},

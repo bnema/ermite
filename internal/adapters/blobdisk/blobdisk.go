@@ -288,8 +288,18 @@ func (s *Store) List(ctx context.Context, prefix string, fn func(ports.BlobInfo)
 	logEntry := zerowrap.FromCtx(ctx)
 	logEntry.Debug().Msg("blobdisk: List")
 	root := filepath.Join(s.root, "objects")
+	return listObjects(ctx, root, prefix, fn, filepath.WalkDir)
+}
+
+func listObjects(ctx context.Context, root, prefix string, fn func(ports.BlobInfo) error, walk func(string, fs.WalkDirFunc) error) error {
 	var infos []ports.BlobInfo
-	e := filepath.WalkDir(root, func(path string, d fs.DirEntry, e error) error {
+	e := walk(root, func(path string, d fs.DirEntry, e error) error {
+		if path == root && d == nil && errors.Is(e, fs.ErrNotExist) {
+			return nil // No objects directory yet.
+		}
+		if path != root && errors.Is(e, fs.ErrNotExist) {
+			return nil
+		}
 		if e != nil {
 			return e
 		}
@@ -308,15 +318,15 @@ func (s *Store) List(ctx context.Context, prefix string, fn func(ports.BlobInfo)
 			return nil
 		}
 		i, e := d.Info()
+		if errors.Is(e, fs.ErrNotExist) {
+			return nil
+		}
 		if e != nil {
 			return e
 		}
 		infos = append(infos, ports.BlobInfo{Key: key, Size: i.Size(), ModTime: i.ModTime()})
 		return nil
 	})
-	if errors.Is(e, fs.ErrNotExist) {
-		return nil
-	}
 	if e != nil {
 		return e
 	}

@@ -311,7 +311,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	f.Releases = usecase.NewReleases(store.Releases(), f.Blobs, store, reader, git, f.Pushes, f.Bus, clock, ports.ReleaseLimits{AssetMax: cfg.ReleaseAssetMax, AssetsMax: int64(cfg.ReleaseAssetsMax), Quota: cfg.ReleaseQuota})
 	f.Pushes.WithReleases(f.Releases)
 	f.Releases.WithJournal(journal)
-	f.Repos.WithReleases(f.Releases)
+	f.Repos.WithReleases(f.Releases).WithAttachmentBlobs(f.Blobs)
 
 	pusher := opts.pusher
 	if pusher == nil {
