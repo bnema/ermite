@@ -71,6 +71,8 @@ type Config struct {
 	Releases         ports.ReleaseService
 	Attachments      ports.AttachmentUploader
 	AttachmentOrigin string
+	// ServeAttachmentURLs indicates the web route is wired alongside this API.
+	ServeAttachmentURLs bool
 	// IssueModeration serves the moderation calls of IssueService.
 	IssueModeration ports.IssueModerationService
 	Version         string
@@ -141,6 +143,9 @@ func New(cfg Config) *API {
 	connecthttp.Mount(mux, server, opts...)
 
 	features := slices.Clone(Features)
+	if cfg.Attachments != nil && cfg.ServeAttachmentURLs {
+		features = append(features, "attachments")
+	}
 	if cfg.Mirrors != nil {
 		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
 		ermiteconnect.RegisterMirrorServiceHandler(server, &mirrorService{cfg.Mirrors})

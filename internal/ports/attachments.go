@@ -23,3 +23,8 @@ type AttachmentStore interface {
 type AttachmentUploader interface {
 	Upload(ctx context.Context, p domain.Principal, repo domain.RepoName, name string, size int64, body io.Reader) (domain.Attachment, error)
 }
+
+// AttachmentReader resolves published images under current repository visibility.
+type AttachmentReader interface {
+	GetWithVisibility(ctx context.Context, p domain.Principal, id string) (domain.Attachment, domain.Visibility, error)
+}

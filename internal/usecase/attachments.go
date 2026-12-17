@@ -151,16 +151,22 @@ func (u *Attachments) abortUpload(ctx context.Context, a domain.Attachment) erro
 // Get resolves a published attachment and checks access to its repository's
 // current name and identity, never to a replacement with the same name.
 func (u *Attachments) Get(ctx context.Context, p domain.Principal, id string) (domain.Attachment, error) {
+	a, _, err := u.GetWithVisibility(ctx, p, id)
+	return a, err
+}
+
+// GetWithVisibility returns the authorized attachment and the visibility checked.
+func (u *Attachments) GetWithVisibility(ctx context.Context, p domain.Principal, id string) (domain.Attachment, domain.Visibility, error) {
 	a, err := u.store.GetAttachment(ctx, id)
 	if err != nil {
-		return domain.Attachment{}, err
+		return domain.Attachment{}, "", err
 	}
 	repo, err := lookupRepo(ctx, u.repos, a.Repo)
 	if err != nil {
-		return domain.Attachment{}, err
+		return domain.Attachment{}, "", err
 	}
 	if repo.ID != a.RepoID || !canRead(p, repo) {
-		return domain.Attachment{}, domain.ErrNotFound
+		return domain.Attachment{}, "", domain.ErrNotFound
 	}
-	return a, nil
+	return a, repo.Visibility, nil
 }
