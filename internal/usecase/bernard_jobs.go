@@ -376,63 +376,80 @@ func (b *Bernard) checkRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 	if err != nil {
 		return nil, domain.ObjectID{}, nil, fmt.Errorf("%w: job commit: %v", domain.ErrInvalid, err)
 	}
+	after, err := collectDepsReport(report, job.Deps.Generate, ecosystems, groups)
+	if err != nil {
+		return nil, domain.ObjectID{}, nil, err
+	}
+	changes, effects, err := b.validateDepsFiles(ctx, run.Repo, domain.RevisionOf(base), after, job.Deps.Generate, ecosystems, groups)
+	return changes, base, effects, err
+}
+
+func collectDepsReport(report ports.DepsReport, generate *domain.DependencyGenerate, ecosystems []ports.DepsEcosystem, groups map[domain.DepsEcosystem][]domain.DepUpdate) (map[domain.TreePath][]byte, error) {
 	if len(report.Files) > maxReportFiles {
-		return nil, domain.ObjectID{}, nil, fmt.Errorf("%w: the report has %d files, at most %d", domain.ErrInvalid, len(report.Files), maxReportFiles)
+		return nil, fmt.Errorf("%w: the report has %d files, at most %d", domain.ErrInvalid, len(report.Files), maxReportFiles)
 	}
 	after := map[domain.TreePath][]byte{}
 	total := 0
 	for _, f := range report.Files {
 		tp, err := domain.ParseTreePath(f.Path)
-		if err != nil {
-			return nil, domain.ObjectID{}, nil, fmt.Errorf("%w: report path %q: %v", domain.ErrInvalid, f.Path, err)
+		if err != nil || tp.IsRoot() || tp.String() != f.Path || domain.ProtectedDepsPath(tp) {
+			return nil, fmt.Errorf("%w: invalid report path %q", domain.ErrInvalid, f.Path)
 		}
-		allowed := false
+		allowed := generate.Allows(tp)
 		for _, eco := range ecosystems {
 			allowed = allowed || eco.ReportAllowed(groups[eco.Name()], tp)
 		}
 		if !allowed {
-			return nil, domain.ObjectID{}, nil, fmt.Errorf("%w: unexpected report path %q", domain.ErrInvalid, f.Path)
+			return nil, fmt.Errorf("%w: unexpected report path %q", domain.ErrInvalid, f.Path)
 		}
 		if _, dup := after[tp]; dup {
-			return nil, domain.ObjectID{}, nil, fmt.Errorf("%w: duplicate report path %q", domain.ErrInvalid, f.Path)
+			return nil, fmt.Errorf("%w: duplicate report path %q", domain.ErrInvalid, f.Path)
 		}
 		if len(f.Content) > maxReportFileBytes {
-			return nil, domain.ObjectID{}, nil, fmt.Errorf("%w: %q is larger than %d bytes", domain.ErrInvalid, f.Path, maxReportFileBytes)
+			return nil, fmt.Errorf("%w: %q is larger than %d bytes", domain.ErrInvalid, f.Path, maxReportFileBytes)
 		}
 		if total += len(f.Content); total > maxReportBytes {
-			return nil, domain.ObjectID{}, nil, fmt.Errorf("%w: the report is larger than %d bytes", domain.ErrInvalid, maxReportBytes)
+			return nil, fmt.Errorf("%w: the report is larger than %d bytes", domain.ErrInvalid, maxReportBytes)
 		}
 		after[tp] = f.Content
 	}
 
-	rev := domain.RevisionOf(base)
+	return after, nil
+}
+
+func (b *Bernard) validateDepsFiles(ctx context.Context, repo domain.RepoName, rev domain.Revision, after map[domain.TreePath][]byte, generate *domain.DependencyGenerate, ecosystems []ports.DepsEcosystem, groups map[domain.DepsEcosystem][]domain.DepUpdate) (map[domain.TreePath][]byte, []domain.DepSideEffect, error) {
 	before, partial := map[domain.TreePath][]byte{}, map[domain.TreePath]bool{}
+	if generate != nil {
+		if err := b.readGeneratedInputs(ctx, repo, rev, after, generate, before); err != nil {
+			return nil, nil, err
+		}
+	}
 	var effects []domain.DepSideEffect
 	for _, eco := range ecosystems {
 		ups := groups[eco.Name()]
 		var changed []domain.TreePath
 		ownAfter := map[domain.TreePath][]byte{}
 		for tp, content := range after {
-			if eco.ReportAllowed(ups, tp) {
+			if !generate.Allows(tp) && eco.ReportAllowed(ups, tp) {
 				changed = append(changed, tp)
 				ownAfter[tp] = content
 			}
 		}
 		slices.SortFunc(changed, func(a, b domain.TreePath) int { return strings.Compare(a.String(), b.String()) })
-		ownBefore, ownPartial, err := b.readInputs(ctx, run.Repo, rev, eco.Inputs(ups, changed), changed)
+		ownBefore, ownPartial, err := b.readInputs(ctx, repo, rev, eco.Inputs(ups, changed), changed)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errDepsOversize) || domain.IsInvalid(err) {
 				// The file is not at the job's commit, is not a file or is too
 				// large: the report can never be checked against it.
 				err = fmt.Errorf("%w: %v", domain.ErrPreconditionFailed, err)
 			}
-			return nil, domain.ObjectID{}, nil, err
+			return nil, nil, err
 		}
 		maps.Copy(before, ownBefore)
 		maps.Copy(partial, ownPartial)
 		more, err := eco.Validate(ownBefore, ownAfter, ups)
 		if err != nil {
-			return nil, domain.ObjectID{}, nil, fmt.Errorf("check the %s updates: %w", eco.Name(), err)
+			return nil, nil, fmt.Errorf("check the %s updates: %w", eco.Name(), err)
 		}
 		effects = append(effects, more...)
 	}
@@ -443,7 +460,7 @@ func (b *Bernard) checkRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 		}
 	}
 
-	return changes, base, effects, nil
+	return changes, effects, nil
 }
 
 // applyingBatch finds only an active run, never a historical RunID link.

@@ -77,6 +77,19 @@ func testBernardPNPM(t *testing.T, lock string) {
 	require.NoError(t, r.b.CheckDepsReport(context.Background(), run, ciJob, report))
 	report.Files[0].Content = []byte(strings.Replace(updated, "do not run", "evil", 1))
 	require.ErrorIs(t, r.b.CheckDepsReport(context.Background(), run, ciJob, report), domain.ErrInvalid)
+	// A broad generator glob still leaves both manifest and lockfile to npm.
+	job.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"**"}}
+	rev := domain.RevisionOf(oid("a"))
+	for dir, entries := range map[string][]domain.TreeEntry{
+		"":             {{Name: "packages", Kind: domain.EntryDirectory}, {Name: "pnpm-lock.yaml", Kind: domain.EntryFile}},
+		"packages":     {{Name: "app", Kind: domain.EntryDirectory}},
+		"packages/app": {{Name: "package.json", Kind: domain.EntryFile}},
+	} {
+		r.reader.EXPECT().GetTree(mock.Anything, r.repo, rev, mustPath(t, dir), false).Return(domain.Tree{Entries: entries}, nil)
+	}
+	require.ErrorContains(t, r.b.CheckDepsReport(t.Context(), run, ciJob, report), "check the npm updates")
+	report.Files[0].Content = []byte(updated)
+	require.NoError(t, r.b.CheckDepsReport(t.Context(), run, ciJob, report))
 	// A failed job writes the reproduce command for pnpm, with the range the runner writes.
 	run.Status, run.Conclusion = domain.CICompleted, domain.CIFailure
 	ciJob.Conclusion = domain.CIFailure

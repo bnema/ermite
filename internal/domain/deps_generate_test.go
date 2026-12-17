@@ -44,3 +44,22 @@ func TestDependencyGenerateGlobSyntax(t *testing.T) {
 	}
 	require.NoError(t, (DependencyGenerate{Command: "make", Paths: []string{strings.Repeat("é", 200)}}).Validate())
 }
+
+func TestDependencyGenerateMatchesFullPath(t *testing.T) {
+	for _, c := range []struct {
+		glob, file string
+		want       bool
+	}{
+		{"**/x.go", "x.go", true}, {"**/x.go", "a/b/x.go", true},
+		{"a/**/x.go", "a/x.go", true}, {"a/**", "a/x.go", true},
+		{"assets/icon?.png", "assets/icon界.png", true}, {"assets/icon?.png", "assets/iconé界.png", false},
+		{"docs/*.md", "docs/deep/a.md", false}, {"docs/*.md", "prefix/docs/a.md", false},
+		{"docs/*.md", "docs/a.md.bak", false}, {"docs/*.md", "Docs/a.md", false},
+	} {
+		t.Run(c.glob+":"+c.file, func(t *testing.T) {
+			p, err := ParseTreePath(c.file)
+			require.NoError(t, err)
+			require.Equal(t, c.want, (&DependencyGenerate{Paths: []string{c.glob}}).Allows(p))
+		})
+	}
+}

@@ -4,6 +4,7 @@ package domain
 
 import (
 	"fmt"
+	"path"
 	"strings"
 	"unicode/utf8"
 )
@@ -44,4 +45,53 @@ func validGenerateGlob(glob string) bool {
 		}
 	}
 	return true
+}
+
+// Allows reports whether a path matches a configured glob and is not reserved
+// for dependency update validation.
+func (g *DependencyGenerate) Allows(p TreePath) bool {
+	if g == nil || p.IsRoot() || ProtectedDepsPath(p) {
+		return false
+	}
+	switch path.Base(p.String()) {
+	case "go.mod", "go.sum", "package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb":
+		return false
+	}
+	segments := strings.Split(p.String(), "/")
+	for _, glob := range g.Paths {
+		if validGenerateGlob(glob) && matchGenerateGlob(strings.Split(glob, "/"), segments) {
+			return true
+		}
+	}
+	return false
+}
+
+// ProtectedDepsPath reports paths no runner report may change.
+func ProtectedDepsPath(p TreePath) bool {
+	for segment := range strings.SplitSeq(p.String(), "/") {
+		if strings.EqualFold(segment, ".git") || strings.EqualFold(segment, ".github") {
+			return true
+		}
+	}
+	return false
+}
+
+func matchGenerateGlob(pattern, segments []string) bool {
+	// reachable[i] means the pattern consumed exactly i path segments.
+	reachable := make([]bool, len(segments)+1)
+	reachable[0] = true
+	for _, part := range pattern {
+		if part == "**" {
+			for i := range segments {
+				reachable[i+1] = reachable[i+1] || reachable[i]
+			}
+			continue
+		}
+		for i := len(segments) - 1; i >= 0; i-- {
+			matched, _ := path.Match(part, segments[i]) // validated grammar
+			reachable[i+1] = reachable[i] && matched
+		}
+		reachable[0] = false
+	}
+	return reachable[len(segments)]
 }
