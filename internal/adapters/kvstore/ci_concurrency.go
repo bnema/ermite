@@ -22,12 +22,15 @@ import (
 
 // Key layout of the concurrency groups:
 //
-//	concur/<repo>/<key(group)>     CIConcurrencyRecord (running and pending entry)
-//	concurmark/<repo>/<escaped key(group)>/<run>/<attempt>/<job id>
+//	concur/<scope>/<key(group)>    CIConcurrencyRecord (running and pending entry)
+//	concurmark/<scope>/<escaped key(group)>/<run>/<attempt>/<job id>
 //	                               CIConcurrencyMark, written in the same batch
+//	autoconcur/<scope>/<group>, autoconcurmark/<scope>/<escaped group>/...
+//	                               the same for the server's implicit groups
 //
-// The group key disappears only when both the record and its marks are empty.
-// Both prefixes are removed with their repository (repoDataFamilies).
+// <scope> is that of the repository (repoScope). The group key disappears only
+// when both the record and its marks are empty. The prefixes are removed with
+// their repository (repoDataFamilies).
 const (
 	implicitConcurPrefix = "autoconcur/"
 	implicitMarkPrefix   = "autoconcurmark/"
@@ -39,8 +42,8 @@ const (
 // contention.
 const updateConcurrencyTries = 32
 
-func concurKey(repo domain.RepoName, group string) []byte {
-	return []byte(concurPrefix + repo.String() + "/" + domain.ConcurrencyKey(group))
+func concurKey(sc repoScope, group string) []byte {
+	return []byte(sc.prefix(concurPrefix) + domain.ConcurrencyKey(group))
 }
 
 var concurrencyStates = []struct {
@@ -130,8 +133,16 @@ func decodeConcurrencyEntry(pb *storagepb.CIConcurrencyEntry) *domain.CIConcurre
 
 // concurMarkPrefix is where the marks of a group are: the group key is escaped,
 // so that the marks of "a" never fall under the prefix of "a/b".
-func concurMarkPrefix(repo domain.RepoName, group string) string {
-	return concurMarkPrefixAll + repo.String() + "/" + url.PathEscape(domain.ConcurrencyKey(group)) + "/"
+func concurMarkPrefix(sc repoScope, group string) string {
+	return sc.prefix(concurMarkPrefixAll) + url.PathEscape(domain.ConcurrencyKey(group)) + "/"
+}
+
+// concurKeys are the record key and the mark prefix of a group.
+func concurKeys(sc repoScope, group string, implicit bool) ([]byte, string) {
+	if implicit {
+		return []byte(sc.prefix(implicitConcurPrefix) + group), sc.prefix(implicitMarkPrefix) + url.PathEscape(group) + "/"
+	}
+	return concurKey(sc, group), concurMarkPrefix(sc, group)
 }
 
 func encodeConcurrencyMark(m domain.CIConcurrencyMark) []byte {
@@ -186,7 +197,9 @@ func encodeConcurrencyState(s domain.CIConcurrencyGroupState) []byte {
 // of the repository. The batch requires the version the record had when it was
 // read (or its absence) whatever fn does, and every change rewrites the record,
 // so of two transactions that read the same state only one commits; the other
-// calls fn again on the new state.
+// calls fn again on the new state. The group of a repository that does not
+// exist is empty: fn sees it so, and a change that leaves it non-empty is
+// domain.ErrNotFound.
 func (c *CI) UpdateConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
 	return c.updateConcurrency(ctx, repo, group, fn, false)
 }
@@ -198,12 +211,23 @@ func (c *CI) UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName
 
 //hexcheck:ignore suspicious-business-logic-in-adapter compare-and-swap loop over a record and its marks in one batch: the rule is fn, decided by the caller
 func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit bool) error {
-	key, mprefix := concurKey(repo, group), concurMarkPrefix(repo, group)
-	if implicit {
-		key = []byte(implicitConcurPrefix + repo.String() + "/" + group)
-		mprefix = implicitMarkPrefix + repo.String() + "/" + url.PathEscape(group) + "/"
-	}
 	for range updateConcurrencyTries {
+		scopes := newRepoScopes(c.db)
+		sc, err := scopes.scope(ctx, repo)
+		if errors.Is(err, domain.ErrNotFound) {
+			state := domain.CIConcurrencyGroupState{Marks: map[string]domain.CIConcurrencyMark{}}
+			if err := fn(&state); err != nil {
+				return err
+			}
+			if !state.IsEmpty() {
+				return domain.ErrNotFound
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		key, mprefix := concurKeys(sc, group, implicit)
 		var state domain.CIConcurrencyGroupState
 		var version uint64
 		if item, ok := c.db.Get(ctx, key); ok {
@@ -252,7 +276,7 @@ func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, group 
 				b.Delete(key)
 			} else {
 				b.Put(key, encodeConcurrencyRecord(state.Record)) // rewritten even if equal: it is the version gate
-				if err := c.guardRepo(ctx, &b, repo); err != nil {
+				if err := scopes.guard(ctx, &b, repo); err != nil {
 					return err
 				}
 			}
@@ -268,24 +292,29 @@ func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, group 
 	return fmt.Errorf("%w: concurrency group is busy", domain.ErrConflict)
 }
 
-// ListConcurrency returns every stored group with its marks.
+// ListConcurrency returns every stored group with its marks. The repository
+// of a group is named through the repo/ records of the same snapshot; a group
+// of an ID that no repository has is skipped.
 func (c *CI) ListConcurrency(ctx context.Context) ([]ports.CIConcurrencyGroup, error) {
 	type id struct {
-		repo, group string
-		implicit    bool
+		sc       repoScope
+		group    string
+		implicit bool
 	}
 	implicit := false
 	snap := c.db.Snapshot(ctx)
+	names, bad := repoNamesByScope(ctx, snap)
+	warnBadRepoRecords(ctx, "concurrency groups", bad)
 	byID := map[id]*ports.CIConcurrencyGroup{}
-	get := func(repoName, group string) *ports.CIConcurrencyGroup {
-		repo, err := domain.ParseRepoName(repoName)
-		if err != nil {
-			return nil
+	get := func(sc repoScope, group string) *ports.CIConcurrencyGroup {
+		repo, ok := names[sc]
+		if !ok {
+			return nil // no repository has that ID
 		}
-		g, ok := byID[id{repoName, group, implicit}]
+		g, ok := byID[id{sc, group, implicit}]
 		if !ok {
 			g = &ports.CIConcurrencyGroup{Implicit: implicit, Repo: repo, Group: group, State: domain.CIConcurrencyGroupState{Marks: map[string]domain.CIConcurrencyMark{}}}
-			byID[id{repoName, group, implicit}] = g
+			byID[id{sc, group, implicit}] = g
 		}
 		return g
 	}
@@ -296,11 +325,11 @@ func (c *CI) ListConcurrency(ctx context.Context) ([]ports.CIConcurrencyGroup, e
 			prefix, markPrefix = implicitConcurPrefix, implicitMarkPrefix
 		}
 		for key, item := range snap.Prefix(ctx, []byte(prefix)) {
-			repoName, group, ok := strings.Cut(strings.TrimPrefix(string(key), prefix), "/")
+			sc, group, ok := cutScope(key, prefix)
 			if !ok {
 				continue
 			}
-			g := get(repoName, group)
+			g := get(sc, group)
 			if g == nil {
 				continue
 			}
@@ -311,7 +340,7 @@ func (c *CI) ListConcurrency(ctx context.Context) ([]ports.CIConcurrencyGroup, e
 			g.State.Record = rec
 		}
 		for key, item := range snap.Prefix(ctx, []byte(markPrefix)) {
-			repoName, rest, ok := strings.Cut(strings.TrimPrefix(string(key), markPrefix), "/")
+			sc, rest, ok := cutScope(key, markPrefix)
 			if !ok {
 				continue
 			}
@@ -323,7 +352,7 @@ func (c *CI) ListConcurrency(ctx context.Context) ([]ports.CIConcurrencyGroup, e
 			if err != nil {
 				continue
 			}
-			g := get(repoName, group)
+			g := get(sc, group)
 			if g == nil {
 				continue
 			}

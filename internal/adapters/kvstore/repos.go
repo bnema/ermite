@@ -272,18 +272,18 @@ var repoDataFamilies = []repoDataFamily{
 	{prefix: issueRefPrefix, shape: repoKeyNested, byScope: true},
 	{prefix: pendingPrefix, shape: repoKeyNested, byScope: true},
 	// CI.
-	{prefix: runPrefix, shape: repoKeyNested, globals: runGlobals, dependents: runDependents},
-	{prefix: repoTokenRepoPrefix, shape: repoKeyNested, globals: repoTokenGlobals, dependents: repoTokenDependents},
-	{prefix: artifactPrefix, shape: repoKeyNested, globals: []string{artifactIDPrefix, artifactBlkPrefix}, dependents: artifactDependents},
-	{prefix: artifactUsePrefix, shape: repoKeyAlone},
-	{prefix: checkPrefix, shape: repoKeyNested},
-	{prefix: runNumPrefix, shape: repoKeyNested},
-	{prefix: implicitConcurPrefix, shape: repoKeyNested},
-	{prefix: implicitMarkPrefix, shape: repoKeyNested},
-	{prefix: concurPrefix, shape: repoKeyNested},
-	{prefix: concurMarkPrefixAll, shape: repoKeyNested},
-	{prefix: refTipPrefix, shape: repoKeyNested},
-	{prefix: workflowOffPrefix, shape: repoKeyNested},
+	{prefix: runPrefix, shape: repoKeyNested, byScope: true, globals: runGlobals, dependents: runDependents},
+	{prefix: repoTokenRepoPrefix, shape: repoKeyNested, byScope: true, globals: repoTokenGlobals, dependents: repoTokenDependents},
+	{prefix: artifactPrefix, shape: repoKeyNested, byScope: true, globals: []string{artifactIDPrefix, artifactBlkPrefix}, dependents: artifactDependents},
+	{prefix: artifactUsePrefix, shape: repoKeyAlone, byScope: true},
+	{prefix: checkPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: runNumPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: implicitConcurPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: implicitMarkPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: concurPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: concurMarkPrefixAll, shape: repoKeyNested, byScope: true},
+	{prefix: refTipPrefix, shape: repoKeyNested, byScope: true},
+	{prefix: workflowOffPrefix, shape: repoKeyNested, byScope: true},
 	// Releases.
 	{prefix: "reluse/", shape: repoKeyAlone},
 	{prefix: "rellatest/", shape: repoKeyAlone},
@@ -291,11 +291,11 @@ var repoDataFamilies = []repoDataFamily{
 	{prefix: "reltag/", shape: repoKeyNested},
 	{prefix: "relassets/", shape: repoKeyNested},
 	// CI settings: the repository's own and its environments'.
-	{prefix: secretPrefix + "r/", shape: repoKeyNested},
-	{prefix: variablePrefix + "r/", shape: repoKeyNested},
-	{prefix: secretPrefix + "e/", shape: repoKeyNested},
-	{prefix: variablePrefix + "e/", shape: repoKeyNested},
-	{prefix: envPrefix, shape: repoKeyNested},
+	{prefix: secretPrefix + "r/", shape: repoKeyNested, byScope: true},
+	{prefix: variablePrefix + "r/", shape: repoKeyNested, byScope: true},
+	{prefix: secretPrefix + "e/", shape: repoKeyNested, byScope: true},
+	{prefix: variablePrefix + "e/", shape: repoKeyNested, byScope: true},
+	{prefix: envPrefix, shape: repoKeyNested, byScope: true},
 	// Mirror, dependencies (dseen/ is global and stays), languages, traffic.
 	{prefix: mirrorRepoPrefix, shape: repoKeyAlone},
 	{prefix: mirrorStatePrefix, shape: repoKeyAlone},
@@ -475,4 +475,65 @@ func (s *Store) upgradeRepoIDs(ctx context.Context) error {
 		}
 	}
 	return c.flush(ctx)
+}
+
+// repoScopes resolves the scopes of the repositories one batch writes under.
+// Each repository is read once, from its repo/<name> record: the keys of the
+// batch are named by the scope of that record, and guard requires that same
+// record at the version read (see guardRepoKey), so a batch never writes under
+// the scope of a repository it does not require.
+type repoScopes struct {
+	db  *kv.DB
+	got map[domain.RepoName]scopedRepo
+}
+
+type scopedRepo struct {
+	sc   repoScope
+	id   domain.RepoID
+	item kv.Item
+}
+
+func newRepoScopes(db *kv.DB) *repoScopes {
+	return &repoScopes{db: db, got: map[domain.RepoName]scopedRepo{}}
+}
+
+// scope returns the scope of the repository, or domain.ErrNotFound when it
+// does not exist.
+func (r *repoScopes) scope(ctx context.Context, repo domain.RepoName) (repoScope, error) {
+	if s, ok := r.got[repo]; ok {
+		return s.sc, nil
+	}
+	item, ok := r.db.Get(ctx, repoKey(repo))
+	if !ok {
+		return "", domain.ErrNotFound
+	}
+	rec, err := decodeRepo(item.Value)
+	if err != nil {
+		return "", err
+	}
+	if rec.ID == "" {
+		return "", fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, repo)
+	}
+	r.got[repo] = scopedRepo{sc: scopeOf(rec.ID), id: rec.ID, item: item}
+	return scopeOf(rec.ID), nil
+}
+
+// id returns the ID of the repository, read with its scope.
+func (r *repoScopes) id(ctx context.Context, repo domain.RepoName) (domain.RepoID, error) {
+	if _, err := r.scope(ctx, repo); err != nil {
+		return "", err
+	}
+	return r.got[repo].id, nil
+}
+
+// guard stages the guard of the repository (guardRepoKey) on the record its
+// scope was read from.
+func (r *repoScopes) guard(ctx context.Context, b *kv.Batch, repo domain.RepoName) error {
+	if _, err := r.scope(ctx, repo); err != nil {
+		return err
+	}
+	item := r.got[repo].item
+	b.RequireVersion(repoKey(repo), item.Version)
+	b.Put(repoKey(repo), item.Value)
+	return nil
 }

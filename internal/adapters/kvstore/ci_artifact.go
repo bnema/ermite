@@ -23,12 +23,14 @@ import (
 // Key layout of the CI artifacts (CI-4 D3). New prefixes only: an older build
 // ignores them, so there is no schema change.
 //
-//	artifact/<repo>/<run:020d>/<id:020d>   CIArtifact
-//	artifactid/<id:020d>                   index: "<repo>/<run:020d>"
+//	artifact/<scope>/<run:020d>/<id:020d>  CIArtifact
+//	artifactid/<id:020d>                   index: "<repository name>/<run:020d>"
 //	artifactblk/<id:020d>/<hex(block id)>  CIArtifactBlock: a staged block
-//	artifactuse/<repo>                     CIArtifactUsage: bytes charged
+//	artifactuse/<scope>                    CIArtifactUsage: bytes charged
 //	artifactseq                            Sequence: last artifact id
 //
+// <scope> is that of the repository (repoScope); the id index still names the
+// repository, and is resolved through repo/<name>.
 // Every write of the artifacts of a repository requires and rewrites its
 // usage record (ports.CIArtifactWrite). The records of a repository go with it
 // (repoDataFamilies); those of a run that retention removed are deleted by the sweep of
@@ -41,11 +43,11 @@ const (
 	artifactSeqKey    = "artifactseq"
 )
 
-func artifactRunPrefix(repo domain.RepoName, runID int64) string {
-	return artifactPrefix + repo.String() + "/" + fmt.Sprintf(idFormat, runID) + "/"
+func artifactRunPrefix(sc repoScope, runID int64) string {
+	return sc.prefix(artifactPrefix) + fmt.Sprintf(idFormat, runID) + "/"
 }
-func artifactKey(repo domain.RepoName, runID, id int64) []byte {
-	return []byte(artifactRunPrefix(repo, runID) + fmt.Sprintf(idFormat, id))
+func artifactKey(sc repoScope, runID, id int64) []byte {
+	return []byte(artifactRunPrefix(sc, runID) + fmt.Sprintf(idFormat, id))
 }
 func artifactIDKey(id int64) []byte { return []byte(artifactIDPrefix + fmt.Sprintf(idFormat, id)) }
 func artifactBlocksPrefix(id int64) string {
@@ -54,7 +56,7 @@ func artifactBlocksPrefix(id int64) string {
 func artifactBlockKey(id int64, block []byte) []byte {
 	return []byte(artifactBlocksPrefix(id) + hex.EncodeToString(block))
 }
-func artifactUseKey(repo domain.RepoName) []byte { return []byte(artifactUsePrefix + repo.String()) }
+func artifactUseKey(sc repoScope) []byte { return sc.key(artifactUsePrefix) }
 
 // CIArtifacts is the ermite-kv backed ports.CIArtifactStore. It shares the
 // database of the Store it comes from.
@@ -165,9 +167,15 @@ func (c *CIArtifacts) NextArtifactID(ctx context.Context) (int64, error) {
 	return 0, fmt.Errorf("take an artifact id: %w", domain.ErrConflict)
 }
 
-// ArtifactUsage reads artifactuse/<repo>.
+// ArtifactUsage reads artifactuse/<scope>; a repository that does not exist
+// has used nothing.
 func (c *CIArtifacts) ArtifactUsage(ctx context.Context, repo domain.RepoName) (int64, uint64, error) {
-	item, ok := c.db.Get(ctx, artifactUseKey(repo))
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return 0, 0, err
+	}
+	item, ok := snap.Get(ctx, artifactUseKey(sc))
 	if !ok {
 		return 0, 0, nil
 	}
@@ -189,7 +197,11 @@ func (c *CIArtifacts) GetArtifact(ctx context.Context, id int64) (domain.CIArtif
 	if err != nil {
 		return domain.CIArtifact{}, err
 	}
-	item, ok := snap.Get(ctx, artifactKey(repo, runID, id))
+	sc, _, err := repoScopeOf(ctx, snap, repo)
+	if err != nil {
+		return domain.CIArtifact{}, err
+	}
+	item, ok := snap.Get(ctx, artifactKey(sc, runID, id))
 	if !ok {
 		return domain.CIArtifact{}, domain.ErrNotFound
 	}
@@ -216,19 +228,25 @@ func decodeArtifactIndex(val []byte) (domain.RepoName, int64, error) {
 	return repo, runID, nil
 }
 
-// RunArtifacts lists artifact/<repo>/<run>/, which is in id order.
+// RunArtifacts lists artifact/<scope>/<run>/, which is in id order.
 func (c *CIArtifacts) RunArtifacts(ctx context.Context, repo domain.RepoName, runID int64) ([]domain.CIArtifact, error) {
-	return c.list(ctx, artifactRunPrefix(repo, runID))
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return nil, err
+	}
+	return c.list(ctx, snap, artifactRunPrefix(sc, runID))
 }
 
-// AllArtifacts lists artifact/.
+// AllArtifacts lists artifact/. Each record names its repository in its
+// value: the keys are not parsed.
 func (c *CIArtifacts) AllArtifacts(ctx context.Context) ([]domain.CIArtifact, error) {
-	return c.list(ctx, artifactPrefix)
+	return c.list(ctx, c.db.Snapshot(ctx), artifactPrefix)
 }
 
-func (c *CIArtifacts) list(ctx context.Context, prefix string) ([]domain.CIArtifact, error) {
+func (c *CIArtifacts) list(ctx context.Context, snap *kv.Snapshot, prefix string) ([]domain.CIArtifact, error) {
 	var out []domain.CIArtifact
-	for key, item := range c.db.Snapshot(ctx).Prefix(ctx, []byte(prefix)) {
+	for key, item := range snap.Prefix(ctx, []byte(prefix)) {
 		a, err := decodeArtifact(item)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
@@ -274,17 +292,23 @@ func (c *CIArtifacts) BlockArtifactIDs(ctx context.Context) ([]int64, error) {
 
 // --- writes ---
 
-// ApplyArtifacts writes w in one batch.
+// ApplyArtifacts writes w in one batch, under the scope of w.Repo; a
+// repository that does not exist is domain.ErrNotFound.
 func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrite) error {
 	var b kv.Batch
+	scopes := newRepoScopes(c.db)
+	sc, err := scopes.scope(ctx, w.Repo)
+	if err != nil {
+		return err
+	}
 	guard := false
 	if w.UsageVersion == 0 {
-		b.RequireAbsent(artifactUseKey(w.Repo))
+		b.RequireAbsent(artifactUseKey(sc))
 		guard = true
 	} else {
-		b.RequireVersion(artifactUseKey(w.Repo), w.UsageVersion)
+		b.RequireVersion(artifactUseKey(sc), w.UsageVersion)
 	}
-	b.Put(artifactUseKey(w.Repo), mustMarshal(&storagepb.CIArtifactUsage{Used: w.Used}))
+	b.Put(artifactUseKey(sc), mustMarshal(&storagepb.CIArtifactUsage{Used: w.Used}))
 	snap := c.db.Snapshot(ctx)
 	for _, a := range w.Put {
 		if a.Repo != w.Repo {
@@ -294,7 +318,7 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 		if err != nil {
 			return err
 		}
-		stage(&b, artifactKey(a.Repo, a.RunID, a.ID), val, a.Version)
+		stage(&b, artifactKey(sc, a.RunID, a.ID), val, a.Version)
 		if a.Version == 0 {
 			b.RequireAbsent(artifactIDKey(a.ID))
 			b.Put(artifactIDKey(a.ID), encodeArtifactIndex(a))
@@ -305,7 +329,7 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 		if a.Repo != w.Repo || a.Version == 0 {
 			return fmt.Errorf("%w: delete of artifact %d", domain.ErrInvalid, a.ID)
 		}
-		key := artifactKey(a.Repo, a.RunID, a.ID)
+		key := artifactKey(sc, a.RunID, a.ID)
 		b.RequireVersion(key, a.Version)
 		b.Delete(key)
 		b.Delete(artifactIDKey(a.ID))
@@ -325,11 +349,11 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 		b.Put(artifactBlockKey(blk.ArtifactID, blk.ID), mustMarshal(&storagepb.CIArtifactBlock{Size: blk.Size, File: blk.File}))
 	}
 	if guard {
-		if err := guardRepoKey(ctx, c.db, &b, w.Repo); err != nil {
+		if err := scopes.guard(ctx, &b, w.Repo); err != nil {
 			return err
 		}
 	}
-	_, err := c.db.Apply(ctx, &b)
+	_, err = c.db.Apply(ctx, &b)
 	if errors.Is(err, kv.ErrConflict) {
 		return domain.ErrConflict
 	}

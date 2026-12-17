@@ -16,11 +16,6 @@ import (
 // name. Each later task of the re-key moves a family from here to
 // rekeyFamilies; the last one deletes this list (see rekeyRepos).
 var rekeyPending = []string{
-	// CI
-	runPrefix, checkPrefix, runNumPrefix, concurPrefix, concurMarkPrefixAll, implicitConcurPrefix, implicitMarkPrefix,
-	refTipPrefix, workflowOffPrefix, repoTokenRepoPrefix, artifactPrefix, artifactUsePrefix,
-	// CI settings
-	secretPrefix + "r/", variablePrefix + "r/", secretPrefix + "e/", variablePrefix + "e/", envPrefix,
 	// releases
 	"rel/", "reltag/", "relassets/", "reluse/", "rellatest/",
 	// mirror, dependencies, languages, traffic
@@ -117,10 +112,10 @@ func TestRekeyOwnsEveryDeclaredPrefix(t *testing.T) {
 func TestRekeyOwnersReportDuplicates(t *testing.T) {
 	restore := rekeyFamilies
 	t.Cleanup(func() { rekeyFamilies = restore })
-	rekeyFamilies = append(slices.Clone(restore), prefixFamily("run", runPrefix))
+	rekeyFamilies = append(slices.Clone(restore), prefixFamily("languages", languagesPrefix))
 	var dups []string
 	rekeyOwners(func(p string, _, _ rekeyOwner) { dups = append(dups, p) })
-	assert.Equal(t, []string{runPrefix}, dups, "a registered prefix still pending is owned twice")
+	assert.Equal(t, []string{languagesPrefix}, dups, "a registered prefix still pending is owned twice")
 }
 
 // rekeyProbe names the repository of the inventory test: no prefix or global

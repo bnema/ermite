@@ -52,8 +52,10 @@ func fillForeignReader(t *testing.T, s *Store, repo domain.RepoName) foreignRead
 		}
 	})
 	require.NoError(t, err)
+	read, err := s.Get(ctx, repo)
+	require.NoError(t, err)
 	tok := domain.CIRepoToken{
-		ID: "reader", Hash: domain.HashTokenSecret("ermitegh_reader"), Repo: repo, RunID: d.Run.ID, RunAttempt: 1,
+		ID: "reader", Hash: domain.HashTokenSecret("ermitegh_reader"), Repo: repo, RepoID: read.ID, RunID: d.Run.ID, RunAttempt: 1,
 		JobID: d.Jobs[0].ID, Archive: true, Sha: strings.Repeat("1", 40), ExpiresAt: at.Add(time.Hour), CreatedAt: at,
 	}
 	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{tok}})
@@ -65,7 +67,7 @@ func fillForeignReader(t *testing.T, s *Store, repo domain.RepoName) foreignRead
 func readerTokenKeys(fr foreignReader) []string {
 	return []string{
 		string(repoTokenKey(fr.token.ID)), string(repoTokenHashKey(fr.token.Hash)),
-		string(repoTokenJobKey(fr.token)), string(repoTokenRepoKey(fr.token.Repo, fr.token.ID)),
+		string(repoTokenJobKey(fr.token)), string(repoTokenRepoKeyOf(fr.token)),
 	}
 }
 

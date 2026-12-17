@@ -19,27 +19,29 @@ import (
 	"bnema.dev/ermite/internal/ports"
 )
 
-// Key layout of CI. Repository names hold no '/', so a prefix ending in "/"
-// never matches another repository; ids are zero-padded so that keys sort
-// numerically. Job records are keyed by run, attempt of the run and job id.
+// Key layout of CI. <scope> is the repository's ID (see repoScope), so a
+// rename leaves these keys where they are; it holds no '/', so a prefix ending
+// in "/" never matches another repository. Ids are zero-padded so that keys
+// sort numerically. Job records are keyed by run, attempt of the run and job
+// id.
 //
-//	run/<repo>/<id:020d>                 CIRun
+//	run/<scope>/<id:020d>                CIRun
 //	runsrc/<id:020d>                     CIRunSource
 //	job/<run:020d>/<attempt:010d>/<id>   CIJob
 //	jobctx/<run:020d>/<attempt:010d>/<id> contexts JSON
-//	check/<repo>/<sha>/<check id>        CICheck
+//	check/<scope>/<sha>/<check id>       CICheck
 //	runseq                               Sequence: last run id
-//	runnum/<repo>/<workflow path>        Sequence: last run number
+//	runnum/<scope>/<workflow path>       Sequence: last run number
 //	runner/<id>, runnername/<name>, runnertoken/<hash>
 //
 // Indexes, derived from the job and run records by every write:
 //
-//	ciopen/<id:020d>                     run not completed (value: repo)
+//	ciopen/<id:020d>                     run not completed (value: repository name)
 //	ciready/<ready_at:020d>/<job key>    job waiting for a runner
 //	ciactive/<job key>                   job assigned or running
 //	jobtoken/<hash>                      job token (value: job key)
-//	concur/<repo>/<key(group)>           concurrency group (ci_concurrency.go)
-//	cireftip/<repo>/<ref>                who moves a branch or tag to its object (ci_tip.go)
+//	concur/<scope>/<key(group)>          concurrency group (ci_concurrency.go)
+//	cireftip/<scope>/<ref>               who moves a branch or tag to its object (ci_tip.go)
 //
 // The job repository tokens and the action resolutions are in ci_token.go, the
 // annotations in ci_annotation.go.
@@ -73,13 +75,13 @@ var _ ports.CIStore = (*CI)(nil)
 // is closed.
 func (s *Store) CI() *CI { return &CI{db: s.db} }
 
-func runKey(repo domain.RepoName, id int64) []byte {
-	return []byte(runPrefix + repo.String() + "/" + fmt.Sprintf(idFormat, id))
+func runKey(sc repoScope, id int64) []byte {
+	return []byte(runsPrefix(sc) + fmt.Sprintf(idFormat, id))
 }
-func runsPrefix(repo domain.RepoName) string { return runPrefix + repo.String() + "/" }
-func runSrcKey(id int64) []byte              { return []byte(runSrcPrefix + fmt.Sprintf(idFormat, id)) }
-func openKey(id int64) []byte                { return []byte(openPrefix + fmt.Sprintf(idFormat, id)) }
-func jobsPrefix(runID int64) string          { return jobPrefix + fmt.Sprintf(idFormat, runID) + "/" }
+func runsPrefix(sc repoScope) string { return sc.prefix(runPrefix) }
+func runSrcKey(id int64) []byte      { return []byte(runSrcPrefix + fmt.Sprintf(idFormat, id)) }
+func openKey(id int64) []byte        { return []byte(openPrefix + fmt.Sprintf(idFormat, id)) }
+func jobsPrefix(runID int64) string  { return jobPrefix + fmt.Sprintf(idFormat, runID) + "/" }
 func jobAttemptPrefix(runID int64, attempt int32) string {
 	return jobsPrefix(runID) + fmt.Sprintf("%010d", attempt) + "/"
 }
@@ -91,14 +93,14 @@ func jobContextsKey(runID int64, attempt int32, id string) []byte {
 	return []byte(jobCtxPrefix + strings.TrimPrefix(jobRef(runID, attempt, id), jobPrefix))
 }
 
-func checksPrefix(repo domain.RepoName, sha string) string {
-	return checkPrefix + repo.String() + "/" + sha + "/"
+func checksPrefix(sc repoScope, sha string) string {
+	return sc.prefix(checkPrefix) + sha + "/"
 }
-func checkKey(repo domain.RepoName, sha, id string) []byte {
-	return []byte(checksPrefix(repo, sha) + id)
+func checkKey(sc repoScope, sha, id string) []byte {
+	return []byte(checksPrefix(sc, sha) + id)
 }
-func runNumKey(repo domain.RepoName, workflow string) []byte {
-	return []byte(runNumPrefix + repo.String() + "/" + workflow)
+func runNumKey(sc repoScope, workflow string) []byte {
+	return []byte(sc.prefix(runNumPrefix) + workflow)
 }
 func readyKey(at time.Time, ref string) []byte {
 	return []byte(readyPrefix + fmt.Sprintf(idFormat, at.UnixNano()) + "/" + ref)
@@ -499,22 +501,27 @@ func (c *CI) jobIndexes(b *kv.Batch, j domain.CIJob, old *domain.CIJob) {
 	}
 }
 
-// guardRepo is guardRepoKey on the database of the CI store, for the writes that
-// create keys under a repository.
-func (c *CI) guardRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName) error {
-	return guardRepoKey(ctx, c.db, b, repo)
+// guardRepo is guardRepoScope on the database of the CI store, for the writes
+// that create keys under a repository.
+func (c *CI) guardRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName) (repoScope, error) {
+	return guardRepoScope(ctx, c.db, b, repo)
 }
 
-// stageRecords stages the writes of w. guarded collects the repositories that
-// need guarding.
-func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, w ports.CIWrite) (guarded map[domain.RepoName]bool, err error) {
+// stageRecords stages the writes of w, under the scopes of scopes. guarded
+// collects the repositories that need guarding, which the caller guards
+// through scopes, on the records the scopes were read from.
+func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite) (guarded map[domain.RepoName]bool, err error) {
 	guarded = map[domain.RepoName]bool{}
 	for _, r := range w.Runs {
 		val, err := encodeRun(r)
 		if err != nil {
 			return nil, err
 		}
-		stage(b, runKey(r.Repo, r.ID), val, r.Version)
+		sc, err := scopes.scope(ctx, r.Repo)
+		if err != nil {
+			return nil, err
+		}
+		stage(b, runKey(sc, r.ID), val, r.Version)
 		runIndexes(b, r)
 		if r.Version == 0 {
 			guarded[r.Repo] = true
@@ -548,27 +555,33 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, w ports.CIWrite) (gu
 			guarded[j.Repo] = true
 		}
 	}
-	if err := c.stageRepoTokens(ctx, b, w, guarded); err != nil {
+	if err := c.stageRepoTokens(ctx, b, scopes, w, guarded); err != nil {
 		return nil, err
 	}
 	c.stageAnnotations(ctx, b, w, guarded)
 	// Checks are derived from the jobs, written in the same batch and under
 	// the lock of their run: they are upserted without a precondition.
 	for _, ck := range w.Checks {
-		b.Put(checkKey(ck.Repo, ck.Sha, ck.ID), encodeCheck(ck))
+		sc, err := scopes.scope(ctx, ck.Repo)
+		if err != nil {
+			return nil, err
+		}
+		b.Put(checkKey(sc, ck.Sha, ck.ID), encodeCheck(ck))
 	}
 	return guarded, nil
 }
 
-// Apply writes the records in one batch.
+// Apply writes the records in one batch. A record of a repository that does
+// not exist is domain.ErrNotFound: its keys are named by the repository's ID.
 func (c *CI) Apply(ctx context.Context, w ports.CIWrite) (uint64, error) {
 	var b kv.Batch
-	guarded, err := c.stageRecords(ctx, &b, w)
+	scopes := newRepoScopes(c.db)
+	guarded, err := c.stageRecords(ctx, &b, scopes, w)
 	if err != nil {
 		return 0, err
 	}
 	for repo := range guarded {
-		if err := c.guardRepo(ctx, &b, repo); err != nil {
+		if err := scopes.guard(ctx, &b, repo); err != nil {
 			return 0, err
 		}
 	}
@@ -611,13 +624,18 @@ const createRunTries = 20
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter atomic precondition only: maps a conflict on the disabled-workflow key to its domain error; the usecase decides
 func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
-	offKey := workflowOffKey(repo, workflowPath)
 	for range createRunTries {
+		scopes := newRepoScopes(c.db)
+		sc, err := scopes.scope(ctx, repo)
+		if err != nil {
+			return ports.CIRunDraft{}, err
+		}
+		offKey := workflowOffKey(sc, workflowPath)
 		lastID, idItem, idOK, err := c.readSeq(ctx, []byte(runSeqKey))
 		if err != nil {
 			return ports.CIRunDraft{}, err
 		}
-		numKey := runNumKey(repo, workflowPath)
+		numKey := runNumKey(sc, workflowPath)
 		lastNum, numItem, numOK, err := c.readSeq(ctx, numKey)
 		if err != nil {
 			return ports.CIRunDraft{}, err
@@ -627,7 +645,7 @@ func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath s
 		stageSeq(&b, []byte(runSeqKey), idItem, idOK, lastID+1)
 		stageSeq(&b, numKey, numItem, numOK, lastNum+1)
 		w := ports.CIWrite{Runs: []domain.CIRun{draft.Run}, Jobs: draft.Jobs, Checks: draft.Checks}
-		guarded, err := c.stageRecords(ctx, &b, w)
+		guarded, err := c.stageRecords(ctx, &b, scopes, w)
 		if err != nil {
 			return ports.CIRunDraft{}, err
 		}
@@ -639,7 +657,7 @@ func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath s
 		b.Put(runSrcKey(draft.Run.ID), src)
 		b.RequireAbsent(offKey)
 		for r := range guarded {
-			if err := c.guardRepo(ctx, &b, r); err != nil {
+			if err := scopes.guard(ctx, &b, r); err != nil {
 				return ports.CIRunDraft{}, err
 			}
 		}
@@ -668,9 +686,14 @@ func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath s
 
 // --- reads ---
 
-// GetRun reads run/<repo>/<id>.
+// GetRun reads run/<scope>/<id>.
 func (c *CI) GetRun(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error) {
-	item, ok := c.db.Get(ctx, runKey(repo, id))
+	snap := c.db.Snapshot(ctx)
+	sc, _, err := repoScopeOf(ctx, snap, repo)
+	if err != nil {
+		return domain.CIRun{}, err
+	}
+	item, ok := snap.Get(ctx, runKey(sc, id))
 	if !ok || id < 1 {
 		return domain.CIRun{}, domain.ErrNotFound
 	}
@@ -699,10 +722,15 @@ func (c *CI) GetRunSource(ctx context.Context, runID int64) (domain.CIRunSource,
 
 // ListRuns returns the runs of the repository, newest first.
 func (c *CI) ListRuns(ctx context.Context, repo domain.RepoName, before int64, limit int) ([]domain.CIRun, error) {
-	start := []byte(runsPrefix(repo))
-	end := []byte(runPrefix + repo.String() + "0") // '/' + 1
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return nil, err
+	}
+	start := []byte(runsPrefix(sc))
+	end := []byte(runPrefix + string(sc) + "0") // '/' + 1
 	if before > 0 {
-		end = runKey(repo, before)
+		end = runKey(sc, before)
 	}
 	// The snapshot iterates in key order only: keep the last limit items in a
 	// ring and decode only those, so the cost of a page does not grow with the
@@ -713,7 +741,7 @@ func (c *CI) ListRuns(ctx context.Context, repo domain.RepoName, before int64, l
 	}
 	var ring []entry
 	next := 0
-	for key, item := range c.db.Snapshot(ctx).Range(ctx, start, end) {
+	for key, item := range snap.Range(ctx, start, end) {
 		if limit <= 0 || len(ring) < limit {
 			ring = append(ring, entry{key, item})
 			continue
@@ -735,9 +763,14 @@ func (c *CI) ListRuns(ctx context.Context, repo domain.RepoName, before int64, l
 
 // RunIDs returns the ids of the runs of the repository.
 func (c *CI) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error) {
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return nil, err
+	}
 	var ids []int64
-	prefix := runsPrefix(repo)
-	for key := range c.db.Snapshot(ctx).Prefix(ctx, []byte(prefix)) {
+	prefix := runsPrefix(sc)
+	for key := range snap.Prefix(ctx, []byte(prefix)) {
 		id, err := strconv.ParseInt(strings.TrimPrefix(string(key), prefix), 10, 64)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
@@ -747,9 +780,13 @@ func (c *CI) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error) 
 	return ids, nil
 }
 
-// ListOpenRuns returns the runs that have not completed.
+// ListOpenRuns returns the runs that have not completed. The ciopen/ index
+// names the repository of a run in its value; the run is read under the scope
+// of that repository in the same snapshot, and skipped when no repository has
+// the name any more.
 func (c *CI) ListOpenRuns(ctx context.Context) ([]domain.CIRun, error) {
 	snap := c.db.Snapshot(ctx)
+	scopes := map[domain.RepoName]repoScope{}
 	var out []domain.CIRun
 	for key, item := range snap.Prefix(ctx, []byte(openPrefix)) {
 		id, err := strconv.ParseInt(strings.TrimPrefix(string(key), openPrefix), 10, 64)
@@ -760,7 +797,19 @@ func (c *CI) ListOpenRuns(ctx context.Context) ([]domain.CIRun, error) {
 		if err != nil {
 			return nil, err
 		}
-		it, ok := snap.Get(ctx, runKey(repo, id))
+		sc, ok := scopes[repo]
+		if !ok {
+			var found bool
+			if sc, found, err = lookupScope(ctx, snap, repo); err != nil {
+				warn(ctx, "open run skipped: its repository record does not decode", "run", id, "key", string(repoKey(repo)), "error", err.Error())
+				continue
+			}
+			if !found {
+				continue // the repository is gone
+			}
+			scopes[repo] = sc
+		}
+		it, ok := snap.Get(ctx, runKey(sc, id))
 		if !ok {
 			continue
 		}
@@ -870,8 +919,13 @@ func (c *CI) ListActiveJobs(ctx context.Context) ([]domain.CIJob, error) {
 // ListChecks returns the checks of a commit ordered by creation time then
 // name.
 func (c *CI) ListChecks(ctx context.Context, repo domain.RepoName, sha string, limit int) ([]domain.CICheck, bool, error) {
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return nil, false, err
+	}
 	var out []domain.CICheck
-	for key, item := range c.db.Snapshot(ctx).Prefix(ctx, []byte(checksPrefix(repo, sha))) {
+	for key, item := range snap.Prefix(ctx, []byte(checksPrefix(sc, sha))) {
 		ck, err := decodeCheck(item)
 		if err != nil {
 			return nil, false, fmt.Errorf("decode %s: %w", key, err)
@@ -906,8 +960,8 @@ func jobCtxKeys(ctx context.Context, snap *kv.Snapshot, runID int64) [][]byte {
 // after the keys found only through it (a job after its ready, active and
 // token indexes; the run after its source, jobs, tokens and annotations), so a
 // delete in chunks stopped anywhere leaves a key that lists the rest again.
-func (c *CI) runKeys(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, runID int64) [][]byte {
-	return append(runDependentKeys(ctx, snap, runID), runKey(repo, runID))
+func (c *CI) runKeys(ctx context.Context, snap *kv.Snapshot, sc repoScope, runID int64) [][]byte {
+	return append(runDependentKeys(ctx, snap, runID), runKey(sc, runID))
 }
 
 // runDependentKeys is runKeys without the run record.
@@ -951,11 +1005,17 @@ const sweepChunk = 500
 // sweepKeys lists the runs completed before the time and their keys, in the
 // order Sweep deletes them. A run's checks are found through its record, so
 // they come before runKeys, whose last key is that record: a sweep stopped
-// between two chunks keeps the record that finds the rest again.
+// between two chunks keeps the record that finds the rest again. The checks
+// and the record are under the scope of the run's key: no repository name is
+// needed, so the runs of a repository whose record is gone are swept too.
 func (c *CI) sweepKeys(ctx context.Context, snap *kv.Snapshot, before time.Time) ([]int64, [][]byte, error) {
 	var ids []int64
 	var keys [][]byte
-	for _, item := range snap.Prefix(ctx, []byte(runPrefix)) {
+	for key, item := range snap.Prefix(ctx, []byte(runPrefix)) {
+		sc, _, ok := cutScope(key, runPrefix)
+		if !ok {
+			return nil, nil, fmt.Errorf("run key %q", key)
+		}
 		r, err := decodeRun(item)
 		if err != nil {
 			return nil, nil, err
@@ -964,14 +1024,14 @@ func (c *CI) sweepKeys(ctx context.Context, snap *kv.Snapshot, before time.Time)
 			continue
 		}
 		ids = append(ids, r.ID)
-		for ck, it := range snap.Prefix(ctx, []byte(checksPrefix(r.Repo, r.CheckSha()))) {
+		for ck, it := range snap.Prefix(ctx, []byte(checksPrefix(sc, r.CheckSha()))) {
 			// A check belongs to the run only while it is the latest one
 			// for its job: leave it when another run replaced it.
 			if chk, err := decodeCheck(it); err == nil && chk.RunID == r.ID {
 				keys = append(keys, slices.Clone(ck))
 			}
 		}
-		keys = append(keys, c.runKeys(ctx, snap, r.Repo, r.ID)...)
+		keys = append(keys, c.runKeys(ctx, snap, sc, r.ID)...)
 	}
 	return ids, keys, nil
 }

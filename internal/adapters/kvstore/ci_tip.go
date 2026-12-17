@@ -17,17 +17,17 @@ import (
 
 // Who moves a branch or a tag to its object (CI-3, D1; domain.CIRefTip):
 //
-//	cireftip/<repo>/<full ref name>      CIRefTip
+//	cireftip/<scope>/<full ref name>     CIRefTip
 //
 // Written under the guard of the repository key, deleted with the repository
 // (repoDataFamilies). Ref names hold '/', so the key is split at the first '/' after the
-// repository, whose name holds none.
+// scope of the repository (repoScope), which holds none.
 const refTipPrefix = "cireftip/"
 
 var _ ports.CIRefTipStore = (*CI)(nil)
 
-func refTipKey(repo domain.RepoName, ref string) []byte {
-	return []byte(refTipPrefix + repo.String() + "/" + ref)
+func refTipKey(sc repoScope, ref string) []byte {
+	return []byte(sc.prefix(refTipPrefix) + ref)
 }
 
 // updateAttemptsTip bounds the retries of a write that conflicts with another
@@ -46,11 +46,12 @@ func (c *CI) PutRefTip(ctx context.Context, t domain.CIRefTip) error {
 	}
 	for range updateAttemptsTip {
 		var b kv.Batch
-		if err := c.guardRepo(ctx, &b, t.Repo); err != nil {
+		sc, err := c.guardRepo(ctx, &b, t.Repo)
+		if err != nil {
 			return err
 		}
-		b.Put(refTipKey(t.Repo, t.Ref), val)
-		_, err := c.db.Apply(ctx, &b)
+		b.Put(refTipKey(sc, t.Ref), val)
+		_, err = c.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
 			continue
 		}
@@ -64,7 +65,12 @@ func (c *CI) PutRefTip(ctx context.Context, t domain.CIRefTip) error {
 
 // GetRefTip reads the record of a ref, or domain.ErrNotFound.
 func (c *CI) GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (domain.CIRefTip, error) {
-	it, ok := c.db.Get(ctx, refTipKey(repo, ref))
+	snap := c.db.Snapshot(ctx)
+	sc, _, err := repoScopeOf(ctx, snap, repo)
+	if err != nil {
+		return domain.CIRefTip{}, err
+	}
+	it, ok := snap.Get(ctx, refTipKey(sc, ref))
 	if !ok {
 		return domain.CIRefTip{}, domain.ErrNotFound
 	}
@@ -80,8 +86,12 @@ func (c *CI) GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (d
 
 // DeleteRefTip removes the record of a ref (the ref is deleted).
 func (c *CI) DeleteRefTip(ctx context.Context, repo domain.RepoName, ref string) error {
+	sc, found, err := lookupScope(ctx, c.db.Snapshot(ctx), repo)
+	if !found {
+		return err // no repository: no record
+	}
 	var b kv.Batch
-	b.Delete(refTipKey(repo, ref))
+	b.Delete(refTipKey(sc, ref))
 	if _, err := c.db.Apply(ctx, &b); err != nil {
 		return fmt.Errorf("delete ref tip: %w", err)
 	}
@@ -91,7 +101,13 @@ func (c *CI) DeleteRefTip(ctx context.Context, repo domain.RepoName, ref string)
 // DeleteRefTipIf removes the record of a ref only when it still names sha.
 func (c *CI) DeleteRefTipIf(ctx context.Context, repo domain.RepoName, ref, sha string) error {
 	for range updateAttemptsTip {
-		it, ok := c.db.Get(ctx, refTipKey(repo, ref))
+		snap := c.db.Snapshot(ctx)
+		sc, found, err := lookupScope(ctx, snap, repo)
+		if !found {
+			return err // no repository: no record
+		}
+		key := refTipKey(sc, ref)
+		it, ok := snap.Get(ctx, key)
 		if !ok {
 			return nil
 		}
@@ -103,9 +119,9 @@ func (c *CI) DeleteRefTipIf(ctx context.Context, repo domain.RepoName, ref, sha 
 			return nil // a newer push owns the record
 		}
 		var b kv.Batch
-		b.RequireVersion(refTipKey(repo, ref), it.Version)
-		b.Delete(refTipKey(repo, ref))
-		_, err := c.db.Apply(ctx, &b)
+		b.RequireVersion(key, it.Version)
+		b.Delete(key)
+		_, err = c.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
 			continue
 		}

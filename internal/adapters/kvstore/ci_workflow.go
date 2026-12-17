@@ -21,7 +21,7 @@ import (
 
 // The workflows a repository disabled (`ermite workflow disable`):
 //
-//	ciwfoff/<repo>/<workflow path>      CIWorkflowDisabled
+//	ciwfoff/<scope>/<workflow path>     CIWorkflowDisabled
 //
 // <workflow path> is ".github/workflows/<file>", whether or not the file exists.
 // Written under the guard of the repository key, deleted with the repository
@@ -30,11 +30,11 @@ const workflowOffPrefix = "ciwfoff/"
 
 var _ ports.CIWorkflowStore = (*CI)(nil)
 
-func workflowOffKey(repo domain.RepoName, path string) []byte {
-	return []byte(workflowOffPrefix + repo.String() + "/" + path)
+func workflowOffKey(sc repoScope, path string) []byte {
+	return []byte(workflowOffPrefixOf(sc) + path)
 }
 
-func workflowOffPrefixOf(repo domain.RepoName) string { return workflowOffPrefix + repo.String() + "/" }
+func workflowOffPrefixOf(sc repoScope) string { return sc.prefix(workflowOffPrefix) }
 
 // DisableWorkflow records the path as disabled. One already disabled keeps its
 // date. A repository that does not exist is domain.ErrNotFound.
@@ -43,21 +43,19 @@ func (c *CI) DisableWorkflow(ctx context.Context, repo domain.RepoName, path str
 	if err != nil {
 		return fmt.Errorf("encode disabled workflow: %w", err)
 	}
-	key := workflowOffKey(repo, path)
 	for range updateAttemptsTip {
-		if _, ok := c.db.Get(ctx, key); ok {
-			if _, ok := c.db.Get(ctx, repoKey(repo)); !ok {
-				return domain.ErrNotFound
-			}
-			return nil
-		}
 		var b kv.Batch
-		if err := c.guardRepo(ctx, &b, repo); err != nil {
+		sc, err := c.guardRepo(ctx, &b, repo)
+		if err != nil {
 			return err
+		}
+		key := workflowOffKey(sc, path)
+		if _, ok := c.db.Get(ctx, key); ok {
+			return nil
 		}
 		b.RequireAbsent(key)
 		b.Put(key, val)
-		_, err := c.db.Apply(ctx, &b)
+		_, err = c.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
 			continue
 		}
@@ -71,8 +69,12 @@ func (c *CI) DisableWorkflow(ctx context.Context, repo domain.RepoName, path str
 
 // EnableWorkflow removes the record of the path.
 func (c *CI) EnableWorkflow(ctx context.Context, repo domain.RepoName, path string) error {
+	sc, found, err := lookupScope(ctx, c.db.Snapshot(ctx), repo)
+	if !found {
+		return err // no repository: nothing disabled
+	}
 	var b kv.Batch
-	b.Delete(workflowOffKey(repo, path))
+	b.Delete(workflowOffKey(sc, path))
 	if _, err := c.db.Apply(ctx, &b); err != nil {
 		return fmt.Errorf("delete disabled workflow: %w", err)
 	}
@@ -81,9 +83,14 @@ func (c *CI) EnableWorkflow(ctx context.Context, repo domain.RepoName, path stri
 
 // DisabledWorkflows returns the disabled paths of the repository, sorted.
 func (c *CI) DisabledWorkflows(ctx context.Context, repo domain.RepoName) ([]string, error) {
-	prefix := workflowOffPrefixOf(repo)
+	snap := c.db.Snapshot(ctx)
+	sc, found, err := lookupScope(ctx, snap, repo)
+	if !found {
+		return nil, err
+	}
+	prefix := workflowOffPrefixOf(sc)
 	var out []string
-	for k := range c.db.Snapshot(ctx).Prefix(ctx, []byte(prefix)) {
+	for k := range snap.Prefix(ctx, []byte(prefix)) {
 		out = append(out, strings.TrimPrefix(string(k), prefix))
 	}
 	sort.Strings(out)

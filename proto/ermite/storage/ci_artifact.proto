@@ -23,8 +23,9 @@ enum CIArtifactState {
   CI_ARTIFACT_STATE_FINAL = 3;
 }
 
-// CIArtifact is stored under "artifact/<repo>/<run:020d>/<id:020d>", with the
-// index "artifactid/<id:020d>" (value "<repo>/<run:020d>").
+// CIArtifact is stored under "artifact/<scope>/<run:020d>/<id:020d>" (<scope>:
+// "@" and the repository ID), with the index "artifactid/<id:020d>" (value
+// "<repository name>/<run:020d>").
 message CIArtifact {
   int64 id = 1;
   string repo = 2;
@@ -62,7 +63,7 @@ message CIArtifactBlock {
   string file = 2;
 }
 
-// CIArtifactUsage is stored under "artifactuse/<repo>": the bytes charged to
+// CIArtifactUsage is stored under "artifactuse/<scope>": the bytes charged to
 // the artifacts of the repository, pending uploads included. Every write of
 // the artifacts of the repository rewrites it under its version, so that two
 // writes never both decide on the same state.

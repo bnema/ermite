@@ -486,7 +486,8 @@ func (CIConcurrencyState) EnumDescriptor() ([]byte, []int) {
 	return file_ermite_storage_ci_proto_rawDescGZIP(), []int{7}
 }
 
-// CIRun is stored under "run/<repo>/<id:020d>".
+// CIRun is stored under "run/<scope>/<id:020d>". <scope> is "@" followed by
+// the ID of the repository (Repo.id), here and in every key of this file.
 type CIRun struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Repo              string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
@@ -744,7 +745,7 @@ type CIRunSource struct {
 	WorkflowYaml string `protobuf:"bytes,1,opt,name=workflow_yaml,json=workflowYaml,proto3" json:"workflow_yaml,omitempty"`
 	// The "github" context of the run as JSON, without "job" and "run_attempt".
 	GithubJson string `protobuf:"bytes,2,opt,name=github_json,json=githubJson,proto3" json:"github_json,omitempty"`
-	// Repository of the run: the key of the run record is run/<repo>/<id>, and
+	// Repository of the run: the key of the run record is run/<scope>/<id>, and
 	// the runner side knows a run by its id only.
 	Repo string `protobuf:"bytes,3,opt,name=repo,proto3" json:"repo,omitempty"`
 	// Who pushed the commit: "root", "owner", "token" or empty (a run stored
@@ -1714,7 +1715,7 @@ func (x *CICall) GetSecretCtx() string {
 	return ""
 }
 
-// CICheck is stored under "check/<repo>/<sha>/<id>": the id of its job, or
+// CICheck is stored under "check/<scope>/<sha>/<id>": the id of its job, or
 // "run-<run id>" for a run that failed without a job (invalid workflow file).
 type CICheck struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1977,7 +1978,7 @@ func (x *CIRunner) GetKinds() []string {
 // token of one action archive), stored under "ghtoken/<id>". The secret is
 // never stored: "ghtokenhash/<sha256 hex>" maps its hash to the id,
 // "ghtokenjob/<run:020d>/<run attempt:010d>/<job id>/<id>" lists the tokens of a
-// job so that they are revoked together, and "ghtokenrepo/<repo>/<id>" the
+// job so that they are revoked together, and "ghtokenrepo/<scope of repo_id>/<id>" the
 // tokens that read a repository, so that they go with it.
 type CIRepoToken struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2557,7 +2558,7 @@ func (x *CIConcurrencyEntry) GetQueueMax() bool {
 	return false
 }
 
-// CIConcurrencyRecord is stored under "concur/<repo>/<key(group)>" (ConcurrencyKey): the
+// CIConcurrencyRecord is stored under "concur/<scope>/<key(group)>" (ConcurrencyKey): the
 // running entry and the waiting ones of a group. A group with neither has no
 // key.
 type CIConcurrencyRecord struct {
@@ -2625,7 +2626,7 @@ func (x *CIConcurrencyRecord) GetQueue() []*CIConcurrencyEntry {
 	return nil
 }
 
-// CIRefTip is stored under "cireftip/<repo>/<full ref name>" (a branch or a
+// CIRefTip is stored under "cireftip/<scope>/<full ref name>" (a branch or a
 // tag): who moves the ref to the object sha, so that a scheduled or dispatched
 // run on it takes their actor and trust (domain.CIRefTip). It is written before
 // the ref moves, and names the object it is for: a record of another object
@@ -2709,7 +2710,7 @@ func (x *CIRefTip) GetPusherTokenId() string {
 }
 
 // CIConcurrencyMark is stored under
-// "concurmark/<repo>/<escaped key(group)>/<run:020d>/<attempt:010d>/<job id or ->":
+// "concurmark/<scope>/<escaped key(group)>/<run:020d>/<attempt:010d>/<job id or ->":
 // where an entry stands in its group. It is written in the same batch as the
 // group record ("concur/..."), so that an entry is marked pending or holding if
 // and only if the record names it; an entry the record stops naming because a
@@ -2787,7 +2788,7 @@ func (x *CIConcurrencyMark) GetQueueFull() bool {
 	return false
 }
 
-// CIWorkflowDisabled is stored under "ciwfoff/<repo>/<workflow path>" (the path
+// CIWorkflowDisabled is stored under "ciwfoff/<scope>/<workflow path>" (the path
 // is ".github/workflows/<file>"): the workflow is disabled and starts no run.
 // The file does not have to exist. It goes with the repository.
 type CIWorkflowDisabled struct {

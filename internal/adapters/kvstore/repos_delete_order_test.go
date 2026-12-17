@@ -132,9 +132,11 @@ func TestSweepAfterAnInterruptedChunkLeavesNoCheck(t *testing.T) {
 	require.NoError(t, err)
 	before := rekeyCreated.Add(time.Hour)
 
+	sc, _, err := repoScopeOf(ctx, s.db.Snapshot(ctx), repo)
+	require.NoError(t, err)
 	_, keys, err := ci.sweepKeys(ctx, s.db.Snapshot(ctx), before)
 	require.NoError(t, err)
-	record := slices.IndexFunc(keys, func(k []byte) bool { return string(k) == string(runKey(repo, d.Run.ID)) })
+	record := slices.IndexFunc(keys, func(k []byte) bool { return string(k) == string(runKey(sc, d.Run.ID)) })
 	require.GreaterOrEqual(t, record, 0)
 	var cut []string
 	for _, k := range keys[:record+1] {
@@ -144,7 +146,7 @@ func TestSweepAfterAnInterruptedChunkLeavesNoCheck(t *testing.T) {
 
 	_, err = ci.Sweep(ctx, before)
 	require.NoError(t, err)
-	assert.Zero(t, s.CountKeysForTest(ctx, checksPrefix(repo, sha)), "no check of the swept run survives")
+	assert.Zero(t, s.CountKeysForTest(ctx, checksPrefix(sc, sha)), "no check of the swept run survives")
 }
 
 // The cases of GO-004: Delete stopped right after a job record or a token

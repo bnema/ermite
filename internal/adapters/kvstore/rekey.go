@@ -106,6 +106,11 @@ var rekeyFamilies = []rekeyFamily{
 	prefixFamily("merge requests", mrPrefix, commentPrefix, readPrefix, mrOpenPrefix, mrTargetPrefix, mergePrefix, seqPrefix, mrRefPrefix),
 	prefixFamily("issues", issuePrefix, issueCommentPrefix, issueOpenPrefix, issueEventPrefix, mrEventPrefix, issueRefPrefix),
 	prefixFamily("pending issues", pendingPrefix),
+	prefixFamily("CI runs", runPrefix, checkPrefix, runNumPrefix, refTipPrefix, workflowOffPrefix),
+	prefixFamily("CI concurrency", concurPrefix, concurMarkPrefixAll, implicitConcurPrefix, implicitMarkPrefix),
+	prefixFamily("CI repository tokens", repoTokenRepoPrefix),
+	prefixFamily("CI artifacts", artifactPrefix, artifactUsePrefix),
+	prefixFamily("CI settings", secretPrefix+"r/", variablePrefix+"r/", secretPrefix+"e/", variablePrefix+"e/", envPrefix),
 }
 
 // repoScopeMarker starts the scope segment. Names never contain it, so a
