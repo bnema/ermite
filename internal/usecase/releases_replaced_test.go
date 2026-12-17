@@ -150,3 +150,33 @@ func TestReleaseTagCreationOnAReplacedRepository(t *testing.T) {
 		})
 	}
 }
+
+// A tag deleted by a push whose pushed_at record keeps losing to concurrent
+// writes still unpublishes its release: the hook runs on the repository the
+// record observed, not on none.
+func TestTagDeletionUnpublishesWhenThePushRecordFails(t *testing.T) {
+	r := newReleaseRig(t, ports.ReleaseLimits{})
+	published := r.create(t, "v1", false)
+	meta := mocks.NewRepoMetaStore(t)
+	meta.EXPECT().Mutate(mock.Anything, r.repo, mock.Anything).RunAndReturn(func(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+		repo, err := r.store.Get(ctx, name)
+		require.NoError(t, err)
+		_, err = fn(&repo)
+		require.NoError(t, err)
+		return domain.Repo{}, domain.ErrConflict
+	}).Once()
+	git := mocks.NewGitRepos(t)
+	git.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil).Once()
+	bus := mocks.NewEventBus(t)
+	bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
+	sched := mocks.NewMaintenanceScheduler(t)
+	sched.EXPECT().Schedule(mock.Anything, r.repo).Return().Once()
+	repos := usecase.NewRepos(meta, git, bus, r.clock)
+	pushes := usecase.NewPushes(meta, repos, git, bus, r.clock, sched, mocks.NewRevalidator(t)).WithReleases(r.svc)
+	err := pushes.Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
+	require.ErrorIs(t, err, domain.ErrConflict)
+	got, err := r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: published.ID})
+	require.NoError(t, err)
+	require.True(t, got.Draft)
+	require.Empty(t, got.TargetCommitish)
+}
