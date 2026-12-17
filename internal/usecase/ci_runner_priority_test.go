@@ -31,7 +31,8 @@ func priorityRigWithWindow(t *testing.T, priority int, window time.Duration, fn 
 			Name: "fast", Labels: []string{depsLabel, "other"}, Isolation: domain.CIIsolationVM, Arch: "x64", OS: "linux",
 		})
 		require.NoError(t, err)
-		require.NoError(t, r.ci.SetRunnerPriority(r.ctx, domain.Root(), fast.Runner.ID, priority))
+		_, err = r.ci.SetRunnerPriority(r.ctx, domain.Root(), fast.Runner.ID, priority)
+		require.NoError(t, err)
 		fn(t, r, fast.Token)
 	})
 }
@@ -314,7 +315,8 @@ func TestRunnerPriorityThreeTiers(t *testing.T) {
 			Name: "low", Labels: []string{depsLabel}, Isolation: domain.CIIsolationVM, Arch: "x64", OS: "linux",
 		})
 		require.NoError(t, err)
-		require.NoError(t, r.ci.SetRunnerPriority(r.ctx, domain.Root(), low.Runner.ID, -10))
+		_, err = r.ci.SetRunnerPriority(r.ctx, domain.Root(), low.Runner.ID, -10)
+		require.NoError(t, err)
 		require.Nil(t, priorityFetch(r, fast, priorityDeps))
 		require.Nil(t, priorityFetch(r, r.runner, priorityDeps))
 		first := r.start(time.Minute)
@@ -393,7 +395,8 @@ func TestRunnerPriorityLoweringReleasesDeferredJob(t *testing.T) {
 		require.Empty(t, slow)
 		runner, err := r.store.CI().FindRunnerByToken(r.ctx, domain.HashTokenSecret(fast))
 		require.NoError(t, err)
-		require.NoError(t, r.ci.SetRunnerPriority(r.ctx, domain.Root(), runner.ID, 0))
+		_, err = r.ci.SetRunnerPriority(r.ctx, domain.Root(), runner.ID, 0)
+		require.NoError(t, err)
 		job := <-slow
 		require.NotNil(t, job)
 		require.Equal(t, run.ID, job.Job.RunID)

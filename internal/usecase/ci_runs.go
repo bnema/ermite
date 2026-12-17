@@ -642,10 +642,7 @@ func (c *CI) UpdateRunner(ctx context.Context, p domain.Principal, id string, pa
 	if err := domain.CheckRunnerPriority(*params.Priority); err != nil {
 		return ports.RunnerView{}, err
 	}
-	if err := c.SetRunnerPriority(ctx, p, id, *params.Priority); err != nil {
-		return ports.RunnerView{}, err
-	}
-	r, err := c.cfg.Store.GetRunner(ctx, id)
+	r, err := c.SetRunnerPriority(ctx, p, id, *params.Priority)
 	if err != nil {
 		return ports.RunnerView{}, err
 	}

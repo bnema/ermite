@@ -191,11 +191,7 @@ func newRunnerRemoveCmd(env *cliEnv) *cobra.Command {
 			return err
 		}
 		if _, err := c.Runs().RemoveRunner(env.ctx(cmd), &ermite.RemoveRunnerRequest{RunnerId: args[0]}); err != nil {
-			var ce *connect.Error
-			if errors.As(err, &ce) && ce.Code() == connect.CodeNotFound {
-				return fmt.Errorf("no runner has the id %q", args[0])
-			}
-			return err
+			return noRunner(c, args[0], err)
 		}
 		noticef(cmd, "runner %s removed", args[0])
 		return nil

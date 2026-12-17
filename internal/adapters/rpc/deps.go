@@ -172,6 +172,12 @@ func (s *depsService) SetDependencyAutoOpen(ctx context.Context, req *pb.SetDepe
 	return &pb.SetDependencyAutoOpenResponse{Updates: repoDepsToPB(d)}, nil
 }
 
+// SetDependencyGenerate is not served yet: this server does not list
+// "deps.generate".
+func (s *depsService) SetDependencyGenerate(context.Context, *pb.SetDependencyGenerateRequest) (*pb.SetDependencyGenerateResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "this server does not support deps.generate")
+}
+
 func (s *depsService) SplitDependency(ctx context.Context, req *pb.SplitDependencyRequest) (*pb.SplitDependencyResponse, error) {
 	repo, err := domain.ParseRepoName(req.GetRepo())
 	if err != nil {
@@ -198,12 +204,6 @@ func repoDepsToPBUpdates(ups []domain.DepUpdate) []*pb.DependencyUpdate {
 
 // splitDepName checks the dependency of a split: a supported ecosystem and a
 // name that is not blank.
-// SetDependencyGenerate is not served yet: this server does not list
-// "deps.generate".
-func (s *depsService) SetDependencyGenerate(context.Context, *pb.SetDependencyGenerateRequest) (*pb.SetDependencyGenerateResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "this server does not support deps.generate")
-}
-
 func splitDepName(eco, name string) (domain.DepName, error) {
 	e := domain.DepsEcosystem(strings.TrimSpace(eco))
 	switch e {

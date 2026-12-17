@@ -185,7 +185,7 @@ Writes need `secrets:write`. `--instance` needs a token without `--repo`. Branch
 | Command | Notes |
 |---|---|
 | `runner list` | `runner:register`; `isolation`, `labels`, `online` (seen in last 2 min), `busy`, `priority` |
-| `runner edit <id> --priority N` | `runner:register`; -100 to 100, default 0; needs `ci.runners.priority` feature |
+| `runner edit <id> --priority N [--json]` | `runner:register`; -100 to 100, default 0; `--json` prints the updated runner; needs `ci.runners.priority` feature |
 | `runner remove <id>` | token stops at once; a running job ends or fails as lost |
 | `oidc rotate-key` | owner; old key stays in JWKS for 24 h; needs `ci.oidc` feature and `ERMITE_SECRETS_KEY` |
 

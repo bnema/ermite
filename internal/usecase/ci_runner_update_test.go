@@ -3,6 +3,7 @@
 package usecase_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -28,19 +29,22 @@ func updateRunnerCI(t *testing.T) (*usecase.CI, *mocks.CIStore) {
 
 func priority(n int) *int { return &n }
 
-// UpdateRunner stores the priority and answers the runner as it is now, with
-// the bounds of the contract inclusive.
+// UpdateRunner stores the priority and answers the runner the store wrote,
+// without reading it again, with the bounds of the contract inclusive.
 func TestUpdateRunnerSetsThePriority(t *testing.T) {
 	for _, n := range []int{domain.CIRunnerMinPriority, 0, 7, domain.CIRunnerMaxPriority} {
-		c, store := updateRunnerCI(t)
-		runner := domain.CIRunner{ID: "r1", Name: "fast", Priority: n}
-		store.EXPECT().SetRunnerPriority(mock.Anything, "r1", n).Return(nil).Once()
-		store.EXPECT().GetRunner(mock.Anything, "r1").Return(runner, nil).Once()
-		store.EXPECT().ListActiveJobs(mock.Anything).Return([]domain.CIJob{{RunnerID: "r1", Phase: domain.CIPhaseRunning}}, nil).Once()
-		got, err := c.UpdateRunner(t.Context(), domain.Root(), "r1", ports.UpdateRunnerParams{Priority: priority(n)})
-		require.NoError(t, err, n)
-		assert.Equal(t, runner, got.CIRunner)
-		assert.True(t, got.Busy)
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			c, store := updateRunnerCI(t)
+			runner := domain.CIRunner{ID: "r1", Name: "fast", Priority: n}
+			store.EXPECT().SetRunnerPriority(mock.Anything, "r1", n).Return(runner, nil).Once()
+			store.EXPECT().ListActiveJobs(mock.Anything).Return([]domain.CIJob{{RunnerID: "r1", Phase: domain.CIPhaseRunning}}, nil).Once()
+			got, err := c.UpdateRunner(t.Context(), domain.Root(), "r1", ports.UpdateRunnerParams{Priority: priority(n)})
+			require.NoError(t, err)
+			assert.Equal(t, runner, got.CIRunner)
+			assert.True(t, got.Busy)
+			assert.False(t, got.Online, "never seen")
+			store.AssertNotCalled(t, "GetRunner", mock.Anything, mock.Anything)
+		})
 	}
 }
 
@@ -76,7 +80,7 @@ func TestUpdateRunnerRefusals(t *testing.T) {
 
 	t.Run("unknown runner", func(t *testing.T) {
 		c, store := updateRunnerCI(t)
-		store.EXPECT().SetRunnerPriority(mock.Anything, "gone", 5).Return(domain.ErrNotFound).Once()
+		store.EXPECT().SetRunnerPriority(mock.Anything, "gone", 5).Return(domain.CIRunner{}, domain.ErrNotFound).Once()
 		_, err := c.UpdateRunner(t.Context(), scoped(runnerScope, nil, nil), "gone", ports.UpdateRunnerParams{Priority: priority(5)})
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})

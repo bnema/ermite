@@ -80,21 +80,23 @@ func (c *CI) pollMattersLocked(id string) bool {
 	return c.runnerPriorities[id] > lowest
 }
 
-// SetRunnerPriority persists a scheduling preference and updates the index.
-// UpdateRunner calls it; nothing else writes the priority to the store.
-func (c *CI) SetRunnerPriority(ctx context.Context, principal domain.Principal, id string, priority int) error {
+// SetRunnerPriority persists a scheduling preference, updates the index and
+// returns the runner as stored. UpdateRunner calls it; nothing else writes the
+// priority to the store.
+func (c *CI) SetRunnerPriority(ctx context.Context, principal domain.Principal, id string, priority int) (domain.CIRunner, error) {
 	if err := canManageRunners(principal); err != nil {
-		return err
+		return domain.CIRunner{}, err
 	}
 	c.assign.Lock()
 	defer c.assign.Unlock()
-	if err := c.cfg.Store.SetRunnerPriority(ctx, id, priority); err != nil {
-		return err
+	r, err := c.cfg.Store.SetRunnerPriority(ctx, id, priority)
+	if err != nil {
+		return domain.CIRunner{}, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.runnerPriorities[id] == priority {
-		return nil
+		return r, nil
 	}
 	if priority == 0 {
 		delete(c.runnerPriorities, id)
@@ -105,7 +107,7 @@ func (c *CI) SetRunnerPriority(ctx context.Context, principal domain.Principal, 
 		c.runnerPriorities[id] = priority
 	}
 	c.priorityChangedLocked()
-	return nil
+	return r, nil
 }
 
 type assignmentPriority struct {

@@ -1147,22 +1147,23 @@ func (c *CI) SetRunnerKinds(ctx context.Context, id string, kinds []string) erro
 	return fmt.Errorf("set runner %q kinds: %w", id, domain.ErrConflict)
 }
 
-// SetRunnerPriority changes the scheduling preference only when changed.
-func (c *CI) SetRunnerPriority(ctx context.Context, id string, priority int) error {
+// SetRunnerPriority changes the scheduling preference only when changed and
+// returns the runner as stored.
+func (c *CI) SetRunnerPriority(ctx context.Context, id string, priority int) (domain.CIRunner, error) {
 	if err := domain.CheckRunnerPriority(priority); err != nil {
-		return err
+		return domain.CIRunner{}, err
 	}
 	for range createRunTries {
 		item, ok := c.db.Get(ctx, runnerKey(id))
 		if !ok || id == "" || strings.Contains(id, "/") {
-			return domain.ErrNotFound
+			return domain.CIRunner{}, domain.ErrNotFound
 		}
 		r, err := decodeRunner(item.Value)
 		if err != nil {
-			return err
+			return domain.CIRunner{}, err
 		}
 		if r.Priority == priority {
-			return nil
+			return r, nil
 		}
 		r.Priority = priority
 		var b kv.Batch
@@ -1173,11 +1174,11 @@ func (c *CI) SetRunnerPriority(ctx context.Context, id string, priority int) err
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("set runner %q priority: %w", id, err)
+			return domain.CIRunner{}, fmt.Errorf("set runner %q priority: %w", id, err)
 		}
-		return nil
+		return r, nil
 	}
-	return fmt.Errorf("set runner %q priority: %w", id, domain.ErrConflict)
+	return domain.CIRunner{}, fmt.Errorf("set runner %q priority: %w", id, domain.ErrConflict)
 }
 
 // RemoveRunner removes the runner, its name and its token.

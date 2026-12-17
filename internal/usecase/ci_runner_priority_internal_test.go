@@ -44,8 +44,9 @@ func TestRunnerPriorityStoreCallCounts(t *testing.T) {
 			c := NewCI(ctx, CIConfig{Store: store, Clock: clock, Owner: "owner"})
 			t.Cleanup(func() { c.Close(ctx) })
 			fast := domain.CIRunner{ID: "fast"}
-			store.EXPECT().SetRunnerPriority(ctx, fast.ID, tc.priority).Return(nil).Once()
-			require.NoError(t, c.SetRunnerPriority(ctx, domain.Root(), fast.ID, tc.priority))
+			store.EXPECT().SetRunnerPriority(ctx, fast.ID, tc.priority).Return(fast, nil).Once()
+			_, err := c.SetRunnerPriority(ctx, domain.Root(), fast.ID, tc.priority)
+			require.NoError(t, err)
 			c.beginRunnerPoll(fast.ID, []string{tc.label}, nil)
 			slow := domain.CIRunner{ID: "slow"}
 			store.EXPECT().GetRunner(ctx, slow.ID).Return(slow, nil).Once()
@@ -115,8 +116,9 @@ func TestRunnerPriorityPollChurnWakes(t *testing.T) {
 		clock.EXPECT().Now().RunAndReturn(time.Now).Maybe()
 		c := NewCI(t.Context(), CIConfig{Store: store, Clock: clock, Owner: "owner", PollTimeout: time.Hour})
 		defer c.Close(t.Context())
-		store.EXPECT().SetRunnerPriority(mock.Anything, "fast", 10).Return(nil).Once()
-		require.NoError(t, c.SetRunnerPriority(t.Context(), domain.Root(), "fast", 10))
+		store.EXPECT().SetRunnerPriority(mock.Anything, "fast", 10).Return(domain.CIRunner{ID: "fast", Priority: 10}, nil).Once()
+		_, err := c.SetRunnerPriority(t.Context(), domain.Root(), "fast", 10)
+		require.NoError(t, err)
 		fast := c.beginRunnerPoll("fast", []string{"linux"}, nil)
 
 		token := newToken(domain.RunnerTokenPrefix)

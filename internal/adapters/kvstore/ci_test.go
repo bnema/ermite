@@ -537,21 +537,29 @@ func TestCISetRunnerPriority(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, original.Priority)
 	for _, priority := range []int{100, -100, 0} {
-		require.NoError(t, ci.SetRunnerPriority(ctx, "r1", priority))
+		set, err := ci.SetRunnerPriority(ctx, "r1", priority)
+		require.NoError(t, err)
 		got, err := ci.FindRunnerByToken(ctx, h)
 		require.NoError(t, err)
 		want := original
 		want.Priority = priority
 		assert.Equal(t, want, got)
+		assert.Equal(t, want, set, "the runner as stored")
 		before, ok := ci.RawVersionForTest(ctx, "r1")
 		require.True(t, ok)
-		require.NoError(t, ci.SetRunnerPriority(ctx, "r1", priority))
+		set, err = ci.SetRunnerPriority(ctx, "r1", priority)
+		require.NoError(t, err)
+		assert.Equal(t, want, set, "unchanged still answers the runner")
 		after, _ := ci.RawVersionForTest(ctx, "r1")
 		assert.Equal(t, before, after)
 	}
-	assert.ErrorIs(t, ci.SetRunnerPriority(ctx, "r1", 101), domain.ErrInvalid)
-	assert.ErrorIs(t, ci.SetRunnerPriority(ctx, "r1", -101), domain.ErrInvalid)
-	assert.ErrorIs(t, ci.SetRunnerPriority(ctx, "gone", 0), domain.ErrNotFound)
+	for priority, tc := range map[int]struct {
+		id   string
+		want error
+	}{101: {"r1", domain.ErrInvalid}, -101: {"r1", domain.ErrInvalid}, 0: {"gone", domain.ErrNotFound}} {
+		_, err := ci.SetRunnerPriority(ctx, tc.id, priority)
+		assert.ErrorIs(t, err, tc.want, priority)
+	}
 }
 
 func TestCIReplaceRunnerKeepsPriority(t *testing.T) {
@@ -560,7 +568,8 @@ func TestCIReplaceRunnerKeepsPriority(t *testing.T) {
 	r1 := domain.CIRunner{ID: "r1", Name: "alpha", TokenHash: domain.HashTokenSecret("ermiterun_1"), RegisteredAt: created}
 	_, err := ci.CreateRunner(ctx, r1, false)
 	require.NoError(t, err)
-	require.NoError(t, ci.SetRunnerPriority(ctx, "r1", 7))
+	_, err = ci.SetRunnerPriority(ctx, "r1", 7)
+	require.NoError(t, err)
 	removed, err := ci.CreateRunner(ctx, domain.CIRunner{ID: "r2", Name: "alpha", TokenHash: domain.HashTokenSecret("ermiterun_2"), RegisteredAt: created}, true)
 	require.NoError(t, err)
 	require.Len(t, removed, 1)
