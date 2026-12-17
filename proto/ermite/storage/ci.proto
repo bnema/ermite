@@ -330,6 +330,7 @@ message CIRunner {
   google.protobuf.Timestamp registered_at = 8;
   bytes token_hash = 9;
   repeated string kinds = 10;
+  int32 priority = 11;
 }
 
 // CIRepoToken is a job repository token (the "github.token" of a job, or the

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/netip"
 	"net/url"
@@ -53,7 +54,9 @@ const (
 	// EnvSecretsKey is the master key that encrypts CI secrets at rest: 32
 	// random bytes in base64, provided by the deployment secret store like
 	// ERMITE_ADMIN_TOKEN. Without it secrets cannot be set and jobs get none.
-	EnvSecretsKey = "ERMITE_SECRETS_KEY"
+	EnvSecretsKey           = "ERMITE_SECRETS_KEY"
+	EnvRunnerPriorityWindow = "ERMITE_RUNNER_PRIORITY_WINDOW"
+	EnvRunnerPriorityGrace  = "ERMITE_RUNNER_PRIORITY_GRACE"
 	// EnvCIArtifacts turns the CI artifacts (artifacts v4) off when "0" or
 	// "false"; they are on by default.
 	EnvCIArtifacts = "ERMITE_CI_ARTIFACTS"
@@ -98,6 +101,14 @@ const (
 	// or "false".
 	EnvDepsConcurrency = "ERMITE_DEPS_CONCURRENCY"
 	EnvDepsAutoOpen    = "ERMITE_DEPS_AUTO_OPEN"
+	// EnvAnonRateLimit is the sustained rate of requests without a valid
+	// credential per client, in requests per second; "0" turns the limit
+	// off. EnvAnonRateBurst is how many such requests a client may make at
+	// once.
+	EnvAnonRateLimit = "ERMITE_ANON_RATE_LIMIT"
+	EnvAnonRateBurst = "ERMITE_ANON_RATE_BURST"
+	// EnvAnonWatchMax caps concurrent anonymous event streams per client.
+	EnvAnonWatchMax = "ERMITE_ANON_WATCH_MAX"
 )
 
 // MaxRobotsTxtSize is the largest robots.txt file accepted. Google reads the
@@ -126,6 +137,21 @@ const (
 	DefaultDepsJobTimeout  = 10 * time.Minute
 	DefaultDepsRunnerLabel = "ubuntu-latest"
 	DefaultDepsConcurrency = 1
+	// DefaultAnonRateLimit and DefaultAnonRateBurst let a person browse and
+	// clone without notice (a page is one request, its assets are not
+	// counted, a clone is two or three) and hold a crawler to 2 requests/s.
+	DefaultAnonRateLimit = 2.0
+	DefaultAnonRateBurst = 60
+	DefaultAnonWatchMax  = 4
+)
+
+// Bounds of ERMITE_ANON_RATE_LIMIT and ERMITE_ANON_RATE_BURST.
+const (
+	MinAnonRateLimit = 1.0 / 3600
+	MaxAnonRateLimit = 10_000.0
+	MaxAnonRateBurst = 100_000
+	// MaxAnonWatchMax matches the general per-client watch limit.
+	MaxAnonWatchMax = 16
 )
 
 // Values of ERMITE_GIT_READER.
@@ -188,6 +214,8 @@ type Config struct {
 	// CIPollTimeout is how long FetchJob holds a call; 0 (variable unset)
 	// leaves the default to the CI use case.
 	CIPollTimeout time.Duration
+	// Runner priority durations are positive; unset leaves the CI use case defaults.
+	RunnerPriorityWindow, RunnerPriorityGrace time.Duration
 	// SecretsKey is the decoded ERMITE_SECRETS_KEY (SecretsKeyLen bytes); nil
 	// when the variable is unset. It is a secret: never log it or put it in an
 	// error.
@@ -222,6 +250,12 @@ type Config struct {
 	DepsConcurrency int
 	// DepsAutoOpen is false when ERMITE_DEPS_AUTO_OPEN turns it off.
 	DepsAutoOpen bool
+	// AnonRateLimit is the sustained rate of anonymous requests per client,
+	// per second; 0 turns the limit off. AnonRateBurst is the burst.
+	AnonRateLimit float64
+	AnonRateBurst int
+	// AnonWatchMax is the per-client anonymous stream cap; zero disables it.
+	AnonWatchMax int
 }
 
 // Error lists every configuration problem found, in variable order.
@@ -395,6 +429,26 @@ func Load(get func(string) string) (Config, error) {
 		}
 	}
 
+	for _, v := range []struct {
+		env string
+		dst *time.Duration
+	}{
+		{EnvRunnerPriorityWindow, &c.RunnerPriorityWindow},
+		{EnvRunnerPriorityGrace, &c.RunnerPriorityGrace},
+	} {
+		if raw := strings.TrimSpace(get(v.env)); raw != "" {
+			d, err := time.ParseDuration(raw)
+			if err != nil || d <= 0 {
+				bad(v.env, "must be a positive duration such as 30s (got %q)", raw)
+			} else if v.env == EnvRunnerPriorityGrace && d >= 24*time.Hour {
+				// Match the server's CI queue timeout (domain.CIQueueTimeout).
+				bad(v.env, "must be less than the 24h CI queue timeout (got %q)", raw)
+			} else {
+				*v.dst = d
+			}
+		}
+	}
+
 	if raw := strings.TrimSpace(get(EnvSecretsKey)); raw != "" {
 		// The message never repeats the value.
 		if key, ok := decodeSecretsKey(raw); !ok {
@@ -447,6 +501,7 @@ func Load(get func(string) string) (Config, error) {
 
 	loadDeps(get, &c, bad)
 
+	loadAnonRate(get, &c, bad)
 	loadStorage(get, &c, &problems)
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}
@@ -554,6 +609,51 @@ func readRobotsTxt(path string) ([]byte, error) {
 		return nil, fmt.Errorf("%q is larger than %d KiB", path, MaxRobotsTxtSize>>10)
 	}
 	return body, nil
+}
+
+// loadAnonRate reads the limit of anonymous requests.
+func loadAnonRate(get func(string) string, c *Config, bad func(key, format string, args ...any)) {
+	c.AnonRateLimit, c.AnonRateBurst = DefaultAnonRateLimit, DefaultAnonRateBurst
+	if raw := strings.TrimSpace(get(EnvAnonRateLimit)); raw != "" {
+		r, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(r) || r > MaxAnonRateLimit || (r < MinAnonRateLimit && !(r == 0 && zeroRateLiteral(raw))) {
+			bad(EnvAnonRateLimit, "must be 0 (off) or a number of requests per second from 1/3600 to %g (got %q)", MaxAnonRateLimit, raw)
+		} else {
+			c.AnonRateLimit = r
+		}
+	}
+	if raw := strings.TrimSpace(get(EnvAnonRateBurst)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > MaxAnonRateBurst {
+			bad(EnvAnonRateBurst, "must be a whole number of requests from 1 to %d (got %q)", MaxAnonRateBurst, raw)
+		} else {
+			c.AnonRateBurst = n
+		}
+	}
+	c.AnonWatchMax = DefaultAnonWatchMax
+	if raw := strings.TrimSpace(get(EnvAnonWatchMax)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > MaxAnonWatchMax {
+			bad(EnvAnonWatchMax, "must be a whole number from 0 (off) to %d (got %q)", MaxAnonWatchMax, raw)
+		} else {
+			c.AnonWatchMax = n
+		}
+	}
+}
+
+// zeroRateLiteral distinguishes a syntactic zero from a nonzero number that
+// ParseFloat rounded to zero. Call only after ParseFloat accepts the syntax.
+func zeroRateLiteral(raw string) bool {
+	raw = strings.TrimLeft(raw, "+-")
+	exp := "eE"
+	if strings.HasPrefix(raw, "0x") || strings.HasPrefix(raw, "0X") {
+		raw = raw[2:]
+		exp = "pP"
+	}
+	if i := strings.IndexAny(raw, exp); i >= 0 {
+		raw = raw[:i]
+	}
+	return strings.Trim(raw, "0._") == ""
 }
 
 // resolveFiles resolves only the four supported secrets, once at startup.

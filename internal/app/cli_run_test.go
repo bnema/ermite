@@ -116,9 +116,19 @@ func TestCLIRunsAndRunners(t *testing.T) {
 	rjs := decode[[]jsonRunner](t, h.cli(t, adminToken, "runner", "list", "--json").stdout)
 	require.Len(t, rjs, 1)
 	assert.Equal(t, []string{"linux", "self-hosted", "ubuntu-latest", "x64"}, rjs[0].Labels)
+	assert.Zero(t, rjs[0].Priority)
+	ed := h.cli(t, adminToken, "runner", "edit", rjs[0].ID, "--priority", "10", "--json")
+	require.NoError(t, ed.err, ed.stderr)
+	assert.EqualValues(t, 10, decode[jsonRunner](t, ed.stdout).Priority)
+	assert.EqualValues(t, 10, decode[[]jsonRunner](t, h.cli(t, adminToken, "runner", "list", "--json").stdout)[0].Priority)
 	rm := h.cli(t, adminToken, "runner", "remove", rjs[0].ID)
 	require.NoError(t, rm.err, rm.stderr)
-	assert.Error(t, h.cli(t, adminToken, "runner", "remove", rjs[0].ID).err, "already removed")
+	removedAgain := h.cli(t, adminToken, "runner", "remove", rjs[0].ID).err
+	require.Error(t, removedAgain, "already removed")
+	assert.Contains(t, removedAgain.Error(), "no runner has the id")
+	gone := h.cli(t, adminToken, "runner", "edit", rjs[0].ID, "--priority", "1").err
+	require.Error(t, gone)
+	assert.Contains(t, gone.Error(), "no runner has the id")
 	assert.Contains(t, h.cli(t, adminToken, "runner", "list").stderr, "no runners")
 
 	// The runner token preset makes a token that registers runners and nothing
