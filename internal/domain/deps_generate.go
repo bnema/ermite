@@ -88,10 +88,30 @@ func matchGenerateGlob(pattern, segments []string) bool {
 			continue
 		}
 		for i := len(segments) - 1; i >= 0; i-- {
-			matched, _ := path.Match(part, segments[i]) // validated grammar
-			reachable[i+1] = reachable[i] && matched
+			reachable[i+1] = reachable[i] && matchGenerateSegment(part, segments[i])
 		}
 		reachable[0] = false
 	}
 	return reachable[len(segments)]
+}
+
+// matchGenerateSegment matches a single validated pattern segment. Each
+// wildcard consumes whole runes, including when a star precedes a question mark.
+func matchGenerateSegment(pattern, segment string) bool {
+	runes := []rune(segment)
+	reachable := make([]bool, len(runes)+1)
+	reachable[0] = true
+	for _, token := range pattern {
+		if token == '*' {
+			for i := range runes {
+				reachable[i+1] = reachable[i+1] || reachable[i]
+			}
+			continue
+		}
+		for i := len(runes) - 1; i >= 0; i-- {
+			reachable[i+1] = reachable[i] && (token == '?' || token == runes[i])
+		}
+		reachable[0] = false
+	}
+	return reachable[len(runes)]
 }

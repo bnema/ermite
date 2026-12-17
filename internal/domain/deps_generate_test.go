@@ -53,6 +53,8 @@ func TestDependencyGenerateMatchesFullPath(t *testing.T) {
 		{"**/x.go", "x.go", true}, {"**/x.go", "a/b/x.go", true},
 		{"a/**/x.go", "a/x.go", true}, {"a/**", "a/x.go", true},
 		{"assets/icon?.png", "assets/icon界.png", true}, {"assets/icon?.png", "assets/iconé界.png", false},
+		{"*??.go", "界.go", false}, {"*??.go", "界é.go", true}, {"*??.go", "界é😀.go", true},
+		{"*???.go", "😀.go", false}, {"*???.go", "😀界é.go", true},
 		{"docs/*.md", "docs/deep/a.md", false}, {"docs/*.md", "prefix/docs/a.md", false},
 		{"docs/*.md", "docs/a.md.bak", false}, {"docs/*.md", "Docs/a.md", false},
 	} {
