@@ -10,13 +10,15 @@ Jobs run on [ermite-runner](https://github.com/bnema/ermite-runner) hosts: a Fir
 
 ```sh
 ermite token create runner-1 --preset runner   # register the runner with this token
-ermite runner list                             # online or not
+ermite runner list                             # online or not, priority
+ermite runner edit <id> --priority 10          # -100 to 100, default 0
 ermite runner remove <id>
 ```
 
 - CI is on once a runner is registered. Before that, pushes make no run.
 - The `runner` preset can read the code and secrets of **every** repository. Use it only on runners you operate.
 - A job goes to a runner that has every label of its `runs-on`. A job no runner takes within 24 hours fails. A job whose `runs-on` matches no registered runner (online or offline) fails at once with `no registered runner matches runs-on: [...]`; one matched only by an offline runner waits up to that limit.
+- Among the eligible runners (polling with a free slot, matching the job's labels and kinds), the one with the highest priority gets the job. A lower-priority runner gets it when no eligible higher-priority runner polled recently, or once the job has waited `ERMITE_RUNNER_PRIORITY_GRACE` (30 s by default). A runner with an assigned or running job is not free. Priority needs the `ci.runners.priority` server feature.
 
 ## Control runs
 

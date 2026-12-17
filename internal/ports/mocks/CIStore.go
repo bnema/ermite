@@ -1599,20 +1599,29 @@ func (_c *CIStore_SetRunnerKinds_Call) RunAndReturn(run func(ctx context.Context
 }
 
 // SetRunnerPriority provides a mock function for the type CIStore
-func (_mock *CIStore) SetRunnerPriority(ctx context.Context, id string, priority int) error {
+func (_mock *CIStore) SetRunnerPriority(ctx context.Context, id string, priority int) (domain.CIRunner, error) {
 	ret := _mock.Called(ctx, id, priority)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SetRunnerPriority")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) error); ok {
+	var r0 domain.CIRunner
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) (domain.CIRunner, error)); ok {
+		return returnFunc(ctx, id, priority)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) domain.CIRunner); ok {
 		r0 = returnFunc(ctx, id, priority)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(domain.CIRunner)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = returnFunc(ctx, id, priority)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // CIStore_SetRunnerPriority_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetRunnerPriority'
@@ -1651,12 +1660,12 @@ func (_c *CIStore_SetRunnerPriority_Call) Run(run func(ctx context.Context, id s
 	return _c
 }
 
-func (_c *CIStore_SetRunnerPriority_Call) Return(err error) *CIStore_SetRunnerPriority_Call {
-	_c.Call.Return(err)
+func (_c *CIStore_SetRunnerPriority_Call) Return(cIRunner domain.CIRunner, err error) *CIStore_SetRunnerPriority_Call {
+	_c.Call.Return(cIRunner, err)
 	return _c
 }
 
-func (_c *CIStore_SetRunnerPriority_Call) RunAndReturn(run func(ctx context.Context, id string, priority int) error) *CIStore_SetRunnerPriority_Call {
+func (_c *CIStore_SetRunnerPriority_Call) RunAndReturn(run func(ctx context.Context, id string, priority int) (domain.CIRunner, error)) *CIStore_SetRunnerPriority_Call {
 	_c.Call.Return(run)
 	return _c
 }
