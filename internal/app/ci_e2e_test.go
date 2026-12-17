@@ -3,7 +3,7 @@
 package app
 
 import (
-	"connectrpc.com/connect/v2/connectproto"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -52,7 +53,12 @@ jobs:
 
 func newCIHarness(t *testing.T, tweak func(*usecase.CIConfig)) *ciHarness {
 	t.Helper()
-	h := newHarnessWith(t, harnessOpts{}, func(o *options) { o.ci = tweak })
+	return newCIHarnessWith(t, harnessOpts{}, tweak)
+}
+
+func newCIHarnessWith(t *testing.T, opts harnessOpts, tweak func(*usecase.CIConfig)) *ciHarness {
+	t.Helper()
+	h := newHarnessWith(t, opts, func(o *options) { o.ci = tweak })
 	c := &ciHarness{harness: h, root: h.api(adminToken), repo: "proj"}
 	_, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name("proj"), Visibility: domain.VisibilityPrivate})
 	require.NoError(t, err)
@@ -101,25 +107,34 @@ func (c *ciHarness) runnerSecret(r *fakeRunner) string { return r.secret }
 
 // fetch polls once for a job.
 func (r *fakeRunner) fetch(pollID string) (*pb.Job, error) {
-	res, err := r.api.runner.FetchJob(r.c.ctx, &pb.FetchJobRequest{PollId: pollID})
+	return r.fetchContext(r.c.ctx, pollID)
+}
+
+func (r *fakeRunner) fetchContext(ctx context.Context, pollID string) (*pb.Job, error) {
+	res, err := r.api.runner.FetchJob(ctx, &pb.FetchJobRequest{PollId: pollID})
 	if err != nil {
 		return nil, err
 	}
 	return res.GetJob(), nil
 }
 
-// await polls until a job is given.
+// await uses FetchJob's server-side queue notification. An empty response
+// means the long poll expired, so start another within the same wait budget.
 func (r *fakeRunner) await() *pb.Job {
 	r.c.t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		j, err := r.fetch("")
-		require.NoError(r.c.t, err)
+	ctx, cancel := r.c.waitContext()
+	defer cancel()
+	for ctx.Err() == nil {
+		j, err := r.fetchContext(ctx, "")
+		if ctx.Err() != nil {
+			break
+		}
+		require.NoError(r.c.t, err, "fetching a job for runner %s", r.id)
 		if j != nil {
 			return j
 		}
 	}
-	r.c.t.Fatal("no job was given to the runner")
+	r.c.t.Fatalf("no job was given to runner %s: %v", r.id, ctx.Err())
 	return nil
 }
 
@@ -162,10 +177,35 @@ func (r *fakeRunner) runJob(j *pb.Job, conclusion pb.CiConclusion, outputs map[s
 	assert.True(r.c.t, res.GetApplied())
 }
 
-// waitFor polls cond until it holds.
+// waitContext gives slow race-enabled CI room to make progress while leaving
+// time to report a failure and begin cleanup before the package timeout.
+func (c *ciHarness) waitContext() (context.Context, context.CancelFunc) {
+	deadline := time.Now().Add(2 * time.Minute)
+	if end, ok := c.t.Deadline(); ok && end.Add(-time.Second).Before(deadline) {
+		deadline = end.Add(-time.Second)
+	}
+	return context.WithDeadline(c.ctx, deadline)
+}
+
+// waitFor runs predicates on the test goroutine: they can use require, and
+// cleanup cannot race with a predicate still using the test server. The
+// deadline bounds retries, not an individual synchronous predicate call.
 func (c *ciHarness) waitFor(what string, cond func() bool) {
 	c.t.Helper()
-	require.Eventually(c.t, cond, 15*time.Second, 20*time.Millisecond, what)
+	ctx, cancel := c.waitContext()
+	defer cancel()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		if cond() {
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	c.t.Fatalf("waiting until %s: %v", what, ctx.Err())
 }
 
 func (c *ciHarness) runs() []*pb.Run {

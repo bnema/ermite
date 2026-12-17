@@ -103,7 +103,13 @@ func (s *repoService) CreateRepo(ctx context.Context, req *pb.CreateRepoRequest)
 	return respondRepo(ctx, s.repos, repo, func(r *pb.Repo) *pb.CreateRepoResponse { return &pb.CreateRepoResponse{Repo: r} })
 }
 
+// UpdateRepo refuses new_name: this server does not list "repo.rename", and
+// applying the other fields alone would answer success for a rename it never
+// did.
 func (s *repoService) UpdateRepo(ctx context.Context, req *pb.UpdateRepoRequest) (*pb.UpdateRepoResponse, error) {
+	if req.NewName != nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, "this server does not support repo.rename")
+	}
 	name, err := domain.ParseRepoName(req.GetRepo())
 	if err != nil {
 		return nil, connectError(ctx, err)

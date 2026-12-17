@@ -302,9 +302,23 @@ func (s *Sessions) Refresh(ctx context.Context, token string) (owner domain.Prin
 	if err != nil {
 		return domain.Principal{}, nil, err
 	}
+	return domain.Owner(), s.renew(ctx, c), nil
+}
+
+// VerifyForRequest checks the session once and returns a renewal operation
+// bound to the verified claims. The caller chooses whether to renew.
+func (s *Sessions) VerifyForRequest(ctx context.Context, token string) (domain.Principal, func(context.Context) *RenewedSession, error) {
+	c, err := s.verify(ctx, token)
+	if err != nil {
+		return domain.Anonymous(), nil, err
+	}
+	return domain.Owner(), func(ctx context.Context) *RenewedSession { return s.renew(ctx, c) }, nil
+}
+
+func (s *Sessions) renew(ctx context.Context, c sessionClaims) *RenewedSession {
 	now := s.clock.Now().UTC()
 	if now.Sub(c.IssuedAt.Time) < SessionRenewAfter || !now.Before(c.ExpiresAt.Time) || !c.ExpiresAt.Before(c.Deadline.Time) {
-		return domain.Owner(), nil, nil
+		return nil
 	}
 	tok, exp, _, err := s.sign(*c.Epoch, now, c.Deadline.Time)
 	if err != nil {
@@ -312,9 +326,9 @@ func (s *Sessions) Refresh(ctx context.Context, token string) (owner domain.Prin
 			log := zerowrap.FromCtx(ctx)
 			log.Error().Err(err).Msg("renew web session")
 		}
-		return domain.Owner(), nil, nil
+		return nil
 	}
-	return domain.Owner(), &RenewedSession{Token: tok, ExpiresAt: exp}, nil
+	return &RenewedSession{Token: tok, ExpiresAt: exp}
 }
 
 // verify checks a session token and returns its claims; see Verify.

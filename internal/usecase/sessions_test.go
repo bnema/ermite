@@ -633,3 +633,40 @@ func TestSignOutEverywhereEndsSessions(t *testing.T) {
 	_, err = f.sessions.Verify(ctx, c)
 	assert.NoError(t, err, "a new session works")
 }
+
+func TestVerifyForRequestRenewal(t *testing.T) {
+	for _, expire := range []bool{false, true} {
+		name := "epoch changes before renewal"
+		if expire {
+			name = "expires before renewal"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newSessionFixture(t)
+			ctx := t.Context()
+			token, _, err := f.sessions.Login(ctx, f.nonce(t))
+			require.NoError(t, err)
+			f.advance(2 * time.Hour)
+			p, renew, err := f.sessions.VerifyForRequest(ctx, token)
+			require.NoError(t, err)
+			require.True(t, p.IsOwner())
+			if expire {
+				f.advance(usecase.SessionIdleTTL)
+				assert.Nil(t, renew(ctx))
+			} else {
+				bumped := make(chan error, 1)
+				go func() { bumped <- f.sessions.SignOutEverywhere(ctx, domain.Owner()) }()
+				require.NoError(t, <-bumped)
+				renewed := renew(ctx)
+				require.NotNil(t, renewed)
+				assert.Equal(t, uint64(0), *renewedClaims(t, renewed.Token).Epoch)
+				_, err := f.sessions.Verify(ctx, renewed.Token)
+				assert.ErrorIs(t, err, domain.ErrUnauthenticated)
+			}
+			reads := 3
+			if !expire {
+				reads++
+			}
+			f.store.AssertNumberOfCalls(t, "Epoch", reads)
+		})
+	}
+}

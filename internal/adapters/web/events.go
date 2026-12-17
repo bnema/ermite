@@ -379,6 +379,9 @@ func (s *Server) denyEvents(ctx context.Context, w http.ResponseWriter, err erro
 		// The visitor is gone.
 	case errors.Is(err, domain.ErrNotFound), domain.IsInvalid(err):
 		denyStream(w, http.StatusNotFound, "not found")
+	case errors.Is(err, domain.ErrAnonymousWatchLimit):
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		denyStream(w, http.StatusTooManyRequests, "too many anonymous event streams, retry later")
 	case errors.Is(err, domain.ErrResourceExhausted):
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 		denyStream(w, http.StatusServiceUnavailable, "too many event streams, retry later")
