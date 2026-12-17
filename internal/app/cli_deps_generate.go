@@ -17,6 +17,7 @@ func newDepsGenerateCmd(env *cliEnv) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "generate <repo> (--cmd COMMAND --paths GLOB [--paths GLOB ...] | --clear)",
 		Short: "Set or clear the repository's dependency generator (owner only)",
+		Long:  "Set or clear the repository's dependency generator (owner only). Requires deps.generate.\nOutput (--json): an empty object on success.",
 		Args:  cobra.ExactArgs(1),
 	}
 	cmd.Flags().StringVar(&command, "cmd", "", "shell command to run (do not include credentials)")
