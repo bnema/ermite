@@ -197,7 +197,8 @@ func (i *Issues) CountOpen(ctx context.Context, repo domain.RepoName) (int, erro
 //hexcheck:ignore suspicious-business-logic-in-adapter reads the open issues of all repositories through their index: a storage concern, no policy
 func (i *Issues) ListOpenAll(ctx context.Context) ([]domain.Issue, error) {
 	snap := i.db.Snapshot(ctx)
-	names := repoNamesByScope(ctx, snap)
+	names, bad := repoNamesByScope(ctx, snap)
+	warnBadRepoRecords(ctx, "open issues of every repository", bad)
 	var out []domain.Issue
 	for key := range snap.Prefix(ctx, []byte(issueOpenPrefix)) {
 		if err := ctx.Err(); err != nil {

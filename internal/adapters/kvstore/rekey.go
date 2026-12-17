@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -154,22 +155,144 @@ func scopeOfItem(name domain.RepoName, item kv.Item) (repoScope, error) {
 	return scopeOf(repo.ID), nil
 }
 
+// badRepoRecord is a repo/ record that names no scope: it does not decode, or
+// has no ID.
+type badRepoRecord struct {
+	key string
+	err error
+}
+
 // repoNamesByScope maps the scope of every repository of snap to its name: the
 // scans over every repository (BuildOpenIndex, ListOpenAll, the global pending
 // listing) name the repository of a key through it, from the same snapshot as
 // the keys. A repo/ record that does not decode, or has no ID, names no scope:
-// its keys are skipped by those scans, as they were before the re-key when
-// its name did not parse, and the reads of that one repository report it.
-func repoNamesByScope(ctx context.Context, snap *kv.Snapshot) map[repoScope]domain.RepoName {
-	names := map[repoScope]domain.RepoName{}
-	for _, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+// it is returned in bad, so that the caller reports it, and the keys of its
+// repository are skipped by those scans (the reads of that one repository
+// report it too). A key whose scope no record names is skipped silently: its
+// repository is gone.
+func repoNamesByScope(ctx context.Context, snap *kv.Snapshot) (names map[repoScope]domain.RepoName, bad []badRepoRecord) {
+	names = map[repoScope]domain.RepoName{}
+	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
 		repo, err := decodeRepo(item.Value)
-		if err != nil || repo.ID == "" {
+		if err == nil && repo.ID == "" {
+			err = fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, repo.Name)
+		}
+		if err != nil {
+			bad = append(bad, badRepoRecord{key: string(key), err: err})
 			continue
 		}
 		names[scopeOf(repo.ID)] = repo.Name
 	}
-	return names
+	return names, bad
+}
+
+// warnBadRepoRecords logs each record of bad, which a scan over every
+// repository skipped.
+func warnBadRepoRecords(ctx context.Context, scan string, bad []badRepoRecord) {
+	for _, r := range bad {
+		warn(ctx, "repository record skipped: it does not decode", "scan", scan, "key", r.key, "error", r.err.Error())
+	}
+}
+
+// warn logs a warning through the logger of ctx (the store's logger), or
+// through slog.Default() when ctx carries none: zerowrap.FromCtx gives a
+// disabled logger then. A logger of ctx that filters warnings out keeps them
+// out. args are key/value pairs.
+func warn(ctx context.Context, msg string, args ...any) {
+	if lg := zerowrap.FromCtx(ctx); lg.GetLevel().String() != "disabled" {
+		lg.Warn().Fields(args).Msg(msg)
+		return
+	}
+	slog.Default().WarnContext(ctx, msg, args...)
+}
+
+// validRepoID tells whether id can name a scope: not empty, and made of
+// [0-9A-Za-z_-] only (NewRepoID gives lowercase hex), so that the scope is one
+// segment of a key and holds no '/' nor a second scope marker.
+func validRepoID(id domain.RepoID) bool {
+	if id == "" {
+		return false
+	}
+	for _, r := range id {
+		ok := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_' || r == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// validateRepoIndex checks the whole repo/ index of snap before the re-key
+// moves anything: every record decodes, is stored under its own name and has
+// an ID that can name a scope, and no two records share an ID (their keys
+// would move to the same scope and mix).
+func validateRepoIndex(ctx context.Context, snap *kv.Snapshot) error {
+	seen := map[domain.RepoID]string{}
+	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+		repo, err := decodeRepo(item.Value)
+		if err != nil {
+			return fmt.Errorf("re-key: %s: %w", key, err)
+		}
+		if string(key) != string(repoKey(repo.Name)) {
+			return fmt.Errorf("re-key: %s: %w: it holds repository %s", key, domain.ErrInvalid, repo.Name)
+		}
+		if !validRepoID(repo.ID) {
+			return fmt.Errorf("re-key: %s: %w: repository ID %q cannot name a key", key, domain.ErrInvalid, repo.ID)
+		}
+		if other, dup := seen[repo.ID]; dup {
+			return fmt.Errorf("re-key: %s and %s: %w: both have the repository ID %s", other, key, domain.ErrInvalid, repo.ID)
+		}
+		seen[repo.ID] = string(key)
+	}
+	return nil
+}
+
+// rekeyOrphan is the number of keys under a registered prefix that are still
+// under a name no repository has.
+type rekeyOrphan struct {
+	prefix string
+	keys   int
+}
+
+// rekeyOrphans counts, per prefix of the registered families, the keys of snap
+// under a name that no repo/ record of snap has. The re-key does not move
+// them: no repository reads them, and they never collide with a key by scope,
+// which starts with the scope marker.
+func rekeyOrphans(ctx context.Context, snap *kv.Snapshot) []rekeyOrphan {
+	names := map[string]bool{}
+	for _, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+		if repo, err := decodeRepo(item.Value); err == nil {
+			names[repo.Name.String()] = true
+		}
+	}
+	var out []rekeyOrphan
+	for _, f := range rekeyFamilies {
+		for _, p := range f.prefixes {
+			n := 0
+			for key := range snap.Prefix(ctx, []byte(p)) {
+				rest := strings.TrimPrefix(string(key), p)
+				if strings.HasPrefix(rest, repoScopeMarker) {
+					continue
+				}
+				if seg, _, _ := strings.Cut(rest, "/"); names[seg] {
+					continue
+				}
+				n++
+			}
+			if n > 0 {
+				out = append(out, rekeyOrphan{prefix: p, keys: n})
+			}
+		}
+	}
+	return out
+}
+
+// warnRekeyOrphans logs one warning per registered prefix that holds keys of
+// no repository (see rekeyOrphans), and leaves them in place.
+func warnRekeyOrphans(ctx context.Context, snap *kv.Snapshot) {
+	for _, o := range rekeyOrphans(ctx, snap) {
+		warn(ctx, "keys of no repository left under their name", "prefix", o.prefix, "keys", o.keys)
+	}
 }
 
 // cutScope cuts a key <prefix><scope>/<rest> of a family of several keys into
@@ -221,6 +344,11 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 	if len(rekeyFamilies) == 0 {
 		return errors.New("re-key repositories: no family registered")
 	}
+	// Validated first, before the schema moves to schemaRekeyStarted: a store
+	// that cannot be re-keyed stays readable by the build it came from.
+	if err := validateRepoIndex(ctx, s.db.Snapshot(ctx)); err != nil {
+		return err
+	}
 	log := zerowrap.FromCtx(ctx)
 	key := []byte(schemaKey)
 	if from < schemaRekeyStarted {
@@ -266,6 +394,7 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 	if err := c.flush(ctx); err != nil {
 		return err
 	}
+	warnRekeyOrphans(ctx, snap)
 	var b kv.Batch
 	b.RequireVersion(key, schema.Version)
 	b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: schemaRekeyed}))

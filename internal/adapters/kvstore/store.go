@@ -197,6 +197,9 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			if initial < SchemaVersion {
 				continue
 			}
+			// No repository, so any key under a re-keyed prefix belongs to
+			// none: report it, as the re-key does (see rekeyOrphans).
+			warnRekeyOrphans(ctx, s.db.Snapshot(ctx))
 			return nil
 		}
 		var sv storagepb.SchemaVersion

@@ -151,7 +151,8 @@ func (s *Store) BuildOpenIndex(ctx context.Context) error {
 		return nil
 	}
 	snap := s.db.Snapshot(ctx)
-	names := repoNamesByScope(ctx, snap)
+	names, bad := repoNamesByScope(ctx, snap)
+	warnBadRepoRecords(ctx, "build the index of open merge requests", bad)
 	for key, item := range snap.Prefix(ctx, []byte(mrPrefix)) {
 		sc, _, ok := cutScope(key, mrPrefix)
 		if !ok {
@@ -179,11 +180,18 @@ func (s *Store) BuildOpenIndex(ctx context.Context) error {
 	if err := flush(); err != nil {
 		return err
 	}
+	log := zerowrap.FromCtx(ctx)
+	if len(bad) > 0 {
+		// The merge requests of those repositories are not indexed: no
+		// marker, so that the next open builds the index again.
+		warn(ctx, "index of open merge requests left incomplete: it is built again on the next open", "skipped_repositories", len(bad))
+		log.Info().Int("open", n).Msg("index of open merge requests built in part")
+		return nil
+	}
 	b.Put([]byte(mrOpenIndexMarker), []byte{1})
 	if _, err := s.db.Apply(ctx, &b); err != nil {
 		return fmt.Errorf("build the index of open merge requests: %w", err)
 	}
-	log := zerowrap.FromCtx(ctx)
 	log.Info().Int("open", n).Msg("index of open merge requests built")
 	return nil
 }
@@ -424,7 +432,8 @@ func (m *MergeRequests) ListOpen(ctx context.Context, repo domain.RepoName) ([]d
 //hexcheck:ignore suspicious-business-logic-in-adapter reads the open merge requests of all repositories through their index: a storage concern, no policy
 func (m *MergeRequests) ListOpenAll(ctx context.Context) ([]domain.MergeRequest, error) {
 	snap := m.db.Snapshot(ctx)
-	names := repoNamesByScope(ctx, snap)
+	names, bad := repoNamesByScope(ctx, snap)
+	warnBadRepoRecords(ctx, "open merge requests of every repository", bad)
 	var out []domain.MergeRequest
 	for key := range snap.Prefix(ctx, []byte(mrOpenPrefix)) {
 		if err := ctx.Err(); err != nil {

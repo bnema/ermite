@@ -94,14 +94,21 @@ func (s *PendingIssues) Get(ctx context.Context, repo domain.RepoName, id domain
 // snapshot; a key of an ID that no repository has is skipped.
 func (s *PendingIssues) List(ctx context.Context, repo domain.RepoName, page ports.ListPendingParams) (ports.PendingIssuePage, error) {
 	snap := s.db.Snapshot(ctx)
-	names := repoNamesByScope(ctx, snap)
+	// One repository: its own scope only. Every repository: the names of
+	// all of them.
+	var names map[repoScope]domain.RepoName
 	prefix := pendingPrefix
-	if !repo.IsZero() {
+	if repo.IsZero() {
+		var bad []badRepoRecord
+		names, bad = repoNamesByScope(ctx, snap)
+		warnBadRepoRecords(ctx, "pending issues of every repository", bad)
+	} else {
 		sc, found, err := lookupScope(ctx, snap, repo)
 		if !found {
 			return ports.PendingIssuePage{}, err
 		}
 		prefix = pendingRepoPrefix(sc)
+		names = map[repoScope]domain.RepoName{sc: repo}
 	}
 	var after pendingCursor
 	if page.PageToken != "" {
