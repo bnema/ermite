@@ -200,6 +200,7 @@ func (in *Inbox) Journal(ctx context.Context, p domain.Principal, window time.Du
 type journalRepos struct {
 	all     []domain.Repo
 	created map[domain.RepoName]time.Time
+	ids     map[domain.RepoName]domain.RepoID
 	issues  map[domain.RepoName]bool
 }
 
@@ -208,9 +209,10 @@ func (in *Inbox) journalRepos(ctx context.Context) (journalRepos, error) {
 	if err != nil {
 		return journalRepos{}, fmt.Errorf("list repositories: %w", err)
 	}
-	r := journalRepos{all: all, created: make(map[domain.RepoName]time.Time, len(all)), issues: make(map[domain.RepoName]bool, len(all))}
+	r := journalRepos{all: all, ids: make(map[domain.RepoName]domain.RepoID, len(all)), created: make(map[domain.RepoName]time.Time, len(all)), issues: make(map[domain.RepoName]bool, len(all))}
 	for _, repo := range all {
 		r.created[repo.Name] = repo.CreatedAt
+		r.ids[repo.Name] = repo.ID
 		r.issues[repo.Name] = repo.Settings.IssuesEnabled()
 	}
 	return r, nil
@@ -227,7 +229,7 @@ func (r journalRepos) eligible(p domain.Principal, kinds []domain.JournalKind) f
 		if !ok || at.After(e.At) {
 			return false // a repository deleted, or created again, since
 		}
-		if !owner && !p.ReadsJournalOf(e.Repo) {
+		if !owner && !p.ReadsJournalOf(e.Repo, r.ids[e.Repo]) {
 			return false
 		}
 		if len(kinds) > 0 && !slices.Contains(kinds, e.Kind) {
@@ -279,7 +281,7 @@ func journalAccess(p domain.Principal, repos journalRepos, repo domain.RepoName)
 	if repo.IsZero() {
 		return nil
 	}
-	if _, ok := repos.created[repo]; !ok || !p.ReadsJournalOf(repo) {
+	if _, ok := repos.created[repo]; !ok || !p.ReadsJournalOf(repo, repos.ids[repo]) {
 		return domain.ErrNotFound
 	}
 	return nil
@@ -362,7 +364,7 @@ func (in *Inbox) ListUnreleased(ctx context.Context, p domain.Principal, repo do
 		return nil, err
 	}
 	return in.unreleasedOf(ctx, repos, func(r domain.Repo) bool {
-		return (repo.IsZero() || r.Name == repo) && p.ReadsJournalOf(r.Name)
+		return (repo.IsZero() || r.Name == repo) && p.ReadsJournalOf(r.Name, r.ID)
 	})
 }
 

@@ -14,14 +14,14 @@ type MirrorBadge struct{ State, Reason, Command string }
 // mirrorBadge selects presentation only; the source authorizes the lookup and reason.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter controls visibility of an administrative UI indicator
-func (s *Server) mirrorBadge(ctx context.Context, repo domain.RepoName) *MirrorBadge {
+func (s *Server) mirrorBadge(ctx context.Context, repo domain.Repo) *MirrorBadge {
 	p := principal(ctx)
-	if s.cfg.Mirrors == nil || !p.Allows(domain.ScopeRepoAdmin, repo) {
+	if s.cfg.Mirrors == nil || !p.Allows(domain.ScopeRepoAdmin, repo.Name, repo.ID) {
 		return nil
 	}
-	state, reason := s.cfg.Mirrors.Badge(ctx, p, repo)
+	state, reason := s.cfg.Mirrors.Badge(ctx, p, repo.Name)
 	if state != domain.MirrorFailing && state != domain.MirrorPaused {
 		return nil
 	}
-	return &MirrorBadge{State: string(state), Reason: reason, Command: "ermite mirror status " + repo.String()}
+	return &MirrorBadge{State: string(state), Reason: reason, Command: "ermite mirror status " + repo.Name.String()}
 }

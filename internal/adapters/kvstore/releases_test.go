@@ -18,7 +18,7 @@ func TestReleaseStorage(t *testing.T) {
 	dir := t.TempDir()
 	s := openStore(t, dir)
 	repo := name(t, "release-test")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPublic, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
 	st := s.Releases()
 	id, err := st.NextReleaseID(ctx)
 	require.NoError(t, err)

@@ -69,7 +69,7 @@ func newDepsRig(t *testing.T, labels []string, tweak func(*usecase.CIConfig)) *d
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close(ctx) })
 	r := &depsRig{t: t, ctx: ctx, store: store, bus: eventbus.New(), logs: cilogs.New(t.TempDir()), repo: name(t, "proj"), ended: make(chan endedCall, 16)}
-	require.NoError(t, store.Create(ctx, domain.Repo{Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: time.Now()}))
+	require.NoError(t, store.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: time.Now()}))
 
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().RunAndReturn(time.Now).Maybe()

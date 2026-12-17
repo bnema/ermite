@@ -74,7 +74,7 @@ func newEventRigConfig(t *testing.T, cfg usecase.EventsConfig) *eventRig {
 // repo declares a repository the rig knows.
 func (r *eventRig) repo(s string, vis domain.Visibility) domain.RepoName {
 	n := name(r.t, s)
-	r.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{Name: n, Visibility: vis, CreatedAt: now}, nil).Maybe()
+	r.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: testRepoID(s), Name: n, Visibility: vis, CreatedAt: now}, nil).Maybe()
 	return n
 }
 
@@ -737,7 +737,7 @@ func (l *liveRepo) set(f func(*domain.Repo)) {
 
 func (r *eventRig) liveRepo(s string, vis domain.Visibility, created time.Time) (*liveRepo, domain.RepoName) {
 	n := name(r.t, s)
-	l := &liveRepo{repo: domain.Repo{Name: n, Visibility: vis, CreatedAt: created}}
+	l := &liveRepo{repo: domain.Repo{ID: testRepoID(s), Name: n, Visibility: vis, CreatedAt: created}}
 	r.meta.EXPECT().Get(mock.Anything, n).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -1045,7 +1045,7 @@ func TestDraftReleaseEventsReachOnlyReleaseWriters(t *testing.T) {
 		defer cancel()
 
 		job := func(repo domain.RepoName, level string) domain.Principal {
-			return domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: repo, Permissions: map[string]string{"contents": level}})
+			return domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: repo, RepoID: testRepoID(repo.String()), Permissions: map[string]string{"contents": level}})
 		}
 		writerBranch := scopedToken(domain.ScopeReleaseWrite, []string{"agent/"}, "pub")
 		cases := []struct {

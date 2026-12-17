@@ -292,7 +292,7 @@ func TestCIConcurrencyGroupsAreDeletedWithTheRepository(t *testing.T) {
 		return nil
 	})
 	assert.ErrorIs(t, err, domain.ErrNotFound, "no key is created under a repository that is gone")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	assert.True(t, read(t, ci, n, "g").IsEmpty(), "the repository created again starts without groups or marks")
 	groups, err := ci.ListConcurrency(ctx)
 	require.NoError(t, err)

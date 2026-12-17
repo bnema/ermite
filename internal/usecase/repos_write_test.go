@@ -25,7 +25,7 @@ func TestUpdate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
-	priv := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, Description: "old"}
+	priv := domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPrivate, Description: "old"}
 	admin := tokenPrincipal(domain.ScopeRepoAdmin, "tools")
 
 	t.Run("auto-merge setting is stored and kicks evaluator", func(t *testing.T) {
@@ -48,7 +48,7 @@ func TestUpdate(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil).Once()
-		want := domain.Repo{Name: n, Visibility: domain.VisibilityPublic, Description: "new", Settings: domain.DefaultRepoSettings()}
+		want := domain.Repo{ID: priv.ID, Name: n, Visibility: domain.VisibilityPublic, Description: "new", Settings: domain.DefaultRepoSettings()}
 		expectRepoMutation(t, f.meta, priv, want)
 		f.bus.EXPECT().Publish(ctx, domain.RepoUpdated{
 			Repo: n, At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPrivate,
@@ -140,7 +140,7 @@ func TestUpdate(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		boom := errors.New("boom")
-		pub := domain.Repo{Name: n, Visibility: domain.VisibilityPublic, Description: "old"}
+		pub := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPublic, Description: "old"}
 		f.meta.EXPECT().Get(ctx, n).Return(pub, nil)
 		f.git.EXPECT().HasBranch(ctx, n, "dev").Return(true, nil)
 		expectRepoMutation(t, f.meta, pub, mock.Anything)
@@ -203,11 +203,11 @@ func TestUpdate(t *testing.T) {
 		want error
 	}{
 		{"anonymous on a private repository sees nothing", domain.Anonymous(), priv, domain.ErrNotFound},
-		{"anonymous on a public repository must log in", domain.Anonymous(), domain.Repo{Name: n, Visibility: domain.VisibilityPublic}, domain.ErrUnauthenticated},
+		{"anonymous on a public repository must log in", domain.Anonymous(), domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPublic}, domain.ErrUnauthenticated},
 		{"reader of a private repository is forbidden", tokenPrincipal(domain.ScopeRepoRead), priv, domain.ErrForbidden},
 		{"writer of a private repository is hidden", tokenPrincipal(domain.ScopeRepoWrite), priv, domain.ErrNotFound},
 		{"admin of another repository is hidden", tokenPrincipal(domain.ScopeRepoAdmin, "other"), priv, domain.ErrNotFound},
-		{"writer of a public repository is forbidden", tokenPrincipal(domain.ScopeRepoWrite), domain.Repo{Name: n, Visibility: domain.VisibilityPublic}, domain.ErrForbidden},
+		{"writer of a public repository is forbidden", tokenPrincipal(domain.ScopeRepoWrite), domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPublic}, domain.ErrForbidden},
 	}
 	for _, tt := range access {
 		t.Run(tt.name, func(t *testing.T) {
@@ -259,7 +259,7 @@ func TestUpdateIssuesMode(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
-	priv := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, Settings: domain.DefaultRepoSettings()}
+	priv := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate, Settings: domain.DefaultRepoSettings()}
 
 	t.Run("public is stored and published", func(t *testing.T) {
 		t.Parallel()
@@ -300,7 +300,7 @@ func TestDelete(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
-	priv := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate}
+	priv := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate}
 
 	t.Run("trash, forget the metadata, publish RepoDeleted with the visibility", func(t *testing.T) {
 		t.Parallel()
@@ -308,7 +308,7 @@ func TestDelete(t *testing.T) {
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
 		f.git.EXPECT().Trash(ctx, n).Return(nil)
 		f.meta.EXPECT().Delete(ctx, n).Return(nil)
-		f.bus.EXPECT().Publish(ctx, domain.RepoDeleted{Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
+		f.bus.EXPECT().Publish(ctx, domain.RepoDeleted{RepoID: priv.ID, Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
 		require.NoError(t, f.repos.Delete(ctx, tokenPrincipal(domain.ScopeRepoAdmin, "tools"), n))
 	})
 
@@ -387,7 +387,7 @@ func TestListPage(t *testing.T) {
 	for _, s := range []string{"a", "b", "c", "d", "e"} {
 		all = append(all, domain.Repo{Name: name(t, s), Visibility: domain.VisibilityPublic})
 	}
-	priv := domain.Repo{Name: name(t, "bb"), Visibility: domain.VisibilityPrivate}
+	priv := domain.Repo{ID: testRepoID("bb"), Name: name(t, "bb"), Visibility: domain.VisibilityPrivate}
 	all = append(all[:2], append([]domain.Repo{priv}, all[2:]...)...)
 
 	f := newFixture(t)
@@ -430,7 +430,7 @@ func TestUpdateArchived(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			f := newFixture(t)
-			repo := domain.Repo{Name: name(t, "tools"), Visibility: domain.VisibilityPrivate, Archived: tc.archived}
+			repo := domain.Repo{ID: testRepoID("tools"), Name: name(t, "tools"), Visibility: domain.VisibilityPrivate, Archived: tc.archived}
 			f.meta.EXPECT().Get(ctx, repo.Name).Return(repo, nil).Once()
 			if !tc.reject {
 				want := repo
@@ -460,7 +460,7 @@ func TestUpdateArchived(t *testing.T) {
 func TestUpdateRejectsConcurrentArchive(t *testing.T) {
 	ctx := t.Context()
 	f := newFixture(t)
-	repo := domain.Repo{Name: name(t, "tools"), Visibility: domain.VisibilityPrivate}
+	repo := domain.Repo{ID: testRepoID("tools"), Name: name(t, "tools"), Visibility: domain.VisibilityPrivate}
 	f.meta.EXPECT().Get(ctx, repo.Name).Return(repo, nil).Once()
 	f.meta.EXPECT().Mutate(ctx, repo.Name, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
 		repo.Archived = true

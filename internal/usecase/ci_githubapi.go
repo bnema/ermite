@@ -80,8 +80,8 @@ func (c *CI) GetRepo(ctx context.Context, p domain.Principal, owner, name string
 		obj[k] = v
 	}
 	if !p.IsAnonymous() {
-		write := canWrite(p, repo.Name)
-		obj["permissions"] = map[string]bool{"admin": canAdmin(p, repo.Name), "maintain": write, "push": write, "triage": write, "pull": true}
+		write := canWrite(p, repo)
+		obj["permissions"] = map[string]bool{"admin": canAdmin(p, repo), "maintain": write, "push": write, "triage": write, "pull": true}
 	}
 	return json.Marshal(obj)
 }
@@ -117,6 +117,9 @@ func (c *CI) archiveTarget(ctx context.Context, p domain.Principal, owner, name,
 		}
 		if repo, err = lookupRepo(ctx, c.cfg.Meta, rn); err != nil {
 			return domain.Repo{}, domain.ObjectID{}, err
+		}
+		if !p.AllowsArchive(repo) {
+			return domain.Repo{}, domain.ObjectID{}, domain.ErrNotFound
 		}
 	} else {
 		var err error

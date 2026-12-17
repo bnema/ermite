@@ -207,8 +207,8 @@ func TestGitHubReleaseAuthorizationAndLatest(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(b, &got))
 	require.Equal(t, stable.ID, got.ID)
-	writer := domain.RepoTokenPrincipal(domain.CIRepoToken{Repo: r.repo, Permissions: map[string]string{domain.PermContents: domain.PermissionWrite}})
-	reader := domain.RepoTokenPrincipal(domain.CIRepoToken{Repo: r.repo, Permissions: map[string]string{domain.PermContents: domain.PermissionRead}})
+	writer := domain.RepoTokenPrincipal(domain.CIRepoToken{Repo: r.repo, RepoID: testRepoID("releases"), Permissions: map[string]string{domain.PermContents: domain.PermissionWrite}})
+	reader := domain.RepoTokenPrincipal(domain.CIRepoToken{Repo: r.repo, RepoID: testRepoID("releases"), Permissions: map[string]string{domain.PermContents: domain.PermissionRead}})
 	branched := domain.TokenPrincipal(domain.Token{Scopes: []domain.Scope{domain.ScopeRepoRead, domain.ScopeReleaseWrite}, BranchPrefixes: []string{"feature/"}})
 	for _, tc := range []struct {
 		p    domain.Principal
@@ -237,7 +237,7 @@ func TestGitHubReleaseAuthorizationAndLatest(t *testing.T) {
 	}
 	other, err := domain.ParseRepoName("other")
 	require.NoError(t, err)
-	require.NoError(t, r.store.Create(r.ctx, domain.Repo{Name: other, Visibility: domain.VisibilityPublic, CreatedAt: now}))
+	require.NoError(t, r.store.Create(r.ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPublic, CreatedAt: now}))
 	b, _, err = g.ListAssets(r.ctx, domain.Root(), "acme", other.String(), stable.ID, 1, 30)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	require.Nil(t, b)

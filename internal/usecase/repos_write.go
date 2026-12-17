@@ -281,6 +281,6 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 		}
 	}
 	log.Info().Str("repo", name.String()).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("repository deleted")
-	r.bus.Publish(ctx, domain.RepoDeleted{Repo: name, Visibility: repo.Visibility, At: r.clock.Now().UTC(), CreatedAt: repo.CreatedAt})
+	r.bus.Publish(ctx, domain.RepoDeleted{Repo: name, RepoID: repo.ID, Visibility: repo.Visibility, At: r.clock.Now().UTC(), CreatedAt: repo.CreatedAt})
 	return nil
 }

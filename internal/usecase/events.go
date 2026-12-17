@@ -553,7 +553,7 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 		return send(ports.WatchEvent{Gap: true})
 	case domain.RepoDeleted:
 		// The repository is gone: use the visibility it had.
-		if !w.wantsEvent(ev.Repo, ev) || !canReadAs(w.p, ev.Repo, ev.Visibility) {
+		if !w.wantsEvent(ev.Repo, ev) || !canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID) {
 			return nil
 		}
 		return send(out)
@@ -676,20 +676,34 @@ func (e *Events) deliverRepo(ctx context.Context, w *watch, name domain.RepoName
 	if !w.wantsEvent(name, be.ev) || !be.known {
 		return nil
 	}
+	repo, ok, err := e.currentRepo(ctx, name)
+	if !ok {
+		return err
+	}
+	return e.deliverRepoAs(ctx, w, repo, withRepo, be, out, send)
+}
+
+// currentRepo reads the repository of an event: ok false, with a nil error,
+// when it no longer exists or the context ended.
+func (e *Events) currentRepo(ctx context.Context, name domain.RepoName) (domain.Repo, bool, error) {
 	repo, err := lookupRepo(ctx, e.repos.meta, name)
 	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		return nil
-	case ctx.Err() != nil:
-		return nil
+	case errors.Is(err, domain.ErrNotFound), ctx.Err() != nil:
+		return domain.Repo{}, false, nil
 	case err != nil:
-		return fmt.Errorf("check access to %q: %w", name, err)
+		return domain.Repo{}, false, fmt.Errorf("check access to %q: %w", name, err)
 	}
+	return repo, true, nil
+}
+
+// deliverRepoAs is deliverRepo with the repository already read.
+func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, withRepo bool, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+	name := repo.Name
 	if repo.CreatedAt.After(be.created) {
 		return nil // the event is about a repository of this name that was deleted
 	}
-	if !canReadAs(w.p, name, be.vis) {
-		if up, ok := be.ev.(domain.RepoUpdated); ok && canReadAs(w.p, name, up.Previous) {
+	if !canReadAs(w.p, name, be.vis, repo.ID) {
+		if up, ok := be.ev.(domain.RepoUpdated); ok && canReadAs(w.p, name, up.Previous, repo.ID) {
 			out.Repo = &ports.RepoView{Repo: domain.Repo{Name: name, Visibility: up.Visibility}}
 			return send(out)
 		}
@@ -714,10 +728,17 @@ func (e *Events) deliverRepo(ctx context.Context, w *watch, name domain.RepoName
 // deliverRelease sends a release event. The event of a draft goes only to
 // release writers: a draft is invisible to every other reader.
 func (e *Events) deliverRelease(ctx context.Context, w *watch, rel domain.Release, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
-	if rel.Draft && !releaseWriter(w.p, rel.Repo) {
+	if !rel.Draft {
+		return e.deliverRepo(ctx, w, rel.Repo, false, be, out, send)
+	}
+	if !w.wantsEvent(rel.Repo, be.ev) || !be.known {
 		return nil
 	}
-	return e.deliverRepo(ctx, w, rel.Repo, false, be, out, send)
+	repo, ok, err := e.currentRepo(ctx, rel.Repo)
+	if !ok || !releaseWriter(w.p, repo) {
+		return err
+	}
+	return e.deliverRepoAs(ctx, w, repo, false, be, out, send)
 }
 
 // isIssueEvent reports whether ev is about an issue.

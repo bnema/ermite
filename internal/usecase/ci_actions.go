@@ -208,7 +208,7 @@ func (c *CI) answer(ctx context.Context, rs *runState, j *domain.CIJob, p action
 			return notFound, nil
 		}
 		ra.TarballURL = c.cfg.PublicURL + apiPath + "/repos/" + res.NameWithOwner + "/tarball/" + res.ResolvedSHA
-		ra.Token = c.archiveToken(rs, j, repo.Name, res.ResolvedSHA)
+		ra.Token = c.archiveToken(rs, j, repo, res.ResolvedSHA)
 	}
 	return ra, nil
 }
@@ -216,15 +216,15 @@ func (c *CI) answer(ctx context.Context, rs *runState, j *domain.CIJob, p action
 // archiveToken returns the secret of the token of the job for the archive of
 // the commit sha of repo, issuing it when the job has none. The token downloads
 // that archive and nothing else (domain.RepoTokenPrincipal).
-func (c *CI) archiveToken(rs *runState, j *domain.CIJob, repo domain.RepoName, sha string) string {
-	ref, key := jobRef(*j), repo.String()+"@"+sha
+func (c *CI) archiveToken(rs *runState, j *domain.CIJob, repo domain.Repo, sha string) string {
+	ref, key := jobRef(*j), string(repo.ID)+"/"+repo.Name.String()+"@"+sha
 	c.mu.Lock()
 	tok, ok := c.archiveTokens[ref][key]
 	c.mu.Unlock()
 	if ok {
 		return tok
 	}
-	tok = rs.issueRepoTokenFor(j, repo, sha)
+	tok = rs.issueRepoTokenFor(j, repo.Name, repo.ID, sha)
 	c.mu.Lock()
 	if c.archiveTokens[ref] == nil {
 		c.archiveTokens[ref] = map[string]string{}

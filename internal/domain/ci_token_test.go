@@ -31,13 +31,13 @@ func TestRepoTokenPrincipalReadsOneRepositoryAndNothingElse(t *testing.T) {
 	repo, _ := domain.ParseRepoName("proj")
 	other, _ := domain.ParseRepoName("other")
 	exp := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	p := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "ab12", Repo: repo, ExpiresAt: exp})
+	p := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "ab12", Repo: repo, RepoID: "rid", ExpiresAt: exp})
 
-	assert.True(t, p.Allows(domain.ScopeRepoRead, repo))
-	assert.False(t, p.Allows(domain.ScopeRepoRead, other))
+	assert.True(t, p.Allows(domain.ScopeRepoRead, repo, "rid"))
+	assert.False(t, p.Allows(domain.ScopeRepoRead, other, "other"))
 	for _, s := range domain.AllScopes() {
 		if s != domain.ScopeRepoRead {
-			assert.False(t, p.Allows(s, repo), s)
+			assert.False(t, p.Allows(s, repo, "rid"), s)
 		}
 	}
 	assert.False(t, p.IsRoot())
@@ -65,7 +65,7 @@ func TestArchivePrincipalHoldsNoScopeAndOneGrant(t *testing.T) {
 	assert.Equal(t, sha, gs)
 	for _, s := range domain.AllScopes() {
 		assert.False(t, p.HasScope(s), s)
-		assert.False(t, p.Allows(s, repo), s)
+		assert.False(t, p.Allows(s, repo, "rid"), s)
 	}
 	assert.False(t, p.IsRoot())
 	assert.False(t, p.IsAnonymous(), "it is authenticated, with nothing to read")

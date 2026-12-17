@@ -45,7 +45,7 @@ func TestTrafficRecordDedupesAcrossSubBatches(t *testing.T) {
 	repo, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: at, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: at, Visibility: domain.VisibilityPrivate}))
 	hit := domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: at}
 	hits := []domain.TrafficHit{hit}
 	// Distinct daily and hourly buckets consume the real sub-batch budget.
@@ -78,7 +78,7 @@ func TestTrafficDeletionKeysKeepAggregatesUntilUniquesDeleted(t *testing.T) {
 	repo, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: at, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: at, Visibility: domain.VisibilityPrivate}))
 	var hits []domain.TrafficHit
 	for i := range 600 {
 		h := domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: at}

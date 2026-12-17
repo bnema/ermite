@@ -103,7 +103,7 @@ func (i *Issues) writeAccess(ctx context.Context, p domain.Principal, name domai
 	if err != nil {
 		return domain.Repo{}, err
 	}
-	if !canRead(p, repo) && !p.Allows(domain.ScopeIssueWrite, name) {
+	if !canRead(p, repo) && !p.Allows(domain.ScopeIssueWrite, name, repo.ID) {
 		return domain.Repo{}, domain.ErrNotFound
 	}
 	if err := scopeAccess(p, repo, domain.ScopeIssueWrite); err != nil {

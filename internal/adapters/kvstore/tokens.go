@@ -69,7 +69,8 @@ func (s *Tokens) Create(ctx context.Context, t domain.Token) error {
 	return nil
 }
 
-// Get reads token/<id>.
+// Get reads token/<id>. Its repository grant is RepoIDs; Repos, the display
+// names, stay empty (List fills them).
 func (s *Tokens) Get(ctx context.Context, id string) (domain.Token, error) {
 	if !validTokenID(id) {
 		return domain.Token{}, domain.ErrNotFound
@@ -102,14 +103,21 @@ func (s *Tokens) FindByHash(ctx context.Context, hash domain.TokenHash) (domain.
 	return t, nil
 }
 
-// List returns every token ordered by creation time, then id.
+// List returns every token ordered by creation time, then id, with Repos set
+// to the names of the repositories of RepoIDs that still exist.
 func (s *Tokens) List(ctx context.Context) ([]domain.Token, error) {
 	var out []domain.Token
-	for key, item := range s.db.Snapshot(ctx).Prefix(ctx, []byte(tokenPrefix)) {
+	snap := s.db.Snapshot(ctx)
+	names, err := repoNamesByID(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	for key, item := range snap.Prefix(ctx, []byte(tokenPrefix)) {
 		t, err := decodeToken(item.Value)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
+		resolveTokenNames(&t, names)
 		out = append(out, t)
 	}
 	slices.SortStableFunc(out, func(a, b domain.Token) int {
@@ -216,11 +224,15 @@ func encodeToken(t domain.Token) ([]byte, error) {
 		}
 		pb.Scopes = append(pb.Scopes, sc.String())
 	}
-	for _, r := range t.Repos {
-		if r.IsZero() {
-			return nil, fmt.Errorf("%w: empty repository name", domain.ErrInvalidName)
+	pb.ReposRestricted = t.ReposRestricted || len(t.RepoIDs) > 0
+	if len(t.Repos) > 0 && !pb.ReposRestricted {
+		return nil, fmt.Errorf("%w: unresolved repository limit", domain.ErrInvalidToken)
+	}
+	for _, id := range t.RepoIDs {
+		if id == "" || !utf8.ValidString(string(id)) {
+			return nil, fmt.Errorf("%w: invalid repository ID", domain.ErrInvalidToken)
 		}
-		pb.Repos = append(pb.Repos, r.String())
+		pb.RepoIds = append(pb.RepoIds, string(id))
 	}
 	for _, bp := range t.BranchPrefixes {
 		if _, err := domain.ParseBranchPrefix(bp); err != nil {
@@ -254,14 +266,84 @@ func decodeToken(val []byte) (domain.Token, error) {
 			t.Scopes = append(t.Scopes, sc)
 		}
 	}
-	for _, r := range pb.GetRepos() {
-		name, err := domain.ParseRepoName(r)
-		if err != nil {
-			return domain.Token{}, fmt.Errorf("decode token %q: %w", t.ID, err)
-		}
-		t.Repos = append(t.Repos, name)
+	// The legacy names only restrict: they never grant (a repository created
+	// again under a name has a new ID), so only repo_ids is read.
+	t.ReposRestricted = pb.GetReposRestricted() || len(pb.GetRepoIds()) > 0 || len(pb.GetRepos()) > 0
+	for _, id := range pb.GetRepoIds() {
+		t.RepoIDs = append(t.RepoIDs, domain.RepoID(id))
 	}
 	// Kept as stored: a token with prefixes stays limited, whatever they say.
 	t.BranchPrefixes = slices.Clone(pb.GetBranchPrefixes())
 	return t, nil
+}
+
+func repoNamesByID(ctx context.Context, snap *kv.Snapshot) (map[domain.RepoID]domain.RepoName, error) {
+	names := make(map[domain.RepoID]domain.RepoName)
+	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+		repo, err := decodeRepo(item.Value)
+		if err != nil {
+			return nil, fmt.Errorf("decode %s: %w", key, err)
+		}
+		if repo.ID != "" {
+			names[repo.ID] = repo.Name
+		}
+	}
+	return names, nil
+}
+
+func resolveTokenNames(t *domain.Token, names map[domain.RepoID]domain.RepoName) {
+	for _, id := range t.RepoIDs {
+		if name, ok := names[id]; ok {
+			t.Repos = append(t.Repos, name)
+		}
+	}
+	slices.SortFunc(t.Repos, func(a, b domain.RepoName) int { return strings.Compare(a.String(), b.String()) })
+}
+
+// upgradeTokenRepoLimits binds name limits to repositories from the schema 15
+// snapshot. It commits in chunks (upgradeChunks) and skips the tokens already
+// converted (repos_restricted set), so it resumes after a crash.
+//
+// It adds repo_ids and repos_restricted and keeps the names: until the schema
+// key reads 16, a schema 15 build may still open the store, and it reads only
+// the names, so a converted token must stay limited to them there. The new
+// decoder ignores the names; the next write of the token (encodeToken, after
+// the store reached 16) drops them.
+func (s *Store) upgradeTokenRepoLimits(ctx context.Context) error {
+	c := upgradeChunks{db: s.db}
+	snap := s.db.Snapshot(ctx)
+	ids := make(map[string]string)
+	repos := make(map[string]*storagepb.Repo)
+	for key, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
+		var pb storagepb.Repo
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return fmt.Errorf("decode %s: %w", key, err)
+		}
+		n := strings.TrimPrefix(string(key), repoPrefix)
+		ids[n], repos[n] = pb.GetId(), &pb
+	}
+	for key, item := range snap.Prefix(ctx, []byte(tokenPrefix)) {
+		var pb storagepb.Token
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return fmt.Errorf("decode %s: %w", key, err)
+		}
+		if pb.GetReposRestricted() || len(pb.GetRepos()) == 0 {
+			continue // converted, or not limited to repositories
+		}
+		pb.RepoIds = nil
+		for _, name := range pb.GetRepos() {
+			if id := ids[name]; id != "" && !slices.Contains(pb.RepoIds, id) {
+				pb.RepoIds = append(pb.RepoIds, id)
+			}
+		}
+		pb.ReposRestricted = true
+		c.put(key, item.Version, mustMarshal(&pb))
+		if err := c.next(ctx); err != nil {
+			return err
+		}
+	}
+	if err := upgradeCIRepoTokenLimits(ctx, &c, snap, repos); err != nil {
+		return err
+	}
+	return c.flush(ctx)
 }

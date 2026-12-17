@@ -256,7 +256,7 @@ func (s *AutoMerge) evaluateMR(ctx context.Context, repo domain.Repo, mr domain.
 	// An enabler that can no longer merge cancels at once, even while CI is
 	// pending: the intent must not stay shown as enabled. This check only
 	// cancels; the merge itself resolves the enabler again under the merge lock.
-	if _, err := enablerCanMerge(ctx, s.cfg.Tokens, intent, mr, s.cfg.Clock.Now()); err != nil {
+	if _, err := enablerCanMerge(ctx, s.cfg.Tokens, intent, mr, repo.ID, s.cfg.Clock.Now()); err != nil {
 		if errors.Is(err, domain.ErrForbidden) {
 			return cancel(autoMergeReason(err))
 		}
@@ -401,12 +401,12 @@ func (s *AutoMerge) retryDone(key domain.RepoName) {
 	s.retryMu.Unlock()
 }
 
-func enablerCanMerge(ctx context.Context, tokens ports.TokenStore, intent *domain.AutoMerge, mr domain.MergeRequest, now time.Time) (domain.Principal, error) {
+func enablerCanMerge(ctx context.Context, tokens ports.TokenStore, intent *domain.AutoMerge, mr domain.MergeRequest, id domain.RepoID, now time.Time) (domain.Principal, error) {
 	fresh, valid, err := principalOfPusher(ctx, tokens, intent.EnabledBy, mr.Repo, now)
 	if err != nil {
 		return domain.Principal{}, err
 	}
-	if !valid || !fresh.Allows(domain.ScopeMRMerge, mr.Repo) || !fresh.AllowsRef("refs/heads/"+mr.Target) {
+	if !valid || !fresh.Allows(domain.ScopeMRMerge, mr.Repo, id) || !fresh.AllowsRef("refs/heads/"+mr.Target) {
 		return domain.Principal{}, fmt.Errorf("%w: the principal that enabled auto-merge can no longer merge %s", domain.ErrForbidden, mr.Target)
 	}
 	return fresh, nil

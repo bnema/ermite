@@ -283,7 +283,7 @@ func TestReleaseAssetQuotaAcrossReleasesAndWrongRepository(t *testing.T) {
 	_, err := r.svc.UploadAsset(r.ctx, domain.Root(), r.repo, ports.UploadAssetParams{ReleaseID: b.ID, Name: "extra", Size: 1}, bytes.NewReader([]byte("x")))
 	require.ErrorIs(t, err, domain.ErrResourceExhausted)
 	other := name(t, "other")
-	require.NoError(t, r.store.Create(r.ctx, domain.Repo{Name: other, Visibility: domain.VisibilityPublic, CreatedAt: now}))
+	require.NoError(t, r.store.Create(r.ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPublic, CreatedAt: now}))
 	_, err = r.svc.UploadAsset(r.ctx, domain.Root(), other, ports.UploadAssetParams{ReleaseID: b.ID, Name: "wrong"}, bytes.NewReader(nil))
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
@@ -321,9 +321,9 @@ func TestPrivateReleaseAssetReadScopes(t *testing.T) {
 	}{
 		{"stored read", domain.TokenPrincipal(domain.Token{ID: "read", Scopes: []domain.Scope{domain.ScopeRepoRead}}), true},
 		{"stored without read", domain.TokenPrincipal(domain.Token{ID: "write", Scopes: []domain.Scope{domain.ScopeReleaseWrite}}), false},
-		{"job read", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: r.repo, Permissions: map[string]string{"contents": "read"}}), true},
-		{"job other repository", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: other, Permissions: map[string]string{"contents": "read"}}), false},
-		{"job without contents read", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: r.repo, Permissions: map[string]string{domain.PermContents: domain.PermissionNone}}), false},
+		{"job read", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: r.repo, RepoID: testRepoID("releases"), Permissions: map[string]string{"contents": "read"}}), true},
+		{"job other repository", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: other, RepoID: testRepoID("other"), Permissions: map[string]string{"contents": "read"}}), false},
+		{"job without contents read", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: r.repo, RepoID: testRepoID("releases"), Permissions: map[string]string{domain.PermContents: domain.PermissionNone}}), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ref := ports.AssetRef{ID: a.ID}

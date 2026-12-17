@@ -46,7 +46,7 @@ func repoWithMRs(t *testing.T) (*kvstore.Store, *kvstore.MergeRequests, domain.R
 	t.Helper()
 	s := openStore(t, t.TempDir())
 	n := name(t, "proj")
-	require.NoError(t, s.Create(context.Background(), domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(context.Background(), domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	return s, s.MergeRequests(), n
 }
 
@@ -54,7 +54,7 @@ func TestMergeRequestNumbersAreSequentialPerRepository(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
 	other := name(t, "other")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 
 	for want := int64(1); want <= 3; want++ {
 		got, err := mrs.Create(ctx, newMR(t, n, "t"))
@@ -128,7 +128,7 @@ func TestMergeRequestListIsNewestFirstAndPerRepository(t *testing.T) {
 	s, mrs, n := repoWithMRs(t)
 	// "proj-2" shares the prefix "proj": its keys must not leak into proj's.
 	sib := name(t, "proj-2")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: sib, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: sib, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	for range 12 { // beyond 10: numbers sort numerically, not as text
 		_, err := mrs.Create(ctx, newMR(t, n, "t"))
 		require.NoError(t, err)
@@ -316,7 +316,7 @@ func TestDeleteDropsTheMergeRequestsOfTheRepository(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
 	sib := name(t, "proj-2")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: sib, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: sib, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 
 	for _, repo := range []domain.RepoName{n, sib} {
 		mr, err := mrs.Create(ctx, newMR(t, repo, "t"))
@@ -345,7 +345,7 @@ func TestDeleteDropsTheMergeRequestsOfTheRepository(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, comments, 1)
 
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	again, err := mrs.Create(ctx, newMR(t, n, "fresh"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), again.Number)
@@ -368,7 +368,7 @@ func TestWritesAfterDeleteLeaveNothing(t *testing.T) {
 	_, err = mrs.Create(ctx, newMR(t, n, "late"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	assertNoMergeRequestKeys(t, mrs, n)
 }
 
@@ -436,7 +436,7 @@ func TestDeleteRacingWithWrites(t *testing.T) {
 		wg.Wait()
 		require.NoError(t, delErr)
 
-		require.NoError(t, s.Create(ctx, domain.Repo{Name: n, CreatedAt: created, Visibility: domain.VisibilityPublic}))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 		assertNoMergeRequestKeys(t, mrs, n)
 		again, err := mrs.Create(ctx, newMR(t, n, "fresh"))
 		require.NoError(t, err)
@@ -465,7 +465,7 @@ func TestRepoSettings(t *testing.T) {
 	n := name(t, "proj")
 
 	// Created without settings: they are stored explicitly, with the defaults.
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	got, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	assert.Equal(t, domain.DefaultRepoSettings(), got.Settings)
@@ -486,7 +486,7 @@ func TestRepoSettingsKeepAllowAutoMerge(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t, t.TempDir())
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	got, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	assert.False(t, got.Settings.AllowAutoMerge)
@@ -634,7 +634,7 @@ func TestStoredOldDefaultModesGainMerge(t *testing.T) {
 	require.NoError(t, s.Close(ctx))
 
 	put := func(db *kv.DB, repo string, modes ...storagepb.MergeMode) {
-		val, err := proto.Marshal(&storagepb.Repo{Name: repo, Visibility: storagepb.Visibility_VISIBILITY_PUBLIC,
+		val, err := proto.Marshal(&storagepb.Repo{Name: repo, Id: string(domain.NewRepoID()), Visibility: storagepb.Visibility_VISIBILITY_PUBLIC,
 			Settings: &storagepb.RepoSettings{AllowedMergeModes: modes}})
 		require.NoError(t, err)
 		var b kv.Batch

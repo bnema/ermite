@@ -127,7 +127,7 @@ func (c *CI) dispatchCaller(ctx context.Context, p domain.Principal, name domain
 		// for the job's own token on its own repository, so any other caller of
 		// a repository it cannot read still gets not found.
 		switch {
-		case p.JobPermits("actions", domain.PermissionWrite, name):
+		case p.JobPermits("actions", domain.PermissionWrite, name, repo.ID):
 			return repo, jobTokenActor, domain.PusherOf(p), true, nil
 		case !canRead(p, repo):
 			return repo, "", pusher, false, domain.ErrNotFound

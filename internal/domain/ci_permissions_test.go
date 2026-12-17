@@ -106,14 +106,14 @@ func TestRepoTokenPrincipalFollowsItsPermissions(t *testing.T) {
 	other, _ := domain.ParseRepoName("other")
 	exp := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 	tok := func(perms map[string]string) domain.Principal {
-		return domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "ab12", Repo: repo, ExpiresAt: exp, Permissions: perms})
+		return domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "ab12", Repo: repo, RepoID: "rid", ExpiresAt: exp, Permissions: perms})
 	}
 
 	w := tok(map[string]string{"contents": "write", "pull-requests": "write", "actions": "write", "issues": "write", "id-token": "write"})
-	assert.True(t, w.Allows(domain.ScopeRepoRead, repo))
-	assert.True(t, w.Allows(domain.ScopeRepoWrite, repo))
-	assert.True(t, w.Allows(domain.ScopeMRWrite, repo))
-	assert.False(t, w.Allows(domain.ScopeRepoWrite, other), "one repository only")
+	assert.True(t, w.Allows(domain.ScopeRepoRead, repo, "rid"))
+	assert.True(t, w.Allows(domain.ScopeRepoWrite, repo, "rid"))
+	assert.True(t, w.Allows(domain.ScopeMRWrite, repo, "rid"))
+	assert.False(t, w.Allows(domain.ScopeRepoWrite, other, "other"), "one repository only")
 	for _, s := range []domain.Scope{domain.ScopeRepoAdmin, domain.ScopeMRMerge, domain.ScopeCIWrite, domain.ScopeSecretsWrite, domain.ScopeRunnerRegister, domain.ScopeTokenAdmin} {
 		assert.False(t, w.HasScope(s), "never "+string(s))
 	}
@@ -122,11 +122,11 @@ func TestRepoTokenPrincipalFollowsItsPermissions(t *testing.T) {
 	assert.True(t, w.ViaJobToken())
 
 	none := tok(map[string]string{"metadata": "read"})
-	assert.False(t, none.Allows(domain.ScopeRepoRead, repo), "contents: none reads nothing")
+	assert.False(t, none.Allows(domain.ScopeRepoRead, repo, "rid"), "contents: none reads nothing")
 	assert.True(t, none.ViaJobToken())
 
-	assert.True(t, tok(nil).Allows(domain.ScopeRepoRead, repo))
-	assert.False(t, tok(nil).Allows(domain.ScopeRepoWrite, repo))
+	assert.True(t, tok(nil).Allows(domain.ScopeRepoRead, repo, "rid"))
+	assert.False(t, tok(nil).Allows(domain.ScopeRepoWrite, repo, "rid"))
 
 	arch := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "cd", Repo: repo, Archive: true, Sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ExpiresAt: exp})
 	assert.True(t, arch.ViaJobToken())

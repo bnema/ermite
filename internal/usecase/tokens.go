@@ -36,6 +36,7 @@ const touchInterval = time.Minute
 // Tokens are the use cases that manage stored tokens.
 type Tokens struct {
 	store    ports.TokenStore
+	meta     ports.RepoMetaStore
 	clock    ports.Clock
 	sessions ports.SessionStore
 }
@@ -44,8 +45,8 @@ var _ ports.TokenService = (*Tokens)(nil)
 
 // NewTokens builds the token use cases over their ports. sessions is where
 // revoking a token with owner rights ends every web session (see Revoke).
-func NewTokens(store ports.TokenStore, clock ports.Clock, sessions ports.SessionStore) *Tokens {
-	return &Tokens{store: store, clock: clock, sessions: sessions}
+func NewTokens(store ports.TokenStore, clock ports.Clock, sessions ports.SessionStore, meta ports.RepoMetaStore) *Tokens {
+	return &Tokens{store: store, clock: clock, sessions: sessions, meta: meta}
 }
 
 // Create makes a stored token and returns it with its secret.
@@ -72,6 +73,17 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, params ports.Cr
 	if err != nil {
 		return ports.CreatedToken{}, err
 	}
+	for _, name := range tok.Repos {
+		repo, err := t.meta.Get(ctx, name)
+		if errors.Is(err, domain.ErrNotFound) || (err == nil && !seesRepo(p, repo)) {
+			return ports.CreatedToken{}, unknownRepo(p, name)
+		}
+		if err != nil {
+			return ports.CreatedToken{}, err
+		}
+		tok.RepoIDs = append(tok.RepoIDs, repo.ID)
+	}
+	tok.ReposRestricted = len(tok.Repos) > 0
 	if err := checkNoEscalation(p, tok); err != nil {
 		return ports.CreatedToken{}, err
 	}
@@ -95,6 +107,26 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, params ports.Cr
 		return ports.CreatedToken{Token: tok, Secret: secret}, nil
 	}
 	return ports.CreatedToken{}, errors.New("store token: could not find a free id")
+}
+
+// seesRepo reports whether the creator of a token may learn that repo exists:
+// it can read it, or it lies within the creator's own repository grant.
+func seesRepo(p domain.Principal, repo domain.Repo) bool {
+	if canRead(p, repo) {
+		return true
+	}
+	return p.IsRepoRestricted() && p.CoversRepoLimit(domain.Token{ReposRestricted: true, RepoIDs: []domain.RepoID{repo.ID}})
+}
+
+// unknownRepo is the answer for a --repo name that does not exist or that the
+// creator may not see, the same in both cases so that private names do not
+// leak: forbidden for a creator limited to repositories (as for an existing
+// repository outside its grant), not found otherwise.
+func unknownRepo(p domain.Principal, name domain.RepoName) error {
+	if !p.IsRoot() && p.IsRepoRestricted() {
+		return fmt.Errorf("%w: repository grant exceeds the creating token", domain.ErrForbidden)
+	}
+	return fmt.Errorf("repository %s: %w", name, domain.ErrNotFound)
 }
 
 // buildToken validates the settings and returns the token without id and hash.
@@ -162,15 +194,8 @@ func checkNoEscalation(p domain.Principal, tok domain.Token) error {
 			return fmt.Errorf("%w: scope %s exceeds the creating token", domain.ErrForbidden, s)
 		}
 	}
-	if own := p.Repos(); len(own) > 0 {
-		if len(tok.Repos) == 0 {
-			return fmt.Errorf("%w: the creating token is limited to a repository list, so the new token must be too", domain.ErrForbidden)
-		}
-		for _, r := range tok.Repos {
-			if !slices.Contains(own, r) {
-				return fmt.Errorf("%w: repository %s is outside the creating token", domain.ErrForbidden, r)
-			}
-		}
+	if !p.CoversRepoLimit(tok) {
+		return fmt.Errorf("%w: repository grant exceeds the creating token", domain.ErrForbidden)
 	}
 	if p.IsBranchLimited() {
 		if len(tok.BranchPrefixes) == 0 {

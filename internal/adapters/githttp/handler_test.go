@@ -136,8 +136,8 @@ func (r *rig) stubUseCases(repos *mocks.RepoLookup) {
 			case "pub":
 				return domain.Repo{Name: n, Visibility: domain.VisibilityPublic}, nil
 			case "priv":
-				if p.Allows(domain.ScopeRepoRead, n) {
-					return domain.Repo{Name: n, Visibility: domain.VisibilityPrivate}, nil
+				if p.Allows(domain.ScopeRepoRead, n, "priv-id") {
+					return domain.Repo{ID: "priv-id", Name: n, Visibility: domain.VisibilityPrivate}, nil
 				}
 			}
 			return domain.Repo{}, domain.ErrNotFound

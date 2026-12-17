@@ -364,6 +364,8 @@ message CIRepoToken {
   // as a job's own token, but never looks it up: it only resolves secrets with
   // the "ermitegh_" prefix, whose hashes are not those of these tokens.
   bool oidc = 12;
+  // The repository identity; repo above is retained for cleanup.
+  string repo_id = 13;
 }
 
 // CIActionResolution is the resolution of an action reference for a run

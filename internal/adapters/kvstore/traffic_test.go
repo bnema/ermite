@@ -24,7 +24,7 @@ func TestTrafficMerge(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	tr := s.Traffic()
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
 	at := time.Date(2026, 1, 2, 12, 30, 0, 0, time.FixedZone("offset", 3600))
 	day := at.UTC().Truncate(24 * time.Hour)
 	hit := domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: at, ReferrerDomain: "example.com"}
@@ -68,7 +68,7 @@ func TestTrafficCaps(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	tr := s.Traffic()
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	hits := make([]domain.TrafficHit, 10000)
 	for i := range hits {
 		hits[i] = domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: created, ReferrerDomain: fmt.Sprintf("site%d.test", i%51)}
@@ -109,7 +109,7 @@ func TestTrafficPruneAndDelete(t *testing.T) {
 	a, b := name(t, "a"), name(t, "a.b")
 	c := name(t, "a-b")
 	for _, repo := range []domain.RepoName{a, b, c} {
-		require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
 		var hits []domain.TrafficHit
 		for _, age := range []time.Duration{91 * 24 * time.Hour, 90 * 24 * time.Hour, 49 * time.Hour, 48 * time.Hour, 0} {
 			hits = append(hits, domain.TrafficHit{Repo: repo, Kind: domain.TrafficClone, At: now.Add(-age)})
@@ -145,7 +145,7 @@ func TestTrafficPruneAndDelete(t *testing.T) {
 		require.Equal(t, 2, s.CountKeysForTest(ctx, "traffic/u/"+repo.String()+"/"))
 	}
 	require.NoError(t, tr.Record(ctx, []domain.TrafficHit{{Repo: a, Kind: domain.TrafficView, At: now}}))
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: a, CreatedAt: now, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: a, CreatedAt: now, Visibility: domain.VisibilityPrivate}))
 	days, err = tr.Daily(ctx, a, time.Time{}, now.Add(time.Hour))
 	require.NoError(t, err)
 	require.Empty(t, days)
@@ -172,7 +172,7 @@ func TestTrafficPruneDropsClosedUniques(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	tr := s.Traffic()
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
 	// now is 1h after the end of the day of "old" and of hour 10, and 30 min
 	// after the end of hour 11 (inside its grace); hour 12 is current.
 	now := time.Date(2026, 6, 2, 12, 30, 0, 0, time.UTC)
@@ -225,7 +225,7 @@ func TestTrafficPruneUniquesBoundsAndBatches(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	tr := s.Traffic()
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
 	day := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	hour := day.Add(5 * time.Hour)
 	// 10,002 markers in one hourly bucket force a flush inside the delete loop.
@@ -268,7 +268,7 @@ func TestTrafficConcurrentAndCanceled(t *testing.T) {
 	ctx := t.Context()
 	s := openStore(t, t.TempDir())
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	for range 8 {
@@ -301,7 +301,7 @@ func TestTrafficPersistsUniqueSets(t *testing.T) {
 	dir := t.TempDir()
 	s := openStore(t, dir)
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	hit := domain.TrafficHit{Repo: repo, Kind: domain.TrafficClone, At: created}
 	require.NoError(t, s.Traffic().Record(ctx, []domain.TrafficHit{hit}))
 	require.NoError(t, s.Close(ctx))
@@ -318,7 +318,7 @@ func TestTrafficRejectsInvalidReferrers(t *testing.T) {
 	ctx := t.Context()
 	s := openStore(t, t.TempDir())
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	hosts := []string{"example.com", "127.0.0.1", "[::1]", "bad_label.test", "bad..test", strings.Repeat("a", 254) + ".test", "example.com/path"}
 	for _, host := range hosts {
 		require.NoError(t, s.Traffic().Record(ctx, []domain.TrafficHit{{Repo: repo, Kind: domain.TrafficView, At: created, ReferrerDomain: host}}))
@@ -347,7 +347,7 @@ func TestTrafficSaturatedReposInOneRecord(t *testing.T) {
 	for r := range 12 {
 		repo := name(t, fmt.Sprintf("repo%02d", r))
 		repos = append(repos, repo)
-		require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 		for i := range 10001 {
 			h := domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: created, VisitorHash: visitor(uint64(i))}
 			hits = append(hits, h)
@@ -372,7 +372,7 @@ func TestTrafficDedupesAcrossCalls(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	tr := s.Traffic()
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	view := domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: created, VisitorHash: visitor(1)}
 	clone := view
 	clone.Kind = domain.TrafficClone
@@ -394,7 +394,7 @@ func TestTrafficRangeReadsHonorBounds(t *testing.T) {
 	repo, longer := name(t, "proj"), name(t, "proj-two")
 	day := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
 	for _, r := range []domain.RepoName{repo, longer} {
-		require.NoError(t, s.Create(ctx, domain.Repo{Name: r, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: r, CreatedAt: trafficEpoch, Visibility: domain.VisibilityPrivate}))
 		var hits []domain.TrafficHit
 		for d := range 5 {
 			hits = append(hits, domain.TrafficHit{Repo: r, Kind: domain.TrafficView, At: day.Add(time.Duration(d)*24*time.Hour + 90*time.Minute)})
@@ -437,11 +437,11 @@ func TestTrafficFencesRecreatedRepository(t *testing.T) {
 	repo := name(t, "proj")
 	t0 := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 	t1, t2 := t0.Add(time.Minute), t0.Add(2*time.Minute)
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: t0, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: t0, Visibility: domain.VisibilityPrivate}))
 	// A hit admitted for the first repository, still queued when it is deleted.
 	old := domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: t1, VisitorHash: visitor(1), ReferrerDomain: "old.test"}
 	require.NoError(t, s.Delete(ctx, repo))
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: t2, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: t2, Visibility: domain.VisibilityPublic}))
 	require.NoError(t, tr.Record(ctx, []domain.TrafficHit{old}))
 	days, err := tr.Daily(ctx, repo, t0.Add(-24*time.Hour), t0.Add(24*time.Hour))
 	require.NoError(t, err)
@@ -461,7 +461,7 @@ func TestTrafficImportHistoryKeepsPreCreationHits(t *testing.T) {
 	ctx := t.Context()
 	s := openStore(t, t.TempDir())
 	repo := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
 	past := domain.TrafficHit{Repo: repo, Kind: domain.TrafficClone, At: created.Add(-30 * 24 * time.Hour)}
 	require.NoError(t, s.Traffic().Record(ctx, []domain.TrafficHit{past}))
 	require.Zero(t, s.CountKeysForTest(ctx, "traffic/a/"))

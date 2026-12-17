@@ -314,6 +314,7 @@ func TestMergeRequestsOfAPrivateRepositoryAreNotFound(t *testing.T) {
 	c.cli(t, adminToken, "mr", "create", "secret", "--source", "feat", "--title", "t").ok(t)
 
 	unscoped := c.token([]domain.Scope{domain.ScopeRepoWrite})
+	c.seed("elsewhere", domain.VisibilityPrivate)
 	otherRepo := c.token([]domain.Scope{domain.ScopeRepoRead, domain.ScopeMRWrite}, "elsewhere")
 	for who, secret := range map[string]string{"anonymous": "", "no repo:read": unscoped, "token of another repository": otherRepo} {
 		for _, args := range [][]string{

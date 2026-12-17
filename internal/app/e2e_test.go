@@ -140,6 +140,7 @@ func TestAC2PushAuthorization(t *testing.T) {
 	writer := h.token(scopes(domain.ScopeRepoRead, domain.ScopeRepoWrite), "proj")
 	writerAll := h.token(scopes(domain.ScopeRepoWrite))
 	reader := h.token(scopes(domain.ScopeRepoRead))
+	h.seed("other", domain.VisibilityPrivate)
 	elsewhere := h.token(scopes(domain.ScopeRepoRead, domain.ScopeRepoWrite), "other")
 
 	next := func(file string) {
@@ -572,6 +573,11 @@ func TestAC7NoSecretsInLogsOrHookEnvironment(t *testing.T) {
 func TestAC8TokenCreationThroughTheForge(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	ctx := context.Background()
+
+	for _, n := range []string{"a", "b"} {
+		_, err := h.forge.Repos.Create(ctx, domain.Root(), createParams(h, n, domain.VisibilityPrivate))
+		require.NoError(t, err)
+	}
 
 	admin, err := h.forge.Tokens.Create(ctx, domain.Root(), ports.CreateTokenParams{
 		Label: "limited admin", Scopes: scopes(domain.ScopeTokenAdmin, domain.ScopeRepoWrite), Repos: []domain.RepoName{h.name("a")},

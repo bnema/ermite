@@ -53,7 +53,7 @@ func TestMirrorsDefaultBranchChangeNotifiesMirror(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	n := name(t, "tools")
-	repo := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate}
+	repo := domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPrivate}
 	trigger := mocks.NewMirrorTrigger(t)
 	trigger.EXPECT().OnPush(mock.Anything, n, mock.Anything).Return().Once()
 	f.repos.WithMirror(trigger)

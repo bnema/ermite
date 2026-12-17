@@ -6,6 +6,7 @@ package kvstore
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -68,9 +69,28 @@ import (
 // previous scopes get it, so they keep the owner rights (see
 // upgradeReleaseDraftTokens), and marks every existing release as
 // ever published (see upgradeReleasesEverPublished).
-const SchemaVersion = 14
+// Version 15 assigns an immutable ID to each repository (schemaRepoIDs).
+// Version 16 binds repository token restrictions to repository IDs
+// (schemaTokenRepoIDs).
+const SchemaVersion = schemaTokenRepoIDs
+
+const (
+	// schemaRepoIDs is the schema that assigns repository IDs, see upgradeRepoIDs.
+	schemaRepoIDs = 15
+	// schemaTokenRepoIDs is the schema that binds token limits to repository
+	// IDs, see upgradeTokenRepoLimits.
+	schemaTokenRepoIDs = 16
+)
 
 const schemaKey = "meta/schema"
+
+// kvOptions are the ermite-kv options of Open; tests lower MaxBatchBytes.
+var kvOptions kv.Options
+
+// upgradeChunkBytes bounds the estimated encoded size of each chunk of a
+// per-record upgrade (upgradeChunks), far below ermite-kv's MaxBatchBytes
+// (16 MiB by default).
+var upgradeChunkBytes = 1 << 20
 
 // ErrSchemaTooNew means the data was written by a newer ermite.
 var ErrSchemaTooNew = errors.New("storage schema is newer than this ermite supports")
@@ -87,7 +107,7 @@ var _ ports.RepoMetaStore = (*Store)(nil)
 // a missing version is written as SchemaVersion, a lower one is upgraded to it,
 // a higher one stops with ErrSchemaTooNew. dir must exist.
 func Open(ctx context.Context, dir string) (*Store, error) {
-	db, err := kv.Open(ctx, dir, kv.Options{})
+	db, err := kv.Open(ctx, dir, kvOptions)
 	if err != nil {
 		return nil, fmt.Errorf("open ermite-kv in %s: %w", dir, err)
 	}
@@ -141,9 +161,16 @@ func (s *Store) Check(ctx context.Context) error {
 func (s *Store) checkSchema(ctx context.Context) error {
 	log := zerowrap.FromCtx(ctx)
 	key := []byte(schemaKey)
-	for range 5 {
+	for range 6 {
 		item, ok := s.db.Get(ctx, key)
 		if !ok {
+			// The schema key predates the tokens, so a store without it
+			// holds no token to bind: the repositories only need IDs.
+			if err := s.upgradeRepoIDs(ctx); errors.Is(err, kv.ErrConflict) {
+				continue
+			} else if err != nil {
+				return err
+			}
 			var b kv.Batch
 			b.RequireAbsent(key)
 			b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: SchemaVersion}))
@@ -171,7 +198,12 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			// Older data stays readable as it is (the changes are additive);
 			// the new version is recorded so that older builds refuse it.
 			// The tokens are upgraded in the same batch, so that a crash
-			// leaves the old version and the upgrade runs again.
+			// leaves the old version and the upgrade runs again. The
+			// per-record rewrites of schemas 15 and 16 can outgrow one batch:
+			// they commit in chunks before it, each safe to run again and
+			// each readable by the previous build, which may open the store
+			// until the new version is recorded (schema 16 keeps the token
+			// names that a schema 15 build limits by).
 			target := uint32(SchemaVersion)
 			switch {
 			case sv.GetVersion() < 4:
@@ -182,6 +214,22 @@ func (s *Store) checkSchema(ctx context.Context) error {
 				// Its own batch: the journal:read upgrade must read the
 				// tokens with release:write already granted.
 				target = 6
+			case sv.GetVersion() < schemaRepoIDs:
+				target = schemaRepoIDs
+			}
+			if target == schemaRepoIDs {
+				if err := s.upgradeRepoIDs(ctx); errors.Is(err, kv.ErrConflict) {
+					continue // changed meanwhile: read it again
+				} else if err != nil {
+					return err
+				}
+			}
+			if target == schemaTokenRepoIDs {
+				if err := s.upgradeTokenRepoLimits(ctx); errors.Is(err, kv.ErrConflict) {
+					continue // changed meanwhile: read it again
+				} else if err != nil {
+					return err
+				}
 			}
 			var b kv.Batch
 			b.RequireVersion(key, item.Version)
@@ -200,12 +248,12 @@ func (s *Store) checkSchema(ctx context.Context) error {
 					return err
 				}
 			}
-			if target == SchemaVersion && sv.GetVersion() < 13 {
+			if target == schemaRepoIDs && sv.GetVersion() < 13 {
 				if err := s.upgradeDepsRecords(ctx, &b, sv.GetVersion()); err != nil {
 					return err
 				}
 			}
-			if target == SchemaVersion && sv.GetVersion() < 8 {
+			if target == schemaRepoIDs && sv.GetVersion() < 8 {
 				if err := s.upgradeResolvedIssues(ctx, &b); err != nil {
 					return err
 				}
@@ -220,7 +268,7 @@ func (s *Store) checkSchema(ctx context.Context) error {
 					return err
 				}
 			}
-			if target == SchemaVersion && sv.GetVersion() >= 6 && sv.GetVersion() < 14 {
+			if target == schemaRepoIDs && sv.GetVersion() >= 6 && sv.GetVersion() < 14 {
 				if err := s.upgradeReleasesEverPublished(ctx, &b); err != nil {
 					return err
 				}
@@ -243,6 +291,60 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		return nil
 	}
 	return errors.New("write storage schema: concurrent initialization did not settle")
+}
+
+// upgradeChunks commits the idempotent per-record rewrites of an upgrade in
+// chunks of about upgradeChunkBytes, so that a large store never exceeds
+// ermite-kv's batch limit. Each chunk requires every record it rewrites to be
+// at the version read, and the rewrites skip the records already converted: a
+// crash between chunks leaves the old schema, and the next start resumes.
+type upgradeChunks struct {
+	db   *kv.DB
+	b    kv.Batch
+	size int
+}
+
+// upgradeOpOverhead covers the kind byte and the length prefixes of an op.
+const upgradeOpOverhead = 1 + 2*binary.MaxVarintLen64
+
+// put rewrites key, read at version, to value.
+func (c *upgradeChunks) put(key []byte, version uint64, value []byte) {
+	c.b.RequireVersion(key, version)
+	c.b.Put(key, value)
+	c.size += len(key) + len(value) + upgradeOpOverhead
+}
+
+// require adds the precondition that key is still at version.
+func (c *upgradeChunks) require(key []byte, version uint64) {
+	c.b.RequireVersion(key, version)
+}
+
+// delete removes key.
+func (c *upgradeChunks) delete(key []byte) {
+	c.b.Delete(key)
+	c.size += len(key) + upgradeOpOverhead
+}
+
+// next ends a record: the ops of one record always share a chunk. It commits
+// the chunk once it reaches upgradeChunkBytes.
+func (c *upgradeChunks) next(ctx context.Context) error {
+	if c.size < upgradeChunkBytes {
+		return nil
+	}
+	return c.flush(ctx)
+}
+
+// flush commits the pending chunk.
+func (c *upgradeChunks) flush(ctx context.Context) error {
+	if c.b.Len() == 0 {
+		return nil
+	}
+	if _, err := c.db.Apply(ctx, &c.b); err != nil {
+		return fmt.Errorf("upgrade storage schema: commit chunk: %w", err)
+	}
+	c.b.Reset()
+	c.size = 0
+	return nil
 }
 
 func mustMarshal(m proto.Message) []byte {
@@ -327,7 +429,7 @@ func (s *Store) upgradeTokenScopes(ctx context.Context, b *kv.Batch, required, a
 		if err := proto.Unmarshal(item.Value, pb); err != nil {
 			return fmt.Errorf("upgrade token %s: %w", key, err)
 		}
-		if len(pb.GetRepos()) > 0 || len(pb.GetBranchPrefixes()) > 0 {
+		if len(pb.GetRepos()) > 0 || pb.GetReposRestricted() || len(pb.GetRepoIds()) > 0 || len(pb.GetBranchPrefixes()) > 0 {
 			continue
 		}
 		full := true

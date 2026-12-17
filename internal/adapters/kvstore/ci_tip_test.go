@@ -16,7 +16,7 @@ func TestDeleteRefTipIfOnlyRemovesTheMatchingRecord(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t, t.TempDir())
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	ci := s.CI()
 	ref := "refs/heads/feat"
 

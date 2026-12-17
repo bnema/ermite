@@ -43,7 +43,7 @@ func newPushFixture(t *testing.T) *pushFixture {
 		sched:  mocks.NewMaintenanceScheduler(t),
 	}
 	f.clock.EXPECT().Now().Return(now).Maybe()
-	repos := usecase.NewRepos(f.meta, f.git, f.bus, f.clock)
+	repos := usecase.NewRepos(f.meta, f.git, f.bus, f.clock).WithRepoIDSource(fixedRepoID)
 	auth := usecase.NewAuth(domain.HashTokenSecret(rootSecret), f.tokens, f.clock).WithRepoTokens(f.cirepo)
 	f.pushes = usecase.NewPushes(f.meta, repos, f.git, f.bus, f.clock, f.sched, auth)
 	return f
@@ -58,8 +58,8 @@ func TestPushesOpen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
-	priv := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate}
-	pub := domain.Repo{Name: n, Visibility: domain.VisibilityPublic}
+	priv := domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPrivate}
+	pub := domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPublic}
 
 	tests := []struct {
 		name   string
@@ -110,12 +110,12 @@ func TestPushesOpen(t *testing.T) {
 		f := newPushFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
-		want := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
+		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return()
 
-		require.NoError(t, f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite, "tools"), n, true))
+		require.NoError(t, f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true))
 	})
 
 	t.Run("a concurrent first push wins: this one pushes to its repository", func(t *testing.T) {
@@ -156,7 +156,7 @@ func TestPushesCheck(t *testing.T) {
 	ctx := context.Background()
 	n := name(t, "tools")
 	ups := []domain.RefUpdate{{Old: domain.ZeroOID, New: oidA, Ref: "refs/heads/main"}}
-	writer := domain.TokenPrincipal(domain.Token{ID: "w1", Scopes: scopes(domain.ScopeRepoWrite), Repos: names(t, "tools")})
+	writer := domain.TokenPrincipal(domain.Token{ID: "w1", Scopes: scopes(domain.ScopeRepoWrite), RepoIDs: idsOf(names(t, "tools"))})
 	reader := domain.TokenPrincipal(domain.Token{ID: "r1", Scopes: scopes(domain.ScopeRepoRead)})
 
 	t.Run("root is always valid and needs no lookup", func(t *testing.T) {
@@ -451,7 +451,7 @@ var mockAny = mock.Anything
 
 // check is Pushes.Check for a push with nothing in quarantine.
 func (f *pushFixture) check(ctx context.Context, p domain.Principal, n domain.RepoName, ups []domain.RefUpdate) error {
-	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{Name: n}, nil).Maybe()
+	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n}, nil).Maybe()
 	return f.pushes.Check(ctx, p, n, ups, ports.PushObjects{})
 }
 
@@ -501,12 +501,12 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 	ups := []domain.RefUpdate{{Old: oidA, New: oidB, Ref: "refs/heads/main"}, {Old: domain.ZeroOID, New: oidB, Ref: "refs/tags/v1"}}
 	objs := ports.PushObjects{Dir: "/d/repos/tools.git/objects/incoming-1"}
 	exp := now.Add(time.Hour)
-	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j1", Repo: n, ExpiresAt: exp, Permissions: map[string]string{"contents": "write"}})
-	readOnlyJob := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j2", Repo: n, ExpiresAt: exp})
+	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j1", Repo: n, RepoID: testRepoID("tools"), ExpiresAt: exp, Permissions: map[string]string{"contents": "write"}})
+	readOnlyJob := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j2", Repo: n, RepoID: testRepoID("tools"), ExpiresAt: exp})
 
 	build := func(t *testing.T, g *fakePushTrees) *pushFixture {
 		f := newPushFixture(t)
-		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{Name: n}, nil).Maybe()
+		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil).Maybe()
 		if g != nil {
 			f.pushes.WithPushTreeReader(g)
 		}

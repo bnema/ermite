@@ -195,7 +195,7 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 func (f *mirrorFixture) addRepo(n domain.RepoName) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.repos = append(f.repos, domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now})
+	f.repos = append(f.repos, domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now})
 	f.status[n] = domain.MirrorStatus{Repo: n, State: domain.MirrorOK}
 }
 

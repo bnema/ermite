@@ -548,7 +548,9 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, w ports.CIWrite) (gu
 			guarded[j.Repo] = true
 		}
 	}
-	c.stageRepoTokens(ctx, b, w, guarded)
+	if err := c.stageRepoTokens(ctx, b, w, guarded); err != nil {
+		return nil, err
+	}
 	c.stageAnnotations(ctx, b, w, guarded)
 	// Checks are derived from the jobs, written in the same batch and under
 	// the lock of their run: they are upserted without a precondition.

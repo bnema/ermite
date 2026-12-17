@@ -22,6 +22,7 @@ import (
 
 type tokenFixture struct {
 	store    *mocks.TokenStore
+	meta     *mocks.RepoMetaStore
 	clock    *mocks.Clock
 	sessions *mocks.SessionStore
 	tokens   *usecase.Tokens
@@ -34,12 +35,27 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 	t.Helper()
 	f := &tokenFixture{store: mocks.NewTokenStore(t), clock: mocks.NewClock(t), sessions: mocks.NewSessionStore(t)}
 	f.clock.EXPECT().Now().Return(now).Maybe()
-	f.tokens = usecase.NewTokens(f.store, f.clock, f.sessions)
+	f.meta = mocks.NewRepoMetaStore(t)
+	f.tokens = usecase.NewTokens(f.store, f.clock, f.sessions, f.meta)
 	f.auth = usecase.NewAuth(domain.HashTokenSecret(rootSecret), f.store, f.clock)
 	return f
 }
 
+func (f *tokenFixture) expectRepo(t *testing.T, ctx context.Context, n domain.RepoName) {
+	t.Helper()
+	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n}, nil).Once()
+}
+
 func scopes(s ...domain.Scope) []domain.Scope { return s }
+
+// idsOf returns the IDs the unit tests give the named repositories (testRepoID).
+func idsOf(repos []domain.RepoName) []domain.RepoID {
+	var ids []domain.RepoID
+	for _, n := range repos {
+		ids = append(ids, testRepoID(n.String()))
+	}
+	return ids
+}
 
 func names(t *testing.T, ss ...string) []domain.RepoName {
 	t.Helper()
@@ -82,6 +98,9 @@ func TestTokensCreate(t *testing.T) {
 		var stored domain.Token
 		f.store.EXPECT().Create(ctx, mock.Anything).Run(func(_ context.Context, tok domain.Token) { stored = tok }).Return(nil)
 
+		for _, n := range names(t, "a", "b") {
+			f.expectRepo(t, ctx, n)
+		}
 		exp := now.Add(48 * time.Hour)
 		got, err := f.tokens.Create(ctx, domain.Root(), ports.CreateTokenParams{
 			Label:     "ci",
@@ -104,6 +123,49 @@ func TestTokensCreate(t *testing.T) {
 		assert.Equal(t, now, got.Token.CreatedAt)
 		assert.True(t, exp.Equal(got.Token.ExpiresAt))
 		assert.NotContains(t, got.Token.Label, got.Secret)
+	})
+
+	t.Run("an unknown repository is not found", func(t *testing.T) {
+		t.Parallel()
+		f := newTokenFixture(t)
+		missing := names(t, "missing")[0]
+		f.meta.EXPECT().Get(ctx, missing).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		_, err := f.tokens.Create(ctx, domain.Root(), ports.CreateTokenParams{Label: "x", Scopes: scopes(domain.ScopeRepoRead), Repos: []domain.RepoName{missing}})
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("a limited creator gets forbidden for an unknown repository, as for one outside its grant", func(t *testing.T) {
+		t.Parallel()
+		f := newTokenFixture(t)
+		missing := names(t, "missing")[0]
+		f.meta.EXPECT().Get(ctx, missing).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		creator := domain.TokenPrincipal(domain.Token{
+			ID: "creator", Scopes: scopes(domain.ScopeTokenAdmin, domain.ScopeRepoRead), RepoIDs: []domain.RepoID{testRepoID("a")}, ReposRestricted: true,
+		})
+		_, err := f.tokens.Create(ctx, creator, ports.CreateTokenParams{Label: "x", Scopes: scopes(domain.ScopeRepoRead), Repos: []domain.RepoName{missing}})
+		assert.ErrorIs(t, err, domain.ErrForbidden)
+	})
+
+	t.Run("a creator that cannot read a private repository gets not found, as for an unknown one", func(t *testing.T) {
+		t.Parallel()
+		f := newTokenFixture(t)
+		secret := names(t, "secret")[0]
+		f.meta.EXPECT().Get(ctx, secret).Return(domain.Repo{ID: testRepoID("secret"), Name: secret, Visibility: domain.VisibilityPrivate}, nil).Once()
+		creator := domain.TokenPrincipal(domain.Token{ID: "adm", Scopes: scopes(domain.ScopeTokenAdmin)})
+		_, err := f.tokens.Create(ctx, creator, ports.CreateTokenParams{Label: "x", Scopes: scopes(domain.ScopeTokenAdmin), Repos: []domain.RepoName{secret}})
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("limits are stored as repository IDs", func(t *testing.T) {
+		t.Parallel()
+		f := newTokenFixture(t)
+		f.expectRepo(t, ctx, names(t, "a")[0])
+		var stored domain.Token
+		f.store.EXPECT().Create(ctx, mock.Anything).Run(func(_ context.Context, tok domain.Token) { stored = tok }).Return(nil)
+		_, err := f.tokens.Create(ctx, domain.Root(), ports.CreateTokenParams{Label: "x", Scopes: scopes(domain.ScopeRepoRead), Repos: names(t, "a")})
+		require.NoError(t, err)
+		assert.Equal(t, []domain.RepoID{testRepoID("a")}, stored.RepoIDs)
+		assert.True(t, stored.ReposRestricted)
 	})
 
 	t.Run("secrets are unique", func(t *testing.T) {
@@ -172,7 +234,7 @@ func TestTokensCreateNoEscalation(t *testing.T) {
 		return domain.TokenPrincipal(domain.Token{
 			ID:        "creator",
 			Scopes:    append(scopes(domain.ScopeTokenAdmin, domain.ScopeRepoRead, domain.ScopeRepoWrite), extra...),
-			Repos:     repos,
+			RepoIDs:   idsOf(repos),
 			ExpiresAt: expires,
 		})
 	}
@@ -244,6 +306,9 @@ func TestTokensCreateNoEscalation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newTokenFixture(t)
+			for _, n := range tt.params.Repos {
+				f.expectRepo(t, ctx, n)
+			}
 			if tt.want == nil {
 				f.store.EXPECT().Create(ctx, mock.Anything).Return(nil)
 			}
@@ -310,7 +375,7 @@ func TestTokensRevokeOwnerRightsEndsWebSessions(t *testing.T) {
 		"every scope, by root":         {ownerTok, domain.Root(), true},
 		"every scope, by an owner key": {ownerTok, domain.TokenPrincipal(domain.Token{ID: "adm", Scopes: domain.AllScopes()}), true},
 		"one scope short":              {domain.Token{ID: "p", Scopes: domain.AllScopes()[1:]}, domain.Root(), false},
-		"repo list":                    {domain.Token{ID: "l", Scopes: domain.AllScopes(), Repos: names(t, "a")}, domain.Root(), false},
+		"repo list":                    {domain.Token{ID: "l", Scopes: domain.AllScopes(), RepoIDs: idsOf(names(t, "a"))}, domain.Root(), false},
 		"branch prefixes":              {domain.Token{ID: "b", Scopes: domain.AllScopes(), BranchPrefixes: []string{"agent/"}}, domain.Root(), false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -361,12 +426,12 @@ func TestTokensAdminReach(t *testing.T) {
 		return domain.TokenPrincipal(domain.Token{
 			ID:        "caller",
 			Scopes:    append(scopes(domain.ScopeTokenAdmin, domain.ScopeRepoRead, domain.ScopeRepoWrite), extra...),
-			Repos:     repos,
+			RepoIDs:   idsOf(repos),
 			ExpiresAt: expires,
 		})
 	}
 	tok := func(id string, sc []domain.Scope, repos []domain.RepoName, expires time.Time) domain.Token {
-		return domain.Token{ID: id, Scopes: sc, Repos: repos, ExpiresAt: expires}
+		return domain.Token{ID: id, Scopes: sc, Repos: repos, RepoIDs: idsOf(repos), ReposRestricted: len(repos) > 0, ExpiresAt: expires}
 	}
 	rw := scopes(domain.ScopeRepoRead, domain.ScopeRepoWrite)
 	ab, a := names(t, "a", "b"), names(t, "a")
@@ -499,7 +564,7 @@ func TestAuthenticate(t *testing.T) {
 	secret := "ermite_stored-secret"
 	hash := domain.HashTokenSecret(secret)
 	tok := domain.Token{
-		ID: "t1", Hash: hash, Scopes: scopes(domain.ScopeRepoWrite), Repos: names(t, "a"),
+		ID: "t1", Hash: hash, Scopes: scopes(domain.ScopeRepoWrite), RepoIDs: []domain.RepoID{testRepoID("a")},
 		ExpiresAt: now.Add(time.Hour),
 	}
 
@@ -529,8 +594,8 @@ func TestAuthenticate(t *testing.T) {
 		p, err := f.auth.Authenticate(ctx, secret)
 		require.NoError(t, err)
 		assert.Equal(t, "t1", p.TokenID())
-		assert.True(t, p.Allows(domain.ScopeRepoWrite, name(t, "a")))
-		assert.False(t, p.Allows(domain.ScopeRepoWrite, name(t, "b")))
+		assert.True(t, p.Allows(domain.ScopeRepoWrite, name(t, "a"), testRepoID("a")))
+		assert.False(t, p.Allows(domain.ScopeRepoWrite, name(t, "b"), testRepoID("b")))
 	})
 
 	t.Run("touch at most once a minute", func(t *testing.T) {
@@ -681,7 +746,7 @@ func TestAuthRepoTokens(t *testing.T) {
 	secret := domain.RepoTokenPrefix + strings.Repeat("a", domain.CITokenRandomLen)
 	h := domain.HashTokenSecret(secret)
 	repo := name(t, "proj")
-	tok := domain.CIRepoToken{ID: "id1", Hash: h, Repo: repo, ExpiresAt: now.Add(time.Minute)}
+	tok := domain.CIRepoToken{ID: "id1", Hash: h, Repo: repo, RepoID: "rid", ExpiresAt: now.Add(time.Minute)}
 
 	t.Run("a live token reads its repository", func(t *testing.T) {
 		t.Parallel()
@@ -691,9 +756,9 @@ func TestAuthRepoTokens(t *testing.T) {
 		f.auth.WithRepoTokens(rt)
 		p, err := f.auth.Authenticate(ctx, secret)
 		require.NoError(t, err)
-		assert.True(t, p.Allows(domain.ScopeRepoRead, repo))
-		assert.False(t, p.Allows(domain.ScopeRepoWrite, repo))
-		assert.False(t, p.Allows(domain.ScopeTokenAdmin, repo))
+		assert.True(t, p.Allows(domain.ScopeRepoRead, repo, "rid"))
+		assert.False(t, p.Allows(domain.ScopeRepoWrite, repo, "rid"))
+		assert.False(t, p.Allows(domain.ScopeTokenAdmin, repo, "rid"))
 	})
 	t.Run("the stored tokens are never asked", func(t *testing.T) {
 		t.Parallel()

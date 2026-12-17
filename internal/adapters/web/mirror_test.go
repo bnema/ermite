@@ -14,7 +14,8 @@ import (
 
 func TestMirrorBadge(t *testing.T) {
 	repo := repoName(t, "proj")
-	admin := domain.TokenPrincipal(domain.Token{ID: "admin", Scopes: []domain.Scope{domain.ScopeRepoAdmin}, Repos: []domain.RepoName{repo}})
+	meta := domain.Repo{ID: "proj-id", Name: repo}
+	admin := domain.TokenPrincipal(domain.Token{ID: "admin", Scopes: []domain.Scope{domain.ScopeRepoAdmin}, RepoIDs: []domain.RepoID{meta.ID}})
 	reader := domain.TokenPrincipal(domain.Token{ID: "reader", Scopes: []domain.Scope{domain.ScopeRepoRead}})
 	for _, tc := range []struct {
 		name   string
@@ -36,7 +37,7 @@ func TestMirrorBadge(t *testing.T) {
 				w.EXPECT().Badge(mock.Anything, tc.p, repo).Return(tc.state, "main diverged on remote")
 			}
 			s := &Server{cfg: Config{Mirrors: w}}
-			badge := s.mirrorBadge(domain.ContextWithPrincipal(t.Context(), tc.p), repo)
+			badge := s.mirrorBadge(domain.ContextWithPrincipal(t.Context(), tc.p), meta)
 			out := renderRail(t, SummaryPage{Mirror: badge})
 			if tc.shown {
 				assert.Contains(t, out, `aria-labelledby="r-mirror"`)
@@ -49,5 +50,5 @@ func TestMirrorBadge(t *testing.T) {
 			}
 		})
 	}
-	assert.Nil(t, (&Server{}).mirrorBadge(domain.ContextWithPrincipal(t.Context(), domain.Owner()), repo))
+	assert.Nil(t, (&Server{}).mirrorBadge(domain.ContextWithPrincipal(t.Context(), domain.Owner()), meta))
 }

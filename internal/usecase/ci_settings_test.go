@@ -33,7 +33,7 @@ func newSettings(t *testing.T, key byte) *settingsEnv {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close(ctx) })
 	repo := name(t, "proj")
-	require.NoError(t, store.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
+	require.NoError(t, store.Create(ctx, domain.Repo{ID: testRepoID(repo.String()), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
 	var sealer ports.SecretSealer
 	if key != 0 {
 		box, err := secretbox.New(bytes.Repeat([]byte{key}, secretbox.KeyLen))
@@ -176,7 +176,7 @@ func TestSettingsAccess(t *testing.T) {
 	e := newSettings(t, 1)
 	sc := domain.RepoScope(e.repo)
 	tok := func(scopes []domain.Scope, repos []domain.RepoName, prefixes []string) domain.Principal {
-		return domain.TokenPrincipal(domain.Token{ID: "t", Scopes: scopes, Repos: repos, BranchPrefixes: prefixes})
+		return domain.TokenPrincipal(domain.Token{ID: "t", Scopes: scopes, RepoIDs: idsOf(repos), BranchPrefixes: prefixes})
 	}
 	all := domain.AllScopes()
 	cases := []struct {
@@ -194,7 +194,7 @@ func TestSettingsAccess(t *testing.T) {
 		{"reads the repository but lacks the scope", tok([]domain.Scope{domain.ScopeRepoRead}, nil, nil), sc, domain.ErrForbidden},
 		{"cannot read the private repository", tok([]domain.Scope{domain.ScopeMRWrite}, nil, nil), sc, domain.ErrNotFound},
 		{"anonymous", domain.Anonymous(), sc, domain.ErrUnauthenticated},
-		{"job token", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: e.repo}), sc, domain.ErrForbidden},
+		{"job token", domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j", Repo: e.repo, RepoID: testRepoID(e.repo.String())}), sc, domain.ErrForbidden},
 		{"instance, repository-restricted token", tok([]domain.Scope{domain.ScopeSecretsWrite}, []domain.RepoName{e.repo}, nil), domain.InstanceScope(), domain.ErrForbidden},
 		{"instance, unrestricted", tok([]domain.Scope{domain.ScopeSecretsWrite}, nil, nil), domain.InstanceScope(), nil},
 		{"invalid scope", domain.Root(), domain.SettingsScope{}, domain.ErrInvalid},

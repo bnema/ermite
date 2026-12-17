@@ -24,7 +24,7 @@ func TestReleaseLatestIndexBackfill(t *testing.T) {
 		repos = append(repos, repo)
 	}
 	for _, repo := range repos {
-		require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPublic}))
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPublic}))
 	}
 	var b kv.Batch
 	for i, repo := range repos {
@@ -70,7 +70,7 @@ func TestGetLatestReleaseAtomicUpdate(t *testing.T) {
 	defer func() { require.NoError(t, s.Close(context.Background())) }()
 	repo, err := domain.ParseRepoName("atomic")
 	require.NoError(t, err)
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPublic}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPublic}))
 	a := domain.Release{ID: 1, Repo: repo, Tag: "a"}
 	b := domain.Release{ID: 2, Repo: repo, Tag: "b"}
 	store := s.Releases()

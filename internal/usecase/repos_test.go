@@ -18,6 +18,10 @@ import (
 	"bnema.dev/ermite/internal/usecase"
 )
 
+const fixtureRepoID domain.RepoID = "0123456789abcdef0123456789abcdef"
+
+func fixedRepoID() domain.RepoID { return fixtureRepoID }
+
 var now = time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
 
 type fixture struct {
@@ -37,7 +41,7 @@ func newFixture(t *testing.T) *fixture {
 		bus:   mocks.NewEventBus(t),
 	}
 	f.clock.EXPECT().Now().Return(now).Maybe()
-	f.repos = usecase.NewRepos(f.meta, f.git, f.bus, f.clock)
+	f.repos = usecase.NewRepos(f.meta, f.git, f.bus, f.clock).WithRepoIDSource(fixedRepoID)
 	return f
 }
 
@@ -46,6 +50,30 @@ func name(t *testing.T, s string) domain.RepoName {
 	n, err := domain.ParseRepoName(s)
 	require.NoError(t, err)
 	return n
+}
+
+func TestCreateGeneratesDistinctRepoIDs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFixture(t)
+	repos := usecase.NewRepos(f.meta, f.git, f.bus, f.clock)
+	ids := make(map[domain.RepoID]bool)
+	for _, n := range []domain.RepoName{name(t, "tools"), name(t, "docs")} {
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil).Once()
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil).Once()
+		var stored domain.RepoID
+		f.meta.EXPECT().Create(ctx, mock.Anything).Run(func(_ context.Context, repo domain.Repo) {
+			stored = repo.ID
+		}).Return(nil).Once()
+		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
+
+		got, err := repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
+		require.NoError(t, err)
+		assert.Regexp(t, `^[0-9a-f]{32}$`, string(got.ID))
+		assert.Equal(t, stored, got.ID)
+		assert.False(t, ids[got.ID], "each creation gets a different ID")
+		ids[got.ID] = true
+	}
 }
 
 func TestCreate(t *testing.T) {
@@ -57,7 +85,7 @@ func TestCreate(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		n := name(t, "tools")
-		want := domain.Repo{Name: n, Description: "d", Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
+		want := domain.Repo{ID: fixtureRepoID, Name: n, Description: "d", Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
@@ -72,7 +100,7 @@ func TestCreate(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		n := name(t, "tools")
-		want := domain.Repo{Name: n, Topics: []string{"cli", "go"}, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
+		want := domain.Repo{ID: fixtureRepoID, Name: n, Topics: []string{"cli", "go"}, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
@@ -128,7 +156,7 @@ func TestCreate(t *testing.T) {
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
-		_, err := f.repos.Create(ctx, tokenPrincipal(domain.ScopeRepoWrite, "tools"), ports.CreateRepoParams{Name: n})
+		_, err := f.repos.Create(ctx, tokenPrincipal(domain.ScopeRepoWrite), ports.CreateRepoParams{Name: n})
 		require.NoError(t, err)
 	})
 
@@ -218,14 +246,17 @@ func TestCreate(t *testing.T) {
 func scopedToken(s domain.Scope, prefixes []string, repos ...string) domain.Principal {
 	tok := domain.Token{ID: "t", Scopes: []domain.Scope{s}, BranchPrefixes: prefixes}
 	for _, r := range repos {
-		n, err := domain.ParseRepoName(r)
-		if err != nil {
+		if _, err := domain.ParseRepoName(r); err != nil {
 			panic(err)
 		}
-		tok.Repos = append(tok.Repos, n)
+		tok.RepoIDs = append(tok.RepoIDs, testRepoID(r))
 	}
 	return domain.TokenPrincipal(tok)
 }
+
+// testRepoID is the ID the unit tests give the repository named n, so that a
+// token limited by name in a test reaches the repository of that name.
+func testRepoID(n string) domain.RepoID { return domain.RepoID("id-" + n) }
 
 func tokenPrincipal(s domain.Scope, repos ...string) domain.Principal {
 	return scopedToken(s, nil, repos...)
@@ -240,8 +271,8 @@ func branchLimited(s domain.Scope, repos ...string) domain.Principal {
 func TestGetAndListAccess(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	pub := domain.Repo{Name: name(t, "pub"), Visibility: domain.VisibilityPublic}
-	priv := domain.Repo{Name: name(t, "priv"), Visibility: domain.VisibilityPrivate}
+	pub := domain.Repo{ID: testRepoID("pub"), Name: name(t, "pub"), Visibility: domain.VisibilityPublic}
+	priv := domain.Repo{ID: testRepoID("priv"), Name: name(t, "priv"), Visibility: domain.VisibilityPrivate}
 
 	tests := []struct {
 		name      string
@@ -340,7 +371,7 @@ func TestReconcile(t *testing.T) {
 			{Name: ghost, Visibility: domain.VisibilityPublic},
 			{Name: kept, Visibility: domain.VisibilityPublic},
 		}, nil)
-		f.meta.EXPECT().Create(ctx, domain.Repo{Name: orphan, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}).Return(nil)
+		f.meta.EXPECT().Create(ctx, domain.Repo{ID: fixtureRepoID, Name: orphan, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}).Return(nil)
 
 		rep, err := f.repos.Reconcile(ctx)
 		require.NoError(t, err)

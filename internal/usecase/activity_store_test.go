@@ -21,7 +21,7 @@ func TestActivityTimestampsOverStore(t *testing.T) {
 	n, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
 	at := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: at}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: at}))
 	got, err := usecase.TouchPushedAt(ctx, s, n, at.Add(time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, got.PushedAt, got.ActiveAt)

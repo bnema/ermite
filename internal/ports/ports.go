@@ -25,7 +25,7 @@ import (
 // RepoMetaStore keeps repository metadata. It is the source of truth for
 // everything ermite owns about a repository except its Git data.
 type RepoMetaStore interface {
-	// Create stores repo. It returns domain.ErrAlreadyExists if a repository
+	// Create stores repo with its assigned ID. It returns domain.ErrAlreadyExists if a repository
 	// with that name exists, including when a concurrent Create wins.
 	Create(ctx context.Context, repo domain.Repo) error
 	// Get returns the repository, or domain.ErrNotFound.
@@ -35,7 +35,7 @@ type RepoMetaStore interface {
 	// Mutate applies fn to the stored repository and writes under the version read.
 	// Concurrent writes retry fn up to a bounded number of attempts, then return
 	// domain.ErrConflict. fn must be pure and safe to call several times, and
-	// must not change Name. changed=false writes nothing. It returns the stored
+	// must not change Name or ID. changed=false writes nothing. It returns the stored
 	// repository, or domain.ErrNotFound when absent. Errors from fn are returned
 	// unchanged with nothing written.
 	Mutate(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)

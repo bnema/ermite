@@ -18,7 +18,7 @@ func TestSettingsSecretsPerScopeAreSortedAndIsolated(t *testing.T) {
 	s, _, repo := ciRepo(t)
 	st := s.Settings()
 	other := name(t, "other")
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	_, err := st.CreateEnvironment(ctx, repo, "Prod", created)
 	require.NoError(t, err)
 
@@ -147,7 +147,7 @@ func TestSettingsDieWithTheRepository(t *testing.T) {
 	s, _, repo := ciRepo(t)
 	st := s.Settings()
 	keep := name(t, "proj2") // its name starts like the deleted one's
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: keep, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: keep, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	for _, r := range []domain.RepoName{repo, keep} {
 		_, err := st.CreateEnvironment(ctx, r, "prod", created)
 		require.NoError(t, err)
@@ -165,7 +165,7 @@ func TestSettingsDieWithTheRepository(t *testing.T) {
 	require.NoError(t, s.Delete(ctx, repo))
 
 	// A repository created again under the name starts clean.
-	require.NoError(t, s.Create(ctx, domain.Repo{Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	envs, err := st.ListEnvironments(ctx, repo)
 	require.NoError(t, err)
 	assert.Empty(t, envs)

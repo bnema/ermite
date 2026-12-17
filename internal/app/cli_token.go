@@ -87,7 +87,9 @@ func newTokenCreateCmd(env *cliEnv) *cobra.Command {
 			"  ci     repo:read\n" +
 			"Scopes include repo:read, repo:write, repo:admin, mr:write, mr:merge and issue:write.\n" +
 			"issue:write permits issue writes and requires the issues feature.\n" +
-			"The token cannot exceed its creator's powers. --repo restricts repositories (default: all).\n" +
+			"The token cannot exceed its creator's powers. --repo restricts repositories (default: all);\n" +
+			"each must exist: create it first with an unrestricted credential. A repo-limited token cannot\n" +
+			"create repositories, and a repository later created under the same name is not covered.\n" +
 			"--expires accepts 30d, 2w, 12h or a date (default: never).\n" +
 			"\n" +
 			"--branch-prefix restricts writable branches (default: all). Prefixes end with / (e.g. agent/claude/).\n" +

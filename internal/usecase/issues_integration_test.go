@@ -32,7 +32,7 @@ func TestIssuesOverTheStore(t *testing.T) {
 	n := name(t, "proj")
 	settings := domain.DefaultRepoSettings()
 	settings.Issues = domain.IssuesOwner
-	require.NoError(t, store.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: settings}))
+	require.NoError(t, store.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: settings}))
 
 	issues := usecase.NewIssues(usecase.IssuesConfig{Meta: store, Store: store.Issues(), MergeRequests: store.MergeRequests(), Bus: bus, Clock: fixedClock{}})
 	agent := domain.TokenPrincipal(domain.Token{ID: "t", Label: "bot", Scopes: []domain.Scope{domain.ScopeIssueWrite}, BranchPrefixes: []string{"x/"}})
@@ -101,7 +101,7 @@ func TestModeratedIssueActivityOverStore(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close(ctx)) })
 	n := name(t, "proj")
 	initial := now.Add(-time.Hour)
-	require.NoError(t, store.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: initial, ActiveAt: initial, Settings: withIssues(domain.IssuesPublic)}))
+	require.NoError(t, store.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: initial, ActiveAt: initial, Settings: withIssues(domain.IssuesPublic)}))
 	clock := mocks.NewClock(t)
 	at := now
 	clock.EXPECT().Now().RunAndReturn(func() time.Time { return at }).Maybe()
@@ -159,7 +159,7 @@ func TestArchivedIssueWritesAndClose(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = store.Close(ctx) }()
 	n := name(t, "proj")
-	require.NoError(t, store.Create(ctx, domain.Repo{Name: n, Visibility: domain.VisibilityPublic, Settings: withIssues(domain.IssuesPublic)}))
+	require.NoError(t, store.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPublic, Settings: withIssues(domain.IssuesPublic)}))
 	issues := usecase.NewIssues(usecase.IssuesConfig{Meta: store, Store: store.Issues(), Bus: eventbus.NewWithBuffer(64), Clock: fixedClock{}})
 	issue, err := issues.Create(ctx, root, n, ports.CreateIssueParams{Title: "existing"})
 	require.NoError(t, err)

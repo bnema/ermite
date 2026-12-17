@@ -92,8 +92,10 @@ type Repo struct {
 	// Normalized and sorted; empty on repositories stored before topics.
 	Topics []string `protobuf:"bytes,7,rep,name=topics,proto3" json:"topics,omitempty"`
 	// Latest push, merge request or issue activity; unset until recorded.
-	ActiveAt      *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=active_at,json=activeAt,proto3" json:"active_at,omitempty"`
-	Archived      bool                   `protobuf:"varint,9,opt,name=archived,proto3" json:"archived,omitempty"`
+	ActiveAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=active_at,json=activeAt,proto3" json:"active_at,omitempty"`
+	Archived bool                   `protobuf:"varint,9,opt,name=archived,proto3" json:"archived,omitempty"`
+	// Immutable repository identity, backfilled in storage schema 15.
+	Id            string `protobuf:"bytes,10,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -191,6 +193,13 @@ func (x *Repo) GetArchived() bool {
 	return false
 }
 
+func (x *Repo) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 // SchemaVersion is stored under the key "meta/schema".
 type SchemaVersion struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -246,7 +255,10 @@ type Token struct {
 	Hash []byte `protobuf:"bytes,3,opt,name=hash,proto3" json:"hash,omitempty"`
 	// Scopes in their text form, such as "repo:read". Never empty.
 	Scopes []string `protobuf:"bytes,4,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	// Repository names the token is limited to; empty means every repository.
+	// Legacy repository names, read by schema 15 and earlier. Schema 16 keeps
+	// them on the tokens it converts (a schema 15 build may still open the
+	// store mid-upgrade) and drops them on the next write; they never grant
+	// once repos_restricted is set.
 	Repos []string `protobuf:"bytes,5,rep,name=repos,proto3" json:"repos,omitempty"`
 	// Unset for a token that never expires.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
@@ -256,8 +268,15 @@ type Token struct {
 	// Branch prefixes, each ending with "/", that the token may write; empty
 	// means every branch. Added in storage schema 2.
 	BranchPrefixes []string `protobuf:"bytes,9,rep,name=branch_prefixes,json=branchPrefixes,proto3" json:"branch_prefixes,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// IDs (Repo.id) of the repositories the token may reach; empty with
+	// repos_restricted unset means every repository. An ID whose repository
+	// was deleted grants nothing, even if a new one takes its name. Added in
+	// storage schema 16.
+	RepoIds []string `protobuf:"bytes,10,rep,name=repo_ids,json=repoIds,proto3" json:"repo_ids,omitempty"`
+	// True even when no repository IDs survive migration.
+	ReposRestricted bool `protobuf:"varint,11,opt,name=repos_restricted,json=reposRestricted,proto3" json:"repos_restricted,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Token) Reset() {
@@ -353,11 +372,25 @@ func (x *Token) GetBranchPrefixes() []string {
 	return nil
 }
 
+func (x *Token) GetRepoIds() []string {
+	if x != nil {
+		return x.RepoIds
+	}
+	return nil
+}
+
+func (x *Token) GetReposRestricted() bool {
+	if x != nil {
+		return x.ReposRestricted
+	}
+	return false
+}
+
 var File_ermite_storage_repo_proto protoreflect.FileDescriptor
 
 const file_ermite_storage_repo_proto_rawDesc = "" +
 	"\n" +
-	"\x19ermite/storage/repo.proto\x12\x0eermite.storage\x1a\"ermite/storage/merge_request.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x93\x03\n" +
+	"\x19ermite/storage/repo.proto\x12\x0eermite.storage\x1a\"ermite/storage/merge_request.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa3\x03\n" +
 	"\x04Repo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12:\n" +
@@ -370,9 +403,11 @@ const file_ermite_storage_repo_proto_rawDesc = "" +
 	"\bsettings\x18\x06 \x01(\v2\x1c.ermite.storage.RepoSettingsR\bsettings\x12\x16\n" +
 	"\x06topics\x18\a \x03(\tR\x06topics\x127\n" +
 	"\tactive_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\bactiveAt\x12\x1a\n" +
-	"\barchived\x18\t \x01(\bR\barchived\")\n" +
+	"\barchived\x18\t \x01(\bR\barchived\x12\x0e\n" +
+	"\x02id\x18\n" +
+	" \x01(\tR\x02id\")\n" +
 	"\rSchemaVersion\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\rR\aversion\"\xcc\x02\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\"\x92\x03\n" +
 	"\x05Token\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -385,7 +420,10 @@ const file_ermite_storage_repo_proto_rawDesc = "" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12<\n" +
 	"\flast_used_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"lastUsedAt\x12'\n" +
-	"\x0fbranch_prefixes\x18\t \x03(\tR\x0ebranchPrefixes*W\n" +
+	"\x0fbranch_prefixes\x18\t \x03(\tR\x0ebranchPrefixes\x12\x19\n" +
+	"\brepo_ids\x18\n" +
+	" \x03(\tR\arepoIds\x12)\n" +
+	"\x10repos_restricted\x18\v \x01(\bR\x0freposRestricted*W\n" +
 	"\n" +
 	"Visibility\x12\x1a\n" +
 	"\x16VISIBILITY_UNSPECIFIED\x10\x00\x12\x16\n" +
