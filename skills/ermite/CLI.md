@@ -131,7 +131,7 @@ JSON: `repo`, `url`, `number`, `title`, `body`, `state`, `author`, `created_at`,
 
 Needs the `releases` feature. Reads follow repo visibility; drafts need write access. Writes need `release:write` (not branch-limited) or a CI job with `contents: write`; `release:draft` only manages drafts. Select a release by tag or id; `view` and `download` also accept `latest`.
 
-A write targets the repository originally authorized: if it is replaced under its name meanwhile, the write fails with not found (404) and changes nothing; re-resolve the repository rather than retrying. The GitHub-compatible API returns 409 on a concurrent change and 503 with `Retry-After` when writes cannot settle.
+A write targets the repository originally authorized: if it is replaced under its name meanwhile, the release write answers not found (404) and writes no release data to the new one; re-resolve the repository rather than retrying. The GitHub-compatible API returns 409 on a concurrent change and 503 with `Retry-After` when writes cannot settle.
 
 | Command | Notes |
 |---|---|
@@ -228,7 +228,7 @@ Updates come in batches, one MR each: the base batch (patch and minor, branch `b
 | `deps auto <repo> on\|off` | Enable/disable automatic base MRs at the first check after an opening window (`ERMITE_DEPS_AUTO_OPEN_AT`, default `0 6 * * 1`, UTC); `on` queues at once when due |
 | `deps split <repo> <ecosystem> <name> [--join]` | a dependency's majors in their own batch; `--join` puts them back in the family; refused while a batch it changes is applying or queued |
 
-All `deps` subcommands take `--json`. A write to a repository that is gone (deleted, or replaced under its name) returns not found.
+All `deps` subcommands take `--json`. A write to a repository that is gone returns not found; one replaced under its name during the write returns a conflict.
 
 `--batch` takes the BATCH column of `deps list`; it defaults to `base`. In the table STATE reads `queued #N` (1 = next) and `adopted`; REPO reads `<repo> (auto off)`. JSON: `batches` (`key`, empty = base; `updates`; `state`: idle, queued, drafted, applying or failed; `error`; `run_id`; `merge_request_number`; `outdated`; `adopted`; `queue_position`; `branch`; `repro`), `auto_open`, `split_out` (`ecosystem`, `name`); updates have `new_name` for Go path majors. Top-level `updates`, `state`, `run_id`, `merge_request_number` describe the base batch.
 

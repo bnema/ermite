@@ -39,9 +39,8 @@ type CIRunDraft struct {
 // staged for, and an existing check is written at the version the store read
 // it at, so a concurrent change to it (a delete of its repository and a
 // repository created again under the name included) fails the batch. Apply
-// returns domain.ErrConflict in those cases (a repository deleted or created
-// again under its name included) and domain.ErrNotFound when the repository
-// no longer exists or is being deleted.
+// returns domain.ErrConflict in those cases and domain.ErrNotFound when the
+// repository no longer exists or is being deleted.
 //
 // RepoTokens are job repository tokens created with the batch (they must not
 // exist yet), RevokeJobs the jobs whose repository tokens are deleted by it,

@@ -95,11 +95,9 @@ production.
 
 Per-repository keys are named by the repository ID, not its name:
 `<prefix><scope>/...`, where `<scope>` is `@<repository ID>`. `repo/<name>`
-stays the index from a name to its repository record, so a rename rewrites only
-that index. A write lands under the scope of the repository record it read,
-and release and dependency writes stay on the repository first resolved: a
-repository deleted and created again under the same name never receives the
-old one's records.
+stays the index from a name to its repository record, so renaming a repository
+would rewrite only that index. Each write stays on the repository it first
+read.
 
 The upgrade moves every key under a name to its scope. Schema 17 marks a store
 whose keys may be partly moved: the upgrade resumes from there after a crash,
