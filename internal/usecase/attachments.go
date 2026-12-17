@@ -104,6 +104,9 @@ func (u *Attachments) writeAndPublish(ctx context.Context, a *domain.Attachment,
 	if err := releaseBodyEnd(stream); err != nil {
 		return err
 	}
+	if stream.err != nil {
+		return attachmentReadError(stream.err)
+	}
 	if !validReleaseDigest(info.Digest) {
 		return fmt.Errorf("%w: blob store returned no SHA-256 digest", domain.ErrInvalid)
 	}
@@ -130,7 +133,7 @@ func (r *attachmentStream) Read(p []byte) (int, error) {
 }
 
 func attachmentReadError(err error) error {
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+	if err == io.EOF || err == io.ErrUnexpectedEOF { //nolint:errorlint // a wrapped or joined EOF carries a real stream error
 		return fmt.Errorf("%w: attachment body shorter than declared size", domain.ErrInvalid)
 	}
 	return err

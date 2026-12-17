@@ -76,6 +76,7 @@ func TestAttachmentUploadBody(t *testing.T) {
 		{"success over 512 bytes", longGIF, int64(len(longGIF)), true, true, nil, nil, nil},
 		{"short body with final read error", gif, int64(len(gif)), false, false, nil, streamErr, streamErr},
 		{"long body with final read error", longGIF, int64(len(longGIF)), true, false, nil, streamErr, streamErr},
+		{"EOF joined with an error after the body", gif, int64(len(gif)), true, false, nil, errors.Join(io.EOF, streamErr), streamErr},
 		{"oversized body", gif, 6, true, false, nil, nil, domain.ErrInvalid},
 		{"short body", gif, 512, false, false, nil, nil, domain.ErrInvalid},
 		{"SVG", "<svg/>", 6, false, false, nil, nil, domain.ErrInvalid},
@@ -149,6 +150,13 @@ type attachmentFinalErrorReader struct {
 
 func (r *attachmentFinalErrorReader) Read(p []byte) (int, error) {
 	n, err := r.Reader.Read(p)
+	if errors.Is(r.err, io.EOF) {
+		// The body ends normally; the probe after it gets EOF joined with an error.
+		if n == 0 {
+			return 0, r.err
+		}
+		return n, err
+	}
 	if n > 0 && r.Len() == 0 {
 		return n, r.err
 	}
