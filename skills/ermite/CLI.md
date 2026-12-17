@@ -184,6 +184,8 @@ On upgrade, the server needs `ERMITE_SECRETS_KEY` to re-bind stored repository a
 | `environment list -R R` | |
 | `environment delete NAME -R R` | deletes its secrets and variables too |
 
+Dispatch skips jobs whose repository was deleted, replaced, or fenced for deletion. Jobs never receive settings from a replacement repository.
+
 ## Runners and OIDC
 
 | Command | Notes |

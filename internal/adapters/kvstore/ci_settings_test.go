@@ -12,6 +12,7 @@ import (
 
 	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
 )
 
 func settingsRepoID(t *testing.T, s *kvstore.Store, scope domain.SettingsScope) domain.RepoID {
@@ -327,4 +328,29 @@ func TestDeleteEnvironmentRetryRejectsAReplacementRepository(t *testing.T) {
 	got, err := st.GetSealedSecret(ctx, scope, "TOKEN")
 	require.NoError(t, err)
 	assert.Equal(t, []byte("replacement"), got.Sealed)
+}
+
+func TestDispatchReadsCheckRepositoryBeforeTheSetting(t *testing.T) {
+	ctx := t.Context()
+	s, _, repo := ciRepo(t)
+	st := s.Settings()
+	old := settingsRepoID(t, s, domain.RepoScope(repo))
+	require.NoError(t, s.Delete(ctx, repo))
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	for _, scope := range []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "missing")} {
+		_, err := st.ListJobVariables(ctx, scope, old)
+		require.ErrorIs(t, err, ports.ErrStaleSettingsRepository)
+		_, snapID, err := st.ListJobSecrets(ctx, scope, old)
+		require.ErrorIs(t, err, ports.ErrStaleSettingsRepository)
+		assert.Empty(t, snapID)
+		_, err = st.GetJobSecret(ctx, scope, old, "MISSING")
+		require.ErrorIs(t, err, ports.ErrStaleSettingsRepository)
+		_, err = st.GetJobSecret(ctx, scope, id, "MISSING")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	}
+	secrets, snapID, err := st.ListJobSecrets(ctx, domain.RepoScope(repo), id)
+	require.NoError(t, err)
+	assert.Empty(t, secrets)
+	assert.Equal(t, id, snapID)
 }

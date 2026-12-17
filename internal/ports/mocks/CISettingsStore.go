@@ -397,6 +397,84 @@ func (_c *CISettingsStore_DeleteVariable_Call) RunAndReturn(run func(ctx context
 	return _c
 }
 
+// GetJobSecret provides a mock function for the type CISettingsStore
+func (_mock *CISettingsStore) GetJobSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) (ports.SealedSecret, error) {
+	ret := _mock.Called(ctx, scope, repoID, name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetJobSecret")
+	}
+
+	var r0 ports.SealedSecret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID, string) (ports.SealedSecret, error)); ok {
+		return returnFunc(ctx, scope, repoID, name)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID, string) ports.SealedSecret); ok {
+		r0 = returnFunc(ctx, scope, repoID, name)
+	} else {
+		r0 = ret.Get(0).(ports.SealedSecret)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.SettingsScope, domain.RepoID, string) error); ok {
+		r1 = returnFunc(ctx, scope, repoID, name)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// CISettingsStore_GetJobSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetJobSecret'
+type CISettingsStore_GetJobSecret_Call struct {
+	*mock.Call
+}
+
+// GetJobSecret is a helper method to define mock.On call
+//   - ctx context.Context
+//   - scope domain.SettingsScope
+//   - repoID domain.RepoID
+//   - name string
+func (_e *CISettingsStore_Expecter) GetJobSecret(ctx any, scope any, repoID any, name any) *CISettingsStore_GetJobSecret_Call {
+	return &CISettingsStore_GetJobSecret_Call{Call: _e.mock.On("GetJobSecret", ctx, scope, repoID, name)}
+}
+
+func (_c *CISettingsStore_GetJobSecret_Call) Run(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string)) *CISettingsStore_GetJobSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.SettingsScope
+		if args[1] != nil {
+			arg1 = args[1].(domain.SettingsScope)
+		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *CISettingsStore_GetJobSecret_Call) Return(sealedSecret ports.SealedSecret, err error) *CISettingsStore_GetJobSecret_Call {
+	_c.Call.Return(sealedSecret, err)
+	return _c
+}
+
+func (_c *CISettingsStore_GetJobSecret_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) (ports.SealedSecret, error)) *CISettingsStore_GetJobSecret_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetSealedSecret provides a mock function for the type CISettingsStore
 func (_mock *CISettingsStore) GetSealedSecret(ctx context.Context, scope domain.SettingsScope, name string) (ports.SealedSecret, error) {
 	ret := _mock.Called(ctx, scope, name)
@@ -605,6 +683,160 @@ func (_c *CISettingsStore_ListEnvironments_Call) Return(environments []domain.En
 }
 
 func (_c *CISettingsStore_ListEnvironments_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) ([]domain.Environment, error)) *CISettingsStore_ListEnvironments_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListJobSecrets provides a mock function for the type CISettingsStore
+func (_mock *CISettingsStore) ListJobSecrets(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]ports.SealedSecret, domain.RepoID, error) {
+	ret := _mock.Called(ctx, scope, repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListJobSecrets")
+	}
+
+	var r0 []ports.SealedSecret
+	var r1 domain.RepoID
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID) ([]ports.SealedSecret, domain.RepoID, error)); ok {
+		return returnFunc(ctx, scope, repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID) []ports.SealedSecret); ok {
+		r0 = returnFunc(ctx, scope, repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]ports.SealedSecret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.SettingsScope, domain.RepoID) domain.RepoID); ok {
+		r1 = returnFunc(ctx, scope, repoID)
+	} else {
+		r1 = ret.Get(1).(domain.RepoID)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.SettingsScope, domain.RepoID) error); ok {
+		r2 = returnFunc(ctx, scope, repoID)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// CISettingsStore_ListJobSecrets_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListJobSecrets'
+type CISettingsStore_ListJobSecrets_Call struct {
+	*mock.Call
+}
+
+// ListJobSecrets is a helper method to define mock.On call
+//   - ctx context.Context
+//   - scope domain.SettingsScope
+//   - repoID domain.RepoID
+func (_e *CISettingsStore_Expecter) ListJobSecrets(ctx any, scope any, repoID any) *CISettingsStore_ListJobSecrets_Call {
+	return &CISettingsStore_ListJobSecrets_Call{Call: _e.mock.On("ListJobSecrets", ctx, scope, repoID)}
+}
+
+func (_c *CISettingsStore_ListJobSecrets_Call) Run(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID)) *CISettingsStore_ListJobSecrets_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.SettingsScope
+		if args[1] != nil {
+			arg1 = args[1].(domain.SettingsScope)
+		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *CISettingsStore_ListJobSecrets_Call) Return(sealedSecrets []ports.SealedSecret, repoID1 domain.RepoID, err error) *CISettingsStore_ListJobSecrets_Call {
+	_c.Call.Return(sealedSecrets, repoID1, err)
+	return _c
+}
+
+func (_c *CISettingsStore_ListJobSecrets_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]ports.SealedSecret, domain.RepoID, error)) *CISettingsStore_ListJobSecrets_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListJobVariables provides a mock function for the type CISettingsStore
+func (_mock *CISettingsStore) ListJobVariables(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]domain.Variable, error) {
+	ret := _mock.Called(ctx, scope, repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListJobVariables")
+	}
+
+	var r0 []domain.Variable
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID) ([]domain.Variable, error)); ok {
+		return returnFunc(ctx, scope, repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID) []domain.Variable); ok {
+		r0 = returnFunc(ctx, scope, repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]domain.Variable)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.SettingsScope, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, scope, repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// CISettingsStore_ListJobVariables_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListJobVariables'
+type CISettingsStore_ListJobVariables_Call struct {
+	*mock.Call
+}
+
+// ListJobVariables is a helper method to define mock.On call
+//   - ctx context.Context
+//   - scope domain.SettingsScope
+//   - repoID domain.RepoID
+func (_e *CISettingsStore_Expecter) ListJobVariables(ctx any, scope any, repoID any) *CISettingsStore_ListJobVariables_Call {
+	return &CISettingsStore_ListJobVariables_Call{Call: _e.mock.On("ListJobVariables", ctx, scope, repoID)}
+}
+
+func (_c *CISettingsStore_ListJobVariables_Call) Run(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID)) *CISettingsStore_ListJobVariables_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.SettingsScope
+		if args[1] != nil {
+			arg1 = args[1].(domain.SettingsScope)
+		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *CISettingsStore_ListJobVariables_Call) Return(variables []domain.Variable, err error) *CISettingsStore_ListJobVariables_Call {
+	_c.Call.Return(variables, err)
+	return _c
+}
+
+func (_c *CISettingsStore_ListJobVariables_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]domain.Variable, error)) *CISettingsStore_ListJobVariables_Call {
 	_c.Call.Return(run)
 	return _c
 }

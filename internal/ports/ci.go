@@ -885,11 +885,24 @@ type SealedSecret struct {
 	UpdatedAt time.Time
 }
 
+// ErrStaleSettingsRepository means a pinned settings snapshot does not contain
+// the expected live repository. Missing environments and settings are ErrNotFound.
+var ErrStaleSettingsRepository = errors.New("stale settings repository")
+
 // CISettingsStore keeps the secrets, variables and environments of CI (ADR
 // 0019). A scope that names a missing repository or environment is
-// domain.ErrNotFound for every write and every read of its content. Names are
-// already upper-cased (domain.ParseSettingName).
+// domain.ErrNotFound for every write and every read of its content, except
+// the dispatch reads below, which report a missing repository as
+// ErrStaleSettingsRepository. Names are already upper-cased
+// (domain.ParseSettingName).
 type CISettingsStore interface {
+	// Dispatch reads check repoID in the same snapshot as the setting. Instance
+	// scope ignores repoID; other scopes require it. A missing, replaced, or
+	// fenced repository is ErrStaleSettingsRepository.
+	ListJobVariables(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]domain.Variable, error)
+	ListJobSecrets(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID) ([]SealedSecret, domain.RepoID, error)
+	GetJobSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string) (SealedSecret, error)
+
 	// BindSecretsKey records the key check beside the secrets when none is
 	// stored, and returns domain.ErrSecretsKeyMismatch when the stored one
 	// differs.
@@ -934,7 +947,8 @@ type CISettingsStore interface {
 // sees.
 type JobSettingsRequest struct {
 	Repo domain.RepoName
-	// RepoID is the run repository ID; required when creating an environment.
+	// RepoID pins dispatch reads and writes to the run repository. Empty only
+	// for unpinned callers such as planning.
 	RepoID domain.RepoID
 	// Environment is the environment of the job, "" for none.
 	Environment string
