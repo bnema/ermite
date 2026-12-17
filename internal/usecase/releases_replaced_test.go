@@ -86,3 +86,67 @@ func TestCreateReleaseRetryOnAReplacedRepository(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	r.requireNoReleases(t)
 }
+
+// A tag deleted by a push of a repository replaced under its name before the
+// release hook runs leaves the replacement's published release alone.
+func TestTagDeletionSparesAReplacedRepository(t *testing.T) {
+	r := newReleaseRig(t, ports.ReleaseLimits{})
+	r.resolve(t, "v1", nil)
+	git := mocks.NewGitRepos(t)
+	bus := mocks.NewEventBus(t)
+	bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
+	sched := mocks.NewMaintenanceScheduler(t)
+	sched.EXPECT().Schedule(mock.Anything, r.repo).Return().Once()
+	repos := usecase.NewRepos(r.store, git, bus, r.clock)
+	pushes := usecase.NewPushes(r.store, repos, git, bus, r.clock, sched, mocks.NewRevalidator(t)).WithReleases(r.svc)
+	var published domain.Release
+	// The default branch is read after the push is recorded on the repository
+	// and before the release hook: the repository is replaced there, and the
+	// replacement publishes its own v1.
+	git.EXPECT().DefaultBranch(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (string, bool, error) {
+		r.replaceRepo(t)
+		var err error
+		published, err = r.svc.CreateRelease(context.WithoutCancel(r.ctx), domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1"})
+		require.NoError(t, err)
+		return "main", true, nil
+	}).Once()
+	require.NoError(t, pushes.Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}}))
+	got, err := r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: published.ID})
+	require.NoError(t, err)
+	require.False(t, got.Draft)
+	require.Equal(t, oidA, got.TargetCommitish)
+	require.Equal(t, published.PublishedAt, got.PublishedAt)
+}
+
+// Publishing a release of a missing tag creates the tag only in the
+// repository authorized: one replaced under its name during the target's
+// resolution, or during the ref rules, gets neither the tag nor a push record.
+func TestReleaseTagCreationOnAReplacedRepository(t *testing.T) {
+	for _, during := range []string{"target resolution", "ref rules"} {
+		t.Run(during, func(t *testing.T) {
+			r := newReleaseRig(t, ports.ReleaseLimits{})
+			r.resolve(t, "v1", domain.ErrNotFound)
+			rev, err := domain.ParseRevision("main")
+			require.NoError(t, err)
+			oid, err := domain.ParseObjectID(oidA)
+			require.NoError(t, err)
+			resolved := r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, rev)
+			if during == "target resolution" {
+				resolved.RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+					r.replaceRepo(t)
+					return domain.ResolvedRevision{CommitID: oid}, nil
+				}).Once()
+			} else {
+				resolved.Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+				r.pushes.EXPECT().CheckRefRules(mock.Anything, domain.Root(), r.repo, mock.Anything, ports.PushObjects{}).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, []domain.RefUpdate, ports.PushObjects) error {
+					r.replaceRepo(t)
+					return nil
+				}).Once()
+			}
+			// No CreateTag nor Record expectation: the strict mocks fail on either.
+			_, err = r.svc.CreateRelease(r.ctx, domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1", TargetCommitish: "main"})
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			r.requireNoReleases(t)
+		})
+	}
+}

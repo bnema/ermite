@@ -113,7 +113,10 @@ type ReleaseTagWriter interface {
 
 // ReleaseTagTrigger handles tag deletion; *usecase.Releases implements it.
 type ReleaseTagTrigger interface {
-	OnRefsMoved(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)
+	// OnRefsMoved handles the refs a push moved in the repository of ID id,
+	// named repo when it was pushed. It does nothing when id is empty or when
+	// the repository now named repo has another ID.
+	OnRefsMoved(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)
 }
 
 // ReleaseSweeper removes stale assets and blobs; *usecase.Releases implements it.

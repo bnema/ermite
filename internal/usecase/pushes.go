@@ -321,7 +321,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		u.links.OnBranchesMoved(ctx, p, name, updates)
 	}
 	if u.releases != nil {
-		u.releases.OnRefsMoved(ctx, name, updates)
+		u.releases.OnRefsMoved(ctx, name, repo.ID, updates) // the repository pushed, as touchPushedAt stored it
 	}
 	if u.journal != nil {
 		u.journal.OnPush(ctx, domain.AuthorName(p), name, updates)
