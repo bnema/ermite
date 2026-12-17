@@ -34,8 +34,9 @@ func TestAttachmentUploadAuthorization(t *testing.T) {
 		want   error
 	}{
 		{"anonymous", domain.Principal{}, true, domain.ErrUnauthenticated},
-		{"private without read", attachmentPrincipal(domain.ScopeMRWrite), false, domain.ErrNotFound},
-		{"public without read scope", attachmentPrincipal(domain.ScopeIssueWrite), true, domain.ErrForbidden},
+		{"private issue writer without read", attachmentPrincipal(domain.ScopeIssueWrite), false, domain.ErrNotFound},
+		{"public issue writer without read scope", attachmentPrincipal(domain.ScopeIssueWrite), true, domain.ErrResourceExhausted},
+		{"public reader without write", attachmentPrincipal(domain.ScopeRepoRead), true, domain.ErrForbidden},
 		{"read only", attachmentPrincipal(domain.ScopeRepoRead), false, domain.ErrForbidden},
 		{"repo writer", attachmentPrincipal(domain.ScopeRepoRead, domain.ScopeRepoWrite), false, domain.ErrResourceExhausted},
 		{"MR writer", attachmentPrincipal(domain.ScopeRepoRead, domain.ScopeMRWrite), false, domain.ErrResourceExhausted},

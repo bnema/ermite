@@ -65,7 +65,7 @@ func (u *Attachments) uploadRepo(ctx context.Context, p domain.Principal, name d
 	if !canRead(p, repo) {
 		return domain.Repo{}, domain.ErrNotFound
 	}
-	if !p.Allows(domain.ScopeRepoRead, repo.Name, repo.ID) || !canUploadAttachment(p, repo) {
+	if !canUploadAttachment(p, repo) {
 		return domain.Repo{}, domain.ErrForbidden
 	}
 	return repo, nil
