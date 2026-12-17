@@ -668,7 +668,7 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 	if canWrite {
 		on = parseOn(r.URL.Query().Get("on"))
 	}
-	s.placeComments(ctx, &p, d.name(), n, res.Comments, head, !since, canWrite, on)
+	s.placeComments(withCommentRepo(ctx, d.repo.ID), &p, d.name(), n, res.Comments, head, !since, canWrite, on)
 	p.Timeline = s.issueTimeline(d.name(), p.General, res.IssueEvents, true)
 	// Event DTOs carry MR titles, not issue titles. Enrich from current links
 	// when available; removed references still retain a numbered history link.
@@ -771,7 +771,7 @@ func (s *Server) mrFacts(ctx context.Context, r *http.Request, d *repoData, p *M
 		// Relative links point into the source branch as it is now (its head
 		// commit); the heading ids carry their own prefix, apart from the
 		// ids of the diff.
-		h, err := s.md.renderNote([]byte(desc), d.name(), head, "mr-desc-", s.noteResolver(ctx, d.name(), res.Comments))
+		h, err := s.md.renderDiscussion([]byte(desc), d.name(), head, "mr-desc-", s.noteResolver(ctx, d.name(), res.Comments), s.attachmentImages(ctx, d.repo.ID))
 		if err != nil {
 			return err
 		}
@@ -1065,11 +1065,12 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 	var view func(domain.Comment, bool) CommentView
 	view = func(c domain.Comment, replyable bool) CommentView {
 		cid := strconv.FormatInt(c.ID, 10)
-		body, err := s.md.renderNote([]byte(c.Text.String()), repo, head, "c"+cid+"-", exists)
+		images := s.attachmentImages(ctx, commentRepo(ctx))
+		body, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"-", exists, images)
 		if err != nil {
 			body = ""
 		}
-		bodySplit, err := s.md.renderNote([]byte(c.Text.String()), repo, head, "c"+cid+"s-", exists)
+		bodySplit, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"s-", exists, images)
 		if err != nil {
 			bodySplit = ""
 		}

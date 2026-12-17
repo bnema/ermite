@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/ports/mocks"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+func attachmentMarkdownServer(t *testing.T) (*Server, *mocks.AttachmentReader) {
+	t.Helper()
+	reader := mocks.NewAttachmentReader(t)
+	return newTestServer(t, Config{PublicURL: "https://forge.example", Repos: mocks.NewRepoService(t), Browse: mocks.NewBrowseService(t), Attachments: reader}), reader
+}
+
+func TestDiscussionAttachmentImages(t *testing.T) {
+	s, reader := attachmentMarkdownServer(t)
+	reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), "own").Return(domain.Attachment{RepoID: "repo", Name: "shot.gif"}, domain.VisibilityPublic, nil).Twice()
+	reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), "other").Return(domain.Attachment{RepoID: "elsewhere", Name: "shot.gif"}, domain.VisibilityPublic, nil).Twice()
+	src := []byte(`![own "alt"](https://forge.example/-/attachments/own/shot.gif "title")
+![relative](/-/attachments/own/shot.gif)
+![wrong name](/-/attachments/own/other.gif)
+![foreign repo](/-/attachments/other/shot.gif)
+![external](https://elsewhere.example/-/attachments/own/shot.gif)
+![scheme relative](//forge.example/-/attachments/own/shot.gif)
+![script](javascript:alert(1))
+![data](data:image/gif;base64,AAAA)
+<img src="/-/attachments/own/shot.gif" style="color:red" width="10" height="10">
+`)
+	render := func(id domain.RepoID) string {
+		h, err := s.md.renderDiscussion(src, "demo", "main", "desc-", refResolver{}, s.attachmentImages(t.Context(), id))
+		require.NoError(t, err)
+		return string(h)
+	}
+	got := render("repo")
+	assert.Equal(t, 2, strings.Count(got, "<img "))
+	assert.Contains(t, got, `<img src="/-/attachments/own/shot.gif" alt="own &quot;alt&quot;">`)
+	for _, attr := range []string{"title=", "style=", "width=", "height="} {
+		assert.NotContains(t, got, attr)
+	}
+	assert.NotContains(t, render("replacement"), "<img ")
+}
+
+func TestDiscussionAttachmentImageBudget(t *testing.T) {
+	s, reader := attachmentMarkdownServer(t)
+	var src strings.Builder
+	for i := range attachmentImageLimit + 1 {
+		id := fmt.Sprintf("id%d", i)
+		if i < attachmentImageLimit {
+			reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), id).Return(domain.Attachment{RepoID: "repo", Name: "shot.gif"}, domain.VisibilityPublic, nil).Once()
+		}
+		fmt.Fprintf(&src, "![x](/-/attachments/%s/shot.gif)\n", id)
+	}
+	src.WriteString("![again](/-/attachments/id0/shot.gif)")
+	got, err := s.md.renderDiscussion([]byte(src.String()), "demo", "main", "desc-", refResolver{}, s.attachmentImages(t.Context(), "repo"))
+	require.NoError(t, err)
+	assert.Equal(t, attachmentImageLimit+1, strings.Count(string(got), "<img "))
+	assert.NotContains(t, string(got), "/id50/")
+}
+
+func TestAttachmentImagesInDiscussionViews(t *testing.T) {
+	s, reader := attachmentMarkdownServer(t)
+	reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), "own").Return(domain.Attachment{RepoID: "repo", Name: "shot.gif"}, domain.VisibilityPublic, nil).Times(4)
+	d := &repoData{repo: ports.RepoView{Repo: domain.Repo{ID: "repo", Name: repoName(t, "demo")}}}
+	const src = "![x](/-/attachments/own/shot.gif)"
+	const img = `<img src="/-/attachments/own/shot.gif" alt="x">`
+	ctx := t.Context()
+	text, err := domain.ParsePlainText(src)
+	require.NoError(t, err)
+	body, err := domain.ParseIssueBody(src)
+	require.NoError(t, err)
+	var p MRPage
+	require.NoError(t, s.mrFacts(ctx, httptest.NewRequest("GET", "/", nil), d, &p, ports.MergeRequestDetail{MergeRequest: domain.MergeRequest{Description: text}}))
+	assert.Contains(t, string(p.Desc), img)
+	h, err := s.issueBody(ctx, d, domain.Issue{Body: body})
+	require.NoError(t, err)
+	assert.Contains(t, string(h), img)
+	h, err = s.issueBody(ctx, d, domain.Issue{Body: body, External: true})
+	require.NoError(t, err)
+	assert.NotContains(t, string(h), "<img ")
+	comments := s.issueCommentViews(ctx, d, []domain.IssueComment{{ID: 1, Text: body}})
+	require.Len(t, comments, 1)
+	assert.Contains(t, string(comments[0].Body), img)
+	s.placeComments(withCommentRepo(ctx, d.repo.ID), &p, d.name(), 1, []domain.Comment{{ID: 1, Text: text}}, "", false, false, nil)
+	require.Len(t, p.General, 1)
+	assert.Contains(t, string(p.General[0].Body), img)
+	assert.Contains(t, string(p.General[0].BodySplit), img)
+}

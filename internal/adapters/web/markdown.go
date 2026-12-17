@@ -80,6 +80,11 @@ func (m *markdown) renderNote(source []byte, repo, ref, idPrefix string, refs re
 	return h, err
 }
 
+func (m *markdown) renderDiscussion(source []byte, repo, ref, idPrefix string, refs refResolver, attachment func(string) string) (template.HTML, error) {
+	h, _, err := m.renderPolicy(source, linkPolicy{repo: repo, ref: ref, idPrefix: idPrefix, attachment: attachment}, refs)
+	return h, err
+}
+
 // renderIssue renders the trusted body of an issue: the policy of render, plus
 // links to issues and merge requests.
 func (m *markdown) renderIssue(source []byte, repo, ref, idPrefix string, numbers func(int64) (string, domain.NumberKind, bool)) (template.HTML, error) {
@@ -212,6 +217,7 @@ type linkPolicy struct {
 	untrusted  bool
 	videoHosts []string
 	rawVideo   bool
+	attachment func(string) string
 }
 
 const (
@@ -295,7 +301,12 @@ func (p linkPolicy) image(img *ast.Image) {
 	if alt == "" {
 		alt = "image"
 	}
-	if src, ok := p.videoTarget(string(img.Destination), true); ok {
+	if p.attachment != nil {
+		if src := p.attachment(string(img.Destination)); src != "" {
+			img.Parent().ReplaceChild(img.Parent(), img, &attachmentImage{src: src, alt: alt})
+			return
+		}
+	} else if src, ok := p.videoTarget(string(img.Destination), true); ok {
 		img.Parent().ReplaceChild(img.Parent(), img, &videoNode{src: src, alt: alt})
 		return
 	}
@@ -429,6 +440,7 @@ func (n *altSpan) Dump(source []byte, level int) { ast.DumpHelper(n, source, lev
 type altRenderer struct{}
 
 func (altRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
+	r.Register(kindAttachmentImage, renderAttachmentImage)
 	r.Register(kindVideo, func(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering {
 			v := n.(*videoNode)

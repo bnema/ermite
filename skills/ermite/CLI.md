@@ -130,6 +130,7 @@ JSON: `repo`, `url`, `number`, `title`, `body`, `state`, `author`, `created_at`,
 ## Image attachments
 
 Servers advertising `attachments` accept image uploads through `AttachmentService/UploadAttachment` and serve the returned `/-/attachments/{id}/{name}` URL under current repository visibility. There is no attachment CLI command yet.
+Discussion Markdown displays only this repository’s attachment images. Images in anonymous issue submissions are not displayed.
 
 ## Releases
 

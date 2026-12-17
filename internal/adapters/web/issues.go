@@ -345,7 +345,7 @@ func (s *Server) issueBody(ctx context.Context, d *repoData, i domain.Issue) (te
 	if i.External {
 		return s.md.renderUntrusted([]byte(body), "issue-desc-", numbers)
 	}
-	return s.md.renderNote([]byte(body), d.name(), d.repo.DefaultBranch, "issue-desc-", s.referenceResolver(ctx, d.name()))
+	return s.md.renderDiscussion([]byte(body), d.name(), d.repo.DefaultBranch, "issue-desc-", s.referenceResolver(ctx, d.name()), s.attachmentImages(ctx, d.repo.ID))
 }
 
 // numberLink links merge request n of repo; nil for 0.
@@ -443,7 +443,7 @@ func (s *Server) issueCommentViews(ctx context.Context, d *repoData, comments []
 		v := CommentView{
 			createdAt: c.CreatedAt, ID: strconv.FormatInt(c.ID, 10), Author: s.who(c.Author),
 		}
-		if body, err := s.md.renderNote([]byte(c.Text.String()), d.name(), d.repo.DefaultBranch, "c"+v.ID+"-", refs); err == nil {
+		if body, err := s.md.renderDiscussion([]byte(c.Text.String()), d.name(), d.repo.DefaultBranch, "c"+v.ID+"-", refs, s.attachmentImages(ctx, d.repo.ID)); err == nil {
 			v.Body = body
 		} else {
 			v.Parts = plainParts(c.Text.String())
