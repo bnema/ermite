@@ -202,7 +202,7 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 			}
 			return ports.FetchJobResult{}, err
 		}
-		j, ok, err := c.repeatPoll(ctx, runner, params.PollID)
+		j, ok, err := c.repeatPoll(ctx, runner, params.PollID, params.Kinds)
 		if err != nil {
 			return ports.FetchJobResult{}, err
 		}
@@ -293,7 +293,7 @@ func offeredLabels(r domain.CIRunner, asked []string) ([]string, error) {
 
 // repeatPoll answers a retried poll with the assignment the first call made,
 // as long as it has not been acknowledged or cancelled.
-func (c *CI) repeatPoll(ctx context.Context, runner domain.CIRunner, pollID string) (*ports.RunnerJob, bool, error) {
+func (c *CI) repeatPoll(ctx context.Context, runner domain.CIRunner, pollID string, kinds []string) (*ports.RunnerJob, bool, error) {
 	c.mu.Lock()
 	rec, ok := c.polls[runner.ID]
 	c.mu.Unlock()
@@ -310,6 +310,9 @@ func (c *CI) repeatPoll(ctx context.Context, runner domain.CIRunner, pollID stri
 	err := c.withRun(ctx, rid, ra, func(rs *runState) error {
 		j := rs.find(id)
 		if j == nil || j.Phase != domain.CIPhaseAssigned || j.TokenHash != rec.hash || j.RunnerID != runner.ID {
+			return errNoJob
+		}
+		if j.Deps != nil && j.Deps.Generate != nil && !matchesRunner(*j, runner.Labels, kinds) {
 			return errNoJob
 		}
 		// The secrets are not kept with the poll: they are read again. A

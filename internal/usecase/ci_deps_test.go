@@ -984,3 +984,22 @@ func TestFetchDepsRequiresCapabilities(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchGeneratedDepsJobRequiresAllCapabilities(t *testing.T) {
+	t.Parallel()
+	inBubble(t, []string{depsLabel}, nil, func(t *testing.T, r *depsRig) {
+		params := r.params(time.Minute)
+		params.Job.Requires = []string{"deps", "deps.gomod-path-majors"}
+		params.Job.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}}
+		run, err := r.ci.StartDepsRun(r.ctx, params)
+		require.NoError(t, err)
+		require.Nil(t, r.fetch("deps", "deps.gomod-path-majors"))
+		require.Nil(t, r.fetch("deps", "deps.generate"))
+		require.Nil(t, r.fetch("deps.generate", "deps.gomod-path-majors"))
+		assert.Equal(t, domain.CIPhaseReady, r.job(run).Phase)
+		got := r.fetch("deps", "deps.gomod-path-majors", "deps.generate")
+		require.NotNil(t, got)
+		assert.Equal(t, run.ID, got.Job.RunID)
+		assert.Equal(t, params.Job.Generate, got.Deps.Generate)
+	})
+}
