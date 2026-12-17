@@ -91,12 +91,29 @@ region and keys, and `docker compose up ermite` without the profile. These are
 development settings; never use the placeholder admin token or MinIO keys in
 production.
 
+## Repository keys by ID (schema 18)
+
+Per-repository keys are named by the repository ID, not its name:
+`<prefix><scope>/...`, where `<scope>` is `@<repository ID>`. `repo/<name>`
+stays the index from a name to its repository record, so a rename rewrites only
+that index. A write lands under the scope of the repository record it read,
+and release and dependency writes stay on the repository first resolved: a
+repository deleted and created again under the same name never receives the
+old one's records.
+
+The upgrade moves every key under a name to its scope. Schema 17 marks a store
+whose keys may be partly moved: the upgrade resumes from there after a crash,
+and older builds refuse it, as they refuse schema 18. Back up the stopped
+server's data before upgrading; rollback requires restoring that backup.
+
+The sections below name per-repository keys with `<scope>`.
+
 ## Issue history (schema 8)
 
 Issue events are protobuf `IssueEvent` records under
-`isev/<repo>/<issue:010d>/<seq:010d>`. Sequences are dense, per-issue and
+`isev/<scope>/<issue:010d>/<seq:010d>`. Sequences are dense, per-issue and
 1-based. Events naming a merge request are copied verbatim to
-`mrev/<repo>/<mr:010d>/<issue:010d>/<seq:010d>` in the same atomic batch as
+`mrev/<scope>/<mr:010d>/<issue:010d>/<seq:010d>` in the same atomic batch as
 the issue update or link diff. Issue history is read in sequence order; MR
 history is ordered by timestamp, then issue and sequence (at most 500 rows).
 Each issue retains at most 500 events; further events are silently dropped
@@ -111,7 +128,7 @@ are atomic and idempotent. Like token upgrades, this uses a single batch
 
 ## Dependency runs (schema 11)
 
-Bernard's dependency records live under `dpend/<repo>`. `run_id` links the run
+Bernard's dependency records live under `dpend/<scope>`. `run_id` links the run
 that is applying the updates, or the last one that tried; `run_updates` is the
 snapshot of every update that run commits. A `CIJob` of a dependency run carries
 `deps` (the updates the runner applies).
@@ -123,7 +140,7 @@ schema bump share one batch and are idempotent. Older builds refuse schema 11.
 
 ## Languages (`lang/`)
 
-The language breakdown of a repository is a protobuf record under `lang/<repo>`:
+The language breakdown of a repository is a protobuf record under `lang/<scope>`:
 the default-branch commit it was computed from, the algorithm version, the
 creation time of the repository and the bytes per language. It is derived data:
 a background worker recomputes it after a push to the default branch and for
@@ -135,9 +152,9 @@ no schema bump; a build without this key ignores it.
 Repository traffic lives under two prefixes, written in batches by a background
 recorder:
 
-- `traffic/a/<repo>/<d|h>/<UTC time>`: the counts of a day (`d`, kept 90 days)
+- `traffic/a/<scope>/<d|h>/<UTC time>`: the counts of a day (`d`, kept 90 days)
   or an hour (`h`, kept 48 hours) and, for days, up to 50 referrer domains.
-- `traffic/u/<repo>/<d|h>/<UTC time>/<v|c>/<hash>`: one empty key per unique
+- `traffic/u/<scope>/<d|h>/<UTC time>/<v|c>/<hash>`: one empty key per unique
   visitor of a bucket, for views (`v`) or clones (`c`), at most 10,000 per
   bucket; beyond, the bucket is marked partial.
 
@@ -150,7 +167,7 @@ them.
 
 ## Schema 12: dependency batches
 
-Bernard records under `dpend/<repo>` now store application state in `batches`:
+Bernard records under `dpend/<scope>` now store application state in `batches`:
 base batch key `""`, followed by independent major batches. Updates can carry a
 `new_name` for Go module path-major changes. The deprecated per-repository
 updates, state, error, run and merge-request fields are cleared by the upgrade;
