@@ -163,10 +163,10 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 	}
 }
 
-// Create refuses an ID still reserved by a repository part-way through its
-// Delete (its record gone, its reservation not yet): domain.ErrConflict, not
-// domain.ErrAlreadyExists, and nothing is written.
-func TestCreateWhileADeleteHoldsTheReservation(t *testing.T) {
+// Create refuses an ID with a dangling reservation but no repository record:
+// domain.ErrConflict, not domain.ErrAlreadyExists, and nothing is written.
+// This state is injected directly; Delete removes both keys atomically.
+func TestCreateRejectsDanglingRepoIDReservation(t *testing.T) {
 	ctx := context.Background()
 	s := openInternal(t)
 	repo := mustRepoName(t, "proj")

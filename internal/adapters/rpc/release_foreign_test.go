@@ -92,8 +92,12 @@ func TestReleaseRPCWriteToAReplacedRepositoryIsNotFound(t *testing.T) {
 			// replaced there.
 			reader.EXPECT().ResolveRevision(mock.Anything, demo, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
 				bg := context.WithoutCancel(ctx)
-				require.NoError(t, store.Delete(bg, demo))
-				require.NoError(t, store.Create(bg, domain.Repo{ID: "id-replacement", Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}))
+				if err := store.Delete(bg, demo); err != nil {
+					return domain.ResolvedRevision{}, err
+				}
+				if err := store.Create(bg, domain.Repo{ID: "id-replacement", Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}); err != nil {
+					return domain.ResolvedRevision{}, err
+				}
 				return domain.ResolvedRevision{}, domain.ErrNotFound
 			}).Once()
 			svc := usecase.NewReleases(store.Releases(), blobdisk.New(t.TempDir()), store, reader, mocks.NewReleaseTagWriter(t), mocks.NewReleaseTagPushes(t), eventbus.New(), clock, ports.ReleaseLimits{})
@@ -111,7 +115,11 @@ func TestReleaseRPCWriteToAReplacedRepositoryIsNotFound(t *testing.T) {
 				require.ErrorAs(t, err, &ce)
 				return ce
 			}
-			got, missing := create("demo"), create("nowhere")
+			got := create("demo")
+			replacement, err := store.Get(ctx, demo)
+			require.NoError(t, err)
+			require.Equal(t, domain.RepoID("id-replacement"), replacement.ID)
+			missing := create("nowhere")
 			require.Equal(t, connect.CodeNotFound, missing.Code())
 			require.Equal(t, missing.Code(), got.Code())
 			require.Equal(t, missing.Message(), got.Message())
