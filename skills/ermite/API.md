@@ -93,3 +93,5 @@ PY
 This prints binary framing and JSON; the short timeout intentionally ends the watch. The unknown resume ID elicits `{"event":{"gap":{}}}`. Without `resumeAfter`, only new events arrive. Save each event's opaque `event.id`, reconnect with it in `resumeAfter`, and replay buffered events before following live updates. A `gap` means the cursor is unknown, too old, or events are lost: reload current state. Clients implement reconnection themselves; token expiry or revocation ends an authenticated stream.
 
 Other procedures marked stream use the same framing; blob and asset chunks are base64 in JSON.
+
+`AttachmentService/UploadAttachment` is a client stream: send one `metadata` message (`repo`, `name`, `size`), then `data` messages of at most 1 MiB each. Requires repository read access and one of `repo:write`, `mr:write`, or `issue:write`; branch restrictions do not apply. The response includes the image URL and paste-ready Markdown.

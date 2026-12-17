@@ -68,7 +68,9 @@ type Config struct {
 	// Issues serves IssueService.
 	Issues ports.IssueService
 	// Releases serves ReleaseService when set; leave unset rather than a typed nil.
-	Releases ports.ReleaseService
+	Releases         ports.ReleaseService
+	Attachments      ports.AttachmentUploader
+	AttachmentOrigin string
 	// IssueModeration serves the moderation calls of IssueService.
 	IssueModeration ports.IssueModerationService
 	Version         string
@@ -208,6 +210,11 @@ func New(cfg Config) *API {
 		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
 		ermiteconnect.RegisterReleaseServiceHandler(server, &releaseService{rel: cfg.Releases, journal: cfg.Journal})
 		connecthttp.Mount(mux, server, releaseOpts...)
+	}
+	if cfg.Attachments != nil {
+		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
+		ermiteconnect.RegisterAttachmentServiceHandler(server, &attachmentService{uploader: cfg.Attachments, origin: cfg.AttachmentOrigin})
+		connecthttp.Mount(mux, server, append(slices.Clone(opts), connecthttp.WithReadMaxBytes(RunnerMaxRequestBytes))...)
 	}
 	if cfg.Runner != nil {
 		runnerOpts := append(slices.Clone(opts), connecthttp.WithReadMaxBytes(RunnerMaxRequestBytes))
