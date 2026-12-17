@@ -101,7 +101,7 @@ func (d *Deps) Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, 
 	if !found || !ok {
 		return domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{}}}, nil
 	}
-	return decodeRepoDeps(item.Value)
+	return decodeRepoDeps(item.Value, repo)
 }
 
 // List returns every record ordered by repository. The scope of a record is
@@ -117,10 +117,11 @@ func (d *Deps) List(ctx context.Context) ([]domain.RepoDeps, error) {
 	warnBadRepoRecords(ctx, "dependency records", bad)
 	var out []domain.RepoDeps
 	for key, item := range snap.Prefix(ctx, []byte(depsPendPrefix)) {
-		if _, ok := names[repoScope(strings.TrimPrefix(string(key), depsPendPrefix))]; !ok {
+		repo, ok := names[repoScope(strings.TrimPrefix(string(key), depsPendPrefix))]
+		if !ok {
 			continue
 		}
-		rd, err := decodeRepoDeps(item.Value)
+		rd, err := decodeRepoDeps(item.Value, repo)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
@@ -159,7 +160,7 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 		rd := domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{}}}
 		if ok {
 			var err error
-			if rd, err = decodeRepoDeps(item.Value); err != nil {
+			if rd, err = decodeRepoDeps(item.Value, repo); err != nil {
 				return domain.RepoDeps{}, err
 			}
 		}
@@ -172,7 +173,7 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 		}
 		if !changed {
 			if ok {
-				return decodeRepoDeps(item.Value)
+				return decodeRepoDeps(item.Value, repo)
 			}
 			return domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{}}}, nil
 		}
@@ -197,7 +198,7 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 			}
 			return domain.RepoDeps{}, fmt.Errorf("mutate deps of %q: %w", repo, err)
 		}
-		return decodeRepoDeps(val)
+		return decodeRepoDeps(val, repo)
 	}
 	return domain.RepoDeps{}, domain.ErrConflict
 }
@@ -309,13 +310,9 @@ func encodeRepoDeps(rd domain.RepoDeps) ([]byte, error) {
 	return val, nil
 }
 
-func decodeRepoDeps(val []byte) (domain.RepoDeps, error) {
+func decodeRepoDeps(val []byte, repo domain.RepoName) (domain.RepoDeps, error) {
 	var pb storagepb.RepoDeps
 	if err := proto.Unmarshal(val, &pb); err != nil {
-		return domain.RepoDeps{}, fmt.Errorf("decode deps record: %w", err)
-	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
-	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("decode deps record: %w", err)
 	}
 	rd := domain.RepoDeps{

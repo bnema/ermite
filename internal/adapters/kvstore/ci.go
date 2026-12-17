@@ -300,13 +300,9 @@ func encodeRun(r domain.CIRun) ([]byte, error) {
 	}), nil
 }
 
-func decodeRun(item kv.Item) (domain.CIRun, error) {
+func decodeRun(item kv.Item, repo domain.RepoName) (domain.CIRun, error) {
 	var pb storagepb.CIRun
 	if err := proto.Unmarshal(item.Value, &pb); err != nil {
-		return domain.CIRun{}, fmt.Errorf("decode run: %w", err)
-	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
-	if err != nil {
 		return domain.CIRun{}, fmt.Errorf("decode run: %w", err)
 	}
 	name := pb.GetName()
@@ -441,13 +437,9 @@ func encodeCheck(c domain.CICheck) []byte {
 	})
 }
 
-func decodeCheck(item kv.Item) (domain.CICheck, error) {
+func decodeCheck(item kv.Item, repo domain.RepoName) (domain.CICheck, error) {
 	var pb storagepb.CICheck
 	if err := proto.Unmarshal(item.Value, &pb); err != nil {
-		return domain.CICheck{}, fmt.Errorf("decode check: %w", err)
-	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
-	if err != nil {
 		return domain.CICheck{}, fmt.Errorf("decode check: %w", err)
 	}
 	return domain.CICheck{
@@ -861,7 +853,7 @@ func (c *CI) GetRun(ctx context.Context, repo domain.RepoName, id int64) (domain
 	if !ok || id < 1 {
 		return domain.CIRun{}, domain.ErrNotFound
 	}
-	return decodeRun(item)
+	return decodeRun(item, repo)
 }
 
 // GetRunSource reads runsrc/<id>, and names the repository of the run by its
@@ -919,7 +911,7 @@ func (c *CI) ListRuns(ctx context.Context, repo domain.RepoName, before int64, l
 	ordered := append(ring[next:len(ring):len(ring)], ring[:next]...)
 	all := make([]domain.CIRun, 0, len(ordered))
 	for i := len(ordered) - 1; i >= 0; i-- {
-		r, err := decodeRun(ordered[i].item)
+		r, err := decodeRun(ordered[i].item, repo)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", ordered[i].key, err)
 		}
@@ -954,7 +946,7 @@ func (c *CI) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error) 
 // no scope (an entry left under a name by a build before the re-key).
 func (c *CI) ListOpenRuns(ctx context.Context) ([]domain.CIRun, error) {
 	snap := c.db.Snapshot(ctx)
-	live := map[repoScope]bool{}
+	names := newScopeNames(snap)
 	var out []domain.CIRun
 	for key, item := range snap.Prefix(ctx, []byte(openPrefix)) {
 		id, err := strconv.ParseInt(strings.TrimPrefix(string(key), openPrefix), 10, 64)
@@ -965,19 +957,18 @@ func (c *CI) ListOpenRuns(ctx context.Context) ([]domain.CIRun, error) {
 		if !ok {
 			continue // left under a name: no scope to read the run under
 		}
-		has, seen := live[sc]
-		if !seen {
-			_, has = snap.Get(ctx, repoIDKey(sc))
-			live[sc] = has
-		}
-		if !has {
+		repo, err := names.of(ctx, sc.id())
+		if errors.Is(err, domain.ErrNotFound) {
 			continue // the repository is gone
+		}
+		if err != nil {
+			return nil, err
 		}
 		it, ok := snap.Get(ctx, runKey(sc, id))
 		if !ok {
 			continue
 		}
-		r, err := decodeRun(it)
+		r, err := decodeRun(it, repo)
 		if err != nil {
 			return nil, err
 		}
@@ -1099,7 +1090,7 @@ func (c *CI) ListChecks(ctx context.Context, repo domain.RepoName, sha string, l
 	}
 	var out []domain.CICheck
 	for key, item := range snap.Prefix(ctx, []byte(checksPrefix(sc, sha))) {
-		ck, err := decodeCheck(item)
+		ck, err := decodeCheck(item, repo)
 		if err != nil {
 			return nil, false, fmt.Errorf("decode %s: %w", key, err)
 		}
@@ -1166,7 +1157,7 @@ var runGlobals = []string{
 // runDependents lists the keys of a run record other than the record itself,
 // for Delete (repoDataFamilies).
 func runDependents(ctx context.Context, snap *kv.Snapshot, _ []byte, item kv.Item) [][]byte {
-	r, err := decodeRun(item)
+	r, err := decodeRun(item, domain.RepoName{})
 	if err != nil {
 		return nil
 	}
@@ -1189,7 +1180,7 @@ func (c *CI) sweepKeys(ctx context.Context, snap *kv.Snapshot, before time.Time)
 		if !ok {
 			return nil, nil, fmt.Errorf("run key %q", key)
 		}
-		r, err := decodeRun(item)
+		r, err := decodeRun(item, domain.RepoName{})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1200,7 +1191,7 @@ func (c *CI) sweepKeys(ctx context.Context, snap *kv.Snapshot, before time.Time)
 		for ck, it := range snap.Prefix(ctx, []byte(checksPrefix(sc, r.CheckSha()))) {
 			// A check belongs to the run only while it is the latest one
 			// for its job: leave it when another run replaced it.
-			if chk, err := decodeCheck(it); err == nil && chk.RunID == r.ID {
+			if chk, err := decodeCheck(it, domain.RepoName{}); err == nil && chk.RunID == r.ID {
 				keys = append(keys, slices.Clone(ck))
 			}
 		}

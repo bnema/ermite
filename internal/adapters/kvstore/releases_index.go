@@ -42,7 +42,7 @@ func (s *Store) buildReleaseLatestIndex(ctx context.Context) error {
 		if !ok || !strings.HasPrefix(string(sc), repoScopeMarker) {
 			continue // a key of no repository, left under a name by the re-key
 		}
-		rel, err := decodeRelease(item)
+		rel, err := decodeRelease(item, domain.RepoName{})
 		if err != nil {
 			return fmt.Errorf("build latest release index: %w", err)
 		}

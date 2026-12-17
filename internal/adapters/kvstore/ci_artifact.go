@@ -111,13 +111,9 @@ func encodeArtifact(a domain.CIArtifact) ([]byte, error) {
 	return mustMarshal(pb), nil
 }
 
-func decodeArtifact(item kv.Item) (domain.CIArtifact, error) {
+func decodeArtifact(item kv.Item, repo domain.RepoName) (domain.CIArtifact, error) {
 	var pb storagepb.CIArtifact
 	if err := proto.Unmarshal(item.Value, &pb); err != nil {
-		return domain.CIArtifact{}, fmt.Errorf("decode artifact: %w", err)
-	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
-	if err != nil {
 		return domain.CIArtifact{}, fmt.Errorf("decode artifact: %w", err)
 	}
 	a := domain.CIArtifact{
@@ -207,12 +203,7 @@ func (c *CIArtifacts) GetArtifact(ctx context.Context, id int64) (domain.CIArtif
 	if !ok {
 		return domain.CIArtifact{}, domain.ErrNotFound
 	}
-	a, err := decodeArtifact(item)
-	if err != nil {
-		return domain.CIArtifact{}, err
-	}
-	a.Repo = name
-	return a, nil
+	return decodeArtifact(item, name)
 }
 
 // encodeArtifactIndex is the value of the id index of an artifact of run
@@ -247,19 +238,37 @@ func (c *CIArtifacts) RunArtifacts(ctx context.Context, repo domain.RepoName, ru
 	if !found {
 		return nil, err
 	}
-	return c.list(ctx, snap, artifactRunPrefix(sc, runID))
+	return c.list(ctx, snap, artifactRunPrefix(sc, runID), repo)
 }
 
-// AllArtifacts lists artifact/. Each record names its repository in its
-// value: the keys are not parsed.
+// AllArtifacts lists artifacts of live repositories, naming each by its scope.
 func (c *CIArtifacts) AllArtifacts(ctx context.Context) ([]domain.CIArtifact, error) {
-	return c.list(ctx, c.db.Snapshot(ctx), artifactPrefix)
+	return c.list(ctx, c.db.Snapshot(ctx), artifactPrefix, domain.RepoName{})
 }
 
-func (c *CIArtifacts) list(ctx context.Context, snap *kv.Snapshot, prefix string) ([]domain.CIArtifact, error) {
+func (c *CIArtifacts) list(ctx context.Context, snap *kv.Snapshot, prefix string, repo domain.RepoName) ([]domain.CIArtifact, error) {
+	names := newScopeNames(snap)
 	var out []domain.CIArtifact
 	for key, item := range snap.Prefix(ctx, []byte(prefix)) {
-		a, err := decodeArtifact(item)
+		name := repo
+		if name.IsZero() {
+			sc, _, ok := cutScope(key, artifactPrefix)
+			if !ok {
+				return nil, fmt.Errorf("artifact key %q", key)
+			}
+			if _, ok := parseScope(string(sc)); !ok {
+				continue // a legacy key not bound to a repository
+			}
+			var err error
+			name, err = names.of(ctx, sc.id())
+			if errors.Is(err, domain.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		a, err := decodeArtifact(item, name)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
@@ -382,7 +391,7 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 // artifactDependents lists the id index and the blocks of an artifact record,
 // for Delete (repoDataFamilies).
 func artifactDependents(ctx context.Context, snap *kv.Snapshot, _ []byte, item kv.Item) [][]byte {
-	a, err := decodeArtifact(item)
+	a, err := decodeArtifact(item, domain.RepoName{})
 	if err != nil {
 		return nil
 	}

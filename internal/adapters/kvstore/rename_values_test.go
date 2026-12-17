@@ -12,7 +12,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/ermite/internal/adapters/cilogs"
+	"bnema.dev/ermite/internal/adapters/eventbus"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports/mocks"
+	"bnema.dev/ermite/internal/usecase"
 )
 
 // simulateRename renames the repository from → to as a rename would: only
@@ -83,8 +87,9 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 	src, err := ci.GetRunSource(ctx, runID)
 	require.NoError(t, err)
 	assert.Equal(t, renamed, src.Repo)
-	_, err = ci.GetRun(ctx, src.Repo, runID)
+	run, err := ci.GetRun(ctx, src.Repo, runID)
 	require.NoError(t, err)
+	assert.Equal(t, renamed, run.Repo)
 	_, err = ci.GetRun(ctx, proj, runID)
 	require.ErrorIs(t, err, domain.ErrNotFound, "the old name names nothing")
 
@@ -93,6 +98,9 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 	var openIDs []int64
 	for _, r := range open {
 		openIDs = append(openIDs, r.ID)
+		if r.ID == runID {
+			assert.Equal(t, renamed, r.Repo)
+		}
 	}
 	assert.Contains(t, openIDs, runID)
 
@@ -199,4 +207,102 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 		assert.False(t, ok, "Delete leaves %q", k)
 	}
 	assert.Equal(t, inventory2, existingKeys(ctx, snap, keys2), "proj-2 keeps every key")
+}
+
+func TestScopedRecordsSurviveARename(t *testing.T) {
+	s := openInternal(t)
+	old, renamed := mustRepoName(t, "proj"), mustRepoName(t, "renamed")
+	fillEveryFamilyWith(t, s, old, "foreign")
+	simulateRename(t, s, old, renamed)
+	t.Run("CI", func(t *testing.T) { assertRenamedCI(t, s, renamed) })
+	t.Run("releases", func(t *testing.T) { assertRenamedReleases(t, s, renamed) })
+	t.Run("settings and derived data", func(t *testing.T) { assertRenamedSettingsAndData(t, s, renamed) })
+}
+
+func assertRenamedCI(t *testing.T, s *Store, name domain.RepoName) {
+	t.Helper()
+	ctx := context.Background()
+	runs, err := s.CI().ListRuns(ctx, name, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	run := runs[0]
+	assert.Equal(t, name, run.Repo)
+	checks, _, err := s.CI().ListChecks(ctx, name, run.CheckSha(), 10)
+	require.NoError(t, err)
+	require.NotEmpty(t, checks)
+	for _, check := range checks {
+		assert.Equal(t, name, check.Repo)
+	}
+	listed, err := s.Artifacts().RunArtifacts(ctx, name, run.ID)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, name, listed[0].Repo)
+	all, err := s.Artifacts().AllArtifacts(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, listed, all)
+}
+
+func assertRenamedReleases(t *testing.T, s *Store, name domain.RepoName) {
+	t.Helper()
+	ctx := context.Background()
+	rels := s.Releases()
+	listed, err := rels.ListReleases(ctx, name)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, name, listed[0].Repo)
+	byID, err := rels.GetRelease(ctx, name, listed[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, name, byID.Repo)
+	byTag, err := rels.GetReleaseByTag(ctx, name, listed[0].Tag)
+	require.NoError(t, err)
+	assert.Equal(t, name, byTag.Repo)
+	latest, err := rels.GetLatestRelease(ctx, name)
+	require.NoError(t, err)
+	assert.Equal(t, name, latest.Repo)
+}
+
+func assertRenamedSettingsAndData(t *testing.T, s *Store, name domain.RepoName) {
+	t.Helper()
+	ctx := context.Background()
+	envs, err := s.Settings().ListEnvironments(ctx, name)
+	require.NoError(t, err)
+	require.Len(t, envs, 1)
+	assert.Equal(t, name, envs[0].Repo)
+	existing, err := s.Settings().CreateEnvironment(ctx, name, envs[0].Name, rekeyCreated.AddDate(0, 0, 1))
+	require.NoError(t, err)
+	assert.Equal(t, envs[0], existing)
+	langs, found, err := s.Languages().Get(ctx, name)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, name, langs.Repo)
+	deps, err := s.Deps().Get(ctx, name)
+	require.NoError(t, err)
+	assert.Equal(t, name, deps.Repo)
+	listed, err := s.Deps().List(ctx)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, name, listed[0].Repo)
+}
+
+func TestCancelRunAfterRename(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	old, renamed := mustRepoName(t, "proj"), mustRepoName(t, "renamed")
+	fillEveryFamilyWith(t, s, old, "foreign")
+	simulateRename(t, s, old, renamed)
+	clock := mocks.NewClock(t)
+	clock.EXPECT().Now().Return(rekeyCreated)
+	ci := usecase.NewCI(ctx, usecase.CIConfig{
+		Store: s.CI(), Meta: s, Logs: cilogs.New(t.TempDir()), Bus: eventbus.New(), Clock: clock, Owner: "owner",
+	})
+	t.Cleanup(func() { ci.Close(ctx) })
+	ids, err := s.CI().RunIDs(ctx, renamed)
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	run, err := ci.CancelRun(ctx, domain.Root(), renamed, ids[0])
+	require.NoError(t, err)
+	assert.Equal(t, renamed, run.Repo)
+	persisted, err := s.CI().GetRun(ctx, renamed, run.ID)
+	require.NoError(t, err)
+	assert.True(t, persisted.CancelRequested)
 }
