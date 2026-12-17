@@ -17,7 +17,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	storagepb "bnema.dev/ermite/gen/ermite/storage"
 	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/adapters/secretbox"
 	"bnema.dev/ermite/internal/config"
@@ -100,6 +103,83 @@ func TestForgeRebindsCISecretsBeforeServing(t *testing.T) {
 	job, err := f.Settings.Resolve(ctx, ports.JobSettingsRequest{Repo: repo.Name, Environment: "PROD EU", WantSecrets: true, AllSecrets: true})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"REPO": "repo-value", "ENV": "env-value", "INSTANCE": "instance-value", "ALREADY": "already-value"}, job.Secrets)
+}
+
+func TestForgeUpgradesSchema16AndRebindsCISecrets(t *testing.T) {
+	ctx := t.Context()
+	cfg, box := rebindForgeConfig(t)
+	dir := filepath.Join(cfg.DataDir, "kv")
+	const repoID = "0123456789abcdef0123456789abcdef"
+	seedSchema16Secrets(t, dir, repoID, box)
+
+	f, err := newForge(ctx, cfg, options{hookExe: "/bin/false", oidcKey: oidcTestKeys(t)})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if f != nil {
+			f.Close(context.WithoutCancel(ctx))
+		}
+	})
+	name, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	job, err := f.Settings.Resolve(ctx, ports.JobSettingsRequest{
+		Repo: name, Environment: "Prod EU", WantSecrets: true, SecretNames: []string{"REPO", "ENV"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"REPO": "repo-value", "ENV": "env-value"}, job.Secrets)
+	assertBound(t, ctx, f.store.Settings(), true)
+	f.Close(ctx)
+	f = nil
+
+	// Read the persisted keys directly, without running a migration on open.
+	db, err := kv.Open(ctx, dir, kv.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close(context.WithoutCancel(ctx)) })
+	item, ok := db.Get(ctx, []byte("meta/schema"))
+	require.True(t, ok)
+	var schema storagepb.SchemaVersion
+	require.NoError(t, proto.Unmarshal(item.Value, &schema))
+	assert.EqualValues(t, 18, schema.GetVersion())
+	snap := db.Snapshot(ctx)
+	for _, keys := range [][2]string{
+		{"secret/r/proj/REPO", "secret/r/@" + repoID + "/REPO"},
+		{"secret/e/proj/prod%20eu/ENV", "secret/e/@" + repoID + "/prod%20eu/ENV"},
+		{"env/proj/prod%20eu", "env/@" + repoID + "/prod%20eu"},
+	} {
+		_, old := snap.Get(ctx, []byte(keys[0]))
+		_, moved := snap.Get(ctx, []byte(keys[1]))
+		assert.False(t, old, "left behind: %s", keys[0])
+		assert.True(t, moved, "missing: %s", keys[1])
+	}
+}
+
+// Schema 16 already stores the repository ID in metadata, but the settings
+// keys and sealed secret AAD still name the repository.
+func seedSchema16Secrets(t *testing.T, dir, repoID string, box *secretbox.Box) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := kv.Open(ctx, dir, kv.Options{})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close(context.WithoutCancel(ctx))) }()
+	at := timestamppb.New(time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC))
+	var b kv.Batch
+	b.Put([]byte("secretskey"), box.KeyCheck())
+	for key, record := range map[string]proto.Message{
+		"meta/schema":        &storagepb.SchemaVersion{Version: 16},
+		"repo/proj":          &storagepb.Repo{Name: "proj", Id: repoID, Visibility: storagepb.Visibility_VISIBILITY_PRIVATE, CreatedAt: at},
+		"env/proj/prod%20eu": &storagepb.EnvironmentRecord{Repo: "proj", Name: "Prod EU", CreatedAt: at},
+		"secret/r/proj/REPO": &storagepb.SecretRecord{
+			Sealed: box.Seal([]byte("repo-value"), []byte("ermite-secret\x00r/proj\x00REPO")), UpdatedAt: at,
+		},
+		"secret/e/proj/prod%20eu/ENV": &storagepb.SecretRecord{
+			Sealed: box.Seal([]byte("env-value"), []byte("ermite-secret\x00e/proj/prod%20eu\x00ENV")), UpdatedAt: at,
+		},
+	} {
+		value, err := proto.Marshal(record)
+		require.NoError(t, err)
+		b.Put([]byte(key), value)
+	}
+	_, err = db.Apply(ctx, &b)
+	require.NoError(t, err)
 }
 
 func rebindForgeConfig(t *testing.T) (config.Config, *secretbox.Box) {
