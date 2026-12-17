@@ -151,13 +151,8 @@ func (s SettingsScope) Valid() bool {
 	return false
 }
 
-// Key is the logical scope: "i", "r/<repo>" or "e/<repo>/<environment>",
-// naming the repository. The encryption binds a secret to it (SecretAAD), so it
-// must not change for a stored secret. It is not where the storage keeps the
-// values: the storage names the repository by its ID (its <where> scope), so a
-// key of the storage and this one differ. The environment is lower-cased and
-// escaped so that it holds no "/" and two names that differ by case are one
-// scope.
+// Key is the logical scope for comparison and logs: "i", "r/<repo>" or
+// "e/<repo>/<environment>". It names the repository, not its storage ID.
 func (s SettingsScope) Key() string {
 	switch s.Kind {
 	case ScopeKindInstance:
@@ -174,11 +169,39 @@ func (s SettingsScope) Key() string {
 // name lower-cased and path-escaped.
 func EnvironmentKey(name string) string { return url.PathEscape(strings.ToLower(name)) }
 
-// SecretAAD is the additional data a secret is sealed with. It binds the
-// ciphertext to its scope and name, so a stored value moved to another secret
-// does not open.
+// SecretAAD is the legacy name-based additional data, used only to re-seal
+// secrets written before the repository ID binding.
 func SecretAAD(scope SettingsScope, name string) []byte {
-	return []byte("ermite-secret\x00" + scope.Key() + "\x00" + name)
+	return secretAAD(scope.Key(), name)
+}
+
+// SecretAADByName uses the stored, already escaped environment key when
+// opening a legacy secret for re-sealing.
+func SecretAADByName(kind SettingsScopeKind, repo RepoName, envKey, name string) []byte {
+	return secretAAD(secretScopeKey(kind, repo.String(), envKey), name)
+}
+
+// SecretAADByID binds ciphertext to its immutable repository ID, scope and
+// secret name. envKey is already canonicalized by EnvironmentKey. The '@'
+// distinguishes a repository ID from a legacy repository name.
+func SecretAADByID(kind SettingsScopeKind, repoID RepoID, envKey, name string) []byte {
+	return secretAAD(secretScopeKey(kind, "@"+string(repoID), envKey), name)
+}
+
+func secretScopeKey(kind SettingsScopeKind, repo, envKey string) string {
+	switch kind {
+	case ScopeKindInstance:
+		return "i"
+	case ScopeKindRepo:
+		return "r/" + repo
+	case ScopeKindEnvironment:
+		return "e/" + repo + "/" + envKey
+	}
+	return ""
+}
+
+func secretAAD(scopeKey, name string) []byte {
+	return []byte("ermite-secret\x00" + scopeKey + "\x00" + name)
 }
 
 // Secret describes a stored secret; it never holds the value.

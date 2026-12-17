@@ -74,7 +74,8 @@ func TestRekeyKeepsSealedSecretsOpenable(t *testing.T) {
 	s, err := Open(ctx, dir)
 	require.NoError(t, err)
 	repo := mustRepoName(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+	repoID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: repoID, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeyLen))
 	require.NoError(t, err)
 	st := s.Settings()
@@ -83,7 +84,7 @@ func TestRekeyKeepsSealedSecretsOpenable(t *testing.T) {
 	scopes := []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "Prod")}
 	for _, sc := range scopes {
 		sealed := box.Seal([]byte("value of "+sc.Key()), domain.SecretAAD(sc, "TOKEN"))
-		_, err = st.PutSecret(ctx, sc, "TOKEN", sealed, rekeyCreated)
+		_, err = st.PutSecret(ctx, sc, repoID, "TOKEN", sealed, rekeyCreated)
 		require.NoError(t, err)
 	}
 	unrekeyCI(t, s)

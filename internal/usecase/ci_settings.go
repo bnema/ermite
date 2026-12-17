@@ -58,43 +58,43 @@ func NewCISettings(ctx context.Context, meta ports.RepoMetaStore, store ports.CI
 // secrets it could read back any value by pushing a workflow). The instance
 // scope also needs a token that is not restricted to repositories. A repository
 // that does not exist or that the caller cannot read is not found.
-func (s *CISettings) settingsAccess(ctx context.Context, p domain.Principal, scope domain.SettingsScope) error {
+func (s *CISettings) settingsAccess(ctx context.Context, p domain.Principal, scope domain.SettingsScope) (domain.RepoID, error) {
 	if !scope.Valid() {
-		return &domain.InvalidFieldsError{Fields: []domain.FieldViolation{{Field: "scope", Reason: "is required and must name the instance, a repository or one of its environments"}}}
+		return "", &domain.InvalidFieldsError{Fields: []domain.FieldViolation{{Field: "scope", Reason: "is required and must name the instance, a repository or one of its environments"}}}
 	}
 	if p.IsAnonymous() {
-		return domain.ErrUnauthenticated
+		return "", domain.ErrUnauthenticated
 	}
 	if p.IsBranchLimited() {
-		return fmt.Errorf("%w: a token limited to branch prefixes may not manage secrets and variables", domain.ErrForbidden)
+		return "", fmt.Errorf("%w: a token limited to branch prefixes may not manage secrets and variables", domain.ErrForbidden)
 	}
 	if scope.Kind == domain.ScopeKindInstance {
 		if !p.HasScope(domain.ScopeSecretsWrite) || p.IsRepoRestricted() {
-			return fmt.Errorf("%w: the instance scope needs the %s scope on a token that is not limited to some repositories", domain.ErrForbidden, domain.ScopeSecretsWrite)
+			return "", fmt.Errorf("%w: the instance scope needs the %s scope on a token that is not limited to some repositories", domain.ErrForbidden, domain.ScopeSecretsWrite)
 		}
-		return nil
+		return "", nil
 	}
 	return s.repoAccess(ctx, p, scope.Repo)
 }
 
-func (s *CISettings) repoAccess(ctx context.Context, p domain.Principal, name domain.RepoName) error {
+func (s *CISettings) repoAccess(ctx context.Context, p domain.Principal, name domain.RepoName) (domain.RepoID, error) {
 	if p.IsAnonymous() {
-		return domain.ErrUnauthenticated
+		return "", domain.ErrUnauthenticated
 	}
 	if p.IsBranchLimited() {
-		return fmt.Errorf("%w: a token limited to branch prefixes may not manage secrets and variables", domain.ErrForbidden)
+		return "", fmt.Errorf("%w: a token limited to branch prefixes may not manage secrets and variables", domain.ErrForbidden)
 	}
 	repo, err := lookupRepo(ctx, s.meta, name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if p.Allows(domain.ScopeSecretsWrite, name, repo.ID) {
-		return nil
+		return repo.ID, nil
 	}
 	if !canRead(p, repo) {
-		return domain.ErrNotFound
+		return "", domain.ErrNotFound
 	}
-	return fmt.Errorf("%w: this needs the %s scope on %s", domain.ErrForbidden, domain.ScopeSecretsWrite, name)
+	return "", fmt.Errorf("%w: this needs the %s scope on %s", domain.ErrForbidden, domain.ScopeSecretsWrite, name)
 }
 
 func logSetting(ctx context.Context, p domain.Principal, what string, scope domain.SettingsScope, name string) {
@@ -104,7 +104,8 @@ func logSetting(ctx context.Context, p domain.Principal, what string, scope doma
 
 // SetSecret creates the secret or replaces its value.
 func (s *CISettings) SetSecret(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name, value string) (domain.Secret, error) {
-	if err := s.settingsAccess(ctx, p, scope); err != nil {
+	id, err := s.settingsAccess(ctx, p, scope)
+	if err != nil {
 		return domain.Secret{}, err
 	}
 	var v domain.Violations
@@ -121,8 +122,8 @@ func (s *CISettings) SetSecret(ctx context.Context, p domain.Principal, scope do
 	if s.sealer == nil {
 		return domain.Secret{}, fmt.Errorf("%w: the server has no ERMITE_SECRETS_KEY, so it cannot store secrets", domain.ErrPreconditionFailed)
 	}
-	sealed := s.sealer.Seal([]byte(value), domain.SecretAAD(scope, up))
-	sec, err := s.store.PutSecret(ctx, scope, up, sealed, s.clock.Now().UTC())
+	sealed := s.sealer.Seal([]byte(value), domain.SecretAADByID(scope.Kind, id, domain.EnvironmentKey(scope.Env), up))
+	sec, err := s.store.PutSecret(ctx, scope, id, up, sealed, s.clock.Now().UTC())
 	if err != nil {
 		return domain.Secret{}, err
 	}
@@ -132,7 +133,7 @@ func (s *CISettings) SetSecret(ctx context.Context, p domain.Principal, scope do
 
 // ListSecrets lists the names of the secrets of one scope, ordered by name.
 func (s *CISettings) ListSecrets(ctx context.Context, p domain.Principal, scope domain.SettingsScope, size int, token string) (ports.SecretPage, error) {
-	if err := s.settingsAccess(ctx, p, scope); err != nil {
+	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
 		return ports.SecretPage{}, err
 	}
 	n, err := pageSize(size)
@@ -161,7 +162,7 @@ func (s *CISettings) ListSecrets(ctx context.Context, p domain.Principal, scope 
 
 // DeleteSecret deletes a secret.
 func (s *CISettings) DeleteSecret(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name string) error {
-	if err := s.settingsAccess(ctx, p, scope); err != nil {
+	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
 		return err
 	}
 	up, err := domain.ParseSettingName(name)
@@ -186,7 +187,7 @@ func notFoundOrInvalid(err error) error {
 
 // SetVariable creates the variable or replaces its value.
 func (s *CISettings) SetVariable(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name, value string) (domain.Variable, error) {
-	if err := s.settingsAccess(ctx, p, scope); err != nil {
+	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
 		return domain.Variable{}, err
 	}
 	var v domain.Violations
@@ -210,7 +211,7 @@ func (s *CISettings) SetVariable(ctx context.Context, p domain.Principal, scope 
 
 // GetVariable returns one variable of one scope.
 func (s *CISettings) GetVariable(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name string) (domain.Variable, error) {
-	if err := s.settingsAccess(ctx, p, scope); err != nil {
+	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
 		return domain.Variable{}, err
 	}
 	up, err := domain.ParseSettingName(name)
@@ -222,7 +223,7 @@ func (s *CISettings) GetVariable(ctx context.Context, p domain.Principal, scope 
 
 // ListVariables lists the variables of one scope, ordered by name.
 func (s *CISettings) ListVariables(ctx context.Context, p domain.Principal, scope domain.SettingsScope, size int, token string) (ports.VariablePage, error) {
-	if err := s.settingsAccess(ctx, p, scope); err != nil {
+	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
 		return ports.VariablePage{}, err
 	}
 	n, err := pageSize(size)
@@ -247,7 +248,7 @@ func (s *CISettings) ListVariables(ctx context.Context, p domain.Principal, scop
 
 // DeleteVariable deletes a variable.
 func (s *CISettings) DeleteVariable(ctx context.Context, p domain.Principal, scope domain.SettingsScope, name string) error {
-	if err := s.settingsAccess(ctx, p, scope); err != nil {
+	if _, err := s.settingsAccess(ctx, p, scope); err != nil {
 		return err
 	}
 	up, err := domain.ParseSettingName(name)
@@ -264,7 +265,7 @@ func (s *CISettings) DeleteVariable(ctx context.Context, p domain.Principal, sco
 // CreateEnvironment creates an environment; one that exists (without regard to
 // case) is returned unchanged.
 func (s *CISettings) CreateEnvironment(ctx context.Context, p domain.Principal, repo domain.RepoName, name string) (domain.Environment, error) {
-	if err := s.repoAccess(ctx, p, repo); err != nil {
+	if _, err := s.repoAccess(ctx, p, repo); err != nil {
 		return domain.Environment{}, err
 	}
 	env, err := domain.ParseEnvironmentName(name)
@@ -283,7 +284,7 @@ func (s *CISettings) CreateEnvironment(ctx context.Context, p domain.Principal, 
 
 // ListEnvironments lists the environments of a repository, ordered by name.
 func (s *CISettings) ListEnvironments(ctx context.Context, p domain.Principal, repo domain.RepoName, size int, token string) (ports.EnvironmentPage, error) {
-	if err := s.repoAccess(ctx, p, repo); err != nil {
+	if _, err := s.repoAccess(ctx, p, repo); err != nil {
 		return ports.EnvironmentPage{}, err
 	}
 	n, err := pageSize(size)
@@ -309,7 +310,7 @@ func (s *CISettings) ListEnvironments(ctx context.Context, p domain.Principal, r
 
 // DeleteEnvironment deletes an environment with its secrets and variables.
 func (s *CISettings) DeleteEnvironment(ctx context.Context, p domain.Principal, repo domain.RepoName, name string) error {
-	if err := s.repoAccess(ctx, p, repo); err != nil {
+	if _, err := s.repoAccess(ctx, p, repo); err != nil {
 		return err
 	}
 	env, err := domain.ParseEnvironmentName(name)
@@ -382,6 +383,13 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 		out.SecretsOff = true
 		return out, nil
 	}
+	if err := s.resolveSecrets(ctx, scopes, req, &out); err != nil {
+		return ports.JobSettings{}, err
+	}
+	return out, nil
+}
+
+func (s *CISettings) resolveSecrets(ctx context.Context, scopes []domain.SettingsScope, req ports.JobSettingsRequest, out *ports.JobSettings) error {
 	names := make([]string, 0, len(req.SecretNames))
 	for _, n := range req.SecretNames {
 		names = append(names, strings.ToUpper(n))
@@ -395,7 +403,7 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 	// takes away what a lower scope gave: the override must never fall back to
 	// the value it was meant to replace.
 	admit := func(scope domain.SettingsScope, x ports.SealedSecret) {
-		plain, err := s.sealer.Open(x.Sealed, domain.SecretAAD(scope, x.Name))
+		plain, err := s.sealer.Open(x.Sealed, domain.SecretAADByID(scope.Kind, x.RepoID, domain.EnvironmentKey(scope.Env), x.Name))
 		if err != nil {
 			delete(out.Secrets, x.Name)
 			log.Error().Str("scope", scope.Key()).Str("name", x.Name).Msg("a stored secret does not open: it is left out of the job")
@@ -410,7 +418,7 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 				continue
 			}
 			if err != nil {
-				return ports.JobSettings{}, err
+				return err
 			}
 			for _, x := range sealed {
 				admit(scope, x)
@@ -423,10 +431,10 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 				continue
 			}
 			if err != nil {
-				return ports.JobSettings{}, err
+				return err
 			}
 			admit(scope, x)
 		}
 	}
-	return out, nil
+	return nil
 }

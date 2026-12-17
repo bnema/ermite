@@ -134,7 +134,7 @@ func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) foreignReader
 	_, err = st.CreateEnvironment(ctx, repo, "prod", at)
 	require.NoError(t, err)
 	for _, sc := range []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "prod")} {
-		_, err = st.PutSecret(ctx, sc, "S", []byte("x"), at)
+		_, err = st.PutSecret(ctx, sc, repoID, "S", []byte("x"), at)
 		require.NoError(t, err)
 		_, err = st.PutVariable(ctx, sc, "V", "v", at)
 		require.NoError(t, err)

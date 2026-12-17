@@ -24,7 +24,7 @@ import (
 // (repoScope) and the environment lower-cased and path-escaped
 // (domain.EnvironmentKey). Names are upper case and hold letters, digits and
 // "_", so a key never runs into another scope's. The sealed values stay bound
-// to domain.SettingsScope.Key (SecretAAD), which names the repository.
+// to the repository ID (domain.SecretAADByID).
 //
 //	secret/<where>/<NAME>         SecretRecord (the value sealed, see secretbox)
 //	var/<where>/<NAME>            VariableRecord
@@ -114,7 +114,7 @@ func (s *Settings) BindSecretsKey(ctx context.Context, check []byte) error {
 // guards on.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter validates a settings scope and adds repository and environment existence/version preconditions to a storage batch
-func (s *Settings) stage(ctx context.Context, b *kv.Batch, scope domain.SettingsScope) (string, error) {
+func (s *Settings) stage(ctx context.Context, b *kv.Batch, scope domain.SettingsScope, expected repoScope) (string, error) {
 	if !scope.Valid() {
 		return "", fmt.Errorf("%w: scope", domain.ErrInvalid)
 	}
@@ -124,6 +124,9 @@ func (s *Settings) stage(ctx context.Context, b *kv.Batch, scope domain.Settings
 	sc, err := guardRepoScope(ctx, s.db, b, scope.Repo)
 	if err != nil {
 		return "", err
+	}
+	if expected != "" && sc != expected {
+		return "", domain.ErrNotFound
 	}
 	if scope.Kind == domain.ScopeKindEnvironment {
 		item, ok := s.db.Get(ctx, envKey(sc, scope.Env))
@@ -138,10 +141,10 @@ func (s *Settings) stage(ctx context.Context, b *kv.Batch, scope domain.Settings
 // write applies build's batch, staged for the scope, again when a concurrent
 // write of the repository made it conflict. build gets the <where> of the
 // keys of the scope.
-func (s *Settings) write(ctx context.Context, scope domain.SettingsScope, what string, build func(b *kv.Batch, where string) error) error {
+func (s *Settings) write(ctx context.Context, scope domain.SettingsScope, expected repoScope, what string, build func(b *kv.Batch, where string) error) error {
 	for range updateAttempts {
 		var b kv.Batch
-		where, err := s.stage(ctx, &b, scope)
+		where, err := s.stage(ctx, &b, scope, expected)
 		if err != nil {
 			return err
 		}
@@ -161,9 +164,9 @@ func (s *Settings) write(ctx context.Context, scope domain.SettingsScope, what s
 }
 
 // PutSecret implements ports.CISettingsStore.
-func (s *Settings) PutSecret(ctx context.Context, scope domain.SettingsScope, name string, sealed []byte, at time.Time) (domain.Secret, error) {
+func (s *Settings) PutSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string, sealed []byte, at time.Time) (domain.Secret, error) {
 	val := mustMarshal(&storagepb.SecretRecord{Sealed: sealed, UpdatedAt: encodeTime(at)})
-	err := s.write(ctx, scope, "store secret", func(b *kv.Batch, where string) error {
+	err := s.write(ctx, scope, scopeOf(repoID), "store secret", func(b *kv.Batch, where string) error {
 		b.Put(settingKey(secretPrefix, where, name), val)
 		return nil
 	})
@@ -176,18 +179,18 @@ func (s *Settings) PutSecret(ctx context.Context, scope domain.SettingsScope, na
 // ListSealedSecrets implements ports.CISettingsStore.
 func (s *Settings) ListSealedSecrets(ctx context.Context, scope domain.SettingsScope) ([]ports.SealedSecret, error) {
 	snap := s.db.Snapshot(ctx)
-	where, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope)
 	if err != nil {
 		return nil, err
 	}
-	prefix := settingPrefix(secretPrefix, where)
+	prefix := settingPrefix(secretPrefix, settingWhere(scope, sc))
 	var out []ports.SealedSecret
 	for key, item := range snap.Prefix(ctx, []byte(prefix)) {
 		var pb storagepb.SecretRecord
 		if err := proto.Unmarshal(item.Value, &pb); err != nil {
 			return nil, fmt.Errorf("decode secret %s: %w", key, err)
 		}
-		out = append(out, ports.SealedSecret{Name: strings.TrimPrefix(string(key), prefix), Sealed: pb.GetSealed(), UpdatedAt: decodeTime(pb.GetUpdatedAt())})
+		out = append(out, ports.SealedSecret{RepoID: sc.id(), Name: strings.TrimPrefix(string(key), prefix), Sealed: pb.GetSealed(), UpdatedAt: decodeTime(pb.GetUpdatedAt())})
 	}
 	return out, nil
 }
@@ -195,11 +198,11 @@ func (s *Settings) ListSealedSecrets(ctx context.Context, scope domain.SettingsS
 // GetSealedSecret implements ports.CISettingsStore.
 func (s *Settings) GetSealedSecret(ctx context.Context, scope domain.SettingsScope, name string) (ports.SealedSecret, error) {
 	snap := s.db.Snapshot(ctx)
-	where, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope)
 	if err != nil {
 		return ports.SealedSecret{}, err
 	}
-	item, ok := snap.Get(ctx, settingKey(secretPrefix, where, name))
+	item, ok := snap.Get(ctx, settingKey(secretPrefix, settingWhere(scope, sc), name))
 	if !ok {
 		return ports.SealedSecret{}, domain.ErrNotFound
 	}
@@ -207,19 +210,19 @@ func (s *Settings) GetSealedSecret(ctx context.Context, scope domain.SettingsSco
 	if err := proto.Unmarshal(item.Value, &pb); err != nil {
 		return ports.SealedSecret{}, fmt.Errorf("decode secret %s: %w", name, err)
 	}
-	return ports.SealedSecret{Name: name, Sealed: pb.GetSealed(), UpdatedAt: decodeTime(pb.GetUpdatedAt())}, nil
+	return ports.SealedSecret{RepoID: sc.id(), Name: name, Sealed: pb.GetSealed(), UpdatedAt: decodeTime(pb.GetUpdatedAt())}, nil
 }
 
 // existsIn checks on a snapshot that the scope exists, so a listing and its
-// check agree, and returns the <where> of its keys in that snapshot.
+// check agree, and returns the repository scope in that snapshot.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter validates a settings scope and checks repository and environment keys in the same snapshot as a listing
-func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain.SettingsScope) (string, error) {
+func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain.SettingsScope) (repoScope, error) {
 	if !scope.Valid() {
 		return "", fmt.Errorf("%w: scope", domain.ErrInvalid)
 	}
 	if scope.Kind == domain.ScopeKindInstance {
-		return settingWhere(scope, ""), nil
+		return "", nil
 	}
 	sc, _, err := repoScopeOf(ctx, snap, scope.Repo)
 	if err != nil {
@@ -230,7 +233,7 @@ func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain
 			return "", domain.ErrNotFound
 		}
 	}
-	return settingWhere(scope, sc), nil
+	return sc, nil
 }
 
 // DeleteSecret implements ports.CISettingsStore.
@@ -239,7 +242,7 @@ func (s *Settings) DeleteSecret(ctx context.Context, scope domain.SettingsScope,
 }
 
 func (s *Settings) deleteOne(ctx context.Context, scope domain.SettingsScope, prefix, name, what string) error {
-	return s.write(ctx, scope, what, func(b *kv.Batch, where string) error {
+	return s.write(ctx, scope, "", what, func(b *kv.Batch, where string) error {
 		key := settingKey(prefix, where, name)
 		item, ok := s.db.Get(ctx, key)
 		if !ok {
@@ -254,7 +257,7 @@ func (s *Settings) deleteOne(ctx context.Context, scope domain.SettingsScope, pr
 // PutVariable implements ports.CISettingsStore.
 func (s *Settings) PutVariable(ctx context.Context, scope domain.SettingsScope, name, value string, at time.Time) (domain.Variable, error) {
 	val := mustMarshal(&storagepb.VariableRecord{Value: value, UpdatedAt: encodeTime(at)})
-	err := s.write(ctx, scope, "store variable", func(b *kv.Batch, where string) error {
+	err := s.write(ctx, scope, "", "store variable", func(b *kv.Batch, where string) error {
 		b.Put(settingKey(variablePrefix, where, name), val)
 		return nil
 	})
@@ -275,11 +278,11 @@ func decodeVariable(name string, val []byte) (domain.Variable, error) {
 // GetVariable implements ports.CISettingsStore.
 func (s *Settings) GetVariable(ctx context.Context, scope domain.SettingsScope, name string) (domain.Variable, error) {
 	snap := s.db.Snapshot(ctx)
-	where, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope)
 	if err != nil {
 		return domain.Variable{}, err
 	}
-	item, ok := snap.Get(ctx, settingKey(variablePrefix, where, name))
+	item, ok := snap.Get(ctx, settingKey(variablePrefix, settingWhere(scope, sc), name))
 	if !ok {
 		return domain.Variable{}, domain.ErrNotFound
 	}
@@ -289,11 +292,11 @@ func (s *Settings) GetVariable(ctx context.Context, scope domain.SettingsScope, 
 // ListVariables implements ports.CISettingsStore.
 func (s *Settings) ListVariables(ctx context.Context, scope domain.SettingsScope) ([]domain.Variable, error) {
 	snap := s.db.Snapshot(ctx)
-	where, err := s.existsIn(ctx, snap, scope)
+	sc, err := s.existsIn(ctx, snap, scope)
 	if err != nil {
 		return nil, err
 	}
-	prefix := settingPrefix(variablePrefix, where)
+	prefix := settingPrefix(variablePrefix, settingWhere(scope, sc))
 	var out []domain.Variable
 	for key, item := range snap.Prefix(ctx, []byte(prefix)) {
 		v, err := decodeVariable(strings.TrimPrefix(string(key), prefix), item.Value)

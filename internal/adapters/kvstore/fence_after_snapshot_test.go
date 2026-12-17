@@ -42,7 +42,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 		{
 			name: "settings write",
 			write: func(t *testing.T, s *Store, repo domain.RepoName, fence func()) error {
-				return s.Settings().write(context.Background(), domain.RepoScope(repo), "store variable", func(b *kv.Batch, where string) error {
+				return s.Settings().write(context.Background(), domain.RepoScope(repo), "", "store variable", func(b *kv.Batch, where string) error {
 					fence()
 					b.Put(settingKey(variablePrefix, where, "LATE"), []byte("v"))
 					return nil

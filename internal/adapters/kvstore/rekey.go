@@ -147,6 +147,11 @@ type repoScope string
 // scopeOf returns the scope of the repository with that ID.
 func scopeOf(id domain.RepoID) repoScope { return repoScope(repoScopeMarker + string(id)) }
 
+// id is the repository ID of a scope, or empty for the instance scope.
+func (s repoScope) id() domain.RepoID {
+	return domain.RepoID(strings.TrimPrefix(string(s), repoScopeMarker))
+}
+
 // key is <prefix><scope>: a key that is alone in its family.
 func (s repoScope) key(prefix string) []byte { return []byte(prefix + string(s)) }
 

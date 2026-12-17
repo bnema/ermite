@@ -722,8 +722,8 @@ func (_c *CISettingsStore_ListVariables_Call) RunAndReturn(run func(ctx context.
 }
 
 // PutSecret provides a mock function for the type CISettingsStore
-func (_mock *CISettingsStore) PutSecret(ctx context.Context, scope domain.SettingsScope, name string, sealed []byte, at time.Time) (domain.Secret, error) {
-	ret := _mock.Called(ctx, scope, name, sealed, at)
+func (_mock *CISettingsStore) PutSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string, sealed []byte, at time.Time) (domain.Secret, error) {
+	ret := _mock.Called(ctx, scope, repoID, name, sealed, at)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PutSecret")
@@ -731,16 +731,16 @@ func (_mock *CISettingsStore) PutSecret(ctx context.Context, scope domain.Settin
 
 	var r0 domain.Secret
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, string, []byte, time.Time) (domain.Secret, error)); ok {
-		return returnFunc(ctx, scope, name, sealed, at)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID, string, []byte, time.Time) (domain.Secret, error)); ok {
+		return returnFunc(ctx, scope, repoID, name, sealed, at)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, string, []byte, time.Time) domain.Secret); ok {
-		r0 = returnFunc(ctx, scope, name, sealed, at)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.SettingsScope, domain.RepoID, string, []byte, time.Time) domain.Secret); ok {
+		r0 = returnFunc(ctx, scope, repoID, name, sealed, at)
 	} else {
 		r0 = ret.Get(0).(domain.Secret)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.SettingsScope, string, []byte, time.Time) error); ok {
-		r1 = returnFunc(ctx, scope, name, sealed, at)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.SettingsScope, domain.RepoID, string, []byte, time.Time) error); ok {
+		r1 = returnFunc(ctx, scope, repoID, name, sealed, at)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -755,14 +755,15 @@ type CISettingsStore_PutSecret_Call struct {
 // PutSecret is a helper method to define mock.On call
 //   - ctx context.Context
 //   - scope domain.SettingsScope
+//   - repoID domain.RepoID
 //   - name string
 //   - sealed []byte
 //   - at time.Time
-func (_e *CISettingsStore_Expecter) PutSecret(ctx any, scope any, name any, sealed any, at any) *CISettingsStore_PutSecret_Call {
-	return &CISettingsStore_PutSecret_Call{Call: _e.mock.On("PutSecret", ctx, scope, name, sealed, at)}
+func (_e *CISettingsStore_Expecter) PutSecret(ctx any, scope any, repoID any, name any, sealed any, at any) *CISettingsStore_PutSecret_Call {
+	return &CISettingsStore_PutSecret_Call{Call: _e.mock.On("PutSecret", ctx, scope, repoID, name, sealed, at)}
 }
 
-func (_c *CISettingsStore_PutSecret_Call) Run(run func(ctx context.Context, scope domain.SettingsScope, name string, sealed []byte, at time.Time)) *CISettingsStore_PutSecret_Call {
+func (_c *CISettingsStore_PutSecret_Call) Run(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string, sealed []byte, at time.Time)) *CISettingsStore_PutSecret_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -772,17 +773,21 @@ func (_c *CISettingsStore_PutSecret_Call) Run(run func(ctx context.Context, scop
 		if args[1] != nil {
 			arg1 = args[1].(domain.SettingsScope)
 		}
-		var arg2 string
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(string)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 []byte
+		var arg3 string
 		if args[3] != nil {
-			arg3 = args[3].([]byte)
+			arg3 = args[3].(string)
 		}
-		var arg4 time.Time
+		var arg4 []byte
 		if args[4] != nil {
-			arg4 = args[4].(time.Time)
+			arg4 = args[4].([]byte)
+		}
+		var arg5 time.Time
+		if args[5] != nil {
+			arg5 = args[5].(time.Time)
 		}
 		run(
 			arg0,
@@ -790,6 +795,7 @@ func (_c *CISettingsStore_PutSecret_Call) Run(run func(ctx context.Context, scop
 			arg2,
 			arg3,
 			arg4,
+			arg5,
 		)
 	})
 	return _c
@@ -800,7 +806,7 @@ func (_c *CISettingsStore_PutSecret_Call) Return(secret domain.Secret, err error
 	return _c
 }
 
-func (_c *CISettingsStore_PutSecret_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope, name string, sealed []byte, at time.Time) (domain.Secret, error)) *CISettingsStore_PutSecret_Call {
+func (_c *CISettingsStore_PutSecret_Call) RunAndReturn(run func(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string, sealed []byte, at time.Time) (domain.Secret, error)) *CISettingsStore_PutSecret_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -4,6 +4,7 @@ package kvstore_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +13,19 @@ import (
 	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
 )
+
+func settingsRepoID(t *testing.T, s *kvstore.Store, scope domain.SettingsScope) domain.RepoID {
+	t.Helper()
+	if scope.Repo.IsZero() {
+		return ""
+	}
+	repo, err := s.Get(context.Background(), scope.Repo)
+	if errors.Is(err, domain.ErrNotFound) {
+		return ""
+	}
+	require.NoError(t, err)
+	return repo.ID
+}
 
 func TestSettingsSecretsPerScopeAreSortedAndIsolated(t *testing.T) {
 	ctx := context.Background()
@@ -27,7 +41,7 @@ func TestSettingsSecretsPerScopeAreSortedAndIsolated(t *testing.T) {
 		scope domain.SettingsScope
 		name  string
 	}{{inst, "B"}, {inst, "A"}, {repoScope, "R"}, {env, "E"}, {domain.RepoScope(other), "O"}} {
-		_, err := st.PutSecret(ctx, c.scope, c.name, []byte("sealed-"+c.name), created)
+		_, err := st.PutSecret(ctx, c.scope, settingsRepoID(t, s, c.scope), c.name, []byte("sealed-"+c.name), created)
 		require.NoError(t, err)
 	}
 	list := func(sc domain.SettingsScope) []string {
@@ -35,6 +49,7 @@ func TestSettingsSecretsPerScopeAreSortedAndIsolated(t *testing.T) {
 		require.NoError(t, err)
 		var out []string
 		for _, g := range got {
+			assert.Equal(t, settingsRepoID(t, s, sc), g.RepoID)
 			out = append(out, g.Name+"="+string(g.Sealed))
 		}
 		return out
@@ -44,7 +59,7 @@ func TestSettingsSecretsPerScopeAreSortedAndIsolated(t *testing.T) {
 	assert.Equal(t, []string{"E=sealed-E"}, list(domain.EnvironmentScope(repo, "PROD")), "an environment is found without regard to case")
 	assert.Equal(t, []string{"O=sealed-O"}, list(domain.RepoScope(other)))
 
-	_, err = st.PutSecret(ctx, inst, "A", []byte("new"), created.Add(1))
+	_, err = st.PutSecret(ctx, inst, "", "A", []byte("new"), created.Add(1))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"A=new", "B=sealed-B"}, list(inst), "replaced")
 
@@ -59,7 +74,7 @@ func TestSettingsMissingRepositoryOrEnvironmentIsNotFound(t *testing.T) {
 	st := s.Settings()
 	ghost := name(t, "ghost")
 	for _, sc := range []domain.SettingsScope{domain.RepoScope(ghost), domain.EnvironmentScope(repo, "nope"), domain.EnvironmentScope(ghost, "x")} {
-		_, err := st.PutSecret(ctx, sc, "A", []byte("x"), created)
+		_, err := st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "A", []byte("x"), created)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
 		_, err = st.PutVariable(ctx, sc, "A", "x", created)
 		assert.ErrorIs(t, err, domain.ErrNotFound, sc.Key())
@@ -73,7 +88,7 @@ func TestSettingsMissingRepositoryOrEnvironmentIsNotFound(t *testing.T) {
 	_, err = st.ListEnvironments(ctx, ghost)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	assert.ErrorIs(t, st.DeleteEnvironment(ctx, repo, "nope"), domain.ErrNotFound)
-	assert.Error(t, func() error { _, err := st.PutSecret(ctx, domain.SettingsScope{}, "A", nil, created); return err }(), "an invalid scope")
+	assert.Error(t, func() error { _, err := st.PutSecret(ctx, domain.SettingsScope{}, "", "A", nil, created); return err }(), "an invalid scope")
 }
 
 func TestSettingsVariablesRoundTrip(t *testing.T) {
@@ -115,13 +130,13 @@ func TestSettingsEnvironmentsAreCaseInsensitiveAndDeleteTheirContent(t *testing.
 	require.NoError(t, err)
 
 	sc := domain.EnvironmentScope(repo, "prod")
-	_, err = st.PutSecret(ctx, sc, "S", []byte("x"), created)
+	_, err = st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "S", []byte("x"), created)
 	require.NoError(t, err)
 	_, err = st.PutVariable(ctx, sc, "V", "v", created)
 	require.NoError(t, err)
-	_, err = st.PutSecret(ctx, domain.EnvironmentScope(repo, "a"), "KEEP", []byte("x"), created)
+	_, err = st.PutSecret(ctx, domain.EnvironmentScope(repo, "a"), settingsRepoID(t, s, domain.EnvironmentScope(repo, "a")), "KEEP", []byte("x"), created)
 	require.NoError(t, err)
-	_, err = st.PutSecret(ctx, domain.EnvironmentScope(repo, "a/b"), "KEEP", []byte("x"), created)
+	_, err = st.PutSecret(ctx, domain.EnvironmentScope(repo, "a/b"), settingsRepoID(t, s, domain.EnvironmentScope(repo, "a/b")), "KEEP", []byte("x"), created)
 	require.NoError(t, err)
 
 	all, err := st.ListEnvironments(ctx, repo)
@@ -132,7 +147,7 @@ func TestSettingsEnvironmentsAreCaseInsensitiveAndDeleteTheirContent(t *testing.
 	_, err = st.ListSealedSecrets(ctx, sc)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	// A write to the deleted environment cannot leave a stray value.
-	_, err = st.PutSecret(ctx, sc, "S", []byte("x"), created)
+	_, err = st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "S", []byte("x"), created)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	// Its neighbours, whose names share a prefix with it, are untouched.
 	for _, env := range []string{"a", "a/b"} {
@@ -152,14 +167,14 @@ func TestSettingsDieWithTheRepository(t *testing.T) {
 		_, err := st.CreateEnvironment(ctx, r, "prod", created)
 		require.NoError(t, err)
 		for _, sc := range []domain.SettingsScope{domain.RepoScope(r), domain.EnvironmentScope(r, "prod")} {
-			_, err = st.PutSecret(ctx, sc, "S", []byte("x"), created)
+			_, err = st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "S", []byte("x"), created)
 			require.NoError(t, err)
 			_, err = st.PutVariable(ctx, sc, "V", "v", created)
 			require.NoError(t, err)
 		}
 	}
 	inst := domain.InstanceScope()
-	_, err := st.PutSecret(ctx, inst, "S", []byte("x"), created)
+	_, err := st.PutSecret(ctx, inst, "", "S", []byte("x"), created)
 	require.NoError(t, err)
 
 	require.NoError(t, s.Delete(ctx, repo))
@@ -213,14 +228,14 @@ func TestDeleteEnvironmentSeesAConcurrentInsertion(t *testing.T) {
 	sc := domain.EnvironmentScope(repo, "prod")
 	_, err := st.CreateEnvironment(ctx, repo, "prod", created)
 	require.NoError(t, err)
-	_, err = st.PutSecret(ctx, sc, "OLD", []byte("x"), created)
+	_, err = st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "OLD", []byte("x"), created)
 	require.NoError(t, err)
 
 	calls := 0
 	restore := kvstore.SetAfterSettingsSnapshot(func() {
 		calls++
 		if calls == 1 { // once, in the window after the first snapshot
-			_, perr := st.PutSecret(ctx, sc, "LATE", []byte("x"), created)
+			_, perr := st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "LATE", []byte("x"), created)
 			require.NoError(t, perr)
 			_, perr = st.PutVariable(ctx, sc, "LATE_VAR", "v", created)
 			require.NoError(t, perr)
@@ -246,10 +261,11 @@ func TestGetSealedSecretIsAPointRead(t *testing.T) {
 	s, _, repo := ciRepo(t)
 	st := s.Settings()
 	sc := domain.RepoScope(repo)
-	_, err := st.PutSecret(ctx, sc, "A", []byte("sealed-a"), created)
+	_, err := st.PutSecret(ctx, sc, settingsRepoID(t, s, sc), "A", []byte("sealed-a"), created)
 	require.NoError(t, err)
 	got, err := st.GetSealedSecret(ctx, sc, "A")
 	require.NoError(t, err)
+	assert.Equal(t, settingsRepoID(t, s, sc), got.RepoID)
 	assert.Equal(t, "A", got.Name)
 	assert.Equal(t, []byte("sealed-a"), got.Sealed)
 	_, err = st.GetSealedSecret(ctx, sc, "B")
@@ -258,4 +274,25 @@ func TestGetSealedSecretIsAPointRead(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = st.GetSealedSecret(ctx, domain.EnvironmentScope(repo, "nope"), "A")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestPutSecretRejectsTheIDOfAReplacedRepository(t *testing.T) {
+	ctx := context.Background()
+	s, _, repo := ciRepo(t)
+	st := s.Settings()
+	repoScope := domain.RepoScope(repo)
+	oldID := settingsRepoID(t, s, repoScope)
+	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	_, err := st.CreateEnvironment(ctx, repo, "Prod EU", created)
+	require.NoError(t, err)
+	for _, scope := range []domain.SettingsScope{repoScope, domain.EnvironmentScope(repo, "Prod EU")} {
+		_, err := st.PutSecret(ctx, scope, oldID, "TOKEN", []byte("old repository"), created)
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+		_, err = st.PutSecret(ctx, scope, "", "TOKEN", []byte("missing ID"), created)
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+		got, err := st.ListSealedSecrets(ctx, scope)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	}
 }

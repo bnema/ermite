@@ -863,8 +863,10 @@ type SecretSealer interface {
 	KeyCheck() []byte
 }
 
-// SealedSecret is a stored secret: its value is sealed.
+// SealedSecret is a stored secret. RepoID comes from the same snapshot as the
+// ciphertext and is empty for instance secrets.
 type SealedSecret struct {
+	RepoID    domain.RepoID
 	Name      string
 	Sealed    []byte
 	UpdatedAt time.Time
@@ -879,8 +881,10 @@ type CISettingsStore interface {
 	// stored, and returns domain.ErrSecretsKeyMismatch when the stored one
 	// differs.
 	BindSecretsKey(ctx context.Context, check []byte) error
-	// PutSecret creates or replaces a secret.
-	PutSecret(ctx context.Context, scope domain.SettingsScope, name string, sealed []byte, at time.Time) (domain.Secret, error)
+	// PutSecret creates or replaces a secret. For a repository or environment,
+	// the current repository ID must match the authorized ID, or the write
+	// returns domain.ErrNotFound.
+	PutSecret(ctx context.Context, scope domain.SettingsScope, repoID domain.RepoID, name string, sealed []byte, at time.Time) (domain.Secret, error)
 	// GetSealedSecret reads one secret of a scope, or domain.ErrNotFound when
 	// it, the repository or the environment does not exist.
 	GetSealedSecret(ctx context.Context, scope domain.SettingsScope, name string) (SealedSecret, error)

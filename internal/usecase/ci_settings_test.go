@@ -125,9 +125,9 @@ func TestResolveLeavesOutASwappedCiphertext(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sealed, 2)
 	// Swap the two stored values behind the use case's back.
-	_, err = st.PutSecret(ctx, sc, "A", sealed[1].Sealed, now)
+	_, err = st.PutSecret(ctx, sc, testRepoID(e.repo.String()), "A", sealed[1].Sealed, now)
 	require.NoError(t, err)
-	_, err = st.PutSecret(ctx, sc, "B", sealed[0].Sealed, now)
+	_, err = st.PutSecret(ctx, sc, testRepoID(e.repo.String()), "B", sealed[0].Sealed, now)
 	require.NoError(t, err)
 
 	got, err := e.s.Resolve(ctx, ports.JobSettingsRequest{Repo: e.repo, WantSecrets: true, AllSecrets: true})
@@ -223,7 +223,7 @@ func TestResolveWithholdsASecretWhoseOverrideDoesNotOpen(t *testing.T) {
 		_, err := e.s.SetSecret(ctx, root, c.sc, c.name, c.value)
 		require.NoError(t, err)
 	}
-	_, err := e.store.Settings().PutSecret(ctx, repo, "A", []byte("garbage that is not a sealed value at all"), now)
+	_, err := e.store.Settings().PutSecret(ctx, repo, testRepoID(e.repo.String()), "A", []byte("garbage that is not a sealed value at all"), now)
 	require.NoError(t, err)
 
 	for name, req := range map[string]ports.JobSettingsRequest{
@@ -240,18 +240,45 @@ func TestResolveWithholdsASecretWhoseOverrideDoesNotOpen(t *testing.T) {
 func TestResolveNamedSecretsUsePointReads(t *testing.T) {
 	ctx := context.Background()
 	store := mocks.NewCISettingsStore(t)
-	sealer := mocks.NewSecretSealer(t)
-	sealer.EXPECT().KeyCheck().Return([]byte("k"))
+	sealer, err := secretbox.New(bytes.Repeat([]byte{1}, secretbox.KeyLen))
+	require.NoError(t, err)
 	store.EXPECT().BindSecretsKey(mock.Anything, mock.Anything).Return(nil)
 	s, err := usecase.NewCISettings(ctx, mocks.NewRepoMetaStore(t), store, sealer, &fakeClock{t: now})
 	require.NoError(t, err)
 	repo := name(t, "proj")
+	id := testRepoID("snapshot-id")
+	sealed := sealer.Seal([]byte("v"), []byte("ermite-secret\x00r/@"+string(id)+"\x00A"))
 	store.EXPECT().ListVariables(mock.Anything, mock.Anything).Return(nil, nil)
 	// Two scopes (instance, repository), one name each: no ListSealedSecrets call.
 	store.EXPECT().GetSealedSecret(mock.Anything, domain.InstanceScope(), "A").Return(ports.SealedSecret{}, domain.ErrNotFound)
-	store.EXPECT().GetSealedSecret(mock.Anything, domain.RepoScope(repo), "A").Return(ports.SealedSecret{Name: "A", Sealed: []byte("s")}, nil)
-	sealer.EXPECT().Open([]byte("s"), domain.SecretAAD(domain.RepoScope(repo), "A")).Return([]byte("v"), nil)
+	store.EXPECT().GetSealedSecret(mock.Anything, domain.RepoScope(repo), "A").Return(ports.SealedSecret{RepoID: id, Name: "A", Sealed: sealed}, nil)
 	got, err := s.Resolve(ctx, ports.JobSettingsRequest{Repo: repo, WantSecrets: true, SecretNames: []string{"a", "A"}})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"A": "v"}, got.Secrets)
+}
+
+func TestSetSecretSealsWithAuthorizedRepositoryID(t *testing.T) {
+	ctx := context.Background()
+	e := newSettings(t, 1)
+	box, err := secretbox.New(bytes.Repeat([]byte{1}, secretbox.KeyLen))
+	require.NoError(t, err)
+	_, err = e.s.CreateEnvironment(ctx, domain.Root(), e.repo, "Prod EU")
+	require.NoError(t, err)
+	id := testRepoID(e.repo.String())
+	for _, tc := range []struct {
+		scope  domain.SettingsScope
+		aadKey string
+	}{
+		{domain.InstanceScope(), "i"},
+		{domain.RepoScope(e.repo), "r/@" + string(id)},
+		{domain.EnvironmentScope(e.repo, "Prod EU"), "e/@" + string(id) + "/prod%20eu"},
+	} {
+		_, err := e.s.SetSecret(ctx, domain.Root(), tc.scope, "token", "value")
+		require.NoError(t, err)
+		got, err := e.store.Settings().GetSealedSecret(ctx, tc.scope, "TOKEN")
+		require.NoError(t, err)
+		plain, err := box.Open(got.Sealed, []byte("ermite-secret\x00"+tc.aadKey+"\x00TOKEN"))
+		require.NoError(t, err)
+		assert.Equal(t, "value", string(plain))
+	}
 }
