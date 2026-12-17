@@ -242,7 +242,7 @@ func (w *trafficWrite) addHits(ctx context.Context, hits []domain.TrafficHit) (i
 		}
 		w.bytes += cost
 		if !r.guarded {
-			guardRepoItem(&w.b, h.Repo, r.item)
+			guardRepoItem(&w.b, h.Repo, r.sc, r.item)
 			r.guarded = true
 		}
 		if err := w.add(ctx, r.sc, h); err != nil {
@@ -268,15 +268,10 @@ func (w *trafficWrite) repo(ctx context.Context, name domain.RepoName) (*traffic
 			return nil, fmt.Errorf("traffic repository %q: %w: no ID", name, domain.ErrInvalid)
 		}
 		r.createdAt, r.sc = repo.CreatedAt, scopeOf(repo.ID)
+		r.exists = !repoFenced(ctx, w.snap, r.sc) // being deleted: its hits are dropped
 	}
 	w.repos[name] = r
 	return r, nil
-}
-
-// guardRepoItem is guardRepoScope for a repository item read from a snapshot.
-func guardRepoItem(b *kv.Batch, name domain.RepoName, item kv.Item) {
-	b.RequireVersion(repoKey(name), item.Version)
-	b.Put(repoKey(name), item.Value)
 }
 
 // cost is an upper bound on the encoded bytes h adds to the sub-batch: the

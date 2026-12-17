@@ -23,6 +23,30 @@ const repoPrefix = "repo/"
 
 func repoKey(name domain.RepoName) []byte { return []byte(repoPrefix + name.String()) }
 
+// repoFencePrefix holds the deletion fence of a repository, repodel/<scope>.
+// Delete writes it before it deletes the keys of the repository in chunks, and
+// removes it with the repo/<name> record. Every write that names the
+// repository requires it absent (guardRepoItem, repoScopes.fence), and a
+// write that finds it is domain.ErrNotFound: no write of the repository
+// commits between the chunks of Delete, so none recreates a key that an
+// earlier chunk deleted and that the later ones no longer list (the indexes
+// of a job updated in place, the blocks of an artifact).
+const repoFencePrefix = "repodel/"
+
+// repoFenceKey is the deletion fence of the repository of scope sc.
+func repoFenceKey(sc repoScope) []byte { return sc.key(repoFencePrefix) }
+
+// kvReader is a database or a snapshot.
+type kvReader interface {
+	Get(ctx context.Context, key []byte) (kv.Item, bool)
+}
+
+// repoFenced tells whether the repository of scope sc is being deleted.
+func repoFenced(ctx context.Context, r kvReader, sc repoScope) bool {
+	_, ok := r.Get(ctx, repoFenceKey(sc))
+	return ok
+}
+
 // Create stores repo with an "absent" precondition: a repository with that
 // name, or a concurrent Create that commits first, yields domain.ErrAlreadyExists.
 func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
@@ -116,20 +140,21 @@ func (s *Store) Mutate(ctx context.Context, name domain.RepoName, fn func(*domai
 
 // guardRepoScope makes the batch depend on the repository: it requires the
 // repository key to be at the version just read and rewrites it, which gives it
-// a new version. Every write that adds a key under the repository (a merge
+// a new version, and requires the repository not to be fenced for deletion
+// (repoFenceKey). Every write that adds a key under the repository (a merge
 // request, a comment, a read position, a CI run, job or check, a release)
 // goes through it or guards the record it read the same way (guardRepoItem),
 // so that
 //
 //   - such a write fails with domain.ErrNotFound once the repository is deleted,
-//     and leaves no key that a repository created again under the name would
-//     inherit;
+//     or while Delete removes it, and leaves no key that a repository created
+//     again under the name would inherit;
 //   - Store.Delete, which requires the version of the repository key it listed
 //     the keys at, notices a write that got in after the listing and lists again.
 //
 // It returns the scope of the record it guards on, so that the keys of the
 // batch name the repository the batch requires, and domain.ErrNotFound when
-// the repository does not exist.
+// the repository does not exist or is being deleted.
 func guardRepoScope(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.RepoName) (repoScope, error) {
 	item, ok := db.Get(ctx, repoKey(repo))
 	if !ok {
@@ -139,9 +164,20 @@ func guardRepoScope(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.Rep
 	if err != nil {
 		return "", err
 	}
-	b.RequireVersion(repoKey(repo), item.Version)
-	b.Put(repoKey(repo), item.Value)
+	if repoFenced(ctx, db, sc) {
+		return "", domain.ErrNotFound
+	}
+	guardRepoItem(b, repo, sc, item)
 	return sc, nil
+}
+
+// guardRepoItem is guardRepoScope for a repository record item of scope sc
+// read already: the batch requires item at its version, rewrites it, and
+// requires the repository not to be fenced for deletion.
+func guardRepoItem(b *kv.Batch, name domain.RepoName, sc repoScope, item kv.Item) {
+	b.RequireVersion(repoKey(name), item.Version)
+	b.Put(repoKey(name), item.Value)
+	b.RequireAbsent(repoFenceKey(sc))
 }
 
 // deleteChunk is how many merge request keys one batch deletes before the
@@ -153,59 +189,120 @@ const deleteChunk = 1000
 const deleteTries = 32
 
 // Delete removes the repository and everything keyed to it: its merge
-// requests, their comments and read positions, and its number sequence, and
-// its CI runs, jobs, checks, run numbers and artifacts. The
-// Git data is moved to the trash by the caller; the merge requests are not
-// kept anywhere, like the repository metadata, so a repository created again
-// under the same name starts clean, with its numbers starting at 1. A missing
-// repository is not an error.
+// requests, issues, CI records, releases, settings and the other families of
+// repoDataFamilies. The Git data is moved to the trash by the caller; the
+// metadata is not kept anywhere, so a repository created again under the same
+// name starts clean, with its numbers starting at 1. A missing repository is
+// not an error.
 //
-// The merge request keys go first, in chunks, and the repository key goes with
-// the last chunk: a delete that fails half way leaves the repository, which
-// the caller can delete again. The last batch requires the repository key to
-// be at the version the keys were listed at. Every write of a merge request key
-// rewrites the repository key (see guardRepoScope), so a write that
-// got in after the listing makes the batch fail and the keys are listed again,
-// and a write after the batch finds no repository: no key outlives the
-// repository to attach itself to a repository created again.
+// Delete first fences the repository (fenceRepo): from then on every write
+// of the repository fails with domain.ErrNotFound. The keys are then deleted
+// in chunks, each key after the keys reached only through it, and the
+// repository record goes with the last chunk, together with the fence: a
+// delete that fails half way leaves the repository, fenced, which the caller
+// can delete again. The last batch requires the repository key at the version
+// the keys were listed at: a metadata write that got in after the listing
+// makes it fail and the keys are listed again.
 func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
 	for range deleteTries {
-		snap := s.db.Snapshot(ctx)
-		repoItem, repoOK := snap.Get(ctx, repoKey(name))
-		keys, err := repoDataKeys(ctx, snap, name)
+		sc, err := s.fenceRepo(ctx, name)
 		if err != nil {
-			return fmt.Errorf("delete repository %q: %w", name, err)
+			return fmt.Errorf("delete repository data of %q: %w", name, err)
 		}
-		for len(keys) > deleteChunk {
-			var b kv.Batch
-			for _, k := range keys[:deleteChunk] {
-				b.Delete(k)
-			}
-			if _, err := s.db.Apply(ctx, &b); err != nil {
-				return fmt.Errorf("delete merge requests of %q: %w", name, err)
-			}
-			keys = keys[deleteChunk:]
+		err = s.deleteFenced(ctx, name, sc)
+		if errors.Is(err, kv.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("delete repository data of %q: %w", name, err)
+		}
+		return nil
+	}
+	return fmt.Errorf("delete repository data of %q: %w", name, domain.ErrConflict)
+}
+
+// fenceRepo writes the deletion fence of the repository (repoFenceKey), unless
+// it is there already, and returns its scope. The batch requires the record
+// it read the scope from, so that the fence never names a repository created
+// again under the name meanwhile. A missing repository has no scope and no
+// fence: "".
+func (s *Store) fenceRepo(ctx context.Context, name domain.RepoName) (repoScope, error) {
+	for range deleteTries {
+		item, ok := s.db.Get(ctx, repoKey(name))
+		if !ok {
+			return "", nil
+		}
+		sc, err := scopeOfItem(name, item)
+		if err != nil {
+			return "", err
+		}
+		if repoFenced(ctx, s.db, sc) {
+			return sc, nil
 		}
 		var b kv.Batch
-		if repoOK {
-			b.RequireVersion(repoKey(name), repoItem.Version)
-		} else {
-			b.RequireAbsent(repoKey(name))
-		}
-		for _, k := range keys {
-			b.Delete(k)
-		}
-		b.Delete(repoKey(name))
+		b.RequireVersion(repoKey(name), item.Version)
+		b.RequireAbsent(repoFenceKey(sc))
+		b.Put(repoFenceKey(sc), nil)
 		_, err = s.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("delete repository %q: %w", name, err)
+			return "", err
 		}
-		return nil
+		return sc, nil
 	}
-	return fmt.Errorf("delete repository %q: %w", name, domain.ErrConflict)
+	return "", domain.ErrConflict
+}
+
+// deleteFenced lists the keys of the repository fenced under sc ("" for a
+// missing repository) and deletes them in chunks, then the record and the
+// fence. kv.ErrConflict means the repository changed since the listing: fence
+// it again and list again.
+func (s *Store) deleteFenced(ctx context.Context, name domain.RepoName, sc repoScope) error {
+	snap := s.db.Snapshot(ctx)
+	repoItem, repoOK := snap.Get(ctx, repoKey(name))
+	var fence kv.Item
+	if repoOK {
+		got, err := scopeOfItem(name, repoItem)
+		if err != nil {
+			return err
+		}
+		var fenced bool
+		if fence, fenced = snap.Get(ctx, repoFenceKey(got)); got != sc || !fenced {
+			return kv.ErrConflict // created again under the name: fence the new one
+		}
+	}
+	keys, err := repoDataKeys(ctx, snap, name)
+	if err != nil {
+		return err
+	}
+	// Every chunk but the last deletes keys only: the fence keeps the
+	// writes of the repository out until the last one.
+	for len(keys) > deleteChunk {
+		var b kv.Batch
+		for _, k := range keys[:deleteChunk] {
+			b.Delete(k)
+		}
+		if _, err := s.db.Apply(ctx, &b); err != nil {
+			return err
+		}
+		keys = keys[deleteChunk:]
+	}
+	var b kv.Batch
+	if repoOK {
+		b.RequireVersion(repoKey(name), repoItem.Version)
+		b.RequireVersion(repoFenceKey(sc), fence.Version)
+		b.Delete(repoFenceKey(sc))
+	} else {
+		b.RequireAbsent(repoKey(name))
+	}
+	for _, k := range keys {
+		b.Delete(k)
+	}
+	b.Delete(repoKey(name))
+	_, err = s.db.Apply(ctx, &b)
+	return err
 }
 
 // repoKeyShape tells how the keys of a family name their repository.
@@ -488,7 +585,7 @@ func newRepoScopes(db *kv.DB) *repoScopes {
 }
 
 // scope returns the scope of the repository, or domain.ErrNotFound when it
-// does not exist.
+// does not exist or is being deleted (repoFenceKey).
 func (r *repoScopes) scope(ctx context.Context, repo domain.RepoName) (repoScope, error) {
 	if s, ok := r.got[repo]; ok {
 		return s.sc, nil
@@ -504,8 +601,48 @@ func (r *repoScopes) scope(ctx context.Context, repo domain.RepoName) (repoScope
 	if rec.ID == "" {
 		return "", fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, repo)
 	}
-	r.got[repo] = scopedRepo{sc: scopeOf(rec.ID), id: rec.ID, item: item}
-	return scopeOf(rec.ID), nil
+	sc := scopeOf(rec.ID)
+	if repoFenced(ctx, r.db, sc) {
+		return "", domain.ErrNotFound
+	}
+	r.got[repo] = scopedRepo{sc: sc, id: rec.ID, item: item}
+	return sc, nil
+}
+
+// read reads the repository for its deletion fence (fence), for a write whose
+// keys are not named by its scope (a job, an annotation). A missing repository
+// is domain.ErrNotFound only when required: a key stored already of a
+// repository whose record is gone was left by no Delete, which removes the
+// record last, and its own preconditions decide.
+func (r *repoScopes) read(ctx context.Context, repo domain.RepoName, required bool) error {
+	_, err := r.scope(ctx, repo)
+	if !required && errors.Is(err, domain.ErrNotFound) {
+		if _, ok := r.db.Get(ctx, repoKey(repo)); !ok {
+			return nil
+		}
+	}
+	return err
+}
+
+// fence makes the batch require that no repository read so far is fenced for
+// deletion: every batch staged through repoScopes calls it, whether it
+// guards the records or not, so that no write lands between the chunks of
+// Delete.
+func (r *repoScopes) fence(b *kv.Batch) {
+	for _, s := range r.got {
+		b.RequireAbsent(repoFenceKey(s.sc))
+	}
+}
+
+// fenced tells whether a repository read so far is now fenced for deletion:
+// a batch that failed on its fence is domain.ErrNotFound.
+func (r *repoScopes) fenced(ctx context.Context) bool {
+	for _, s := range r.got {
+		if repoFenced(ctx, r.db, s.sc) {
+			return true
+		}
+	}
+	return false
 }
 
 // id returns the ID of the repository, read with its scope.
@@ -522,9 +659,8 @@ func (r *repoScopes) guard(ctx context.Context, b *kv.Batch, repo domain.RepoNam
 	if _, err := r.scope(ctx, repo); err != nil {
 		return err
 	}
-	item := r.got[repo].item
-	b.RequireVersion(repoKey(repo), item.Version)
-	b.Put(repoKey(repo), item.Value)
+	s := r.got[repo]
+	guardRepoItem(b, repo, s.sc, s.item)
 	return nil
 }
 

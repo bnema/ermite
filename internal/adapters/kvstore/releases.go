@@ -383,8 +383,11 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 	if sc != scopeOf(w.RepoID) {
 		return fmt.Errorf("%w: repository %s was replaced", domain.ErrNotFound, w.Repo)
 	}
+	if repoFenced(ctx, snap, sc) {
+		return fmt.Errorf("%w: repository %s is being deleted", domain.ErrNotFound, w.Repo)
+	}
 	var b kv.Batch
-	guardRepoItem(&b, w.Repo, repoItem)
+	guardRepoItem(&b, w.Repo, sc, repoItem)
 	if w.UsageVersion == 0 {
 		b.RequireAbsent(relUseKey(sc))
 	} else {

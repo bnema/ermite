@@ -141,7 +141,7 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 		}
 		snap := d.db.Snapshot(ctx)
 		sc, repoItem, err := repoScopeOf(ctx, snap, repo)
-		found := err == nil
+		found := err == nil && !repoFenced(ctx, snap, sc) // being deleted: not found
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return domain.RepoDeps{}, err
 		}
@@ -181,7 +181,7 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 			return domain.RepoDeps{}, err
 		}
 		var b kv.Batch
-		guardRepoItem(&b, repo, repoItem)
+		guardRepoItem(&b, repo, sc, repoItem)
 		if ok {
 			b.RequireVersion(key, item.Version)
 		} else {

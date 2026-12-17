@@ -46,6 +46,9 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 	// (see guardRepoScope). A missing one is reported after the arguments.
 	snap := l.db.Snapshot(ctx)
 	sc, repoItem, repoErr := repoScopeOf(ctx, snap, repo)
+	if repoErr == nil && repoFenced(ctx, snap, sc) {
+		repoErr = domain.ErrNotFound // being deleted
+	}
 	if repoErr != nil && !errors.Is(repoErr, domain.ErrNotFound) {
 		return nil, nil, repoErr
 	}
@@ -81,8 +84,7 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 		return nil, nil, repoErr
 	}
 	var b kv.Batch
-	b.RequireVersion(repoKey(repo), repoItem.Version)
-	b.Put(repoKey(repo), repoItem.Value) // see guardRepoScope
+	guardRepoItem(&b, repo, sc, repoItem)
 	if exists {
 		b.RequireVersion(key, item.Version)
 	} else {

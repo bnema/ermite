@@ -281,8 +281,12 @@ func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, group 
 				}
 			}
 		}
+		scopes.fence(&b)
 		if _, err := c.db.Apply(ctx, &b); err != nil {
 			if errors.Is(err, kv.ErrConflict) {
+				if scopes.fenced(ctx) {
+					return domain.ErrNotFound // being deleted
+				}
 				continue
 			}
 			return fmt.Errorf("write concurrency group: %w", err)

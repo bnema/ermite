@@ -379,6 +379,9 @@ func (s *Settings) DeleteEnvironment(ctx context.Context, repo domain.RepoName, 
 		if err != nil {
 			return err
 		}
+		if repoFenced(ctx, snap, sc) {
+			return domain.ErrNotFound // being deleted
+		}
 		key := envKey(sc, name)
 		where := settingWhere(scope, sc)
 		item, ok := snap.Get(ctx, key)
@@ -389,8 +392,7 @@ func (s *Settings) DeleteEnvironment(ctx context.Context, repo domain.RepoName, 
 			afterSettingsSnapshot()
 		}
 		var b kv.Batch
-		b.RequireVersion(repoKey(repo), repoItem.Version)
-		b.Put(repoKey(repo), repoItem.Value)
+		guardRepoItem(&b, repo, sc, repoItem)
 		b.RequireVersion(key, item.Version)
 		b.Delete(key)
 		for _, p := range []string{settingPrefix(secretPrefix, where), settingPrefix(variablePrefix, where)} {

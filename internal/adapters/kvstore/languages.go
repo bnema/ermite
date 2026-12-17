@@ -82,10 +82,12 @@ func (l *Languages) Put(ctx context.Context, rec domain.RepoLanguages) error {
 		if err != nil {
 			return err
 		}
+		if repoFenced(ctx, l.db, sc) {
+			return domain.ErrNotFound // being deleted
+		}
 		// Guard the very item that was validated, not a fresh read.
 		var b kv.Batch
-		b.RequireVersion(repoKey(rec.Repo), item.Version)
-		b.Put(repoKey(rec.Repo), item.Value)
+		guardRepoItem(&b, rec.Repo, sc, item)
 		b.Put(languagesKey(sc), val)
 		if _, err := l.db.Apply(ctx, &b); err != nil {
 			if errors.Is(err, kv.ErrConflict) {

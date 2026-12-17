@@ -249,6 +249,9 @@ func createNumbered(ctx context.Context, db *kv.DB, locks *numberLocks, repo dom
 		if err != nil {
 			return err
 		}
+		if repoFenced(ctx, db, sc) {
+			return domain.ErrNotFound // being deleted
+		}
 		var last int64
 		item, ok := db.Get(ctx, seqKey(sc))
 		if ok {
@@ -260,8 +263,7 @@ func createNumbered(ctx context.Context, db *kv.DB, locks *numberLocks, repo dom
 		}
 		number := last + 1
 		var b kv.Batch
-		b.RequireVersion(repoKey(repo), repoItem.Version)
-		b.Put(repoKey(repo), repoItem.Value) // see guardRepoScope
+		guardRepoItem(&b, repo, sc, repoItem)
 		if ok {
 			b.RequireVersion(seqKey(sc), item.Version)
 		} else {
@@ -501,6 +503,7 @@ func (m *MergeRequests) Update(ctx context.Context, mr domain.MergeRequest) erro
 	}
 	var b kv.Batch
 	b.RequireVersion(key, mr.Version)
+	b.RequireAbsent(repoFenceKey(sc)) // no write while Delete removes the keys
 	b.Put(key, val)
 	// The stored request is the one mr was read at (the version is required
 	// above): its index key moves with the write.
@@ -514,6 +517,9 @@ func (m *MergeRequests) Update(ctx context.Context, mr domain.MergeRequest) erro
 	}
 	if _, err := m.db.Apply(ctx, &b); err != nil {
 		if errors.Is(err, kv.ErrConflict) {
+			if repoFenced(ctx, m.db, sc) {
+				return domain.ErrNotFound // being deleted
+			}
 			return domain.ErrConflict
 		}
 		return fmt.Errorf("update merge request %d of %q: %w", mr.Number, mr.Repo, err)
@@ -681,6 +687,7 @@ func (m *MergeRequests) PutMergeability(ctx context.Context, mg domain.Mergeabil
 		key := mergeKey(sc, mg.Number)
 		var b kv.Batch
 		b.RequireVersion(mrKey(sc, mg.Number), mrItem.Version)
+		b.RequireAbsent(repoFenceKey(sc)) // no write while Delete removes the keys
 		if mg.Version == 0 {
 			b.RequireAbsent(key)
 		} else {
@@ -689,6 +696,9 @@ func (m *MergeRequests) PutMergeability(ctx context.Context, mg domain.Mergeabil
 		b.Put(key, val)
 		_, err = m.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
+			if repoFenced(ctx, m.db, sc) {
+				return domain.ErrNotFound // being deleted
+			}
 			// Either the record changed (the caller's conflict) or the merge
 			// request did (retry against it).
 			if cur, ok := m.db.Get(ctx, mrKey(sc, mg.Number)); ok && cur.Version != mrItem.Version {

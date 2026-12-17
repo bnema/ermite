@@ -509,7 +509,11 @@ func (c *CI) guardRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName) (
 
 // stageRecords stages the writes of w, under the scopes of scopes. guarded
 // collects the repositories that need guarding, which the caller guards
-// through scopes, on the records the scopes were read from.
+// through scopes, on the records the scopes were read from. Every repository
+// that w names is read through scopes, so that the caller fences the batch on
+// all of them (repoScopes.fence): a repository being deleted is
+// domain.ErrNotFound, and no write, not even of a job stored already, lands
+// between the chunks of Store.Delete.
 func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite) (guarded map[domain.RepoName]bool, err error) {
 	guarded = map[domain.RepoName]bool{}
 	for _, r := range w.Runs {
@@ -530,6 +534,9 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, 
 	for _, j := range w.Jobs {
 		val, err := encodeJob(j)
 		if err != nil {
+			return nil, err
+		}
+		if err := scopes.read(ctx, j.Repo, j.Version == 0); err != nil {
 			return nil, err
 		}
 		key := jobKey(j.RunID, j.RunAttempt, j.ID)
@@ -557,6 +564,11 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, 
 	}
 	if err := c.stageRepoTokens(ctx, b, scopes, w, guarded); err != nil {
 		return nil, err
+	}
+	for _, s := range w.Annotations {
+		if err := scopes.read(ctx, s.Repo, false); err != nil {
+			return nil, err
+		}
 	}
 	c.stageAnnotations(ctx, b, w, guarded)
 	// Checks are derived from the jobs, written in the same batch and under
@@ -616,6 +628,7 @@ func (c *CI) Apply(ctx context.Context, w ports.CIWrite) (uint64, error) {
 				return 0, err
 			}
 		}
+		scopes.fence(&b)
 		if ids == nil {
 			ids = scopes.ids()
 		} else if !scopes.sameIDs(ids) {
@@ -623,6 +636,9 @@ func (c *CI) Apply(ctx context.Context, w ports.CIWrite) (uint64, error) {
 		}
 		v, err := c.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
+			if scopes.fenced(ctx) {
+				return 0, domain.ErrNotFound // being deleted
+			}
 			// Retry only a guarded record that moved under the same ID, with
 			// the runs and jobs of w intact; see above.
 			if scopes.onlyRecordsMoved(ctx, guarded) && c.recordVersionsHold(ctx, scopes, w) {
@@ -738,8 +754,12 @@ func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath s
 				return ports.CIRunDraft{}, err
 			}
 		}
+		scopes.fence(&b)
 		v, err := c.db.Apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
+			if scopes.fenced(ctx) {
+				return ports.CIRunDraft{}, domain.ErrNotFound // being deleted
+			}
 			// Translate a failed disabled-workflow precondition; other conflicts retry.
 			if _, off := c.db.Get(ctx, offKey); off {
 				return ports.CIRunDraft{}, domain.ErrWorkflowDisabled

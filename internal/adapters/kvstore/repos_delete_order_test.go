@@ -185,3 +185,95 @@ func TestDeleteAfterAnInterruptedChunkLeavesNoOrphan(t *testing.T) {
 		}
 	}
 }
+
+// A chunked Delete fences the repository first: a runner that updates a job
+// stored already between two chunks (here, right before the chunk that holds
+// the job record) fails with domain.ErrNotFound instead of putting back its
+// ready, active and token indexes, which the later chunks would no longer
+// list. The rest of the delete leaves no key of the repository.
+func TestDeleteFenceStopsAJobUpdateBetweenChunks(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	repo := mustRepoName(t, rekeyProbe)
+	fillEveryFamily(t, s, repo)
+	sc, _, err := repoScopeOf(ctx, s.db.Snapshot(ctx), repo)
+	require.NoError(t, err)
+	before := map[string]bool{}
+	for k := range s.db.Snapshot(ctx).Prefix(ctx, nil) {
+		before[string(k)] = true
+	}
+
+	got, err := s.fenceRepo(ctx, repo)
+	require.NoError(t, err)
+	require.Equal(t, sc, got)
+	order := existingDataKeys(t, s)
+	record := slices.IndexFunc(order, func(k string) bool {
+		if !strings.HasPrefix(k, jobPrefix) {
+			return false
+		}
+		item, ok := s.db.Get(ctx, []byte(k))
+		require.True(t, ok)
+		j, err := decodeJob(item)
+		require.NoError(t, err)
+		return j.Repo == repo
+	})
+	require.GreaterOrEqual(t, record, 0, "the fixture holds a job of the repository")
+	item, ok := s.db.Get(ctx, []byte(order[record]))
+	require.True(t, ok)
+	job, err := decodeJob(item)
+	require.NoError(t, err)
+	deleteRaw(t, s, order[:record]) // the chunks committed before the job record
+
+	job.Phase, job.ReadyAt = domain.CIPhaseReady, rekeyCreated.Add(time.Minute)
+	job.TokenHash = domain.HashTokenSecret("ermitejob_late")
+	_, err = s.CI().Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{job}})
+	require.ErrorIs(t, err, domain.ErrNotFound, "a fenced repository takes no write")
+
+	require.NoError(t, s.Delete(ctx, repo))
+	for k := range s.db.Snapshot(ctx).Prefix(ctx, nil) {
+		ks := string(k)
+		if strings.HasPrefix(ks, journalPrefix) {
+			continue
+		}
+		assert.False(t, strings.Contains(ks, string(sc)), "%q survives the delete", ks)
+		assert.False(t, !before[ks] && !strings.HasPrefix(ks, journalPrefix), "%q was written during the delete", ks)
+		if before[ks] {
+			assert.NotContains(t, ks, rekeyProbe, "%q survives the delete", ks)
+		}
+	}
+	ref := jobRef(job.RunID, job.RunAttempt, job.ID)
+	for _, k := range [][]byte{readyKey(job.ReadyAt, ref), activeKey(ref), jobTokenKey(job.TokenHash)} {
+		_, ok := s.db.Get(ctx, k)
+		assert.False(t, ok, "index %q outlives its job", k)
+	}
+}
+
+// Every write path of a fenced repository is domain.ErrNotFound, and the
+// repository stays readable: a failed Delete is run again by the caller.
+func TestFencedRepositoryTakesNoWrite(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	repo := mustRepoName(t, "proj")
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+	_, err := s.fenceRepo(ctx, repo)
+	require.NoError(t, err)
+
+	_, err = s.Get(ctx, repo)
+	require.NoError(t, err, "a fenced repository is still read")
+	_, err = s.CI().CreateRun(ctx, repo, "w.yml", func(id, number int64) ports.CIRunDraft {
+		return ports.CIRunDraft{Run: domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
+	})
+	assert.ErrorIs(t, err, domain.ErrNotFound, "CreateRun")
+	title, err := domain.ParseMRTitle("t")
+	require.NoError(t, err)
+	_, err = s.MergeRequests().Create(ctx, domain.MergeRequest{Repo: repo, Title: title, Source: "a", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: rekeyCreated, UpdatedAt: rekeyCreated})
+	assert.ErrorIs(t, err, domain.ErrNotFound, "MergeRequests.Create")
+	assert.ErrorIs(t, s.CI().PutRefTip(ctx, domain.CIRefTip{Repo: repo, Ref: "refs/heads/main", Sha: strings.Repeat("a", 40)}), domain.ErrNotFound, "PutRefTip")
+
+	require.NoError(t, s.Delete(ctx, repo))
+	_, err = s.Get(ctx, repo)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	for k := range s.db.Snapshot(ctx).Prefix(ctx, []byte(repoFencePrefix)) {
+		t.Errorf("fence %q outlives the repository", k)
+	}
+}

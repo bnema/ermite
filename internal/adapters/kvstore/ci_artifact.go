@@ -353,8 +353,12 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 			return err
 		}
 	}
+	scopes.fence(&b)
 	_, err = c.db.Apply(ctx, &b)
 	if errors.Is(err, kv.ErrConflict) {
+		if scopes.fenced(ctx) {
+			return domain.ErrNotFound // being deleted
+		}
 		return domain.ErrConflict
 	}
 	if err != nil {
