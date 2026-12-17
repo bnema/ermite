@@ -427,3 +427,76 @@ func replaceSettingsRepo(t *testing.T, e *settingsEnv, old domain.Repo) domain.R
 	require.NoError(t, e.store.Create(t.Context(), replacement))
 	return replacement.ID
 }
+
+func TestDispatchSkipsAJobWhoseRepositoryIsFenced(t *testing.T) {
+	for _, repeat := range []bool{false, true} {
+		label := "ready job"
+		if repeat {
+			label = "repeated poll"
+		}
+		t.Run(label, func(t *testing.T) {
+			store := mocks.NewCISettingsStore(t)
+			sealer := mocks.NewSecretSealer(t)
+			sealer.EXPECT().KeyCheck().Return([]byte("key check")).Once()
+			store.EXPECT().BindSecretsKey(mock.Anything, []byte("key check")).Return(nil).Once()
+			r := newDepsRig(t, []string{"linux"}, func(c *usecase.CIConfig) {
+				clock := mocks.NewClock(t)
+				clock.EXPECT().Now().Return(now).Maybe()
+				svc, err := usecase.NewCISettings(t.Context(), nil, store, sealer, clock)
+				require.NoError(t, err)
+				c.Settings = svc
+			})
+			stale := queueSettingsJob(t, r, r.repo, "prod", now)
+			repo, err := r.store.Get(r.ctx, r.repo)
+			require.NoError(t, err)
+			other := name(t, "healthy")
+			require.NoError(t, r.store.Create(r.ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
+			good := queueSettingsJob(t, r, other, "", now.Add(time.Second))
+			poll := ports.FetchJobParams{PollID: "poll-1"}
+			store.EXPECT().ListVariables(mock.Anything, domain.InstanceScope()).Return(nil, nil)
+			store.EXPECT().GetSealedSecret(mock.Anything, domain.InstanceScope(), "A").Return(ports.SealedSecret{}, domain.ErrNotFound)
+			if repeat {
+				store.EXPECT().CreateEnvironment(mock.Anything, r.repo, repo.ID, "prod", now).Return(domain.Environment{}, nil).Once()
+				store.EXPECT().ListVariables(mock.Anything, domain.RepoScope(r.repo)).Return(nil, nil).Once()
+				store.EXPECT().ListVariables(mock.Anything, domain.EnvironmentScope(r.repo, "prod")).Return(nil, nil).Once()
+				for _, scope := range []domain.SettingsScope{domain.RepoScope(r.repo), domain.EnvironmentScope(r.repo, "prod")} {
+					store.EXPECT().GetSealedSecret(mock.Anything, scope, "A").Return(ports.SealedSecret{}, domain.ErrNotFound).Once()
+				}
+				first, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+				require.NoError(t, err)
+				require.NotNil(t, first.Job)
+				require.Equal(t, stale.ID, first.Job.Job.RunID)
+			}
+			// Simulate the KV guard seeing a deletion fence while the run and its
+			// ready/assigned job are still visible. No stale settings reads are expected.
+			store.EXPECT().CreateEnvironment(mock.Anything, r.repo, repo.ID, "prod", now).Return(domain.Environment{}, domain.ErrNotFound).Once()
+			store.EXPECT().ListVariables(mock.Anything, domain.RepoScope(other)).Return(nil, nil).Once()
+			store.EXPECT().GetSealedSecret(mock.Anything, domain.RepoScope(other), "A").Return(ports.SealedSecret{}, domain.ErrNotFound).Once()
+			got, err := r.ci.FetchJob(r.ctx, r.runner, poll)
+			require.NoError(t, err)
+			require.NotNil(t, got.Job)
+			assert.Equal(t, good.ID, got.Job.Job.RunID)
+			assert.Empty(t, got.Job.Secrets)
+			if !repeat {
+				job := r.job(stale)
+				assert.Equal(t, domain.CIPhaseReady, job.Phase)
+				assert.False(t, job.HasToken())
+			}
+		})
+	}
+}
+
+func queueSettingsJob(t *testing.T, r *depsRig, repo domain.RepoName, env string, ready time.Time) domain.CIRun {
+	t.Helper()
+	const path = ".github/workflows/test.yml"
+	draft, err := r.store.CI().CreateRun(r.ctx, repo, path, func(id, number int64) ports.CIRunDraft {
+		return ports.CIRunDraft{
+			Run:    domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: path, Event: "push", Trusted: true, Status: domain.CIQueued},
+			Source: domain.CIRunSource{Repo: repo, GithubJSON: "{}", WorkflowYAML: "on: push\njobs:\n  j:\n    steps:\n      - run: echo ${{ secrets.A }}\n"},
+			Jobs: []domain.CIJob{{ID: domain.NewJobID(id, 0, 0), RunID: id, RunAttempt: 1, Attempt: 1, Repo: repo,
+				Key: "j", Phase: domain.CIPhaseReady, Planned: true, Labels: []string{"linux"}, Environment: env, ReadyAt: ready}},
+		}
+	})
+	require.NoError(t, err)
+	return draft.Run
+}

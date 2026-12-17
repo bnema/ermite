@@ -321,9 +321,8 @@ func (c *CI) settingsOf(ctx context.Context, rs *runState, j domain.CIJob) (port
 
 // settingsError is a failure to read the variables and secrets of a job. It is
 // its own type because the callers that skip a job gone or taken meanwhile
-// (errNoJob, ErrNotFound, ErrConflict) must never skip on it: an error of the
-// settings, even one that wraps ErrConflict (the creation of an environment
-// ran out of retries), is the caller's to see, and changes nothing.
+// (errNoJob, ErrNotFound, ErrConflict) must surface settings failures, including
+// retry exhaustion, unless the failure specifically marks a stale repository.
 type settingsError struct{ err error }
 
 func (e *settingsError) Error() string {

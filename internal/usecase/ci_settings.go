@@ -356,6 +356,10 @@ func decodeNameCursor(tok, prefix string) (string, error) {
 	return raw, nil
 }
 
+// errStaleJobRepository marks a run whose environment cannot be created because
+// its repository is missing, replaced, or fenced for deletion.
+var errStaleJobRepository = errors.New("job repository is no longer available")
+
 // Resolve gives the variables, and the secrets when wanted, that a job sees:
 // the instance's, overridden by the repository's, overridden by the
 // environment's. A job that names an environment creates it on first use.
@@ -367,6 +371,9 @@ func (s *CISettings) Resolve(ctx context.Context, req ports.JobSettingsRequest) 
 	if req.Environment != "" {
 		if req.CreateEnvironment {
 			if _, err := s.store.CreateEnvironment(ctx, req.Repo, req.RepoID, req.Environment, s.clock.Now().UTC()); err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					return out, fmt.Errorf("%w: %w", errStaleJobRepository, err)
+				}
 				return out, err
 			}
 		}
