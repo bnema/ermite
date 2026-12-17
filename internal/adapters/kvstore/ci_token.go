@@ -149,10 +149,48 @@ func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, scopes *repoScope
 		b.Put(repoTokenRepoKeyOf(t), []byte(t.ID))
 		guarded[t.Repo] = true
 	}
+	if err := c.guardResolutionRuns(ctx, b, scopes, w); err != nil {
+		return err
+	}
 	for _, r := range w.Resolutions {
 		b.Put(resolutionKey(r.RunID, r.RunAttempt, r.Key), mustMarshal(&storagepb.CIActionResolution{
 			Key: r.Key, NameWithOwner: r.NameWithOwner, ResolvedSha: r.ResolvedSHA, Source: int32(r.Source), //nolint:gosec // 1 or 2
 		}))
+	}
+	return nil
+}
+
+// guardResolutionRuns makes the batch require the run of each resolution, as
+// read now under the scope of its repository (repoScopes, which also fences
+// it): the run named by its source record (runsrc/), at the version read. The
+// resolution keys are named by the run ID only, so without it a batch of
+// resolutions alone would put them back for a run that Delete or Sweep
+// removed, or under a repository being deleted, where no later chunk lists
+// them. A run gone, or a repository gone or fenced, is domain.ErrNotFound. A
+// run the batch writes itself is already required at its version (stage).
+func (c *CI) guardResolutionRuns(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite) error {
+	done := map[int64]bool{}
+	for _, r := range w.Runs {
+		done[r.ID] = true
+	}
+	for _, r := range w.Resolutions {
+		if done[r.RunID] {
+			continue
+		}
+		done[r.RunID] = true
+		src, err := c.GetRunSource(ctx, r.RunID)
+		if err != nil {
+			return err
+		}
+		sc, err := scopes.scope(ctx, src.Repo)
+		if err != nil {
+			return err
+		}
+		item, ok := c.db.Get(ctx, runKey(sc, r.RunID))
+		if !ok {
+			return domain.ErrNotFound
+		}
+		b.RequireVersion(runKey(sc, r.RunID), item.Version)
 	}
 	return nil
 }

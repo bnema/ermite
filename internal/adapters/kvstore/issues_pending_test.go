@@ -5,8 +5,8 @@ package kvstore_test
 import (
 	"bytes"
 	"context"
-	"sync"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 

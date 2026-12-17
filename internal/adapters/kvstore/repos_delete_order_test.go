@@ -4,6 +4,7 @@ package kvstore
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -276,4 +277,37 @@ func TestFencedRepositoryTakesNoWrite(t *testing.T) {
 	for k := range s.db.Snapshot(ctx).Prefix(ctx, []byte(repoFencePrefix)) {
 		t.Errorf("fence %q outlives the repository", k)
 	}
+}
+
+// A batch of action resolutions alone, written between two chunks of a Delete
+// (here, right after the chunk that held the resolutions), fails with
+// domain.ErrNotFound instead of putting back actres/ keys that the later
+// chunks no longer list; once the run is gone, it fails the same way.
+func TestDeleteFenceStopsAResolutionsOnlyFlushBetweenChunks(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	repo := mustRepoName(t, rekeyProbe)
+	fillEveryFamily(t, s, repo)
+	_, err := s.fenceRepo(ctx, repo)
+	require.NoError(t, err)
+	order := existingDataKeys(t, s)
+	cut := slices.IndexFunc(order, func(k string) bool { return strings.HasPrefix(k, resolutionPrefix) })
+	require.GreaterOrEqual(t, cut, 0, "the fixture holds a resolution")
+	var runID int64
+	_, err = fmt.Sscanf(strings.TrimPrefix(order[cut], resolutionPrefix), "%020d", &runID)
+	require.NoError(t, err)
+	deleteRaw(t, s, order[:cut+1]) // the chunks committed up to the resolution
+
+	late := ports.CIWrite{Resolutions: []domain.CIActionResolution{{
+		RunID: runID, RunAttempt: 1, Key: "actions/setup-go@v5", NameWithOwner: "actions/setup-go",
+		ResolvedSHA: strings.Repeat("2", 40), Source: domain.CIActionGitHub,
+	}}}
+	_, err = s.CI().Apply(ctx, late)
+	require.ErrorIs(t, err, domain.ErrNotFound, "a fenced repository takes no resolution")
+
+	require.NoError(t, s.Delete(ctx, repo))
+	assert.Zero(t, s.CountKeysForTest(ctx, resolutionPrefix), "no resolution outlives the delete")
+	_, err = s.CI().Apply(ctx, late)
+	require.ErrorIs(t, err, domain.ErrNotFound, "the run is gone")
+	assert.Zero(t, s.CountKeysForTest(ctx, resolutionPrefix))
 }
