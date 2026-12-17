@@ -5,6 +5,7 @@ package usecase_test
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -63,27 +64,32 @@ func TestAttachmentUploadAuthorization(t *testing.T) {
 
 func TestAttachmentUploadBody(t *testing.T) {
 	const gif = "GIF89a" + "original bytes"
+	longGIF := gif + strings.Repeat("x", 512)
+	streamErr := errors.New("stream failed with final bytes")
 	for _, tc := range []struct {
-		name, body       string
-		size             int64
-		put, publish     bool
-		publishErr, want error
+		name, body                string
+		size                      int64
+		put, publish              bool
+		publishErr, readErr, want error
 	}{
-		{"success", gif, int64(len(gif)), true, true, nil, nil},
-		{"oversized body", gif, 6, true, false, nil, domain.ErrInvalid},
-		{"short body", gif, 512, false, false, nil, domain.ErrInvalid},
-		{"SVG", "<svg/>", 6, false, false, nil, domain.ErrInvalid},
-		{"publish fails", gif, int64(len(gif)), true, true, domain.ErrConflict, domain.ErrConflict},
+		{"success", gif, int64(len(gif)), true, true, nil, nil, nil},
+		{"success over 512 bytes", longGIF, int64(len(longGIF)), true, true, nil, nil, nil},
+		{"short body with final read error", gif, int64(len(gif)), false, false, nil, streamErr, streamErr},
+		{"long body with final read error", longGIF, int64(len(longGIF)), true, false, nil, streamErr, streamErr},
+		{"oversized body", gif, 6, true, false, nil, nil, domain.ErrInvalid},
+		{"short body", gif, 512, false, false, nil, nil, domain.ErrInvalid},
+		{"SVG", "<svg/>", 6, false, false, nil, nil, domain.ErrInvalid},
+		{"publish fails", gif, int64(len(gif)), true, true, domain.ErrConflict, nil, domain.ErrConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				testAttachmentUpload(t, tc.body, tc.size, tc.put, tc.publish, tc.publishErr, tc.want)
+				testAttachmentUpload(t, tc.body, tc.size, tc.put, tc.publish, tc.publishErr, tc.readErr, tc.want)
 			})
 		})
 	}
 }
 
-func testAttachmentUpload(t *testing.T, body string, size int64, put, publish bool, publishErr, want error) {
+func testAttachmentUpload(t *testing.T, body string, size int64, put, publish bool, publishErr, readErr, want error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -102,7 +108,8 @@ func testAttachmentUpload(t *testing.T, body string, size int64, put, publish bo
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(body[:min(size, int64(len(body)))])))
 	if put {
 		blobs.EXPECT().Put(ctx, key, mock.Anything, size).RunAndReturn(func(_ context.Context, _ string, r io.Reader, _ int64) (ports.BlobInfo, error) {
-			data, err := io.ReadAll(r)
+			data := make([]byte, size)
+			_, err := io.ReadFull(r, data)
 			require.NoError(t, err)
 			assert.Equal(t, body[:size], string(data))
 			return ports.BlobInfo{Digest: digest}, nil
@@ -121,7 +128,11 @@ func testAttachmentUpload(t *testing.T, body string, size int64, put, publish bo
 		expectAttachmentAbort(blobs, store, repo.ID, &reserved, key)
 	}
 	svc := usecase.NewAttachments(store, blobs, repos, clock, 1024, 2048)
-	got, err := svc.Upload(ctx, domain.Root(), repo.Name, "shot.gif", size, strings.NewReader(body))
+	var source io.Reader = strings.NewReader(body)
+	if readErr != nil {
+		source = &attachmentFinalErrorReader{Reader: strings.NewReader(body), err: readErr}
+	}
+	got, err := svc.Upload(ctx, domain.Root(), repo.Name, "shot.gif", size, source)
 	if want != nil {
 		require.ErrorIs(t, err, want)
 		return
@@ -129,6 +140,19 @@ func testAttachmentUpload(t *testing.T, body string, size int64, put, publish bo
 	require.NoError(t, err)
 	reserved.ContentType, reserved.Digest = "image/gif", digest
 	assert.Equal(t, reserved, got)
+}
+
+type attachmentFinalErrorReader struct {
+	*strings.Reader
+	err error
+}
+
+func (r *attachmentFinalErrorReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 && r.Len() == 0 {
+		return n, r.err
+	}
+	return n, err
 }
 
 func expectAttachmentAbort(blobs *mocks.BlobStore, store *mocks.AttachmentStore, id domain.RepoID, a *domain.Attachment, key any) {

@@ -78,24 +78,30 @@ func canUploadAttachment(p domain.Principal, repo domain.Repo) bool {
 }
 
 func (u *Attachments) writeAndPublish(ctx context.Context, a *domain.Attachment, body io.Reader) error {
-	body = releaseContextReader{ctx: ctx, reader: body}
-	limited := &io.LimitedReader{R: body, N: a.Size}
+	stream := &attachmentStream{Reader: releaseContextReader{ctx: ctx, reader: body}}
+	limited := &io.LimitedReader{R: stream, N: a.Size}
 	head := make([]byte, min(a.Size, 512))
 	if _, err := io.ReadFull(limited, head); err != nil {
 		return attachmentReadError(err)
+	}
+	if stream.err != nil {
+		return attachmentReadError(stream.err)
 	}
 	var err error
 	if a.ContentType, err = domain.SniffAttachmentImage(head); err != nil {
 		return err
 	}
 	info, err := u.blobs.Put(ctx, a.BlobKey(), io.MultiReader(bytes.NewReader(head), limited), a.Size)
+	if stream.err != nil {
+		return attachmentReadError(stream.err)
+	}
 	if err != nil {
 		return attachmentReadError(err)
 	}
 	if limited.N != 0 {
 		return fmt.Errorf("%w: attachment body shorter than declared size", domain.ErrInvalid)
 	}
-	if err := releaseBodyEnd(body); err != nil {
+	if err := releaseBodyEnd(stream); err != nil {
 		return err
 	}
 	if !validReleaseDigest(info.Digest) {
@@ -106,6 +112,21 @@ func (u *Attachments) writeAndPublish(ctx context.Context, a *domain.Attachment,
 		return err
 	}
 	return u.store.PublishAttachment(ctx, *a)
+}
+
+// attachmentStream preserves errors returned with data even when a consumer
+// uses io.ReadFull, which drops the error once it has enough bytes.
+type attachmentStream struct {
+	io.Reader
+	err error
+}
+
+func (r *attachmentStream) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if r.err == nil && err != nil && err != io.EOF {
+		r.err = err
+	}
+	return n, err
 }
 
 func attachmentReadError(err error) error {
