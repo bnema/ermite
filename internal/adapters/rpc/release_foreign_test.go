@@ -67,3 +67,55 @@ func TestReleaseRPCUploadToAForeignReleaseIsNotFound(t *testing.T) {
 	require.Equal(t, missing.Message(), got.Message())
 	require.Equal(t, missing.Details(), got.Details())
 }
+
+// A release write to a repository replaced under its name after its
+// authorization gets the very response of a write to a repository that does
+// not exist, whether the use case (the tag rule) or the store (the write)
+// sees the replacement first.
+func TestReleaseRPCWriteToAReplacedRepositoryIsNotFound(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		draft bool
+	}{{"the use case sees it", false}, {"the store sees it", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, err := kvstore.Open(ctx, t.TempDir())
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+			at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+			demo := mustRepoName(t, "demo")
+			require.NoError(t, store.Create(ctx, domain.Repo{ID: "id-demo", Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}))
+			clock := mocks.NewClock(t)
+			clock.EXPECT().Now().Return(at).Maybe()
+			reader := mocks.NewRepoReader(t)
+			// The tag lookup runs after the authorization: the repository is
+			// replaced there.
+			reader.EXPECT().ResolveRevision(mock.Anything, demo, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+				bg := context.WithoutCancel(ctx)
+				require.NoError(t, store.Delete(bg, demo))
+				require.NoError(t, store.Create(bg, domain.Repo{ID: "id-replacement", Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}))
+				return domain.ResolvedRevision{}, domain.ErrNotFound
+			}).Once()
+			svc := usecase.NewReleases(store.Releases(), blobdisk.New(t.TempDir()), store, reader, mocks.NewReleaseTagWriter(t), mocks.NewReleaseTagPushes(t), eventbus.New(), clock, ports.ReleaseLimits{})
+			auth := mocks.NewAuthService(t)
+			auth.EXPECT().Authenticate(mock.Anything, "secret").Return(domain.Owner(), nil)
+			srv := httptest.NewServer(New(Config{Releases: svc, Auth: auth, Sessions: mocks.NewSessionService(t)}).Handler())
+			t.Cleanup(srv.Close)
+			c := ermiteconnect.NewReleaseServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL, connecthttp.WithReadMaxBytes(0))))
+			create := func(repo string) *connect.Error {
+				t.Helper()
+				callCtx, info := connect.NewClientContext(ctx)
+				info.RequestHeader().Set("Authorization", "Bearer secret")
+				_, err := c.CreateRelease(callCtx, &pb.CreateReleaseRequest{Repo: repo, Tag: "v1", Draft: tc.draft})
+				var ce *connect.Error
+				require.ErrorAs(t, err, &ce)
+				return ce
+			}
+			got, missing := create("demo"), create("nowhere")
+			require.Equal(t, connect.CodeNotFound, missing.Code())
+			require.Equal(t, missing.Code(), got.Code())
+			require.Equal(t, missing.Message(), got.Message())
+			require.Equal(t, missing.Details(), got.Details())
+		})
+	}
+}

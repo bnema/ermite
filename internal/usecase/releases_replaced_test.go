@@ -4,6 +4,7 @@ package usecase_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"bnema.dev/ermite/internal/domain"
@@ -230,6 +231,20 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, main).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
 					r.replaceRepo(t)
 					return domain.ResolvedRevision{}, domain.ErrNotFound
+				}).Once()
+				return r.svc
+			},
+		},
+		{
+			name: "the replacement's ref rules refuse the tag", params: ports.CreateReleaseParams{Tag: "v1", TargetCommitish: "main"}, before: domain.ErrRejected,
+			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
+				r.resolve(t, "v1", domain.ErrNotFound)
+				oid, err := domain.ParseObjectID(oidA)
+				require.NoError(t, err)
+				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, main).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+				r.pushes.EXPECT().CheckRefRules(mock.Anything, domain.Root(), r.repo, mock.Anything, ports.PushObjects{}).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, []domain.RefUpdate, ports.PushObjects) error {
+					r.replaceRepo(t)
+					return fmt.Errorf("%w: protected tag", domain.ErrRejected)
 				}).Once()
 				return r.svc
 			},

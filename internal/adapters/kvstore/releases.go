@@ -371,11 +371,15 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 	if err != nil {
 		return err
 	}
+	// A replaced repository, or one being deleted, answers the plain
+	// domain.ErrNotFound of a missing one; the detail is logged.
 	if sc != scopeOf(w.RepoID) {
-		return fmt.Errorf("%w: repository %s was replaced", domain.ErrNotFound, w.Repo)
+		log.Debug().Str("repo", w.Repo.String()).Msg("release write: repository replaced")
+		return domain.ErrNotFound
 	}
 	if repoFenced(ctx, snap, sc) {
-		return fmt.Errorf("%w: repository %s is being deleted", domain.ErrNotFound, w.Repo)
+		log.Debug().Str("repo", w.Repo.String()).Msg("release write: repository being deleted")
+		return domain.ErrNotFound
 	}
 	var b kv.Batch
 	guardRepoItem(&b, w.Repo, sc, repoItem)
