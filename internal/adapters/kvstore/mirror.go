@@ -99,30 +99,10 @@ func (s *Store) writeMirrorRepo(ctx context.Context, prefix string, repo domain.
 	if err != nil {
 		return err
 	}
-	var pin scopePin
-	for range updateAttempts {
-		var b kv.Batch
-		sc, err := guardRepoScope(ctx, s.db, &b, repo)
-		if err != nil {
-			return err
-		}
-		if !pin.hold(sc) {
-			return fmt.Errorf("store mirror record of %q: %w", repo, domain.ErrConflict)
-		}
+	return writePinnedRepo(ctx, s.db, repo, updateAttempts, "store mirror record", func(b *kv.Batch, sc repoScope) error {
 		b.Put(sc.key(prefix), val)
-		if afterScopeResolved != nil {
-			afterScopeResolved()
-		}
-		_, err = s.db.Apply(ctx, &b)
-		if errors.Is(err, kv.ErrConflict) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("store mirror record: %w", err)
-		}
 		return nil
-	}
-	return domain.ErrConflict
+	})
 }
 
 // marshalMirror refuses what protobuf cannot encode: a status detail comes from remote output

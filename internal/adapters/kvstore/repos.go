@@ -599,7 +599,37 @@ func (p *scopePin) hold(sc repoScope) bool {
 	return p.sc == sc
 }
 
-// afterScopeResolved is a test hook: it runs after a retried repository write
-// (Deps.Ignore, the mirror records) resolved and guarded its scope, before it
-// applies its batch. Nil outside tests.
-var afterScopeResolved func()
+// writePinnedRepo is the retry loop of a write keyed by the scope of one
+// repository: each attempt guards the repository record (guardRepoScope),
+// lets stage add the writes under its scope and applies the batch, up to
+// tries attempts. A conflict is retried while the name still names the ID the
+// first attempt read (scopePin): a metadata write to the repository is
+// retried, but once the name names another repository the write is
+// domain.ErrConflict, so it never lands on a repository created again under
+// the name. A missing repository is domain.ErrNotFound; what prefixes the
+// errors.
+func writePinnedRepo(ctx context.Context, db *kv.DB, repo domain.RepoName, tries int, what string, stage func(b *kv.Batch, sc repoScope) error) error {
+	var pin scopePin
+	for range tries {
+		var b kv.Batch
+		sc, err := guardRepoScope(ctx, db, &b, repo)
+		if err != nil {
+			return err
+		}
+		if !pin.hold(sc) {
+			return fmt.Errorf("%s of %q: %w", what, repo, domain.ErrConflict)
+		}
+		if err := stage(&b, sc); err != nil {
+			return err
+		}
+		_, err = db.Apply(ctx, &b)
+		if errors.Is(err, kv.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("%s of %q: %w", what, repo, err)
+		}
+		return nil
+	}
+	return fmt.Errorf("%s of %q: %w", what, repo, domain.ErrConflict)
+}

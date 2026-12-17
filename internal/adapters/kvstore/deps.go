@@ -207,32 +207,12 @@ func (d *Deps) Ignore(ctx context.Context, repo domain.RepoName, refs []domain.D
 	if len(refs) == 0 {
 		return nil
 	}
-	var pin scopePin
-	for range repoMutationTries {
-		var b kv.Batch
-		sc, err := guardRepoScope(ctx, d.db, &b, repo)
-		if err != nil {
-			return err
-		}
-		if !pin.hold(sc) {
-			return fmt.Errorf("ignore dependencies of %q: %w", repo, domain.ErrConflict)
-		}
+	return writePinnedRepo(ctx, d.db, repo, repoMutationTries, "ignore dependencies", func(b *kv.Batch, sc repoScope) error {
 		for _, ref := range refs {
 			b.Put(depsIgnoreKey(sc, ref), nil)
 		}
-		if afterScopeResolved != nil {
-			afterScopeResolved()
-		}
-		_, err = d.db.Apply(ctx, &b)
-		if errors.Is(err, kv.ErrConflict) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("ignore dependencies of %q: %w", repo, err)
-		}
 		return nil
-	}
-	return domain.ErrConflict
+	})
 }
 
 // IsIgnored reports whether ref is ignored for repo; nothing is ignored for a

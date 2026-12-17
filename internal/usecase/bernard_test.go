@@ -425,6 +425,28 @@ func TestBernardScheduleDropsARepositoryDeletedDuringItsCheck(t *testing.T) {
 	assert.Contains(t, logs.String(), `"repo":"gone"`, "the schedule went on")
 }
 
+// Any other error of the final write of a scheduled check is still logged as
+// an error.
+func TestBernardScheduleLogsAFailedCheckAsAnError(t *testing.T) {
+	r := newBernardRig(t, "0 6 * * *")
+	r.repoReads()
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}}, nil).Once()
+	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Once()
+	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.21.0"))}
+	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
+	r.mutateErr = fmt.Errorf("store the updates: %w", domain.ErrConflict)
+
+	var logs bytes.Buffer
+	ctx := zerowrap.WithCtx(context.Background(), zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &logs}))
+	r.at = time.Date(2026, 10, 24, 6, 0, 10, 0, time.UTC)
+	r.b.ScheduleNow(ctx)
+
+	assert.Contains(t, logs.String(), `"level":"error"`)
+	assert.Contains(t, logs.String(), "bernard check failed")
+	assert.NotContains(t, logs.String(), "check dropped")
+}
+
 func TestBernardOwnerOnly(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	ctx := context.Background()
