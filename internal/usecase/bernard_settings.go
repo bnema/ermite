@@ -24,7 +24,7 @@ func (b *Bernard) SetAutoOpen(ctx context.Context, p domain.Principal, repo doma
 	}
 	defer b.repoLock(repo)()
 	queued := false
-	rec, err := b.cfg.Store.Mutate(ctx, repo, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		d.Repo, d.AutoOpenDisabled = repo, !on
 		queued = on && !r.Archived && b.autoEnqueue(d, b.cfg.Clock.Now())
 		return true, nil
@@ -44,7 +44,8 @@ func (b *Bernard) SetGenerate(ctx context.Context, p domain.Principal, repo doma
 	if !p.HasOwnerRights() {
 		return domain.ErrNotFound
 	}
-	if _, err := lookupRepo(ctx, b.cfg.Meta, repo); err != nil {
+	r, err := lookupRepo(ctx, b.cfg.Meta, repo)
+	if err != nil {
 		return err
 	}
 	var setting *domain.DependencyGenerate
@@ -56,7 +57,7 @@ func (b *Bernard) SetGenerate(ctx context.Context, p domain.Principal, repo doma
 		setting = &generate
 	}
 	defer b.repoLock(repo)()
-	if _, err := b.cfg.Store.Mutate(ctx, repo, func(d *domain.RepoDeps) (bool, error) {
+	if _, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		d.Generate = setting
 		return true, nil
 	}); err != nil {

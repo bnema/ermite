@@ -138,7 +138,15 @@ func (d *Deps) List(ctx context.Context) ([]domain.RepoDeps, error) {
 // domain.ErrNotFound. A retry never moves to another repository: once the
 // name names another ID than the first attempt read, it is domain.ErrConflict.
 func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
-	var pin scopePin
+	return d.mutate(ctx, repo, scopePin{}, fn)
+}
+
+// MutateForRepo pins the mutation to the repository identified by id.
+func (d *Deps) MutateForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+	return d.mutate(ctx, repo, scopePin{sc: scopeOf(id)}, fn)
+}
+
+func (d *Deps) mutate(ctx context.Context, repo domain.RepoName, pin scopePin, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 	for range repoMutationTries {
 		if err := ctx.Err(); err != nil {
 			return domain.RepoDeps{}, err
@@ -149,7 +157,7 @@ func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return domain.RepoDeps{}, err
 		}
-		if found && !pin.hold(sc) {
+		if err == nil && !pin.hold(sc) {
 			return domain.RepoDeps{}, fmt.Errorf("mutate deps of %q: %w", repo, domain.ErrConflict)
 		}
 		key := depsPendKey(sc)

@@ -5,11 +5,15 @@ package usecase_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/usecase"
 )
 
 func TestBernardSetGenerateAndClear(t *testing.T) {
@@ -45,6 +49,36 @@ func TestBernardSetGenerateRefusals(t *testing.T) {
 	require.ErrorIs(t, r.b.SetGenerate(ctx, domain.Owner(), r.repo, g), domain.ErrInvalid)
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{}, domain.ErrNotFound).Once()
 	require.ErrorIs(t, r.b.SetGenerate(ctx, domain.Owner(), r.repo, domain.DependencyGenerate{}), domain.ErrNotFound)
-	r.store.AssertNotCalled(t, "Mutate", mock.Anything, mock.Anything, mock.Anything)
+	r.store.AssertNotCalled(t, "MutateForRepo", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	require.Zero(t, r.changedCount())
+}
+
+func TestBernardSetGenerateDoesNotWriteReplacement(t *testing.T) {
+	r := newBernardRig(t, "0 6 * * *")
+	ctx := t.Context()
+	store, err := kvstore.Open(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+	original := domain.Repo{ID: domain.NewRepoID(), Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: time.Now()}
+	replacement := original
+	replacement.ID = domain.NewRepoID()
+	require.NoError(t, store.Create(ctx, original))
+	r.meta.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(ctx context.Context, repo domain.RepoName) (domain.Repo, error) {
+		got, err := store.Get(ctx, repo)
+		require.NoError(t, err)
+		require.NoError(t, store.Delete(ctx, repo))
+		require.NoError(t, store.Create(ctx, replacement))
+		return got, nil
+	}).Once()
+	b, err := usecase.NewBernard(usecase.BernardConfig{
+		Store: store.Deps(), Meta: r.meta, Reader: r.reader, Bus: r.bus, Clock: r.clock,
+		Registry: func() ports.DepsRegistry { return r.reg }, CheckAt: "0 6 * * *",
+	})
+	require.NoError(t, err)
+	g := domain.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}}
+	require.ErrorIs(t, b.SetGenerate(ctx, domain.Owner(), r.repo, g), domain.ErrConflict)
+	records, err := store.Deps().List(ctx)
+	require.NoError(t, err)
+	require.Empty(t, records, "the replacement must not receive any record")
 	require.Zero(t, r.changedCount())
 }
