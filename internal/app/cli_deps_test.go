@@ -131,14 +131,29 @@ func TestDepsOpenAndIgnoreSendTheListedVersions(t *testing.T) {
 }
 
 func TestDepsActionWithoutPendingUpdates(t *testing.T) {
-	f := &fakeAPI{listDeps: func(*ermite.ListDependencyUpdatesRequest) (*ermite.ListDependencyUpdatesResponse, error) {
-		return &ermite.ListDependencyUpdatesResponse{}, nil
-	}}
-	res := runCLI(t, envFor(f.serve(t)), "", "deps", "open", "alpha")
-	require.Error(t, res.err)
-	assert.Contains(t, res.err.Error(), "no pending dependency updates for alpha")
-	calls, _ := f.snapshot()
-	assert.Equal(t, []string{"ListDependencyUpdates"}, calls)
+	generatorOnly := &ermite.RepoDependencyUpdates{
+		Repo: "alpha", Generate: &ermite.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}},
+		Batches: []*ermite.DependencyBatch{{}},
+	}
+	for _, tc := range []struct {
+		name  string
+		repos []*ermite.RepoDependencyUpdates
+	}{
+		{name: "absent"},
+		{name: "generator only", repos: []*ermite.RepoDependencyUpdates{generatorOnly}},
+	} {
+		for _, action := range []string{"open", "ignore"} {
+			t.Run(tc.name+"/"+action, func(t *testing.T) {
+				f := &fakeAPI{listDeps: func(*ermite.ListDependencyUpdatesRequest) (*ermite.ListDependencyUpdatesResponse, error) {
+					return &ermite.ListDependencyUpdatesResponse{Repos: tc.repos}, nil
+				}}
+				res := runCLI(t, envFor(f.serve(t)), "", "deps", action, "alpha")
+				require.ErrorContains(t, res.err, "no pending dependency updates for alpha")
+				calls, _ := f.snapshot()
+				assert.Equal(t, []string{"ListDependencyUpdates"}, calls)
+			})
+		}
+	}
 }
 
 func TestDepsSnooze(t *testing.T) {
@@ -354,7 +369,8 @@ func TestDepsGenerate(t *testing.T) {
 	assert.Contains(t, res.stdout, `"command": "make generate"`)
 	assert.Contains(t, res.stdout, `"**/*_templ.go"`)
 	assert.Contains(t, res.stdout, `"docs/a,b.md"`)
-	runCLI(t, env, "", "deps", "generate", "alpha", "--clear", "--json").ok(t)
+	res = runCLI(t, env, "", "deps", "generate", "alpha", "--clear", "--json").ok(t)
+	assert.Equal(t, "{}\n", res.stdout)
 	res = runCLI(t, env, "", "deps", "list", "--repo", "alpha", "--json").ok(t)
 	assert.NotContains(t, res.stdout, `"generate":`)
 }

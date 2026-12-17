@@ -353,6 +353,9 @@ func newDepsActionCmd(env *cliEnv, name string) *cobra.Command {
 			if selected == nil {
 				return fmt.Errorf("no dependency batch %q for %s", clean(depsBatchLabel(batchKey)), clean(repo))
 			}
+			if len(selected.GetUpdates()) == 0 {
+				return fmt.Errorf("no pending dependency updates for %s", clean(repo))
+			}
 			expected := depsExpected(selected)
 			if name == "open" {
 				res, err := c.Deps().OpenDependencyUpdates(ctx, &ermite.OpenDependencyUpdatesRequest{Repo: repo, Batch: batchKey, ExpectedVersions: expected})
