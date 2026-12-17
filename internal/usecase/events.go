@@ -670,7 +670,7 @@ func (e *Events) deliverOwnerOnly(ctx context.Context, w *watch, name domain.Rep
 // skipped: its RepoDeleted follows or came before.
 //
 // The exception is a repository that became private: the watchers who could
-// read it before are told once, with its name and its new visibility only,
+// read it before are told once, with its ID, its name and its new visibility only,
 // so that what they show can be removed.
 func (e *Events) deliverRepo(ctx context.Context, w *watch, name domain.RepoName, withRepo bool, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
 	if !w.wantsEvent(name, be.ev) || !be.known {
@@ -704,7 +704,7 @@ func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, 
 	}
 	if !canReadAs(w.p, name, be.vis, repo.ID) {
 		if up, ok := be.ev.(domain.RepoUpdated); ok && canReadAs(w.p, name, up.Previous, repo.ID) {
-			out.Repo = &ports.RepoView{Repo: domain.Repo{Name: name, Visibility: up.Visibility}}
+			out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: name, Visibility: up.Visibility}}
 			return send(out)
 		}
 		return nil

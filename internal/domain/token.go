@@ -118,6 +118,13 @@ type Token struct {
 	LastUsedAt time.Time // zero until first used
 }
 
+// RepoLimited reports whether the token is limited to repositories, even
+// when every repository of its grant was deleted. Names without IDs count as
+// a limit (fail closed).
+func (t Token) RepoLimited() bool {
+	return t.ReposRestricted || len(t.RepoIDs) != 0 || len(t.Repos) != 0
+}
+
 // Expired reports whether the token is no longer valid at now.
 func (t Token) Expired(now time.Time) bool {
 	return !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt)

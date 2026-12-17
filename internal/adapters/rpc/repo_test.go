@@ -350,6 +350,12 @@ func TestRepoToPBLanguages(t *testing.T) {
 	assert.Contains(t, Features, "repos.languages")
 }
 
+func TestRepoToPBID(t *testing.T) {
+	t.Parallel()
+	got := repoToPB(ports.RepoView{Repo: domain.Repo{ID: "0123abcd", Name: mustRepoName(t, "demo")}})
+	assert.Equal(t, "0123abcd", got.GetId())
+}
+
 func TestRepoTrafficRanges(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
