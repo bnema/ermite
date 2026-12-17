@@ -18,6 +18,7 @@ import (
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/httpauth"
 	"bnema.dev/ermite/internal/ports"
 )
 
@@ -56,7 +57,7 @@ func (i *interceptor) authenticate(ctx context.Context, procedure, peerAddr stri
 	log := zerowrap.FromCtx(ctx)
 	addr := clientlimit.ClientAddr(&http.Request{RemoteAddr: peerAddr, Header: h}, i.trusted)
 	ctx = context.WithValue(ctx, clientKey{}, clientlimit.Key(addr))
-	if blocked, wait := i.limiter.Blocked(ctx, addr); blocked {
+	if blocked, wait := httpauth.Blocked(ctx, addr, i.limiter.Blocked); blocked {
 		log.Warn().Str("client", addr).Msg("too many failed authentications, api request blocked")
 		err := connect.NewError(connect.CodeResourceExhausted, "too many failed authentications")
 		if info, ok := connect.CallInfoForServerContext(ctx); ok {
@@ -69,17 +70,17 @@ func (i *interceptor) authenticate(ctx context.Context, procedure, peerAddr stri
 	if !present {
 		return ctx, nil
 	}
-	if runnerSecretProcedures[procedure] {
+	if UsesRunnerSecret(procedure) {
 		// A runner or job token: not a stored token. The use case checks it
 		// and answers unauthenticated; runnerService.failed counts the
 		// failures against the client address.
 		ctx = context.WithValue(ctx, addrKey{}, addr)
 		return context.WithValue(ctx, secretKey{}, secret), nil
 	}
-	p, err := i.auth.Authenticate(ctx, secret)
+	p, err := httpauth.Resolve(ctx, httpauth.Token, secret, i.auth.Authenticate)
 	switch {
 	case errors.Is(err, domain.ErrUnauthenticated):
-		i.limiter.Fail(ctx, addr)
+		httpauth.RecordFailure(ctx, func() { i.limiter.Fail(ctx, addr) })
 		log.Debug().Str("client", addr).Msg("invalid api credentials")
 		return ctx, connect.NewError(connect.CodeUnauthenticated, "invalid token")
 	case err != nil:

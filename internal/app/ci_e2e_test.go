@@ -53,7 +53,12 @@ jobs:
 
 func newCIHarness(t *testing.T, tweak func(*usecase.CIConfig)) *ciHarness {
 	t.Helper()
-	h := newHarnessWith(t, harnessOpts{}, func(o *options) { o.ci = tweak })
+	return newCIHarnessWith(t, harnessOpts{}, tweak)
+}
+
+func newCIHarnessWith(t *testing.T, opts harnessOpts, tweak func(*usecase.CIConfig)) *ciHarness {
+	t.Helper()
+	h := newHarnessWith(t, opts, func(o *options) { o.ci = tweak })
 	c := &ciHarness{harness: h, root: h.api(adminToken), repo: "proj"}
 	_, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name("proj"), Visibility: domain.VisibilityPrivate})
 	require.NoError(t, err)
