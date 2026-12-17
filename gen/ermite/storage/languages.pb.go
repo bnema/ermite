@@ -77,9 +77,9 @@ func (x *LanguageBytes) GetBytes() int64 {
 	return 0
 }
 
-// RepoLanguages is the record under lang/<repo>. Only bytes are stored: the
-// percentages are computed on read. .gitattributes linguist-* attributes are
-// not supported.
+// RepoLanguages is the record under lang/<scope> (<scope>: "@" and the
+// repository ID). Only bytes are stored: the percentages are computed on
+// read. .gitattributes linguist-* attributes are not supported.
 type RepoLanguages struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Repo  string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`

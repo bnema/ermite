@@ -51,7 +51,8 @@ message DepDraft {
   string sha = 1;
   bool created = 2;
 }
-// RepoDeps is the whole record under dpend/<repo>.
+// RepoDeps is the whole record under dpend/<scope> (<scope>: "@" and the
+// repository ID).
 message RepoDeps {
   string repo = 1;
   // moved into batches by the schema 12 upgrade; read only by it

@@ -10,10 +10,11 @@ import (
 
 // ReleaseWrite atomically changes one repository's metadata. Every write
 // requires UsageVersion (zero requires absence), and each record's Version.
-// Used includes both uploading and uploaded assets. RepoID is required: it is
-// the ID of the repository the write was authorized on, and a write that finds
-// another repository under Repo fails with domain.ErrNotFound, not
-// domain.ErrConflict, so that it is never retried onto that repository.
+// Used includes both uploading and uploaded assets. RepoID is the ID of the
+// repository the write was authorized on: an empty RepoID is domain.ErrInvalid,
+// and a write that finds another repository under Repo (the authorized one was
+// replaced) fails with domain.ErrNotFound, not domain.ErrConflict, so that it
+// is never retried onto that repository.
 type ReleaseWrite struct {
 	Repo                        domain.RepoName
 	RepoID                      domain.RepoID
