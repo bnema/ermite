@@ -70,7 +70,7 @@ func (c *Client) Describe(err error) error {
 	case connect.CodeFailedPrecondition:
 		text = with("precondition failed")
 	case connect.CodeAborted:
-		text = with("the repository changed or was replaced during the operation; try again")
+		text = with("conflict with a concurrent change; try again")
 	case connect.CodeUnavailable:
 		text = "cannot reach the server at " + c.cfg.URL
 		if msg != "" {

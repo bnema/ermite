@@ -393,6 +393,6 @@ func TestDepsAutoReportsReplacementConflict(t *testing.T) {
 		return nil, connect.NewError(connect.CodeAborted, `set the automatic merge requests: repository "alpha" was replaced: conflict`)
 	}}
 	res := runCLI(t, envFor(f.serve(t)), "", "deps", "auto", "alpha", "off")
-	require.EqualError(t, res.err, `the repository changed or was replaced during the operation; try again: set the automatic merge requests: repository "alpha" was replaced: conflict`)
+	require.EqualError(t, res.err, `conflict with a concurrent change; try again: set the automatic merge requests: repository "alpha" was replaced: conflict`)
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(res.err))
 }

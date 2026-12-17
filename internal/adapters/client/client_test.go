@@ -100,7 +100,7 @@ func TestDescribe(t *testing.T) {
 		{"precondition", authed, connect.NewError(connect.CodeFailedPrecondition, "no such branch"),
 			[]string{"precondition failed: no such branch"}},
 		{"aborted", authed, connect.NewError(connect.CodeAborted, "conflict"),
-			[]string{"the repository changed or was replaced during the operation; try again: conflict"}},
+			[]string{"conflict with a concurrent change; try again: conflict"}},
 		{"unavailable", authed, connect.NewError(connect.CodeUnavailable, "connection refused"),
 			[]string{"cannot reach the server at http://srv.test", "connection refused"}},
 		{"unimplemented", authed, connect.NewError(connect.CodeUnimplemented, "x"),
