@@ -78,10 +78,10 @@ func (l *Languages) Put(ctx context.Context, rec domain.RepoLanguages) error {
 		if !repo.CreatedAt.Equal(rec.RepoCreatedAt) {
 			return domain.ErrNotFound
 		}
-		sc, err := scopeOfItem(rec.Repo, item)
-		if err != nil {
-			return err
+		if repo.ID == "" {
+			return fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, rec.Repo)
 		}
+		sc := scopeOf(repo.ID)
 		if repoFenced(ctx, l.db, sc) {
 			return domain.ErrNotFound // being deleted
 		}

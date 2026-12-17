@@ -615,7 +615,7 @@ const applyTries = 8
 // repository deleted or created again under its name is domain.ErrConflict,
 // and so is a repository whose record moves on every attempt.
 func (c *CI) Apply(ctx context.Context, w ports.CIWrite) (uint64, error) {
-	var ids map[domain.RepoName]domain.RepoID
+	var first *repoScopes // the repositories as the first attempt read them
 	for range applyTries {
 		var b kv.Batch
 		scopes := newRepoScopes(c.db)
@@ -629,9 +629,9 @@ func (c *CI) Apply(ctx context.Context, w ports.CIWrite) (uint64, error) {
 			}
 		}
 		scopes.fence(&b)
-		if ids == nil {
-			ids = scopes.ids()
-		} else if !scopes.sameIDs(ids) {
+		if first == nil {
+			first = scopes
+		} else if !scopes.sameIDs(first) {
 			return 0, domain.ErrConflict
 		}
 		v, err := c.db.Apply(ctx, &b)

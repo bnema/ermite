@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"runtime"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -300,6 +301,9 @@ func (s *Store) deleteFenced(ctx context.Context, name domain.RepoName, sc repoS
 	if err != nil {
 		return err
 	}
+	// The keys are snap's own (repoDataKeys): it stays reachable until the
+	// last batch has copied them.
+	defer runtime.KeepAlive(snap)
 	// Every chunk but the last deletes keys only: the fence keeps the
 	// writes of the repository out until the last one.
 	for len(keys) > deleteChunk {
@@ -455,6 +459,10 @@ func (f repoDataFamily) records(ctx context.Context, snap *kv.Snapshot, seg stri
 // record after its entries): a chunked delete interrupted anywhere keeps a key
 // that lists the rest again. The families byScope are listed under the scope
 // of the repo/<name> record of snap; with no such record, they have no key.
+//
+// The keys of the families and scans are those of snap, not copies (a store
+// holds far more traffic keys than any other): they stay valid while snap is
+// reachable, and the caller must keep it so until it is done with them.
 func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) ([][]byte, error) {
 	sc, found, err := lookupScope(ctx, snap, name)
 	if err != nil {
@@ -473,13 +481,13 @@ func repoDataKeys(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) 
 			if f.dependents != nil {
 				keys = append(keys, f.dependents(ctx, snap, key, item)...)
 			}
-			keys = append(keys, slices.Clone(key))
+			keys = append(keys, key)
 		}
 	}
 	for _, sc := range repoDataScans {
 		for key, item := range snap.Prefix(ctx, []byte(sc.prefix)) {
 			if sc.owns(item, name) {
-				keys = append(keys, slices.Clone(key))
+				keys = append(keys, key)
 			}
 		}
 	}
@@ -699,20 +707,12 @@ func (r *repoScopes) guard(ctx context.Context, b *kv.Batch, repo domain.RepoNam
 	return nil
 }
 
-// ids returns the ID of every repository read so far.
-func (r *repoScopes) ids() map[domain.RepoName]domain.RepoID {
-	out := make(map[domain.RepoName]domain.RepoID, len(r.got))
+// sameIDs tells whether every repository read so far that first also read
+// has the ID first read: first is the repoScopes of an earlier attempt, kept
+// as it is rather than copied.
+func (r *repoScopes) sameIDs(first *repoScopes) bool {
 	for repo, s := range r.got {
-		out[repo] = s.id
-	}
-	return out
-}
-
-// sameIDs tells whether every repository read so far that ids also names has
-// the ID ids gives it.
-func (r *repoScopes) sameIDs(ids map[domain.RepoName]domain.RepoID) bool {
-	for repo, s := range r.got {
-		if id, ok := ids[repo]; ok && id != s.id {
+		if was, ok := first.got[repo]; ok && was.id != s.id {
 			return false
 		}
 	}
