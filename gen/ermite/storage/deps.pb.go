@@ -458,6 +458,58 @@ func (x *DepDraft) GetCreated() bool {
 	return false
 }
 
+type DependencyGenerate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Command       string                 `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
+	Paths         []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DependencyGenerate) Reset() {
+	*x = DependencyGenerate{}
+	mi := &file_ermite_storage_deps_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DependencyGenerate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DependencyGenerate) ProtoMessage() {}
+
+func (x *DependencyGenerate) ProtoReflect() protoreflect.Message {
+	mi := &file_ermite_storage_deps_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DependencyGenerate.ProtoReflect.Descriptor instead.
+func (*DependencyGenerate) Descriptor() ([]byte, []int) {
+	return file_ermite_storage_deps_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DependencyGenerate) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *DependencyGenerate) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
 // RepoDeps is the whole record under dpend/<scope> (<scope>: "@" and the
 // repository ID).
 type RepoDeps struct {
@@ -505,13 +557,14 @@ type RepoDeps struct {
 	AutoOpenDisabled bool                   `protobuf:"varint,13,opt,name=auto_open_disabled,json=autoOpenDisabled,proto3" json:"auto_open_disabled,omitempty"`
 	SplitOut         []*DepName             `protobuf:"bytes,14,rep,name=split_out,json=splitOut,proto3" json:"split_out,omitempty"`
 	AutoOpenWindowAt *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=auto_open_window_at,json=autoOpenWindowAt,proto3" json:"auto_open_window_at,omitempty"`
+	Generate         *DependencyGenerate    `protobuf:"bytes,16,opt,name=generate,proto3" json:"generate,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RepoDeps) Reset() {
 	*x = RepoDeps{}
-	mi := &file_ermite_storage_deps_proto_msgTypes[5]
+	mi := &file_ermite_storage_deps_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +576,7 @@ func (x *RepoDeps) String() string {
 func (*RepoDeps) ProtoMessage() {}
 
 func (x *RepoDeps) ProtoReflect() protoreflect.Message {
-	mi := &file_ermite_storage_deps_proto_msgTypes[5]
+	mi := &file_ermite_storage_deps_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +589,7 @@ func (x *RepoDeps) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepoDeps.ProtoReflect.Descriptor instead.
 func (*RepoDeps) Descriptor() ([]byte, []int) {
-	return file_ermite_storage_deps_proto_rawDescGZIP(), []int{5}
+	return file_ermite_storage_deps_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RepoDeps) GetRepo() string {
@@ -652,6 +705,13 @@ func (x *RepoDeps) GetAutoOpenWindowAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *RepoDeps) GetGenerate() *DependencyGenerate {
+	if x != nil {
+		return x.Generate
+	}
+	return nil
+}
+
 // DepFirstSeen is global, under dseen/<ecosystem>/<name>@<version>@<sha>.
 type DepFirstSeen struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -662,7 +722,7 @@ type DepFirstSeen struct {
 
 func (x *DepFirstSeen) Reset() {
 	*x = DepFirstSeen{}
-	mi := &file_ermite_storage_deps_proto_msgTypes[6]
+	mi := &file_ermite_storage_deps_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -674,7 +734,7 @@ func (x *DepFirstSeen) String() string {
 func (*DepFirstSeen) ProtoMessage() {}
 
 func (x *DepFirstSeen) ProtoReflect() protoreflect.Message {
-	mi := &file_ermite_storage_deps_proto_msgTypes[6]
+	mi := &file_ermite_storage_deps_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -687,7 +747,7 @@ func (x *DepFirstSeen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DepFirstSeen.ProtoReflect.Descriptor instead.
 func (*DepFirstSeen) Descriptor() ([]byte, []int) {
-	return file_ermite_storage_deps_proto_rawDescGZIP(), []int{6}
+	return file_ermite_storage_deps_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DepFirstSeen) GetAt() *timestamppb.Timestamp {
@@ -741,7 +801,10 @@ const file_ermite_storage_deps_proto_rawDesc = "" +
 	"\fpending_prev\x18\x12 \x01(\tR\vpendingPrev\"6\n" +
 	"\bDepDraft\x12\x10\n" +
 	"\x03sha\x18\x01 \x01(\tR\x03sha\x12\x18\n" +
-	"\acreated\x18\x02 \x01(\bR\acreated\"\xb1\x05\n" +
+	"\acreated\x18\x02 \x01(\bR\acreated\"D\n" +
+	"\x12DependencyGenerate\x12\x18\n" +
+	"\acommand\x18\x01 \x01(\tR\acommand\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\"\xf1\x05\n" +
 	"\bRepoDeps\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x127\n" +
 	"\aupdates\x18\x02 \x03(\v2\x19.ermite.storage.DepUpdateB\x02\x18\x01R\aupdates\x129\n" +
@@ -761,7 +824,8 @@ const file_ermite_storage_deps_proto_rawDesc = "" +
 	"\abatches\x18\f \x03(\v2\x18.ermite.storage.DepBatchR\abatches\x12,\n" +
 	"\x12auto_open_disabled\x18\r \x01(\bR\x10autoOpenDisabled\x124\n" +
 	"\tsplit_out\x18\x0e \x03(\v2\x17.ermite.storage.DepNameR\bsplitOut\x12I\n" +
-	"\x13auto_open_window_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\x10autoOpenWindowAt\":\n" +
+	"\x13auto_open_window_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\x10autoOpenWindowAt\x12>\n" +
+	"\bgenerate\x18\x10 \x01(\v2\".ermite.storage.DependencyGenerateR\bgenerate\":\n" +
 	"\fDepFirstSeen\x12*\n" +
 	"\x02at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02atB/Z-bnema.dev/ermite/gen/ermite/storage;storagepbb\x06proto3"
 
@@ -777,16 +841,17 @@ func file_ermite_storage_deps_proto_rawDescGZIP() []byte {
 	return file_ermite_storage_deps_proto_rawDescData
 }
 
-var file_ermite_storage_deps_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_ermite_storage_deps_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_ermite_storage_deps_proto_goTypes = []any{
 	(*DepRef)(nil),                // 0: ermite.storage.DepRef
 	(*DepName)(nil),               // 1: ermite.storage.DepName
 	(*DepUpdate)(nil),             // 2: ermite.storage.DepUpdate
 	(*DepBatch)(nil),              // 3: ermite.storage.DepBatch
 	(*DepDraft)(nil),              // 4: ermite.storage.DepDraft
-	(*RepoDeps)(nil),              // 5: ermite.storage.RepoDeps
-	(*DepFirstSeen)(nil),          // 6: ermite.storage.DepFirstSeen
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
+	(*DependencyGenerate)(nil),    // 5: ermite.storage.DependencyGenerate
+	(*RepoDeps)(nil),              // 6: ermite.storage.RepoDeps
+	(*DepFirstSeen)(nil),          // 7: ermite.storage.DepFirstSeen
+	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
 }
 var file_ermite_storage_deps_proto_depIdxs = []int32{
 	0,  // 0: ermite.storage.DepUpdate.ref:type_name -> ermite.storage.DepRef
@@ -794,22 +859,23 @@ var file_ermite_storage_deps_proto_depIdxs = []int32{
 	2,  // 2: ermite.storage.DepBatch.run_updates:type_name -> ermite.storage.DepUpdate
 	0,  // 3: ermite.storage.DepBatch.mr_versions:type_name -> ermite.storage.DepRef
 	2,  // 4: ermite.storage.DepBatch.mr_updates:type_name -> ermite.storage.DepUpdate
-	7,  // 5: ermite.storage.DepBatch.queued_at:type_name -> google.protobuf.Timestamp
+	8,  // 5: ermite.storage.DepBatch.queued_at:type_name -> google.protobuf.Timestamp
 	4,  // 6: ermite.storage.DepBatch.drafts:type_name -> ermite.storage.DepDraft
 	2,  // 7: ermite.storage.RepoDeps.updates:type_name -> ermite.storage.DepUpdate
-	7,  // 8: ermite.storage.RepoDeps.checked_at:type_name -> google.protobuf.Timestamp
-	7,  // 9: ermite.storage.RepoDeps.snoozed_until:type_name -> google.protobuf.Timestamp
+	8,  // 8: ermite.storage.RepoDeps.checked_at:type_name -> google.protobuf.Timestamp
+	8,  // 9: ermite.storage.RepoDeps.snoozed_until:type_name -> google.protobuf.Timestamp
 	0,  // 10: ermite.storage.RepoDeps.mr_versions:type_name -> ermite.storage.DepRef
 	2,  // 11: ermite.storage.RepoDeps.run_updates:type_name -> ermite.storage.DepUpdate
 	3,  // 12: ermite.storage.RepoDeps.batches:type_name -> ermite.storage.DepBatch
 	1,  // 13: ermite.storage.RepoDeps.split_out:type_name -> ermite.storage.DepName
-	7,  // 14: ermite.storage.RepoDeps.auto_open_window_at:type_name -> google.protobuf.Timestamp
-	7,  // 15: ermite.storage.DepFirstSeen.at:type_name -> google.protobuf.Timestamp
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	8,  // 14: ermite.storage.RepoDeps.auto_open_window_at:type_name -> google.protobuf.Timestamp
+	5,  // 15: ermite.storage.RepoDeps.generate:type_name -> ermite.storage.DependencyGenerate
+	8,  // 16: ermite.storage.DepFirstSeen.at:type_name -> google.protobuf.Timestamp
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_ermite_storage_deps_proto_init() }
@@ -823,7 +889,7 @@ func file_ermite_storage_deps_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ermite_storage_deps_proto_rawDesc), len(file_ermite_storage_deps_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

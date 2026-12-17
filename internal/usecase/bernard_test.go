@@ -102,6 +102,10 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 			r.rec = cp
 			return cp, nil
 		}).Maybe()
+	r.store.EXPECT().MutateForRepo(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, repo domain.RepoName, _ domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+			return r.store.Mutate(ctx, repo, fn)
+		}).Maybe()
 	r.store.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (domain.RepoDeps, error) { return r.rec, nil }).Maybe()
 	b, err := usecase.NewBernard(usecase.BernardConfig{
 		Store: r.store, Meta: r.meta, Reader: r.reader, Ecosystems: []ports.DepsEcosystem{r.eco},

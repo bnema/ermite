@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -131,14 +132,29 @@ func TestDepsOpenAndIgnoreSendTheListedVersions(t *testing.T) {
 }
 
 func TestDepsActionWithoutPendingUpdates(t *testing.T) {
-	f := &fakeAPI{listDeps: func(*ermite.ListDependencyUpdatesRequest) (*ermite.ListDependencyUpdatesResponse, error) {
-		return &ermite.ListDependencyUpdatesResponse{}, nil
-	}}
-	res := runCLI(t, envFor(f.serve(t)), "", "deps", "open", "alpha")
-	require.Error(t, res.err)
-	assert.Contains(t, res.err.Error(), "no pending dependency updates for alpha")
-	calls, _ := f.snapshot()
-	assert.Equal(t, []string{"ListDependencyUpdates"}, calls)
+	generatorOnly := &ermite.RepoDependencyUpdates{
+		Repo: "alpha", Generate: &ermite.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}},
+		Batches: []*ermite.DependencyBatch{{}},
+	}
+	for _, tc := range []struct {
+		name  string
+		repos []*ermite.RepoDependencyUpdates
+	}{
+		{name: "absent"},
+		{name: "generator only", repos: []*ermite.RepoDependencyUpdates{generatorOnly}},
+	} {
+		for _, action := range []string{"open", "ignore"} {
+			t.Run(tc.name+"/"+action, func(t *testing.T) {
+				f := &fakeAPI{listDeps: func(*ermite.ListDependencyUpdatesRequest) (*ermite.ListDependencyUpdatesResponse, error) {
+					return &ermite.ListDependencyUpdatesResponse{Repos: tc.repos}, nil
+				}}
+				res := runCLI(t, envFor(f.serve(t)), "", "deps", action, "alpha")
+				require.ErrorContains(t, res.err, "no pending dependency updates for alpha")
+				calls, _ := f.snapshot()
+				assert.Equal(t, []string{"ListDependencyUpdates"}, calls)
+			})
+		}
+	}
 }
 
 func TestDepsSnooze(t *testing.T) {
@@ -332,4 +348,51 @@ func TestDepsSplit(t *testing.T) {
 	assert.True(t, got[0].GetSplit())
 	assert.False(t, got[1].GetSplit())
 	require.Error(t, runCLI(t, envFor(url), "", "deps", "split", "alpha", "gomod").err)
+}
+
+func TestDepsGenerate(t *testing.T) {
+	var setting *ermite.DependencyGenerate
+	f := &fakeAPI{
+		getVersion: func(*ermite.GetVersionRequest) (*ermite.GetVersionResponse, error) {
+			return &ermite.GetVersionResponse{Features: []string{"deps", "deps.generate"}}, nil
+		},
+		generateDeps: func(r *ermite.SetDependencyGenerateRequest) (*ermite.SetDependencyGenerateResponse, error) {
+			setting = r.GetGenerate()
+			return &ermite.SetDependencyGenerateResponse{}, nil
+		},
+		listDeps: func(r *ermite.ListDependencyUpdatesRequest) (*ermite.ListDependencyUpdatesResponse, error) {
+			return &ermite.ListDependencyUpdatesResponse{Repos: []*ermite.RepoDependencyUpdates{{Repo: r.GetRepo(), Generate: setting}}}, nil
+		},
+	}
+	env := envFor(f.serve(t))
+	runCLI(t, env, "", "deps", "generate", "alpha", "--cmd", "make generate", "--paths", "**/*_templ.go", "--paths", "docs/a,b.md").ok(t)
+	res := runCLI(t, env, "", "deps", "list", "--repo", "alpha", "--json").ok(t)
+	assert.Contains(t, res.stdout, `"command": "make generate"`)
+	assert.Contains(t, res.stdout, `"**/*_templ.go"`)
+	assert.Contains(t, res.stdout, `"docs/a,b.md"`)
+	res = runCLI(t, env, "", "deps", "generate", "alpha", "--clear", "--json").ok(t)
+	assert.Equal(t, "{}\n", res.stdout)
+	res = runCLI(t, env, "", "deps", "list", "--repo", "alpha", "--json").ok(t)
+	assert.NotContains(t, res.stdout, `"generate":`)
+}
+
+func TestDepsGenerateFeatureGateAndFlags(t *testing.T) {
+	f := &fakeAPI{getVersion: func(*ermite.GetVersionRequest) (*ermite.GetVersionResponse, error) {
+		return &ermite.GetVersionResponse{Features: []string{"deps"}}, nil
+	}}
+	env := envFor(f.serve(t))
+	require.Error(t, runCLI(t, env, "", "deps", "generate", "alpha", "--cmd", "make").err)
+	require.Error(t, runCLI(t, env, "", "deps", "generate", "alpha", "--clear", "--paths", "a").err)
+	require.ErrorContains(t, runCLI(t, env, "", "deps", "generate", "alpha", "--clear").err, "does not support deps.generate")
+	calls, _ := f.snapshot()
+	require.Len(t, calls, 1, "only the feature check should reach the server")
+}
+
+func TestDepsAutoReportsReplacementConflict(t *testing.T) {
+	f := &fakeAPI{autoDeps: func(*ermite.SetDependencyAutoOpenRequest) (*ermite.SetDependencyAutoOpenResponse, error) {
+		return nil, connect.NewError(connect.CodeAborted, `set the automatic merge requests: repository "alpha" was replaced: conflict`)
+	}}
+	res := runCLI(t, envFor(f.serve(t)), "", "deps", "auto", "alpha", "off")
+	require.EqualError(t, res.err, `conflict with a concurrent change; try again: set the automatic merge requests: repository "alpha" was replaced: conflict`)
+	assert.Equal(t, connect.CodeAborted, connect.CodeOf(res.err))
 }
