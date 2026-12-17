@@ -74,7 +74,7 @@ ermite workflow run <file> --repo <repo> [--ref …] [-f name=value …]
 ermite workflow list <repo> [--json]
 ermite workflow disable <repo> <file>    # no event starts a run of it; the file need not exist yet
 ermite workflow enable <repo> <file>
-ermite runner list | remove <id>
+ermite runner list | edit <id> --priority N | remove <id>
 ermite secret set|list|delete …         # CI secrets (needs ERMITE_SECRETS_KEY)
 ermite variable set|get|list|delete …
 ermite environment create|list|delete … --repo <repo>
@@ -191,7 +191,7 @@ downloads are removed. Resume is within the command, not across invocations.
 
 ## Output
 
-- `--json` prints stable field names (listed in each `--help`) on `repo list|show|create|edit`, `issue create|list|show|comment|close|resolve|reopen`, `token create|list`, `run list|view|cancel|rerun`, `runner list`, `mirror key|config|status`, `deps`, `journal`, `release pending` and `version`.
+- `--json` prints stable field names (listed in each `--help`) on `repo list|show|create|edit`, `issue create|list|show|comment|close|resolve|reopen`, `token create|list`, `run list|view|cancel|rerun`, `runner list|edit`, `mirror key|config|status`, `deps`, `journal`, `release pending` and `version`.
 - `watch --json` prints one object per line. `merge_request_mergeability` events carry `mergeability` (`state`, `behind`, `conflict_paths`…) and print as `repo!n mergeability: behind by 2`.
 - For merge or `--auto`, use `--expect-target` with the `target_branch` from the same `mr show --json` as `--head`. Servers advertising `merge_requests.retarget` refuse a target mismatch; older servers ignore the field.
 - A merge needs passing checks on the head (no failed, queued or running checks); a head with no checks can merge. `mr merge --ignore-checks` bypasses this, needs `mr:force-merge`, and cannot be combined with `--auto` or `--cancel-auto`. The `cli` preset includes `mr:force-merge`; `agent` does not. Adding `--scope mr:merge` lets an agent merge only with passing checks.

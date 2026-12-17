@@ -296,3 +296,10 @@ func (c *CI) StartQueuedPullRuns(ctx context.Context, mr domain.MergeRequest) (s
 	defer c.finishPull(pullKey{repo: e.repo, number: e.number})
 	return e.action, c.startPullRuns(ctx, e, mr, pullState{head: e.head, merge: e.head, clean: true}, false)
 }
+
+// AnonymousWatchClients counts the client entries in the anonymous registry.
+func (e *Events) AnonymousWatchClients() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.anonClients)
+}

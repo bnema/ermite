@@ -11,9 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/zerowrap"
 
 	"bnema.dev/ermite/internal/adapters/httpserver"
+	"bnema.dev/ermite/internal/adapters/oidchttp"
+	"bnema.dev/ermite/internal/adapters/rpc"
 	"bnema.dev/ermite/internal/adapters/web"
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/config"
@@ -128,9 +131,9 @@ func warnSessionsNeedHTTPS(ctx context.Context, publicURL string) {
 // warnSharedClientKey tells the operator, at startup, that without trusted
 // proxies every request is attributed to the address of its TCP peer. Behind a
 // reverse proxy that is the proxy: all the clients then share one key, and so
-// one cap on the Git backends running at once (maxPerClient) and one budget of
-// failed authentications. The keying is unchanged; the fix is to list the
-// proxy networks.
+// one cap on the Git backends running at once (maxPerClient), one budget of
+// failed authentications and one of anonymous requests. The keying is
+// unchanged; the fix is to list the proxy networks.
 func warnSharedClientKey(ctx context.Context, trusted []netip.Prefix, maxPerClient int) {
 	if len(trusted) > 0 || maxPerClient <= 0 {
 		return
@@ -139,7 +142,7 @@ func warnSharedClientKey(ctx context.Context, trusted []netip.Prefix, maxPerClie
 	log.Warn().Int("max_git_backends_per_client", maxPerClient).Msg(
 		config.EnvTrustedProxies + " is not set: clients are told apart by their TCP peer address only. " +
 			"Behind a reverse proxy, all clients share the proxy's address, so one cap of concurrent Git " +
-			"requests and one budget of failed authentications; set it to the proxy networks")
+			"requests, one budget of failed authentications and one of anonymous requests; set it to the proxy networks")
 }
 
 // webSessions adapts the session use cases to ports.WebSessionService: a valid
@@ -229,6 +232,68 @@ func (p webPasskeys) FinishLogin(ctx context.Context, ceremony string, response 
 		return "", 0, ports.ErrLinkRejected
 	}
 	return token, lifetime, nil
+}
+
+// credentialChecker checks ordinary tokens (including job repository tokens)
+// and sessions through the same authentication use cases as the handlers.
+type credentialChecker struct {
+	auth     ports.AuthService
+	sessions *usecase.Sessions
+}
+
+var _ ports.CredentialChecker = credentialChecker{}
+
+func (c credentialChecker) Authenticate(ctx context.Context, secret string) (domain.Principal, error) {
+	return c.auth.Authenticate(ctx, secret)
+}
+
+//hexcheck:ignore suspicious-business-logic-in-adapter bridges session verification and renewal to the HTTP credential result
+func (c credentialChecker) VerifySession(ctx context.Context, token string) (ports.VerifiedSession, error) {
+	if c.sessions == nil {
+		return ports.VerifiedSession{}, domain.ErrUnauthenticated
+	}
+	p, renew, err := c.sessions.VerifyForRequest(ctx, token)
+	if err != nil {
+		return ports.VerifiedSession{}, err
+	}
+	return ports.VerifiedSession{Principal: p, Renew: func(ctx context.Context) ports.SessionRenewal {
+		renewed := renew(ctx)
+		if renewed != nil {
+			if lifetime, ok := cookieLifetime(time.Now(), renewed.ExpiresAt); ok {
+				return ports.SessionRenewal{Token: renewed.Token, Lifetime: lifetime}
+			}
+		}
+		return ports.SessionRenewal{}
+	}}, nil
+}
+
+// anonLimit configures request credential resolution and the optional rate bucket.
+func anonLimit(cfg config.Config, f *forge, failures ports.FailureLimiter) httpserver.AnonLimit {
+	limit := httpserver.AnonLimit{
+		Exempt:      machineAuthPath,
+		Credentials: credentialChecker{auth: f.Auth, sessions: f.Sessions},
+		Failures:    failures, SessionCookie: web.CookieName, TrustedProxies: cfg.TrustedProxies,
+	}
+	if cfg.AnonRateLimit > 0 {
+		limit.Limiter = clientlimit.NewRateLimiter(cfg.AnonRateLimit, cfg.AnonRateBurst, nil)
+	}
+	return limit
+}
+
+// Machine-only endpoints keep their own authentication and failed-auth budget;
+// exhausting a shared anonymous budget must not interrupt a runner or job.
+func machineAuthPath(method, p, bearer string) bool {
+	if p == oidchttp.Prefix+"/token" {
+		return (method == http.MethodGet || method == http.MethodHead) && domain.IsOIDCRequestToken(bearer)
+	}
+	procedure, ok := strings.CutPrefix(p, httpserver.APIPrefix)
+	if !ok || method != http.MethodPost || !rpc.UsesRunnerSecret(procedure) {
+		return false
+	}
+	if procedure == ermiteconnect.RunnerServiceFetchJobProcedure {
+		return domain.IsRunnerToken(bearer)
+	}
+	return domain.IsJobToken(bearer)
 }
 
 // webRoutes mounts the web on the patterns it serves.
