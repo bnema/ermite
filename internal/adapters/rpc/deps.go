@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"connectrpc.com/connect/v2"
+
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/domain"
@@ -196,6 +198,12 @@ func repoDepsToPBUpdates(ups []domain.DepUpdate) []*pb.DependencyUpdate {
 
 // splitDepName checks the dependency of a split: a supported ecosystem and a
 // name that is not blank.
+// SetDependencyGenerate is not served yet: this server does not list
+// "deps.generate".
+func (s *depsService) SetDependencyGenerate(context.Context, *pb.SetDependencyGenerateRequest) (*pb.SetDependencyGenerateResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "this server does not support deps.generate")
+}
+
 func splitDepName(eco, name string) (domain.DepName, error) {
 	e := domain.DepsEcosystem(strings.TrimSpace(eco))
 	switch e {
