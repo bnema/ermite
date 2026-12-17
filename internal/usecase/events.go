@@ -90,19 +90,23 @@ type Events struct {
 	stop context.CancelFunc
 	done chan struct{}
 
-	mu      sync.Mutex
-	ring    []bufferedEvent // capacity size, oldest first
-	nextSeq uint64          // sequence number of the next event, from 1
-	changed chan struct{}   // closed and replaced on every append and on close
-	closed  bool
-	watches int
-	clients map[string]int // watches in progress by client
+	mu           sync.Mutex
+	ring         []bufferedEvent // capacity size, oldest first
+	nextSeq      uint64          // sequence number of the next event, from 1
+	changed      chan struct{}   // closed and replaced on every append and on close
+	closed       bool
+	watches      int
+	clients      map[string]int // watches in progress by client
+	anonClients  map[string]int // anonymous watches in progress by client
+	anonWatchMax int
 }
 
 var _ ports.EventService = (*Events)(nil)
 
 // EventsConfig configures Events.
 type EventsConfig struct {
+	// AnonWatchMax limits anonymous watches per client; zero disables it.
+	AnonWatchMax int
 	// Size is the number of events remembered; DefaultEventBuffer when not
 	// positive.
 	Size int
@@ -126,17 +130,19 @@ func NewEvents(ctx context.Context, repos *Repos, bus ports.EventBus, clock port
 	}
 	run, stop := context.WithCancel(context.WithoutCancel(ctx))
 	e := &Events{
-		repos:   repos,
-		auth:    cfg.Auth,
-		clock:   clock,
-		every:   every,
-		clients: make(map[string]int),
-		boot:    strconv.FormatInt(clock.Now().UnixMilli(), 36),
-		size:    size,
-		stop:    stop,
-		done:    make(chan struct{}),
-		nextSeq: 1,
-		changed: make(chan struct{}),
+		repos:        repos,
+		auth:         cfg.Auth,
+		clock:        clock,
+		every:        every,
+		clients:      make(map[string]int),
+		anonClients:  make(map[string]int),
+		anonWatchMax: cfg.AnonWatchMax,
+		boot:         strconv.FormatInt(clock.Now().UnixMilli(), 36),
+		size:         size,
+		stop:         stop,
+		done:         make(chan struct{}),
+		nextSeq:      1,
+		changed:      make(chan struct{}),
 	}
 	sub := bus.Subscribe(run) // before returning: nothing published after is missed
 	go e.feed(run, sub)
@@ -367,7 +373,7 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 // A principal with a stored token is checked again for every event, and every
 // few seconds when idle: when the token expired or was revoked the watch ends
 // with domain.ErrUnauthenticated and nothing more is sent. More watches than
-// MaxWatchers, or than MaxWatchersPerClient for one Client, give
+// MaxWatchers, MaxWatchersPerClient, or the configured anonymous cap give
 // domain.ErrResourceExhausted.
 //
 // Without ResumeAfter only new events are sent. With it, the buffered events
@@ -394,11 +400,19 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 			next, gap = oldest, true
 		}
 	}
+	anon := e.anonWatchMax > 0 && p.IsAnonymous() && params.Client != ""
+	if anon && e.anonClients[params.Client] >= e.anonWatchMax {
+		e.mu.Unlock()
+		return domain.ErrAnonymousWatchLimit
+	}
 	if e.watches >= MaxWatchers || (params.Client != "" && e.clients[params.Client] >= MaxWatchersPerClient) {
 		e.mu.Unlock()
 		return fmt.Errorf("%w: too many watchers", domain.ErrResourceExhausted)
 	}
 	e.watches++
+	if anon {
+		e.anonClients[params.Client]++
+	}
 	if params.Client != "" {
 		e.clients[params.Client]++
 	}
@@ -406,6 +420,11 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 	defer func() {
 		e.mu.Lock()
 		e.watches--
+		if anon {
+			if e.anonClients[params.Client]--; e.anonClients[params.Client] == 0 {
+				delete(e.anonClients, params.Client)
+			}
+		}
 		if params.Client != "" {
 			if e.clients[params.Client]--; e.clients[params.Client] == 0 {
 				delete(e.clients, params.Client)
@@ -651,7 +670,7 @@ func (e *Events) deliverOwnerOnly(ctx context.Context, w *watch, name domain.Rep
 // skipped: its RepoDeleted follows or came before.
 //
 // The exception is a repository that became private: the watchers who could
-// read it before are told once, with its name and its new visibility only,
+// read it before are told once, with its ID, its name and its new visibility only,
 // so that what they show can be removed.
 func (e *Events) deliverRepo(ctx context.Context, w *watch, name domain.RepoName, withRepo bool, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
 	if !w.wantsEvent(name, be.ev) || !be.known {
@@ -685,7 +704,7 @@ func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, 
 	}
 	if !canReadAs(w.p, name, be.vis, repo.ID) {
 		if up, ok := be.ev.(domain.RepoUpdated); ok && canReadAs(w.p, name, up.Previous, repo.ID) {
-			out.Repo = &ports.RepoView{Repo: domain.Repo{Name: name, Visibility: up.Visibility}}
+			out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: name, Visibility: up.Visibility}}
 			return send(out)
 		}
 		return nil

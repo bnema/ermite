@@ -393,6 +393,42 @@ type FailureLimiter interface {
 	Fail(ctx context.Context, addr string)
 }
 
+// RequestLimiter limits the requests per client. *clientlimit.RateLimiter
+// implements it.
+type RequestLimiter interface {
+	// Allow counts one request from addr and says whether it may be served.
+	Allow(ctx context.Context, addr string) RateDecision
+}
+
+// RateDecision is the answer of RequestLimiter.Allow.
+type RateDecision struct {
+	// Allowed is true when the request may be served.
+	Allowed bool
+	// RetryAfter is, for a refused request, when the next one is allowed.
+	RetryAfter time.Duration
+	// Key is the identity of the client a refused request is counted under.
+	Key string
+	// Refused is, at most once a minute per client, the number of its
+	// requests refused since the last report, this one included; zero when
+	// there is nothing to report yet.
+	Refused int
+}
+
+// VerifiedSession resolves the caller and can renew the same verified claims
+// without checking the credential again. Renew is optional and request-scoped.
+type VerifiedSession struct {
+	Principal domain.Principal
+	Renew     func(context.Context) SessionRenewal
+}
+
+// CredentialChecker resolves request credentials without authorizing a route.
+// Invalid credentials return domain.ErrUnauthenticated; other errors mean the
+// check could not be made.
+type CredentialChecker interface {
+	Authenticate(ctx context.Context, secret string) (domain.Principal, error)
+	VerifySession(ctx context.Context, token string) (VerifiedSession, error)
+}
+
 // SubmissionLimiter limits the submissions of the public issue form per
 // client. *clientlimit.SubmissionLimiter implements it.
 type SubmissionLimiter interface {

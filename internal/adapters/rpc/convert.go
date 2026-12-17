@@ -60,6 +60,7 @@ func visibilityFromPB(v pb.Visibility) (domain.Visibility, error) {
 func repoToPB(v ports.RepoView) *pb.Repo {
 	settings := v.EffectiveSettings()
 	return &pb.Repo{
+		Id:                 string(v.ID),
 		Name:               v.Name.String(),
 		Description:        v.Description,
 		Topics:             v.Topics,
@@ -176,6 +177,9 @@ func tokenToPB(t domain.Token) *pb.Token {
 	for _, r := range t.Repos {
 		out.Repos = append(out.Repos, r.String())
 	}
+	// A token limited to repositories that were all deleted keeps an empty
+	// grant: repos is empty but repos_restricted stays true.
+	out.ReposRestricted = t.RepoLimited()
 	out.BranchPrefixes = slices.Clone(t.BranchPrefixes)
 	return out
 }

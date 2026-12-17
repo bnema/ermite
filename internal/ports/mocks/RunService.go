@@ -1311,3 +1311,81 @@ func (_c *RunService_RerunRun_Call) RunAndReturn(run func(ctx context.Context, p
 	_c.Call.Return(run)
 	return _c
 }
+
+// UpdateRunner provides a mock function for the type RunService
+func (_mock *RunService) UpdateRunner(ctx context.Context, p domain.Principal, id string, params ports.UpdateRunnerParams) (ports.RunnerView, error) {
+	ret := _mock.Called(ctx, p, id, params)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateRunner")
+	}
+
+	var r0 ports.RunnerView
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, string, ports.UpdateRunnerParams) (ports.RunnerView, error)); ok {
+		return returnFunc(ctx, p, id, params)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, string, ports.UpdateRunnerParams) ports.RunnerView); ok {
+		r0 = returnFunc(ctx, p, id, params)
+	} else {
+		r0 = ret.Get(0).(ports.RunnerView)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.Principal, string, ports.UpdateRunnerParams) error); ok {
+		r1 = returnFunc(ctx, p, id, params)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// RunService_UpdateRunner_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateRunner'
+type RunService_UpdateRunner_Call struct {
+	*mock.Call
+}
+
+// UpdateRunner is a helper method to define mock.On call
+//   - ctx context.Context
+//   - p domain.Principal
+//   - id string
+//   - params ports.UpdateRunnerParams
+func (_e *RunService_Expecter) UpdateRunner(ctx any, p any, id any, params any) *RunService_UpdateRunner_Call {
+	return &RunService_UpdateRunner_Call{Call: _e.mock.On("UpdateRunner", ctx, p, id, params)}
+}
+
+func (_c *RunService_UpdateRunner_Call) Run(run func(ctx context.Context, p domain.Principal, id string, params ports.UpdateRunnerParams)) *RunService_UpdateRunner_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.Principal
+		if args[1] != nil {
+			arg1 = args[1].(domain.Principal)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 ports.UpdateRunnerParams
+		if args[3] != nil {
+			arg3 = args[3].(ports.UpdateRunnerParams)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *RunService_UpdateRunner_Call) Return(runnerView ports.RunnerView, err error) *RunService_UpdateRunner_Call {
+	_c.Call.Return(runnerView, err)
+	return _c
+}
+
+func (_c *RunService_UpdateRunner_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, id string, params ports.UpdateRunnerParams) (ports.RunnerView, error)) *RunService_UpdateRunner_Call {
+	_c.Call.Return(run)
+	return _c
+}

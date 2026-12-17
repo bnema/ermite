@@ -17,6 +17,7 @@ import (
 
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/httpauth"
 	"bnema.dev/ermite/internal/ports"
 )
 
@@ -201,7 +202,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	token, lifetime, err := s.cfg.Passkeys.FinishLogin(ctx, req.Ceremony, req.Credential)
 	switch {
 	case errors.Is(err, ports.ErrLinkRejected):
-		s.cfg.Limiter.Fail(ctx, addr)
+		httpauth.RecordFailure(ctx, func() { s.cfg.Limiter.Fail(ctx, addr) })
 		jsonError(w, http.StatusUnauthorized, "passkey not accepted")
 		return
 	case err != nil:

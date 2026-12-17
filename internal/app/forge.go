@@ -364,6 +364,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		Git: git, Diff: git, Bus: f.Bus, Clock: clock, Auth: f.Auth,
 		Owner: cfg.Owner, PublicURL: cfg.PublicURL, Retention: cfg.CIRetention,
 		PollTimeout: cfg.CIPollTimeout, Archive: git,
+		RunnerPriorityWindow: cfg.RunnerPriorityWindow, RunnerPriorityGrace: cfg.RunnerPriorityGrace,
 		Remote: opts.remote(gitremote.New(gitremote.Config{
 			Bin: cfg.Git, Path: path, Home: filepath.Join(cfg.DataDir, "run", "git-home"),
 			Proxy: gitremote.ProxyEnv(os.Getenv),
@@ -388,6 +389,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	f.CI.Start()
 	f.EventLog = usecase.NewEvents(ctx, f.Repos, f.Bus, clock, usecase.EventsConfig{
 		Size: opts.eventBuffer, Auth: f.Auth, RevalidateEvery: opts.revalidateEvery,
+		AnonWatchMax: cfg.AnonWatchMax,
 	})
 
 	// The instance signing key (ADR 0022): generated on the first start.
@@ -589,6 +591,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		Routes:       routes,
 		RobotsTxt:    cfg.RobotsTxt,
 		API:          f.API.Handler(),
+		AnonLimit:    anonLimit(cfg, f, limiter),
 		// Event streams never end by themselves: close them when the
 		// shutdown begins, or it would wait for them until its timeout.
 		OnShutdown: []func(){func() { f.EventLog.Close(context.WithoutCancel(ctx)) }},

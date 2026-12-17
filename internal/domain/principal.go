@@ -95,7 +95,7 @@ func TokenPrincipal(t Token) Principal {
 		tokenID:         t.ID,
 		scopes:          slices.Clone(t.Scopes),
 		repoIDs:         slices.Clone(t.RepoIDs),
-		reposRestricted: t.ReposRestricted || len(t.RepoIDs) != 0 || len(t.Repos) != 0,
+		reposRestricted: t.RepoLimited(),
 		branchPrefixes:  slices.Clone(t.BranchPrefixes),
 		expiresAt:       t.ExpiresAt,
 		label:           t.Label,
@@ -164,8 +164,7 @@ func (p Principal) CoversRepoLimit(t Token) bool {
 	if !p.IsRepoRestricted() {
 		return true
 	}
-	restricted := t.ReposRestricted || len(t.RepoIDs) != 0 || len(t.Repos) != 0
-	if p.kind == kindBot || !restricted {
+	if p.kind == kindBot || !t.RepoLimited() {
 		return false
 	}
 	for _, id := range t.RepoIDs {

@@ -30,6 +30,20 @@ ermite serve
 | `ERMITE_ROBOTS_TXT_FILE` | empty | file served as `/robots.txt` instead of the default, read once at startup. A missing, unreadable, empty or over 500 KiB file stops startup. See below |
 | `ERMITE_LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
 | `ERMITE_LOG_FORMAT` | `json` | `json` or `console` |
+| `ERMITE_ANON_RATE_LIMIT` | `2` | sustained requests per second per client without a valid credential, from one request per hour (`0.0002777777777777778`) to `10000`; `0` turns the limit off. See below |
+| `ERMITE_ANON_RATE_BURST` | `60` | requests such a client may make at once, `1` to `100000` |
+| `ERMITE_ANON_WATCH_MAX` | `4` | concurrent anonymous event streams per client, `0` to `16`; `0` turns this cap off |
+
+### Anonymous rate limit
+
+Requests without a valid token, Git password or web session share one token bucket per client: an IPv4 address or an IPv6 /64, taken from `X-Forwarded-For` only behind `ERMITE_TRUSTED_PROXIES`. Over the limit, the server answers `429 Too Many Requests` with `Retry-After`, and logs one warning per client per minute with the number of refused requests, without the client address.
+
+- Valid tokens and sessions bypass the request-rate limit. Runner and job-artifact RPCs that use machine secrets, and the CI OIDC token endpoint, bypass the request-rate limit when they carry a bearer credential and validate it themselves.
+- A request counts as one failed authentication if a credential it carries is checked and found invalid, even if the request is admitted. Store errors and unchecked credentials do not count.
+- GET and HEAD requests to `/-/health`, `/-/static/` and `/robots.txt` are exempt from the request-rate limit.
+- The defaults leave room for a person browsing and for `git clone` (two or three requests), and hold a crawler to 2 requests per second.
+
+Anonymous `EventService/Watch` RPCs and `GET /-/events` streams share one concurrent-stream cap per client, independent of the request-rate limit. At the cap, RPCs return `resource_exhausted` and web streams get HTTP 429 with `Retry-After`. General stream limits also apply to authenticated streams; they return HTTP 503 for web streams, rather than the anonymous cap’s 429.
 
 ### Trusted proxies
 
@@ -59,6 +73,8 @@ The default lets crawlers index the home page, repository summaries, issues, mer
 | `ERMITE_SECRETS_KEY` | empty | 32 random bytes in base64. Encrypts CI secrets and the OIDC key. See below |
 | `ERMITE_CI_LOG_RETENTION` | `90d` | how long runs, jobs, checks and logs are kept. `Nd` or a Go duration (`720h`), at least `1h` |
 | `ERMITE_CI_POLL_TIMEOUT` | `50s` | how long a runner's `FetchJob` call is held when no job is queued, `1s` to `55s`. Keep it below your proxy's response timeout (`25s` behind a proxy that cuts at 30 s) |
+| `ERMITE_RUNNER_PRIORITY_WINDOW` | `90s` | how long a finished `FetchJob` poll counts toward priority; open polls count, job heartbeats do not (positive duration) |
+| `ERMITE_RUNNER_PRIORITY_GRACE` | `30s` | how long a ready job can wait for an eligible, recently polling higher-priority runner (positive duration, less than the 24h CI queue timeout). Capacity is not reported to the server, so a runner with any assigned or running job does not block lower-priority runners |
 | `ERMITE_CI_ARTIFACTS` | `1` | `0` turns artifacts off |
 | `ERMITE_CI_ARTIFACT_RETENTION` | `90d` | default and maximum `retention-days`, at least one day |
 | `ERMITE_CI_ARTIFACT_QUOTA` | `10GiB` | artifact space per repository, uploads in progress included. Bytes or `KiB`, `MiB`, `GiB`, `TiB` |

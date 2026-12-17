@@ -96,7 +96,7 @@ func TestTokenCreateBranchPrefixes(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		f := &fakeAPI{createToken: echo, getVersion: withBranchPrefixes}
 		res := runCLI(t, envFor(f.serve(t)), "", "token", "create", "l", "--scope", "repo:write", "--branch-prefix", "a/", "--json").ok(t)
-		assert.JSONEq(t, `{"id":"tok1","label":"l","scopes":["repo:write"],"repos":[],"branch_prefixes":["a/"],"expires_at":null,"created_at":"2026-10-10T12:00:00Z","last_used_at":null,"secret":"ermite_S"}`, res.stdout)
+		assert.JSONEq(t, `{"id":"tok1","label":"l","scopes":["repo:write"],"repos":[],"repos_restricted":false,"branch_prefixes":["a/"],"expires_at":null,"created_at":"2026-10-10T12:00:00Z","last_used_at":null,"secret":"ermite_S"}`, res.stdout)
 	})
 
 	t.Run("a server without the feature is asked nothing", func(t *testing.T) {
@@ -163,8 +163,8 @@ func TestTokenListBranchPrefixes(t *testing.T) {
 
 	res = runCLI(t, envFor(url), "", "token", "list", "--json").ok(t)
 	assert.JSONEq(t, `[
-		{"id":"t2","label":"claude","scopes":["repo:write"],"repos":[],"branch_prefixes":["agent/claude/","bot/"],"expires_at":null,"created_at":"2026-10-01T00:00:00Z","last_used_at":null},
-		{"id":"t1","label":"ci","scopes":["repo:read"],"repos":[],"branch_prefixes":[],"expires_at":null,"created_at":"2026-09-01T00:00:00Z","last_used_at":null}
+		{"id":"t2","label":"claude","scopes":["repo:write"],"repos":[],"repos_restricted":false,"branch_prefixes":["agent/claude/","bot/"],"expires_at":null,"created_at":"2026-10-01T00:00:00Z","last_used_at":null},
+		{"id":"t1","label":"ci","scopes":["repo:read"],"repos":[],"repos_restricted":false,"branch_prefixes":[],"expires_at":null,"created_at":"2026-09-01T00:00:00Z","last_used_at":null}
 	]`, res.stdout)
 }
 
@@ -197,7 +197,7 @@ func TestTokenCreateJSON(t *testing.T) {
 		}, nil
 	}}
 	res := runCLI(t, envFor(f.serve(t)), "", "token", "create", "l", "--scope", "repo:read", "--json").ok(t)
-	assert.JSONEq(t, `{"id":"tok1","label":"l","scopes":["repo:read"],"repos":[],"branch_prefixes":[],"expires_at":null,"created_at":"2026-10-10T12:00:00Z","last_used_at":null,"secret":"ermite_S"}`, res.stdout)
+	assert.JSONEq(t, `{"id":"tok1","label":"l","scopes":["repo:read"],"repos":[],"repos_restricted":false,"branch_prefixes":[],"expires_at":null,"created_at":"2026-10-10T12:00:00Z","last_used_at":null,"secret":"ermite_S"}`, res.stdout)
 	assert.Empty(t, res.stderr)
 }
 
@@ -239,8 +239,8 @@ func TestTokenList(t *testing.T) {
 
 	res = runCLI(t, envFor(url), "", "token", "list", "--json").ok(t)
 	assert.JSONEq(t, `[
-		{"id":"t2","label":"laptop","scopes":["repo:read","repo:write"],"repos":["alpha","beta"],"branch_prefixes":[],"expires_at":"2027-01-01T00:00:00Z","created_at":"2026-10-01T00:00:00Z","last_used_at":"2026-10-09T08:30:00Z"},
-		{"id":"t1","label":"ci","scopes":["repo:read"],"repos":[],"branch_prefixes":[],"expires_at":null,"created_at":"2026-09-01T00:00:00Z","last_used_at":null}
+		{"id":"t2","label":"laptop","scopes":["repo:read","repo:write"],"repos":["alpha","beta"],"repos_restricted":true,"branch_prefixes":[],"expires_at":"2027-01-01T00:00:00Z","created_at":"2026-10-01T00:00:00Z","last_used_at":"2026-10-09T08:30:00Z"},
+		{"id":"t1","label":"ci","scopes":["repo:read"],"repos":[],"repos_restricted":false,"branch_prefixes":[],"expires_at":null,"created_at":"2026-09-01T00:00:00Z","last_used_at":null}
 	]`, res.stdout)
 	assert.NotContains(t, res.stdout, "secret")
 }
@@ -339,4 +339,42 @@ func TestTokenReleaseDraftFeatureGuard(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A token whose repositories were all deleted keeps its empty grant: it shows
+// as restricted, not as "all". An older server never sets repos_restricted,
+// and its empty list still means every repository.
+func TestTokenListDeletedRepos(t *testing.T) {
+	f := &fakeAPI{listTokens: func(*ermite.ListTokensRequest) (*ermite.ListTokensResponse, error) {
+		return &ermite.ListTokensResponse{Tokens: []*ermite.Token{
+			{Id: "t3", Label: "gone", Scopes: []ermite.Scope{ermite.Scope_SCOPE_REPO_READ}, ReposRestricted: true, CreatedAt: ts("2026-10-02T00:00:00Z")},
+			{Id: "t2", Label: "some", Scopes: []ermite.Scope{ermite.Scope_SCOPE_REPO_READ}, Repos: []string{"alpha"}, ReposRestricted: true, CreatedAt: ts("2026-10-01T00:00:00Z")},
+			{Id: "t1", Label: "every", Scopes: []ermite.Scope{ermite.Scope_SCOPE_REPO_READ}, CreatedAt: ts("2026-09-01T00:00:00Z")},
+		}}, nil
+	}}
+	url := f.serve(t)
+	res := runCLI(t, envFor(url), "", "token", "list").ok(t)
+	assert.Equal(t, ""+
+		"ID  LABEL  SCOPES     REPOS                        BRANCHES  EXPIRES  LAST USED\n"+
+		"t3  gone   repo:read  none (repositories deleted)  all       never    never\n"+
+		"t2  some   repo:read  alpha                        all       never    never\n"+
+		"t1  every  repo:read  all                          all       never    never\n", res.stdout)
+
+	res = runCLI(t, envFor(url), "", "token", "list", "--json").ok(t)
+	assert.JSONEq(t, `[
+		{"id":"t3","label":"gone","scopes":["repo:read"],"repos":[],"repos_restricted":true,"branch_prefixes":[],"expires_at":null,"created_at":"2026-10-02T00:00:00Z","last_used_at":null},
+		{"id":"t2","label":"some","scopes":["repo:read"],"repos":["alpha"],"repos_restricted":true,"branch_prefixes":[],"expires_at":null,"created_at":"2026-10-01T00:00:00Z","last_used_at":null},
+		{"id":"t1","label":"every","scopes":["repo:read"],"repos":[],"repos_restricted":false,"branch_prefixes":[],"expires_at":null,"created_at":"2026-09-01T00:00:00Z","last_used_at":null}
+	]`, res.stdout)
+}
+
+// An older server lists a name-limited token without repos_restricted.
+func TestTokenListOlderServerRepos(t *testing.T) {
+	f := &fakeAPI{listTokens: func(*ermite.ListTokensRequest) (*ermite.ListTokensResponse, error) {
+		return &ermite.ListTokensResponse{Tokens: []*ermite.Token{
+			{Id: "t1", Label: "old", Scopes: []ermite.Scope{ermite.Scope_SCOPE_REPO_READ}, Repos: []string{"alpha"}},
+		}}, nil
+	}}
+	res := runCLI(t, envFor(f.serve(t)), "", "token", "list", "--json").ok(t)
+	assert.JSONEq(t, `[{"id":"t1","label":"old","scopes":["repo:read"],"repos":["alpha"],"repos_restricted":true,"branch_prefixes":[],"expires_at":null,"created_at":null,"last_used_at":null}]`, res.stdout)
 }
