@@ -764,7 +764,7 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, batch d
 			err = errBranchAdopted
 		}
 	}()
-	if _, err := cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
+	rec, err := cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
 		_, i, ok := r.Batch(batch.Key)
 		if !ok {
 			return false, errRecordMoved
@@ -783,10 +783,11 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, batch d
 		}
 		stored.Pending, stored.PendingPrev = head, old
 		return true, nil
-	}); err != nil {
+	})
+	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
-	head, err = b.moveBranch(ctx, name, batch.Key, branch, old, head)
+	head, err = b.moveBranch(ctx, name, rec.RepoID, batch.Key, branch, old, head)
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
@@ -795,7 +796,7 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, batch d
 
 // moveBranch moves the branch from old to the pending head and records it as
 // the head; a move that demonstrably did not happen clears the pending head.
-func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, key domain.DepBatchKey, branch string, old, head domain.ObjectID) (domain.ObjectID, error) {
+func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, key domain.DepBatchKey, branch string, old, head domain.ObjectID) (domain.ObjectID, error) {
 	cfg := b.cfg
 	settle := func(moved bool) error {
 		_, err := cfg.Store.Mutate(context.WithoutCancel(ctx), name, func(r *domain.RepoDeps) (bool, error) {
@@ -818,7 +819,7 @@ func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, key doma
 	}
 	upd := []domain.RefUpdate{{Old: oldStr, New: head.String(), Ref: "refs/heads/" + branch}}
 	bot := domain.Bot(name)
-	if err := recordRefTips(ctx, cfg.Tips, name, upd, domain.AuthorName(bot), domain.PusherOf(bot), false); err != nil {
+	if err := recordRefTips(ctx, cfg.Tips, name, id, upd, domain.AuthorName(bot), domain.PusherOf(bot), false); err != nil {
 		if serr := settle(false); serr != nil {
 			ctxLog(ctx).Error().Err(serr).Str("repo", name.String()).Msg("bernard: clear the pending head")
 		}

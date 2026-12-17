@@ -49,16 +49,16 @@ func (_m *ReleaseTagPushes) EXPECT() *ReleaseTagPushes_Expecter {
 }
 
 // CheckRefRules provides a mock function for the type ReleaseTagPushes
-func (_mock *ReleaseTagPushes) CheckRefRules(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects) error {
-	ret := _mock.Called(ctx, p, name, updates, objects)
+func (_mock *ReleaseTagPushes) CheckRefRules(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects) error {
+	ret := _mock.Called(ctx, p, name, id, updates, objects)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CheckRefRules")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName, []domain.RefUpdate, ports.PushObjects) error); ok {
-		r0 = returnFunc(ctx, p, name, updates, objects)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName, domain.RepoID, []domain.RefUpdate, ports.PushObjects) error); ok {
+		r0 = returnFunc(ctx, p, name, id, updates, objects)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -74,13 +74,14 @@ type ReleaseTagPushes_CheckRefRules_Call struct {
 //   - ctx context.Context
 //   - p domain.Principal
 //   - name domain.RepoName
+//   - id domain.RepoID
 //   - updates []domain.RefUpdate
 //   - objects ports.PushObjects
-func (_e *ReleaseTagPushes_Expecter) CheckRefRules(ctx any, p any, name any, updates any, objects any) *ReleaseTagPushes_CheckRefRules_Call {
-	return &ReleaseTagPushes_CheckRefRules_Call{Call: _e.mock.On("CheckRefRules", ctx, p, name, updates, objects)}
+func (_e *ReleaseTagPushes_Expecter) CheckRefRules(ctx any, p any, name any, id any, updates any, objects any) *ReleaseTagPushes_CheckRefRules_Call {
+	return &ReleaseTagPushes_CheckRefRules_Call{Call: _e.mock.On("CheckRefRules", ctx, p, name, id, updates, objects)}
 }
 
-func (_c *ReleaseTagPushes_CheckRefRules_Call) Run(run func(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects)) *ReleaseTagPushes_CheckRefRules_Call {
+func (_c *ReleaseTagPushes_CheckRefRules_Call) Run(run func(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects)) *ReleaseTagPushes_CheckRefRules_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -94,13 +95,17 @@ func (_c *ReleaseTagPushes_CheckRefRules_Call) Run(run func(ctx context.Context,
 		if args[2] != nil {
 			arg2 = args[2].(domain.RepoName)
 		}
-		var arg3 []domain.RefUpdate
+		var arg3 domain.RepoID
 		if args[3] != nil {
-			arg3 = args[3].([]domain.RefUpdate)
+			arg3 = args[3].(domain.RepoID)
 		}
-		var arg4 ports.PushObjects
+		var arg4 []domain.RefUpdate
 		if args[4] != nil {
-			arg4 = args[4].(ports.PushObjects)
+			arg4 = args[4].([]domain.RefUpdate)
+		}
+		var arg5 ports.PushObjects
+		if args[5] != nil {
+			arg5 = args[5].(ports.PushObjects)
 		}
 		run(
 			arg0,
@@ -108,6 +113,7 @@ func (_c *ReleaseTagPushes_CheckRefRules_Call) Run(run func(ctx context.Context,
 			arg2,
 			arg3,
 			arg4,
+			arg5,
 		)
 	})
 	return _c
@@ -118,7 +124,7 @@ func (_c *ReleaseTagPushes_CheckRefRules_Call) Return(err error) *ReleaseTagPush
 	return _c
 }
 
-func (_c *ReleaseTagPushes_CheckRefRules_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects) error) *ReleaseTagPushes_CheckRefRules_Call {
+func (_c *ReleaseTagPushes_CheckRefRules_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects) error) *ReleaseTagPushes_CheckRefRules_Call {
 	_c.Call.Return(run)
 	return _c
 }

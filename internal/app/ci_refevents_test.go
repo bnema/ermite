@@ -203,7 +203,7 @@ func TestCreateAndDeleteTrust(t *testing.T) {
 	c.mustGit(c.wt, "push", "-q", c.urlAuth(adminToken, "/proj.git"), "agent/x:refs/heads/other")
 	c.finish(runner) // create
 	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
-		Repo: c.name("proj"), Ref: "refs/heads/main", Sha: main, Actor: "claude", Trusted: false,
+		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/main", Sha: main, Actor: "claude", Trusted: false,
 	}))
 	c.mustGit(c.wt, "push", "-q", c.urlAuth(adminToken, "/proj.git"), ":other")
 	job = c.finish(runner)

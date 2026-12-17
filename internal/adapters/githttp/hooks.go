@@ -30,6 +30,7 @@ const readTimeout = 30 * time.Second
 const recordTimeout = 30 * time.Second
 
 type hookEntry struct {
+	repoID    domain.RepoID
 	repo      domain.RepoName
 	principal domain.Principal
 }
@@ -88,12 +89,12 @@ func (s *HookServer) Socket() string { return s.path }
 
 // Register binds a fresh random token to the repository and principal of a
 // push. The returned release revokes it.
-func (s *HookServer) Register(ctx context.Context, repo domain.RepoName, p domain.Principal) (string, func()) {
+func (s *HookServer) Register(ctx context.Context, repo domain.RepoName, id domain.RepoID, p domain.Principal) (string, func()) {
 	var raw [32]byte
 	_, _ = rand.Read(raw[:]) // never fails
 	token := hex.EncodeToString(raw[:])
 	s.mu.Lock()
-	s.tokens[token] = hookEntry{repo: repo, principal: p}
+	s.tokens[token] = hookEntry{repo: repo, repoID: id, principal: p}
 	s.mu.Unlock()
 	log := zerowrap.FromCtx(ctx)
 	log.Debug().Str("repo", repo.String()).Str("token_id", p.TokenID()).Msg("hook token registered")
@@ -235,7 +236,7 @@ func (s *HookServer) handle(ctx context.Context, conn net.Conn) {
 	rlog := log.WithField("repo", entry.repo.String())
 	switch req.Hook {
 	case HookPreReceive:
-		err := s.hooks.Check(ctx, entry.principal, entry.repo, updates, ports.PushObjects{Dir: req.ObjectsDir, Alternates: req.Alternates})
+		err := s.hooks.Check(ctx, entry.principal, entry.repo, entry.repoID, updates, ports.PushObjects{Dir: req.ObjectsDir, Alternates: req.Alternates})
 		switch {
 		case err == nil:
 			s.reply(ctx, conn, HookReply{OK: true})

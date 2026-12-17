@@ -279,9 +279,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var repoID domain.RepoID
 	if rt.push() {
 		// Only the first request of a push may create the repository.
-		err = h.cfg.Pushes.Open(ctx, principal, name, rt.suffix == "info/refs")
+		repoID, err = h.cfg.Pushes.Open(ctx, principal, name, rt.suffix == "info/refs")
 	} else {
 		_, err = h.cfg.Repos.Get(ctx, principal, name)
 	}
@@ -290,7 +291,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.serveBackend(w, r, rt, name, principal, clientlimit.Key(addr))
+	h.serveBackend(w, r, rt, name, repoID, principal, clientlimit.Key(addr))
 }
 
 // authenticate reads the credentials of the request. No credentials is the
@@ -419,7 +420,7 @@ func (h *Handler) acquire(ctx context.Context, w http.ResponseWriter, rt route, 
 }
 
 // serveBackend runs git http-backend for an authorized request.
-func (h *Handler) serveBackend(w http.ResponseWriter, r *http.Request, rt route, name domain.RepoName, p domain.Principal, client string) {
+func (h *Handler) serveBackend(w http.ResponseWriter, r *http.Request, rt route, name domain.RepoName, id domain.RepoID, p domain.Principal, client string) {
 	ctx := r.Context()
 	logger := zerowrap.FromCtx(ctx)
 
@@ -437,7 +438,7 @@ func (h *Handler) serveBackend(w http.ResponseWriter, r *http.Request, rt route,
 	}
 	env := append(append([]string(nil), be.Env...), inheritedEnv...)
 	if rt.suffix == serviceReceive {
-		token, revoke := h.cfg.Hooks.Register(ctx, name, p)
+		token, revoke := h.cfg.Hooks.Register(ctx, name, id, p)
 		defer revoke()
 		env = append(env, EnvHookSocket+"="+h.cfg.Hooks.Socket(), EnvHookToken+"="+token)
 	}

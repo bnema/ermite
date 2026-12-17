@@ -342,7 +342,7 @@ type WebPasskeyService interface {
 // missing repository the principal may write is created. *usecase.Pushes
 // implements it.
 type PushService interface {
-	Open(ctx context.Context, p domain.Principal, name domain.RepoName, create bool) error
+	Open(ctx context.Context, p domain.Principal, name domain.RepoName, create bool) (domain.RepoID, error)
 }
 
 // PushHookService is what the hook socket asks of the use cases.
@@ -351,7 +351,7 @@ type PushHookService interface {
 	// Check decides a push before Git applies it; an error matching
 	// domain.ErrRejected refuses it, any other error refuses it as a failure.
 	// objects are the objects of the push in progress (the quarantine of git).
-	Check(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate, objects PushObjects) error
+	Check(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects PushObjects) error
 	// Record handles an accepted push.
 	Record(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate) error
 }
@@ -363,7 +363,7 @@ type ReleaseTagPushes interface {
 	// CheckRefRules applies the ref rules of a push (refs/pull/*, branch
 	// prefixes, the job-token workflow rule) and records who moves the refs,
 	// before Git moves them; an error matching domain.ErrRejected refuses it.
-	CheckRefRules(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate, objects PushObjects) error
+	CheckRefRules(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects PushObjects) error
 	// Record handles an accepted push.
 	Record(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate) error
 }
@@ -380,7 +380,7 @@ type MaintenanceScheduler interface {
 type HookTokens interface {
 	// Register binds a new token to the repository and principal of a push.
 	// release revokes it and must be called when the request ends.
-	Register(ctx context.Context, repo domain.RepoName, p domain.Principal) (token string, release func())
+	Register(ctx context.Context, repo domain.RepoName, id domain.RepoID, p domain.Principal) (token string, release func())
 	// Socket is the path of the hook socket.
 	Socket() string
 }

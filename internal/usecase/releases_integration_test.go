@@ -185,7 +185,7 @@ func TestReleaseMissingTag(t *testing.T) {
 	require.NoError(t, err)
 	r.reader.EXPECT().ResolveRevision(r.ctx, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 	r.tags.EXPECT().CreateTag(r.ctx, r.repo, "new", oid).Return(nil).Once()
-	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/new", Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(nil).Once()
+	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/new", Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(nil).Once()
 	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/new", Old: domain.ZeroOID, New: oidA}}).Return(nil).Once()
 	rel, err := r.svc.CreateRelease(r.ctx, domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "new", TargetCommitish: "main"})
 	require.NoError(t, err)
@@ -201,7 +201,7 @@ func TestReleaseTagRefusedByPushRules(t *testing.T) {
 	r.resolveRev(t, "main", oidA, nil)
 	for _, tag := range []string{"new", "drafted"} {
 		r.resolve(t, tag, domain.ErrNotFound)
-		r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/" + tag, Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(refusal).Once()
+		r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/" + tag, Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(refusal).Once()
 	}
 	_, err := r.svc.CreateRelease(r.ctx, domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "new", TargetCommitish: "main"})
 	require.ErrorIs(t, err, domain.ErrRejected)
@@ -294,9 +294,13 @@ func TestReleaseWriteRetriesUsageConflict(t *testing.T) {
 	store.EXPECT().NextReleaseID(ctx).Return(int64(1), nil)
 	store.EXPECT().ListReleases(ctx, repo).Return(nil, nil).Twice()
 	store.EXPECT().ReleaseUsage(ctx, repo).Return(int64(0), uint64(1), nil).Once()
-	store.EXPECT().ApplyReleases(ctx, mock.MatchedBy(func(w ports.ReleaseWrite) bool { return w.RepoID == id && w.UsageVersion == 1 && len(w.PutReleases) == 1 })).Return(domain.ErrConflict).Once()
+	store.EXPECT().ApplyReleases(ctx, mock.MatchedBy(func(w ports.ReleaseWrite) bool {
+		return w.RepoID == id && w.UsageVersion == 1 && len(w.PutReleases) == 1
+	})).Return(domain.ErrConflict).Once()
 	store.EXPECT().ReleaseUsage(ctx, repo).Return(int64(0), uint64(2), nil).Once()
-	store.EXPECT().ApplyReleases(ctx, mock.MatchedBy(func(w ports.ReleaseWrite) bool { return w.RepoID == id && w.UsageVersion == 2 && len(w.PutReleases) == 1 })).Return(nil).Once()
+	store.EXPECT().ApplyReleases(ctx, mock.MatchedBy(func(w ports.ReleaseWrite) bool {
+		return w.RepoID == id && w.UsageVersion == 2 && len(w.PutReleases) == 1
+	})).Return(nil).Once()
 	store.EXPECT().GetRelease(ctx, repo, int64(1)).Return(domain.Release{ID: 1, Repo: repo, Tag: "v1", Draft: true}, nil)
 	svc := usecase.NewReleases(store, nil, meta, reader, nil, nil, bus, clock, ports.ReleaseLimits{})
 	rel, err := svc.CreateRelease(ctx, domain.Root(), repo, ports.CreateReleaseParams{Tag: "v1", Draft: true})
@@ -348,7 +352,7 @@ func TestReleaseUpdateTargetCreatesMissingTag(t *testing.T) {
 	require.NoError(t, err)
 	r.reader.EXPECT().ResolveRevision(r.ctx, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 	r.tags.EXPECT().CreateTag(r.ctx, r.repo, "missing", oid).Return(nil).Once()
-	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/missing", Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(nil).Once()
+	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/missing", Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(nil).Once()
 	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/missing", Old: domain.ZeroOID, New: oidA}}).Return(nil).Once()
 	main := "main"
 	rel, err := r.svc.UpdateRelease(r.ctx, domain.Root(), r.repo, draft.ID, ports.UpdateReleaseParams{Draft: &no, TargetCommitish: &main})
@@ -437,7 +441,7 @@ func (r *releaseRig) expectTag(t *testing.T, tag, id string) {
 	oid, err := domain.ParseObjectID(id)
 	require.NoError(t, err)
 	r.tags.EXPECT().CreateTag(r.ctx, r.repo, tag, oid).Return(nil).Once()
-	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/" + tag, Old: domain.ZeroOID, New: id}}, ports.PushObjects{}).Return(nil).Once()
+	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/" + tag, Old: domain.ZeroOID, New: id}}, ports.PushObjects{}).Return(nil).Once()
 	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/" + tag, Old: domain.ZeroOID, New: id}}).Return(nil).Once()
 }
 

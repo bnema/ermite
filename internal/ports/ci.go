@@ -100,7 +100,8 @@ type CIRepoTokenStore interface {
 
 // CIRefTipStore keeps, per branch or tag (full ref name), who moves it to its
 // object (domain.CIRefTip). The record is written before the ref moves.
-// *kvstore.CI implements it; the records go with the repository.
+// *kvstore.CI implements it; the records go with the repository. Writes
+// return domain.ErrNotFound if the repository no longer matches the given ID.
 type CIRefTipStore interface {
 	// PutRefTip stores the record of a ref, replacing the earlier one. A
 	// repository that does not exist is domain.ErrNotFound.
@@ -108,10 +109,10 @@ type CIRefTipStore interface {
 	// GetRefTip returns the record of a ref, or domain.ErrNotFound.
 	GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (domain.CIRefTip, error)
 	// DeleteRefTip removes the record of a ref; a missing one is not an error.
-	DeleteRefTip(ctx context.Context, repo domain.RepoName, ref string) error
+	DeleteRefTip(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string) error
 	// DeleteRefTipIf removes the record of a ref only when it still names
 	// sha; a missing or different one is left alone and is not an error.
-	DeleteRefTipIf(ctx context.Context, repo domain.RepoName, ref, sha string) error
+	DeleteRefTipIf(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref, sha string) error
 }
 
 // CIWorkflowStore keeps, per repository, the workflow files that are disabled

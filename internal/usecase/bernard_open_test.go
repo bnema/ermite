@@ -88,7 +88,7 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 		mrst: mocks.NewMergeRequestStore(t), runs: mocks.NewDepsRunner(t), eco: mocks.NewDepsEcosystem(t), bus: mocks.NewEventBus(t),
 		events: make(chan domain.Event, 4),
 	}
-	r.rec = domain.RepoDeps{Repo: r.repo}
+	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String())}
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(time.Date(2026, 10, 24, 8, 0, 0, 0, time.UTC)).Maybe()
 	r.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(isDepsChanged)).Run(func(_ context.Context, ev domain.Event) {
@@ -239,7 +239,7 @@ func TestBernardOpenActions(t *testing.T) {
 	assert.Contains(t, string(r.commit), "gpgsig -----BEGIN SSH SIGNATURE-----")
 	assert.Contains(t, string(r.commit), "build(deps): update 1 dependency\n\n- actions/checkout v3 \u2192 v4 ("+botWorkflow+")\n")
 
-	assert.Equal(t, domain.CIRefTip{Repo: r.repo, Ref: "refs/heads/bernard/deps", Sha: r.branchNew.String(), Actor: "bernard", Pusher: domain.PusherOf(domain.Bot(r.repo)), Trusted: false}, r.tip)
+	assert.Equal(t, domain.CIRefTip{Repo: r.repo, RepoID: testRepoID(r.repo.String()), Ref: "refs/heads/bernard/deps", Sha: r.branchNew.String(), Actor: "bernard", Pusher: domain.PusherOf(domain.Bot(r.repo)), Trusted: false}, r.tip)
 	assert.Equal(t, domain.CIPusherBot, r.tip.Pusher.Kind)
 	assert.Equal(t, []domain.RefUpdate{{Old: domain.ZeroOID, New: r.branchNew.String(), Ref: "refs/heads/bernard/deps"}}, r.pushed)
 	assert.Equal(t, "bernard", domain.AuthorName(r.pusher))

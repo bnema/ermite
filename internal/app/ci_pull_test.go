@@ -355,14 +355,14 @@ func TestPullRequestTrustFollowsTheHeadsPusher(t *testing.T) {
 	c.mustGit(c.wt, "checkout", "-q", "-b", "other", "main")
 	c.push("other", map[string]string{"p.txt": "p\n"}, "")
 	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
-		Repo: c.name("proj"), Ref: "refs/heads/other", Sha: "1111111111111111111111111111111111111111", Actor: "root", Trusted: true,
+		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/other", Sha: "1111111111111111111111111111111111111111", Actor: "root", Trusted: true,
 	}))
 	c.openMR(c.root, "other")
 	assert.False(t, c.finish(runner).GetTrusted(), "the record names another commit")
 
 	c.mustGit(c.wt, "checkout", "-q", "-b", "none", "main")
 	c.push("none", map[string]string{"q.txt": "q\n"}, "")
-	require.NoError(t, c.forge.store.CI().DeleteRefTip(c.ctx, c.name("proj"), "refs/heads/none"))
+	require.NoError(t, c.forge.store.CI().DeleteRefTip(c.ctx, c.name("proj"), c.refTipRepoID(), "refs/heads/none"))
 	c.openMR(c.root, "none")
 	assert.False(t, c.finish(runner).GetTrusted(), "no record")
 }

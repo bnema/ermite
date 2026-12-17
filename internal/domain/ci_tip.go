@@ -28,7 +28,8 @@ package domain
 // leave the owner's record: the object is the same and the owner pushed it, so
 // the content is endorsed by the owner. That case is accepted.
 type CIRefTip struct {
-	Repo RepoName
+	Repo   RepoName
+	RepoID RepoID
 	// Ref is the full name: "refs/heads/main" or "refs/tags/v1".
 	Ref string
 	// Sha is the object the ref is set to (the tag object for an annotated tag).

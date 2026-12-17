@@ -48,20 +48,29 @@ func (_m *PushService) EXPECT() *PushService_Expecter {
 }
 
 // Open provides a mock function for the type PushService
-func (_mock *PushService) Open(ctx context.Context, p domain.Principal, name domain.RepoName, create bool) error {
+func (_mock *PushService) Open(ctx context.Context, p domain.Principal, name domain.RepoName, create bool) (domain.RepoID, error) {
 	ret := _mock.Called(ctx, p, name, create)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Open")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName, bool) error); ok {
+	var r0 domain.RepoID
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName, bool) (domain.RepoID, error)); ok {
+		return returnFunc(ctx, p, name, create)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName, bool) domain.RepoID); ok {
 		r0 = returnFunc(ctx, p, name, create)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(domain.RepoID)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.Principal, domain.RepoName, bool) error); ok {
+		r1 = returnFunc(ctx, p, name, create)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // PushService_Open_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Open'
@@ -106,12 +115,12 @@ func (_c *PushService_Open_Call) Run(run func(ctx context.Context, p domain.Prin
 	return _c
 }
 
-func (_c *PushService_Open_Call) Return(err error) *PushService_Open_Call {
-	_c.Call.Return(err)
+func (_c *PushService_Open_Call) Return(repoID domain.RepoID, err error) *PushService_Open_Call {
+	_c.Call.Return(repoID, err)
 	return _c
 }
 
-func (_c *PushService_Open_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, name domain.RepoName, create bool) error) *PushService_Open_Call {
+func (_c *PushService_Open_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, name domain.RepoName, create bool) (domain.RepoID, error)) *PushService_Open_Call {
 	_c.Call.Return(run)
 	return _c
 }

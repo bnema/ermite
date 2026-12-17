@@ -32,7 +32,7 @@ import (
 // merge, and removes the records of the refs it deletes. actor is what the runs
 // show, pusher and trusted are as for a push run. refs/pull/* is ermite's own
 // and has none.
-func recordRefTips(ctx context.Context, tips ports.CIRefTipStore, repo domain.RepoName, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted bool) error {
+func recordRefTips(ctx context.Context, tips ports.CIRefTipStore, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted bool) error {
 	if tips == nil {
 		return nil
 	}
@@ -42,12 +42,9 @@ func recordRefTips(ctx context.Context, tips ports.CIRefTipStore, repo domain.Re
 		}
 		var err error
 		if u.IsDelete() {
-			err = tips.DeleteRefTip(ctx, repo, u.Ref)
+			err = tips.DeleteRefTip(ctx, repo, id, u.Ref)
 		} else {
-			err = tips.PutRefTip(ctx, domain.CIRefTip{Repo: repo, Ref: u.Ref, Sha: u.New, Actor: actor, Pusher: pusher, Trusted: trusted})
-		}
-		if errors.Is(err, domain.ErrNotFound) {
-			continue // the repository is gone: nothing to record, nothing to run
+			err = tips.PutRefTip(ctx, domain.CIRefTip{Repo: repo, RepoID: id, Ref: u.Ref, Sha: u.New, Actor: actor, Pusher: pusher, Trusted: trusted})
 		}
 		if err != nil {
 			return fmt.Errorf("record who pushes %s: %w", u.Ref, err)

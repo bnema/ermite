@@ -144,18 +144,21 @@ func (r *rig) stubUseCases(repos *mocks.RepoLookup) {
 		}).Maybe()
 
 	r.pushes.EXPECT().Open(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, p domain.Principal, _ domain.RepoName, create bool) error {
+		func(_ context.Context, p domain.Principal, _ domain.RepoName, create bool) (domain.RepoID, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.pushCalls = append(r.pushCalls, create)
 			if p.IsAnonymous() {
-				return domain.ErrUnauthenticated
+				return "", domain.ErrUnauthenticated
 			}
-			return r.pushErr
+			if r.pushErr != nil {
+				return "", r.pushErr
+			}
+			return domain.RepoID("hook-repo"), nil
 		}).Maybe()
 
-	r.hooks.EXPECT().Register(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, n domain.RepoName, _ domain.Principal) (string, func()) {
+	r.hooks.EXPECT().Register(mock.Anything, mock.Anything, domain.RepoID("hook-repo"), mock.Anything).RunAndReturn(
+		func(_ context.Context, n domain.RepoName, _ domain.RepoID, _ domain.Principal) (string, func()) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.hookRepo = n
