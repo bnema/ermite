@@ -23,7 +23,7 @@ import (
 //
 //	<prefix><name>[/<rest>]  →  <prefix><scope>[/<rest>]
 //
-// It runs in three steps, each safe to run again after a crash:
+// It runs in four steps, each safe to run again after a crash:
 //
 //  1. The schema key goes to schemaRekeyStarted before any key moves. A
 //     schema 16 build refuses it (ErrSchemaTooNew), so no build that reads by
@@ -32,7 +32,9 @@ import (
 //     a chunk requires each source at the version read and its destination
 //     absent, puts the destination and deletes the source. A crash leaves
 //     whole chunks; the next start lists the keys still under a name.
-//  3. The last batch writes schemaRekeyed, once nothing is left to move.
+//  3. The records named by a global ID get the ID of their repository, from
+//     the scope of their parent key (rekeyBackfill, in rekey_stamp.go).
+//  4. The last batch writes schemaRekeyed, once nothing is left to move.
 //
 // A destination that already holds a key stops the re-key with an error
 // (nothing is overwritten); a source written meanwhile fails its chunk with
@@ -41,7 +43,8 @@ import (
 // Before step 1, the re-key checks the whole store and writes nothing when it
 // cannot finish: the repo/ index (validateRepoIndex) and every move, which
 // must fit ermite-kv's key and batch limits alone (rekeyPreflight). Step 2
-// also reserves the ID of every repository (repoIDKey).
+// also reserves the ID of every repository (repoIDKey), with its name: the
+// reverse index from the ID to the name.
 //
 // Every family registers in rekeyFamilies, which the adapter reads and writes
 // by scope; SchemaVersion is schemaRekeyed (TestRekeyRegistryMatchesSchema).
@@ -372,7 +375,8 @@ type rekeyOrphan struct {
 // rekeyOrphans counts, per prefix of the registered families, the keys of snap
 // under a name that no repo/ record of snap has. The re-key does not move
 // them: no repository reads them, and they never collide with a key by scope,
-// which starts with the scope marker.
+// which starts with the scope marker. It also counts the global records the
+// backfill left without the ID of a repository (rekeyUnbound).
 func rekeyOrphans(ctx context.Context, snap *kv.Snapshot) []rekeyOrphan {
 	names := map[string]bool{}
 	for _, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
@@ -399,7 +403,7 @@ func rekeyOrphans(ctx context.Context, snap *kv.Snapshot) []rekeyOrphan {
 			}
 		}
 	}
-	return out
+	return append(out, rekeyUnbound(ctx, snap)...)
 }
 
 // warnRekeyOrphans logs one warning per registered prefix that holds keys of
@@ -408,6 +412,17 @@ func warnRekeyOrphans(ctx context.Context, snap *kv.Snapshot) {
 	for _, o := range rekeyOrphans(ctx, snap) {
 		warn(ctx, "keys of no repository left under their name", "prefix", o.prefix, "keys", o.keys)
 	}
+}
+
+// parseScope reads a scope stored as a value (<scope>, as the ciopen/ index
+// holds it). ok is false for a value that names no scope: a repository name,
+// which never contains the scope marker, or an invalid ID.
+func parseScope(v string) (repoScope, bool) {
+	id, ok := strings.CutPrefix(v, repoScopeMarker)
+	if !ok || !validRepoID(domain.RepoID(id)) {
+		return "", false
+	}
+	return repoScope(v), true
 }
 
 // cutScope cuts a key <prefix><scope>/<rest> of a family of several keys into
@@ -473,8 +488,10 @@ func rekeyChunkBudget() int {
 }
 
 // rekeyMoves yields every move of the re-key in snap, repository by
-// repository: its ID reservation (repoIDKey; src is nil) when it lacks one,
-// then the keys of every registered family.
+// repository: its ID reservation (repoIDKey; src is nil) when it lacks one or
+// does not hold the name of the repository, with the item to write (the name,
+// and the version of the reservation read, 0 when absent), then the keys of
+// every registered family.
 func rekeyMoves(ctx context.Context, snap *kv.Snapshot) iter.Seq2[rekeyMove, kv.Item] {
 	return func(yield func(rekeyMove, kv.Item) bool) {
 		for _, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
@@ -483,7 +500,11 @@ func rekeyMoves(ctx context.Context, snap *kv.Snapshot) iter.Seq2[rekeyMove, kv.
 				continue // validateRepoIndex refuses it first
 			}
 			scope := scopeOf(repo.ID)
-			if _, ok := snap.Get(ctx, repoIDKey(scope)); !ok && !yield(rekeyMove{dst: repoIDKey(scope)}, kv.Item{}) {
+			name := repo.Name.String()
+			// A reservation written empty (by Create before it named the
+			// repository) or under another name is named again.
+			if res, ok := snap.Get(ctx, repoIDKey(scope)); (!ok || string(res.Value) != name) &&
+				!yield(rekeyMove{dst: repoIDKey(scope)}, kv.Item{Value: []byte(name), Version: res.Version}) {
 				return
 			}
 			for _, f := range rekeyFamilies {
@@ -499,8 +520,9 @@ func rekeyMoves(ctx context.Context, snap *kv.Snapshot) iter.Seq2[rekeyMove, kv.
 
 // rekeyPreflight checks, before the re-key writes anything, that every move
 // of snap fits ermite-kv: its destination key is no longer than its key limit,
-// and the move alone fits a batch. A move that does not would stop the re-key
-// half way, at schemaRekeyStarted, which only this build can open.
+// and the move alone fits a batch; so does every rewrite of the backfill
+// (stampPreflight). A move that does not would stop the re-key half way, at
+// schemaRekeyStarted, which only this build can open.
 func rekeyPreflight(ctx context.Context, snap *kv.Snapshot) error {
 	maxBatch := rekeyBatchLimit()
 	for m, it := range rekeyMoves(ctx, snap) {
@@ -514,7 +536,7 @@ func rekeyPreflight(ctx context.Context, snap *kv.Snapshot) error {
 			return fmt.Errorf("re-key %s: moving it takes %d bytes (value %d bytes), over the %d bytes of an ermite-kv batch", m.src, n, len(it.Value), maxBatch)
 		}
 	}
-	return nil
+	return stampPreflight(ctx, snap, maxBatch)
 }
 
 // rekeyRepos runs the re-key from schema (the schema key, at version from:
@@ -552,7 +574,7 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 	moved := 0
 	for m, it := range rekeyMoves(ctx, snap) {
 		if m.src == nil {
-			if err := c.reserve(ctx, m.dst); err != nil {
+			if err := c.reserve(ctx, m.dst, it); err != nil {
 				return err
 			}
 			continue
@@ -568,25 +590,47 @@ func (s *Store) rekeyRepos(ctx context.Context, schema kv.Item, from uint32) err
 	if err := c.flush(ctx); err != nil {
 		return err
 	}
-	warnRekeyOrphans(ctx, snap)
+	stamped, err := s.rekeyBackfill(ctx)
+	if err != nil {
+		return err
+	}
+	warnRekeyOrphans(ctx, s.db.Snapshot(ctx))
 	var b kv.Batch
 	b.RequireVersion(key, schema.Version)
 	b.Put(key, mustMarshal(&storagepb.SchemaVersion{Version: schemaRekeyed}))
 	if _, err := s.db.Apply(ctx, &b); err != nil {
 		return fmt.Errorf("finish re-key: %w", err)
 	}
-	log.Info().Int("keys", moved).Uint32("schema", schemaRekeyed).Msg("storage schema upgraded")
+	log.Info().Int("keys", moved).Int("stamped", stamped).Uint32("schema", schemaRekeyed).Msg("storage schema upgraded")
 	return nil
 }
 
-// reserve writes the ID reservation key (repoIDKey), which must be absent.
-func (c *upgradeChunks) reserve(ctx context.Context, key []byte) error {
-	n := putSize(len(key), 0)
+// reserve writes the ID reservation key (repoIDKey) with the name of the
+// repository, it.Value. The reservation must be absent when it.Version is 0,
+// else at it.Version.
+func (c *upgradeChunks) reserve(ctx context.Context, key []byte, it kv.Item) error {
+	if it.Version == 0 {
+		n := putSize(len(key), len(it.Value))
+		if err := c.fit(ctx, n); err != nil {
+			return err
+		}
+		c.b.RequireAbsent(key)
+		c.b.Put(key, it.Value)
+		c.size += n
+		return nil
+	}
+	return c.rewrite(ctx, key, it.Version, it.Value)
+}
+
+// rewrite puts value over key, which must still be at version, in the pending
+// chunk or, when it would not fit, in the next one (fit).
+func (c *upgradeChunks) rewrite(ctx context.Context, key []byte, version uint64, value []byte) error {
+	n := putSize(len(key), len(value))
 	if err := c.fit(ctx, n); err != nil {
 		return err
 	}
-	c.b.RequireAbsent(key)
-	c.b.Put(key, nil)
+	c.b.RequireVersion(key, version)
+	c.b.Put(key, value)
 	c.size += n
 	return nil
 }

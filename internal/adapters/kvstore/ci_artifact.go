@@ -24,13 +24,13 @@ import (
 // ignores them, so there is no schema change.
 //
 //	artifact/<scope>/<run:020d>/<id:020d>  CIArtifact
-//	artifactid/<id:020d>                   index: "<repository name>/<run:020d>"
+//	artifactid/<id:020d>                   index: "<scope>/<run:020d>"
 //	artifactblk/<id:020d>/<hex(block id)>  CIArtifactBlock: a staged block
 //	artifactuse/<scope>                    CIArtifactUsage: bytes charged
 //	artifactseq                            Sequence: last artifact id
 //
-// <scope> is that of the repository (repoScope); the id index still names the
-// repository, and is resolved through repo/<name>.
+// <scope> is that of the repository (repoScope), in the id index too: a
+// rename rewrites none of these keys.
 // Every write of the artifacts of a repository requires and rewrites its
 // usage record (ports.CIArtifactWrite). The records of a repository go with it
 // (repoDataFamilies); those of a run that retention removed are deleted by the sweep of
@@ -186,18 +186,20 @@ func (c *CIArtifacts) ArtifactUsage(ctx context.Context, repo domain.RepoName) (
 	return pb.GetUsed(), item.Version, nil
 }
 
-// GetArtifact resolves the id index, then reads the record.
+// GetArtifact resolves the id index, then reads the record under the scope
+// the index names. An artifact of a repository that no longer exists (its ID
+// reservation is gone), or whose index names no scope, is domain.ErrNotFound.
 func (c *CIArtifacts) GetArtifact(ctx context.Context, id int64) (domain.CIArtifact, error) {
 	snap := c.db.Snapshot(ctx)
 	idx, ok := snap.Get(ctx, artifactIDKey(id))
 	if !ok || id < 1 {
 		return domain.CIArtifact{}, domain.ErrNotFound
 	}
-	repo, runID, err := decodeArtifactIndex(idx.Value)
+	sc, runID, err := decodeArtifactIndex(idx.Value)
 	if err != nil {
 		return domain.CIArtifact{}, err
 	}
-	sc, _, err := repoScopeOf(ctx, snap, repo)
+	name, err := nameOfScope(ctx, snap, sc)
 	if err != nil {
 		return domain.CIArtifact{}, err
 	}
@@ -205,27 +207,37 @@ func (c *CIArtifacts) GetArtifact(ctx context.Context, id int64) (domain.CIArtif
 	if !ok {
 		return domain.CIArtifact{}, domain.ErrNotFound
 	}
-	return decodeArtifact(item)
-}
-
-func encodeArtifactIndex(a domain.CIArtifact) []byte {
-	return []byte(a.Repo.String() + "/" + fmt.Sprintf(idFormat, a.RunID))
-}
-
-func decodeArtifactIndex(val []byte) (domain.RepoName, int64, error) {
-	name, run, ok := strings.Cut(string(val), "/")
-	if !ok {
-		return domain.RepoName{}, 0, fmt.Errorf("decode artifact index %q", val)
-	}
-	repo, err := domain.ParseRepoName(name)
+	a, err := decodeArtifact(item)
 	if err != nil {
-		return domain.RepoName{}, 0, fmt.Errorf("decode artifact index: %w", err)
+		return domain.CIArtifact{}, err
+	}
+	a.Repo = name
+	return a, nil
+}
+
+// encodeArtifactIndex is the value of the id index of an artifact of run
+// runID, under the scope sc of its repository.
+func encodeArtifactIndex(sc repoScope, runID int64) []byte {
+	return []byte(string(sc) + "/" + fmt.Sprintf(idFormat, runID))
+}
+
+// decodeArtifactIndex reads the id index of an artifact. An index that names
+// no scope (one written under a name by a build before the re-key, whose
+// artifact has no repository left) is domain.ErrNotFound.
+func decodeArtifactIndex(val []byte) (repoScope, int64, error) {
+	seg, run, ok := strings.Cut(string(val), "/")
+	if !ok {
+		return "", 0, fmt.Errorf("decode artifact index %q", val)
+	}
+	sc, ok := parseScope(seg)
+	if !ok {
+		return "", 0, domain.ErrNotFound
 	}
 	runID, err := strconv.ParseInt(run, 10, 64)
 	if err != nil {
-		return domain.RepoName{}, 0, fmt.Errorf("decode artifact index: %w", err)
+		return "", 0, fmt.Errorf("decode artifact index: %w", err)
 	}
-	return repo, runID, nil
+	return sc, runID, nil
 }
 
 // RunArtifacts lists artifact/<scope>/<run>/, which is in id order.
@@ -321,7 +333,7 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 		stage(&b, artifactKey(sc, a.RunID, a.ID), val, a.Version)
 		if a.Version == 0 {
 			b.RequireAbsent(artifactIDKey(a.ID))
-			b.Put(artifactIDKey(a.ID), encodeArtifactIndex(a))
+			b.Put(artifactIDKey(a.ID), encodeArtifactIndex(sc, a.RunID))
 			guard = true
 		}
 	}

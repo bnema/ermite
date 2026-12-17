@@ -745,14 +745,18 @@ type CIRunSource struct {
 	WorkflowYaml string `protobuf:"bytes,1,opt,name=workflow_yaml,json=workflowYaml,proto3" json:"workflow_yaml,omitempty"`
 	// The "github" context of the run as JSON, without "job" and "run_attempt".
 	GithubJson string `protobuf:"bytes,2,opt,name=github_json,json=githubJson,proto3" json:"github_json,omitempty"`
-	// Repository of the run: the key of the run record is run/<scope>/<id>, and
-	// the runner side knows a run by its id only.
+	// Name of the repository of the run when the source was written. Not read:
+	// a rename does not rewrite it. repo_id names the repository.
 	Repo string `protobuf:"bytes,3,opt,name=repo,proto3" json:"repo,omitempty"`
 	// Who pushed the commit: "root", "owner", "token" or empty (a run stored
 	// before it was recorded, or pushed by nobody). pusher_token_id is the ID of
 	// the stored token for "token". What a token may read is looked up live.
 	PusherKind    string `protobuf:"bytes,5,opt,name=pusher_kind,json=pusherKind,proto3" json:"pusher_kind,omitempty"`
 	PusherTokenId string `protobuf:"bytes,6,opt,name=pusher_token_id,json=pusherTokenId,proto3" json:"pusher_token_id,omitempty"`
+	// ID of the repository of the run: the key of the run record is
+	// run/<scope>/<id>, and the runner side knows a run by its id only. Its
+	// current name is read from the ID reservation (repoid/<scope>).
+	RepoId        string `protobuf:"bytes,7,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -825,6 +829,13 @@ func (x *CIRunSource) GetPusherKind() string {
 func (x *CIRunSource) GetPusherTokenId() string {
 	if x != nil {
 		return x.PusherTokenId
+	}
+	return ""
+}
+
+func (x *CIRunSource) GetRepoId() string {
+	if x != nil {
+		return x.RepoId
 	}
 	return ""
 }
@@ -1020,7 +1031,11 @@ type CIJob struct {
 	Call   *CICall `protobuf:"bytes,46,opt,name=call,proto3" json:"call,omitempty"`
 	// Set on the only job of a dependency run (Bernard): the updates the runner
 	// applies. Such a job is created ready and never planned from a workflow.
-	Deps          *CIDepsJob `protobuf:"bytes,47,opt,name=deps,proto3" json:"deps,omitempty"`
+	Deps *CIDepsJob `protobuf:"bytes,47,opt,name=deps,proto3" json:"deps,omitempty"`
+	// ID of the repository of the job; repo is its name when the job was
+	// written, not read (a rename does not rewrite it). The current name is
+	// read from the ID reservation (repoid/<scope>).
+	RepoId        string `protobuf:"bytes,48,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1375,6 +1390,13 @@ func (x *CIJob) GetDeps() *CIDepsJob {
 		return x.Deps
 	}
 	return nil
+}
+
+func (x *CIJob) GetRepoId() string {
+	if x != nil {
+		return x.RepoId
+	}
+	return ""
 }
 
 // CIDepsUpdate holds a dependency identity and its runner application details.
@@ -2879,7 +2901,7 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\bhead_sha\x18\x19 \x01(\tR\aheadSha\x12\x1f\n" +
 	"\vpull_number\x18\x1a \x01(\x03R\n" +
 	"pullNumber\x12!\n" +
-	"\ftrust_policy\x18\x1b \x01(\x05R\vtrustPolicyJ\x04\b\x12\x10\x13J\x04\b\x13\x10\x14\"\xc7\x01\n" +
+	"\ftrust_policy\x18\x1b \x01(\x05R\vtrustPolicyJ\x04\b\x12\x10\x13J\x04\b\x13\x10\x14\"\xe0\x01\n" +
 	"\vCIRunSource\x12\x15\n" +
 	"\x06run_id\x18\x04 \x01(\x03R\x05runId\x12#\n" +
 	"\rworkflow_yaml\x18\x01 \x01(\tR\fworkflowYaml\x12\x1f\n" +
@@ -2888,7 +2910,8 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\x04repo\x18\x03 \x01(\tR\x04repo\x12\x1f\n" +
 	"\vpusher_kind\x18\x05 \x01(\tR\n" +
 	"pusherKind\x12&\n" +
-	"\x0fpusher_token_id\x18\x06 \x01(\tR\rpusherTokenId\"\x9d\x03\n" +
+	"\x0fpusher_token_id\x18\x06 \x01(\tR\rpusherTokenId\x12\x17\n" +
+	"\arepo_id\x18\a \x01(\tR\x06repoId\"\x9d\x03\n" +
 	"\x06CIStep\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x121\n" +
@@ -2902,7 +2925,7 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\tlog_start\x18\a \x01(\x03R\blogStart\x12\x1b\n" +
 	"\thas_lines\x18\t \x01(\bR\bhasLines\x126\n" +
 	"\aoutcome\x18\v \x01(\x0e2\x1c.ermite.storage.CIConclusionR\aoutcomeJ\x04\b\b\x10\tJ\x04\b\n" +
-	"\x10\v\"\xdd\x0f\n" +
+	"\x10\v\"\xf6\x0f\n" +
 	"\x05CIJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\x03R\x05runId\x12\x18\n" +
@@ -2960,7 +2983,8 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\x05scope\x18, \x01(\tR\x05scope\x12\x17\n" +
 	"\acall_id\x18- \x01(\tR\x06callId\x12*\n" +
 	"\x04call\x18. \x01(\v2\x16.ermite.storage.CICallR\x04call\x12-\n" +
-	"\x04deps\x18/ \x01(\v2\x19.ermite.storage.CIDepsJobR\x04deps\x1a:\n" +
+	"\x04deps\x18/ \x01(\v2\x19.ermite.storage.CIDepsJobR\x04deps\x12\x17\n" +
+	"\arepo_id\x180 \x01(\tR\x06repoId\x1a:\n" +
 	"\fOutputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +

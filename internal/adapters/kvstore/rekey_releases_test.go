@@ -115,13 +115,13 @@ func TestRekeyMovesReleases(t *testing.T) {
 		assets, err := rels.ListAssets(ctx, r, f.release)
 		require.NoError(t, err)
 		assert.Len(t, assets, 1)
-		owner, err := rels.ReleaseRepoForTest(ctx, f.release)
+		byID, err := rels.GetAsset(ctx, f.asset)
 		require.NoError(t, err)
-		assert.Equal(t, r, owner)
+		assert.Equal(t, r, byID.Repo)
 	}
 
 	// Delete removes every release key of proj by its scope, with its
-	// relid/ and relasset/ keys, and leaves proj-2's.
+	// relasset/ keys, and leaves proj-2's.
 	gone, kept := scopeOfRepo(t, s, repos[0]), scopeOfRepo(t, s, repos[1])
 	require.NoError(t, s.Delete(ctx, repos[0]))
 	for _, p := range releasePrefixes(t) {
@@ -130,12 +130,8 @@ func TestRekeyMovesReleases(t *testing.T) {
 		}
 		assert.Positive(t, s.CountKeysForTest(ctx, p+string(kept)), "proj-2 keeps its keys under %q", p)
 	}
-	_, ok := s.db.Get(ctx, relIDKey(fix[repos[0]].release))
+	_, ok := s.db.Get(ctx, relAssetKey(fix[repos[0]].asset))
 	assert.False(t, ok)
-	_, ok = s.db.Get(ctx, relAssetKey(fix[repos[0]].asset))
-	assert.False(t, ok)
-	_, ok = s.db.Get(ctx, relIDKey(fix[repos[1]].release))
-	assert.True(t, ok)
 	_, ok = s.db.Get(ctx, relAssetKey(fix[repos[1]].asset))
 	assert.True(t, ok)
 }

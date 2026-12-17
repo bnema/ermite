@@ -128,14 +128,18 @@ message CIRunSource {
   string workflow_yaml = 1;
   // The "github" context of the run as JSON, without "job" and "run_attempt".
   string github_json = 2;
-  // Repository of the run: the key of the run record is run/<scope>/<id>, and
-  // the runner side knows a run by its id only.
+  // Name of the repository of the run when the source was written. Not read:
+  // a rename does not rewrite it. repo_id names the repository.
   string repo = 3;
   // Who pushed the commit: "root", "owner", "token" or empty (a run stored
   // before it was recorded, or pushed by nobody). pusher_token_id is the ID of
   // the stored token for "token". What a token may read is looked up live.
   string pusher_kind = 5;
   string pusher_token_id = 6;
+  // ID of the repository of the run: the key of the run record is
+  // run/<scope>/<id>, and the runner side knows a run by its id only. Its
+  // current name is read from the ID reservation (repoid/<scope>).
+  string repo_id = 7;
 }
 
 // CIStep is a step of a job.
@@ -238,6 +242,10 @@ message CIJob {
   // Set on the only job of a dependency run (Bernard): the updates the runner
   // applies. Such a job is created ready and never planned from a workflow.
   CIDepsJob deps = 47;
+  // ID of the repository of the job; repo is its name when the job was
+  // written, not read (a rename does not rewrite it). The current name is
+  // read from the ID reservation (repoid/<scope>).
+  string repo_id = 48;
 }
 
 // CIDepsUpdate holds a dependency identity and its runner application details.

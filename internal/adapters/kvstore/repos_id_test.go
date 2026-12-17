@@ -65,15 +65,18 @@ func TestRekeyReservesRepoIDs(t *testing.T) {
 	for i, n := range []string{"old", "older"} {
 		b.Put(repoKey(mustRepoName(t, n)), mustMarshal(&storagepb.Repo{Name: n, Id: string(ids[i])}))
 	}
-	b.Put(repoIDKey(scopeOf(ids[1])), nil) // reserved by a crashed run
+	b.Put(repoIDKey(scopeOf(ids[1])), nil) // reserved empty, by an earlier build
 	_, err := s.db.Apply(ctx, &b)
 	require.NoError(t, err)
 
 	v, item := readSchemaInternal(t, s)
 	require.NoError(t, s.rekeyRepos(ctx, item, v))
-	for _, id := range ids {
+	for i, id := range ids {
 		_, ok := s.db.Get(ctx, repoIDKey(scopeOf(id)))
 		assert.True(t, ok, "ID %s is reserved", id)
+		name, err := nameOfScope(ctx, s.db, scopeOf(id))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"old", "older"}[i], name.String(), "the reservation names the repository")
 	}
 	err = s.Create(ctx, domain.Repo{ID: ids[0], Name: mustRepoName(t, "new"), Visibility: domain.VisibilityPrivate})
 	assert.ErrorIs(t, err, domain.ErrConflict)
@@ -157,4 +160,30 @@ func TestRepoNamesByScopeReadsOnlyWhatItNeeds(t *testing.T) {
 	cancel()
 	_, _, err = repoNamesByScope(done, s.db.Snapshot(ctx), mrOpenPrefix)
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// Create names the repository in its ID reservation: the reverse index reads
+// the name back from the ID, and an ID that no repository has is
+// domain.ErrNotFound.
+func TestCreateNamesTheIDReservation(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: mustRepoName(t, "proj"), Visibility: domain.VisibilityPrivate}))
+	name, err := nameOfScope(ctx, s.db, scopeOf(id))
+	require.NoError(t, err)
+	assert.Equal(t, "proj", name.String())
+	_, err = nameOfScope(ctx, s.db, scopeOf(domain.NewRepoID()))
+	require.ErrorIs(t, err, domain.ErrNotFound)
+
+	names := newScopeNames(s.db)
+	got, err := names.of(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, "proj", got.String())
+	_, err = names.of(ctx, "")
+	require.ErrorIs(t, err, domain.ErrNotFound, "a record bound to no ID has no repository")
+
+	require.NoError(t, s.Delete(ctx, mustRepoName(t, "proj")))
+	_, err = nameOfScope(ctx, s.db, scopeOf(id))
+	require.ErrorIs(t, err, domain.ErrNotFound, "Delete removes the reverse index")
 }

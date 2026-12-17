@@ -176,21 +176,25 @@ func (x *Release) GetEverPublished() bool {
 
 // ReleaseAsset stores release metadata, not object contents.
 type ReleaseAsset struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	ReleaseId     int64                  `protobuf:"varint,2,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"`
-	Repo          string                 `protobuf:"bytes,3,opt,name=repo,proto3" json:"repo,omitempty"`
-	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
-	Label         string                 `protobuf:"bytes,5,opt,name=label,proto3" json:"label,omitempty"`
-	ContentType   string                 `protobuf:"bytes,6,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
-	Size          int64                  `protobuf:"varint,7,opt,name=size,proto3" json:"size,omitempty"`
-	Digest        string                 `protobuf:"bytes,8,opt,name=digest,proto3" json:"digest,omitempty"`
-	State         string                 `protobuf:"bytes,9,opt,name=state,proto3" json:"state,omitempty"`
-	Uploader      string                 `protobuf:"bytes,10,opt,name=uploader,proto3" json:"uploader,omitempty"`
-	Charged       int64                  `protobuf:"varint,11,opt,name=charged,proto3" json:"charged,omitempty"`
-	MultipartId   string                 `protobuf:"bytes,12,opt,name=multipart_id,json=multipartId,proto3" json:"multipart_id,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	ReleaseId   int64                  `protobuf:"varint,2,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"`
+	Repo        string                 `protobuf:"bytes,3,opt,name=repo,proto3" json:"repo,omitempty"`
+	Name        string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Label       string                 `protobuf:"bytes,5,opt,name=label,proto3" json:"label,omitempty"`
+	ContentType string                 `protobuf:"bytes,6,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
+	Size        int64                  `protobuf:"varint,7,opt,name=size,proto3" json:"size,omitempty"`
+	Digest      string                 `protobuf:"bytes,8,opt,name=digest,proto3" json:"digest,omitempty"`
+	State       string                 `protobuf:"bytes,9,opt,name=state,proto3" json:"state,omitempty"`
+	Uploader    string                 `protobuf:"bytes,10,opt,name=uploader,proto3" json:"uploader,omitempty"`
+	Charged     int64                  `protobuf:"varint,11,opt,name=charged,proto3" json:"charged,omitempty"`
+	MultipartId string                 `protobuf:"bytes,12,opt,name=multipart_id,json=multipartId,proto3" json:"multipart_id,omitempty"`
+	CreatedAt   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt   *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// ID of the repository of the asset; repo is its name when the asset was
+	// written, not read (a rename does not rewrite it). The current name is
+	// read from the ID reservation (repoid/<scope>).
+	RepoId        string `protobuf:"bytes,15,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -323,6 +327,13 @@ func (x *ReleaseAsset) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ReleaseAsset) GetRepoId() string {
+	if x != nil {
+		return x.RepoId
+	}
+	return ""
+}
+
 // ReleaseUsage stores release metadata, not object contents.
 type ReleaseUsage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -393,7 +404,7 @@ const file_ermite_storage_release_proto_rawDesc = "" +
 	"\fpublished_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\x129\n" +
 	"\n" +
 	"updated_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12%\n" +
-	"\x0eever_published\x18\x0e \x01(\bR\reverPublished\"\xaf\x03\n" +
+	"\x0eever_published\x18\x0e \x01(\bR\reverPublished\"\xc8\x03\n" +
 	"\fReleaseAsset\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
@@ -412,7 +423,8 @@ const file_ermite_storage_release_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\"\n" +
+	"updated_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x17\n" +
+	"\arepo_id\x18\x0f \x01(\tR\x06repoId\"\"\n" +
 	"\fReleaseUsage\x12\x12\n" +
 	"\x04used\x18\x01 \x01(\x03R\x04usedB/Z-bnema.dev/ermite/gen/ermite/storage;storagepbb\x06proto3"
 

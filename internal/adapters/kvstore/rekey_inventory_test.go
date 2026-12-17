@@ -18,7 +18,7 @@ import (
 var rekeyByGlobalID = []string{
 	runSrcPrefix, openPrefix, jobPrefix, jobCtxPrefix, readyPrefix, activePrefix, jobTokPrefix, annotPrefix,
 	repoTokenPrefix, repoTokenHashPrefix, repoTokenJobPrefix, resolutionPrefix,
-	artifactIDPrefix, artifactBlkPrefix, relIDPrefix, relAssetPrefix,
+	artifactIDPrefix, artifactBlkPrefix, relAssetPrefix,
 }
 
 // rekeyOwner names the set that owns a prefix: a registered family, or global.

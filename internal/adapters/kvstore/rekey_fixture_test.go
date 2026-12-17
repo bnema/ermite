@@ -28,13 +28,13 @@ type foreignReader struct {
 	token domain.CIRepoToken
 }
 
-// fillForeignReader stores a run of rekeyForeign whose job holds an archive
-// token reading repo.
-func fillForeignReader(t *testing.T, s *Store, repo domain.RepoName) foreignReader {
+// fillForeignReader stores a run of the repository foreign, created here,
+// whose job holds an archive token reading repo.
+func fillForeignReader(t *testing.T, s *Store, repo domain.RepoName, foreignName string) foreignReader {
 	t.Helper()
 	ctx := context.Background()
 	at := rekeyCreated
-	foreign, err := domain.ParseRepoName(rekeyForeign)
+	foreign, err := domain.ParseRepoName(foreignName)
 	require.NoError(t, err)
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: foreign, Visibility: domain.VisibilityPrivate, CreatedAt: at}))
 	ci := s.CI()
@@ -55,7 +55,7 @@ func fillForeignReader(t *testing.T, s *Store, repo domain.RepoName) foreignRead
 	read, err := s.Get(ctx, repo)
 	require.NoError(t, err)
 	tok := domain.CIRepoToken{
-		ID: "reader", Hash: domain.HashTokenSecret("ermitegh_reader"), Repo: repo, RepoID: read.ID, RunID: d.Run.ID, RunAttempt: 1,
+		ID: "reader-" + foreignName, Hash: domain.HashTokenSecret("ermitegh_reader_" + foreignName), Repo: repo, RepoID: read.ID, RunID: d.Run.ID, RunAttempt: 1,
 		JobID: d.Jobs[0].ID, Archive: true, Sha: strings.Repeat("1", 40), ExpiresAt: at.Add(time.Hour), CreatedAt: at,
 	}
 	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{tok}})
@@ -73,8 +73,16 @@ func readerTokenKeys(fr foreignReader) []string {
 
 // fillEveryFamily stores at least one record of every family of the Delete
 // inventory for the repository, through the store's own writers, plus the
-// archive token of a foreign job that reads it, which it returns.
+// archive token of a job of rekeyForeign that reads it, which it returns.
 func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) foreignReader {
+	t.Helper()
+	return fillEveryFamilyWith(t, s, repo, rekeyForeign)
+}
+
+// fillEveryFamilyWith is fillEveryFamily with the archive token held by a job
+// of the repository foreign, which it creates: each repository of a store
+// needs its own.
+func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign string) foreignReader {
 	t.Helper()
 	ctx := context.Background()
 	at := rekeyCreated
@@ -117,7 +125,7 @@ func fillEveryFamily(t *testing.T, s *Store, repo domain.RepoName) foreignReader
 	require.NoError(t, s.PendingIssues().Put(ctx, domain.PendingIssue{ID: pid, Repo: repo, Title: ititle, Body: body, Author: "a", CreatedAt: at, IPHash: bytes.Repeat([]byte{7}, domain.IPHashLen)}))
 
 	fillCI(t, s, repo, at)
-	reader := fillForeignReader(t, s, repo)
+	reader := fillForeignReader(t, s, repo, foreign)
 
 	// Releases.
 	rels := s.Releases()
@@ -169,7 +177,7 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 		j := domain.CIJob{
 			ID: domain.NewJobID(id, 0, 0), RunID: id, Attempt: 1, RunAttempt: 1, Repo: repo, Key: "build", Name: "build",
 			Phase: domain.CIPhaseReady, ReadyAt: at, CreatedAt: at, Labels: []string{"self-hosted"}, TimeoutMinutes: 60, Planned: true,
-			TokenHash: domain.HashTokenSecret("ermitejob_probe"),
+			TokenHash: domain.HashTokenSecret("ermitejob_" + repo.String()),
 		}
 		ready := j // stays ready: the ciready/ index
 		ready.ID, ready.Index, ready.TokenHash = domain.NewJobID(id, 1, 0), 1, domain.TokenHash{}
@@ -189,7 +197,8 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 	_, err = ci.Apply(ctx, ports.CIWrite{
 		Jobs: []domain.CIJob{j},
 		RepoTokens: []domain.CIRepoToken{{
-			ID: "tok", Hash: domain.HashTokenSecret("ermitegh_probe"), Repo: repo, RunID: d.Run.ID, RunAttempt: 1, JobID: j.ID,
+			// The ID never holds the name: global keys name no repository.
+			ID: domain.HashTokenSecret("id_" + repo.String()).String()[:16], Hash: domain.HashTokenSecret("ermitegh_" + repo.String()), Repo: repo, RunID: d.Run.ID, RunAttempt: 1, JobID: j.ID,
 			ExpiresAt: at.Add(time.Hour), CreatedAt: at,
 		}},
 		Resolutions: []domain.CIActionResolution{{
@@ -214,8 +223,10 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 	require.NoError(t, ci.PutRefTip(ctx, domain.CIRefTip{Repo: repo, Ref: "refs/heads/main", Sha: sha, Actor: "a"}))
 	require.NoError(t, ci.DisableWorkflow(ctx, repo, ".github/workflows/off.yml", at))
 
+	aid, err := s.Artifacts().NextArtifactID(ctx)
+	require.NoError(t, err)
 	art := domain.CIArtifact{
-		ID: 1, Repo: repo, RunID: d.Run.ID, Attempt: 1, JobID: j.ID, Assignment: domain.HashTokenSecret("ermitejob_x"),
+		ID: aid, Repo: repo, RunID: d.Run.ID, Attempt: 1, JobID: j.ID, Assignment: domain.HashTokenSecret("ermitejob_x"),
 		Name: "dist", MediaType: domain.CIArtifactZip, State: domain.CIArtifactPending, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
 	}
 	require.NoError(t, s.Artifacts().ApplyArtifacts(ctx, ports.CIArtifactWrite{

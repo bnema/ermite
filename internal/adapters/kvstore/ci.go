@@ -26,8 +26,8 @@ import (
 // id.
 //
 //	run/<scope>/<id:020d>                CIRun
-//	runsrc/<id:020d>                     CIRunSource
-//	job/<run:020d>/<attempt:010d>/<id>   CIJob
+//	runsrc/<id:020d>                     CIRunSource (repo_id: the repository)
+//	job/<run:020d>/<attempt:010d>/<id>   CIJob (repo_id: the repository)
 //	jobctx/<run:020d>/<attempt:010d>/<id> contexts JSON
 //	check/<scope>/<sha>/<check id>       CICheck
 //	runseq                               Sequence: last run id
@@ -36,12 +36,17 @@ import (
 //
 // Indexes, derived from the job and run records by every write:
 //
-//	ciopen/<id:020d>                     run not completed (value: repository name)
+//	ciopen/<id:020d>                     run not completed (value: <scope> of its repository)
 //	ciready/<ready_at:020d>/<job key>    job waiting for a runner
 //	ciactive/<job key>                   job assigned or running
 //	jobtoken/<hash>                      job token (value: job key)
 //	concur/<scope>/<key(group)>          concurrency group (ci_concurrency.go)
 //	cireftip/<scope>/<ref>               who moves a branch or tag to its object (ci_tip.go)
+//
+// The records named by a global ID store the ID of their repository, never
+// only its name: a rename rewrites none of them. A reader that returns a name
+// reads the current one from the ID reservation (nameOfScope); a record whose
+// repository no longer exists is not found.
 //
 // The job repository tokens and the action resolutions are in ci_token.go, the
 // annotations in ci_annotation.go.
@@ -321,10 +326,16 @@ func decodeRun(item kv.Item) (domain.CIRun, error) {
 
 // encodeJob serializes a job for storage.
 //
+// repoID is the ID of the repository of the job, which readers name it by;
+// the name of j is stored too, but not read.
+//
 //hexcheck:ignore suspicious-business-logic-in-adapter encodes a job as protobuf, rejecting an empty repository and omitting an absent token hash
-func encodeJob(j domain.CIJob) ([]byte, error) {
+func encodeJob(j domain.CIJob, repoID domain.RepoID) ([]byte, error) {
 	if j.Repo.IsZero() {
 		return nil, fmt.Errorf("%w: empty name", domain.ErrInvalidName)
+	}
+	if repoID == "" {
+		return nil, fmt.Errorf("%w: job %s of %s bound to no repository ID", domain.ErrInvalid, j.ID, j.Repo)
 	}
 	phase, err := encodePhase(j.Phase)
 	if err != nil {
@@ -351,7 +362,7 @@ func encodeJob(j domain.CIJob) ([]byte, error) {
 		TokenValidUntil: encodeTime(j.TokenValidUntil), CancelReason: encodeCancelReason(j.CancelReason), CancelMessage: j.CancelMessage,
 		CancelRequestedAt: encodeTime(j.CancelRequestedAt), Planned: j.Planned, Environment: j.Environment, Permissions: j.Permissions,
 		Concurrency: encodeConcurrency(j.Concurrency), Scope: j.Scope, CallId: j.CallID, Call: encodeCall(j.Call),
-		Deps: encodeDepsJob(j.Deps),
+		Deps: encodeDepsJob(j.Deps), RepoId: string(repoID),
 	}
 	if j.HasToken() {
 		pb.TokenHash = j.TokenHash[:]
@@ -359,17 +370,29 @@ func encodeJob(j domain.CIJob) ([]byte, error) {
 	return mustMarshal(pb), nil
 }
 
-func decodeJob(item kv.Item) (domain.CIJob, error) {
+// decodeJob decodes a job record and names its repository by its current
+// name (names). A job whose repository no longer exists is
+// domain.ErrNotFound.
+func decodeJob(ctx context.Context, names *scopeNames, item kv.Item) (domain.CIJob, error) {
+	j, repoID, err := decodeJobRecord(item)
+	if err != nil {
+		return domain.CIJob{}, err
+	}
+	if j.Repo, err = names.of(ctx, repoID); err != nil {
+		return domain.CIJob{}, err
+	}
+	return j, nil
+}
+
+// decodeJobRecord decodes a job record without naming its repository: the
+// job's Repo is left empty, and the ID of its repository is returned.
+func decodeJobRecord(item kv.Item) (domain.CIJob, domain.RepoID, error) {
 	var pb storagepb.CIJob
 	if err := proto.Unmarshal(item.Value, &pb); err != nil {
-		return domain.CIJob{}, fmt.Errorf("decode job: %w", err)
-	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
-	if err != nil {
-		return domain.CIJob{}, fmt.Errorf("decode job: %w", err)
+		return domain.CIJob{}, "", fmt.Errorf("decode job: %w", err)
 	}
 	j := domain.CIJob{
-		ID: pb.GetId(), RunID: pb.GetRunId(), Attempt: pb.GetAttempt(), RunAttempt: pb.GetRunAttempt(), Repo: repo,
+		ID: pb.GetId(), RunID: pb.GetRunId(), Attempt: pb.GetAttempt(), RunAttempt: pb.GetRunAttempt(),
 		Key: pb.GetKey(), Name: pb.GetName(), Phase: decodePhase(pb.GetPhase()), Conclusion: decodeConclusion(pb.GetConclusion()),
 		Error: pb.GetError(), Labels: pb.GetLabels(), Needs: pb.GetNeeds(), RunnerID: pb.GetRunnerId(), RunnerName: pb.GetRunnerName(),
 		Isolation: decodeIsolation(pb.GetIsolation()),
@@ -392,13 +415,14 @@ func decodeJob(item kv.Item) (domain.CIJob, error) {
 			LogStart: s.GetLogStart(), HasLines: s.GetHasLines(), Outcome: decodeConclusion(s.GetOutcome()),
 		})
 	}
-	return j, nil
+	return j, domain.RepoID(pb.GetRepoId()), nil
 }
 
-// decodeJobWithContexts reads both parts from the same snapshot. The inline
-// field is retained only as a fallback for records written before the split.
-func decodeJobWithContexts(ctx context.Context, snap *kv.Snapshot, item kv.Item) (domain.CIJob, error) {
-	j, err := decodeJob(item)
+// decodeJobWithContexts reads both parts from the same snapshot, names being
+// over that snapshot too. The inline field is retained only as a fallback for
+// records written before the split.
+func decodeJobWithContexts(ctx context.Context, snap *kv.Snapshot, names *scopeNames, item kv.Item) (domain.CIJob, error) {
+	j, err := decodeJob(ctx, names, item)
 	if err != nil {
 		return domain.CIJob{}, err
 	}
@@ -466,13 +490,14 @@ func stage(b *kv.Batch, key, val []byte, version uint64) {
 	b.Put(key, val)
 }
 
-// runIndexes stages the open-run index of the run.
-func runIndexes(b *kv.Batch, r domain.CIRun) {
+// runIndexes stages the open-run index of the run, whose repository has
+// scope sc.
+func runIndexes(b *kv.Batch, r domain.CIRun, sc repoScope) {
 	if r.Status == domain.CICompleted {
 		b.Delete(openKey(r.ID))
 		return
 	}
-	b.Put(openKey(r.ID), []byte(r.Repo.String()))
+	b.Put(openKey(r.ID), []byte(sc))
 }
 
 // jobIndexes stages the ready, active and token indexes of the job. old is
@@ -545,7 +570,7 @@ func stageRuns(ctx context.Context, b *kv.Batch, scopes *repoScopes, runs []doma
 			return err
 		}
 		stage(b, runKey(sc, r.ID), val, r.Version)
-		runIndexes(b, r)
+		runIndexes(b, r, sc)
 		if r.Version == 0 {
 			guarded[r.Repo] = true
 		}
@@ -555,23 +580,28 @@ func stageRuns(ctx context.Context, b *kv.Batch, scopes *repoScopes, runs []doma
 
 func (c *CI) stageJobs(ctx context.Context, b *kv.Batch, scopes *repoScopes, jobs []domain.CIJob, guarded map[domain.RepoName]bool) error {
 	for _, j := range jobs {
-		val, err := encodeJob(j)
-		if err != nil {
-			return err
-		}
 		if err := scopes.read(ctx, j.Repo, j.Version == 0); err != nil {
 			return err
 		}
 		key := jobKey(j.RunID, j.RunAttempt, j.ID)
 		var old *domain.CIJob
+		var oldRepoID domain.RepoID
 		if j.Version != 0 {
 			item, ok := c.db.Get(ctx, key)
 			if !ok {
 				return domain.ErrConflict
 			}
-			if o, err := decodeJob(item); err == nil {
-				old = &o
+			if o, id, err := decodeJobRecord(item); err == nil {
+				old, oldRepoID = &o, id
 			}
+		}
+		repoID, err := jobRepoID(scopes, j, oldRepoID)
+		if err != nil {
+			return err
+		}
+		val, err := encodeJob(j, repoID)
+		if err != nil {
+			return err
 		}
 		// Compare the separate value, not the legacy inline field: an old
 		// record must materialize contexts before encodeJob drops that field.
@@ -586,6 +616,25 @@ func (c *CI) stageJobs(ctx context.Context, b *kv.Batch, scopes *repoScopes, job
 		}
 	}
 	return nil
+}
+
+// jobRepoID is the ID of the repository a write of j binds it to: that of
+// the repository its name resolved to (scopes), or, when that repository is
+// gone, the one stored with the job (oldRepoID). A stored job of another
+// repository than the one its name now names is domain.ErrConflict: it never
+// moves to a repository created again under the name, nor to a renamed one.
+func jobRepoID(scopes *repoScopes, j domain.CIJob, oldRepoID domain.RepoID) (domain.RepoID, error) {
+	id := oldRepoID
+	if s, ok := scopes.got[j.Repo]; ok {
+		if oldRepoID != "" && s.id != oldRepoID {
+			return "", fmt.Errorf("job %s of %q: %w: its repository was replaced", j.ID, j.Repo, domain.ErrConflict)
+		}
+		id = s.id
+	}
+	if id == "" {
+		return "", domain.ErrNotFound // a stored job of a repository gone
+	}
+	return id, nil
 }
 
 func (c *CI) stageChecks(ctx context.Context, b *kv.Batch, scopes *repoScopes, checks []domain.CICheck, guarded map[domain.RepoName]bool) error {
@@ -761,7 +810,7 @@ func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath s
 			return ports.CIRunDraft{}, err
 		}
 		src := mustMarshal(&storagepb.CIRunSource{
-			RunId: draft.Run.ID, Repo: repo.String(), WorkflowYaml: draft.Source.WorkflowYAML, GithubJson: draft.Source.GithubJSON,
+			RunId: draft.Run.ID, Repo: repo.String(), RepoId: string(first), WorkflowYaml: draft.Source.WorkflowYAML, GithubJson: draft.Source.GithubJSON,
 			PusherKind: string(draft.Source.Pusher.Kind), PusherTokenId: draft.Source.Pusher.TokenID,
 		})
 		b.RequireAbsent(runSrcKey(draft.Run.ID))
@@ -815,9 +864,12 @@ func (c *CI) GetRun(ctx context.Context, repo domain.RepoName, id int64) (domain
 	return decodeRun(item)
 }
 
-// GetRunSource reads runsrc/<id>.
+// GetRunSource reads runsrc/<id>, and names the repository of the run by its
+// current name, read from the ID the source stores (nameOfScope). A source
+// whose repository no longer exists is domain.ErrNotFound, like its run.
 func (c *CI) GetRunSource(ctx context.Context, runID int64) (domain.CIRunSource, error) {
-	item, ok := c.db.Get(ctx, runSrcKey(runID))
+	snap := c.db.Snapshot(ctx)
+	item, ok := snap.Get(ctx, runSrcKey(runID))
 	if !ok || runID < 1 {
 		return domain.CIRunSource{}, domain.ErrNotFound
 	}
@@ -825,9 +877,9 @@ func (c *CI) GetRunSource(ctx context.Context, runID int64) (domain.CIRunSource,
 	if err := proto.Unmarshal(item.Value, &pb); err != nil {
 		return domain.CIRunSource{}, fmt.Errorf("decode run source: %w", err)
 	}
-	repo, err := domain.ParseRepoName(pb.GetRepo())
+	repo, err := newScopeNames(snap).of(ctx, domain.RepoID(pb.GetRepoId()))
 	if err != nil {
-		return domain.CIRunSource{}, fmt.Errorf("decode run source: %w", err)
+		return domain.CIRunSource{}, err
 	}
 	return domain.CIRunSource{
 		RunID: pb.GetRunId(), Repo: repo, WorkflowYAML: pb.GetWorkflowYaml(), GithubJSON: pb.GetGithubJson(),
@@ -896,33 +948,30 @@ func (c *CI) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error) 
 }
 
 // ListOpenRuns returns the runs that have not completed. The ciopen/ index
-// names the repository of a run in its value; the run is read under the scope
-// of that repository in the same snapshot, and skipped when no repository has
-// the name any more.
+// names the scope of the repository of a run in its value; the run is read
+// under that scope in the same snapshot, and skipped when no repository has
+// that ID any more (its reservation, repoIDKey, is gone) or the value names
+// no scope (an entry left under a name by a build before the re-key).
 func (c *CI) ListOpenRuns(ctx context.Context) ([]domain.CIRun, error) {
 	snap := c.db.Snapshot(ctx)
-	scopes := map[domain.RepoName]repoScope{}
+	live := map[repoScope]bool{}
 	var out []domain.CIRun
 	for key, item := range snap.Prefix(ctx, []byte(openPrefix)) {
 		id, err := strconv.ParseInt(strings.TrimPrefix(string(key), openPrefix), 10, 64)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
-		repo, err := domain.ParseRepoName(string(item.Value))
-		if err != nil {
-			return nil, err
-		}
-		sc, ok := scopes[repo]
+		sc, ok := parseScope(string(item.Value))
 		if !ok {
-			var found bool
-			if sc, found, err = lookupScope(ctx, snap, repo); err != nil {
-				warn(ctx, "open run skipped: its repository record does not decode", "run", id, "key", string(repoKey(repo)), "error", err.Error())
-				continue
-			}
-			if !found {
-				continue // the repository is gone
-			}
-			scopes[repo] = sc
+			continue // left under a name: no scope to read the run under
+		}
+		has, seen := live[sc]
+		if !seen {
+			_, has = snap.Get(ctx, repoIDKey(sc))
+			live[sc] = has
+		}
+		if !has {
+			continue // the repository is gone
 		}
 		it, ok := snap.Get(ctx, runKey(sc, id))
 		if !ok {
@@ -937,23 +986,28 @@ func (c *CI) ListOpenRuns(ctx context.Context) ([]domain.CIRun, error) {
 	return out, nil
 }
 
-// GetJob reads one job record.
+// GetJob reads one job record. A job whose repository no longer exists is
+// domain.ErrNotFound.
 func (c *CI) GetJob(ctx context.Context, runID int64, runAttempt int32, jobID string) (domain.CIJob, error) {
 	snap := c.db.Snapshot(ctx)
 	item, ok := snap.Get(ctx, jobKey(runID, runAttempt, jobID))
 	if !ok {
 		return domain.CIJob{}, domain.ErrNotFound
 	}
-	return decodeJobWithContexts(ctx, snap, item)
+	return decodeJobWithContexts(ctx, snap, newScopeNames(snap), item)
 }
 
 // ListJobs returns the jobs of a run at an attempt, ordered by index then
-// combination.
+// combination. A job whose repository no longer exists is skipped.
 func (c *CI) ListJobs(ctx context.Context, runID int64, runAttempt int32) ([]domain.CIJob, error) {
 	var out []domain.CIJob
 	snap := c.db.Snapshot(ctx)
+	names := newScopeNames(snap)
 	for key, item := range snap.Prefix(ctx, []byte(jobAttemptPrefix(runID, runAttempt))) {
-		j, err := decodeJobWithContexts(ctx, snap, item)
+		j, err := decodeJobWithContexts(ctx, snap, names, item)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
@@ -968,12 +1022,14 @@ func (c *CI) ListJobs(ctx context.Context, runID int64, runAttempt int32) ([]dom
 	return out, nil
 }
 
-func (c *CI) jobByRef(snap *kv.Snapshot, ctx context.Context, ref string) (domain.CIJob, error) {
+// jobByRef reads the job of key ref; a job missing, or whose repository no
+// longer exists, is domain.ErrNotFound.
+func (c *CI) jobByRef(snap *kv.Snapshot, ctx context.Context, names *scopeNames, ref string) (domain.CIJob, error) {
 	item, ok := snap.Get(ctx, []byte(ref))
 	if !ok {
 		return domain.CIJob{}, domain.ErrNotFound
 	}
-	return decodeJobWithContexts(ctx, snap, item)
+	return decodeJobWithContexts(ctx, snap, names, item)
 }
 
 // FindJobByToken resolves the token index, then reads the job.
@@ -983,7 +1039,7 @@ func (c *CI) FindJobByToken(ctx context.Context, hash domain.TokenHash, now time
 	if !ok {
 		return domain.CIJob{}, domain.ErrNotFound
 	}
-	j, err := c.jobByRef(snap, ctx, string(idx.Value))
+	j, err := c.jobByRef(snap, ctx, newScopeNames(snap), string(idx.Value))
 	if err != nil {
 		return domain.CIJob{}, err
 	}
@@ -996,10 +1052,11 @@ func (c *CI) FindJobByToken(ctx context.Context, hash domain.TokenHash, now time
 // ListReadyJobs returns the jobs waiting for a runner, oldest first.
 func (c *CI) ListReadyJobs(ctx context.Context, limit int) ([]domain.CIJob, error) {
 	snap := c.db.Snapshot(ctx)
+	names := newScopeNames(snap)
 	var out []domain.CIJob
 	for key := range snap.Prefix(ctx, []byte(readyPrefix)) {
 		ref := string(key)[len(readyPrefix)+len(fmt.Sprintf(idFormat, 0))+1:]
-		j, err := c.jobByRef(snap, ctx, ref)
+		j, err := c.jobByRef(snap, ctx, names, ref)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -1017,9 +1074,10 @@ func (c *CI) ListReadyJobs(ctx context.Context, limit int) ([]domain.CIJob, erro
 // ListActiveJobs returns the jobs given to a runner and not over.
 func (c *CI) ListActiveJobs(ctx context.Context) ([]domain.CIJob, error) {
 	snap := c.db.Snapshot(ctx)
+	names := newScopeNames(snap)
 	var out []domain.CIJob
 	for key := range snap.Prefix(ctx, []byte(activePrefix)) {
-		j, err := c.jobByRef(snap, ctx, strings.TrimPrefix(string(key), activePrefix))
+		j, err := c.jobByRef(snap, ctx, names, strings.TrimPrefix(string(key), activePrefix))
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -1086,7 +1144,7 @@ func runDependentKeys(ctx context.Context, snap *kv.Snapshot, runID int64) [][]b
 	keys = append(keys, annotationKeys(ctx, snap, runID)...)
 	keys = append(keys, jobCtxKeys(ctx, snap, runID)...)
 	for key, item := range snap.Prefix(ctx, []byte(jobsPrefix(runID))) {
-		if j, err := decodeJob(item); err == nil {
+		if j, _, err := decodeJobRecord(item); err == nil {
 			ref := jobRef(j.RunID, j.RunAttempt, j.ID)
 			keys = append(keys, readyKey(j.ReadyAt, ref), activeKey(ref))
 			if j.HasToken() {

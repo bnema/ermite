@@ -40,6 +40,10 @@ message ReleaseAsset {
   string multipart_id = 12;
   google.protobuf.Timestamp created_at = 13;
   google.protobuf.Timestamp updated_at = 14;
+  // ID of the repository of the asset; repo is its name when the asset was
+  // written, not read (a rename does not rewrite it). The current name is
+  // read from the ID reservation (repoid/<scope>).
+  string repo_id = 15;
 }
 
 // ReleaseUsage stores release metadata, not object contents.
