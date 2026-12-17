@@ -49,14 +49,10 @@ func (r *Releases) UploadAsset(ctx context.Context, p domain.Principal, name dom
 	var replaced []domain.ReleaseAsset
 	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		replaced = nil
+		// A release of another repository is as missing as one that never
+		// existed: the response does not tell them apart.
 		rel, err := r.store.GetRelease(ctx, name, a.ReleaseID)
 		if err != nil {
-			if errors.Is(err, domain.ErrNotFound) {
-				owner, lookupErr := r.store.ReleaseRepo(ctx, a.ReleaseID)
-				if lookupErr == nil && owner != name {
-					return fmt.Errorf("%w: release belongs to another repository", domain.ErrNotFound)
-				}
-			}
 			return err
 		}
 		if err = access.draft(rel); err != nil {

@@ -32,7 +32,6 @@ type ReleaseStore interface {
 	ReleaseUsage(ctx context.Context, repo domain.RepoName) (used int64, version uint64, err error)
 	GetRelease(ctx context.Context, repo domain.RepoName, id int64) (domain.Release, error)
 	GetReleaseByTag(ctx context.Context, repo domain.RepoName, tag string) (domain.Release, error)
-	ReleaseRepo(ctx context.Context, id int64) (domain.RepoName, error)
 	ListReleases(ctx context.Context, repo domain.RepoName) ([]domain.Release, error)
 	GetAsset(ctx context.Context, id int64) (domain.ReleaseAsset, error)
 	GetAssetByName(ctx context.Context, repo domain.RepoName, releaseID int64, name string) (domain.ReleaseAsset, error)
