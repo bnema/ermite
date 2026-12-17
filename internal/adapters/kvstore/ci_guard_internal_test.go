@@ -134,10 +134,10 @@ func TestListOpenRunsSkipsAnEntryOfARecreatedRepository(t *testing.T) {
 
 	require.NoError(t, s.Delete(ctx, repo))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
-	// What a delete that missed them would leave: the index entry, by name,
-	// and the run under the old ID.
+	// What a delete that missed them would leave: the index entry naming the
+	// old scope, and the run under the old ID.
 	var b kv.Batch
-	b.Put(openKey(stale.Run.ID), []byte(repo.String()))
+	b.Put(openKey(stale.Run.ID), []byte(scopeOf(old)))
 	b.Put(runKey(scopeOf(old), stale.Run.ID), staleRun.Value)
 	_, err = s.db.Apply(ctx, &b)
 	require.NoError(t, err)
