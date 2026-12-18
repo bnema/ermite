@@ -246,5 +246,6 @@ created except the images already uploaded: their links are printed on stderr af
 `ermite: uploaded images, reuse them:`, one per line, to paste into another command.
 `ermite attach` uploads and prints one link per file, to paste into `issue edit` or
 `mr edit`; `--json` prints the attachments (`id`, `repo`, `name`, `content_type`, `size`,
-`created_at`, `url`, `markdown`). Uploads need `repo:write`, `mr:write` or `issue:write` on
-the repository.
+`created_at`, `url`, `markdown`). It stops at the first failure; the links of the images
+already uploaded are printed on stderr. Uploads need `repo:write`, `mr:write` or
+`issue:write` on the repository.
