@@ -28,6 +28,8 @@ const (
 
 // repoLock takes the lock of the repository of ID id and returns its release:
 // a repository created again under the name of a deleted one has its own.
+// Entries are never removed (Bernard has no repository-deletion hook): one
+// small mutex per repository ever seen by this process, an accepted bound.
 func (b *Bernard) repoLock(id domain.RepoID) func() {
 	b.lockMu.Lock()
 	if b.locks == nil {
