@@ -710,6 +710,10 @@ func (b *Bernard) publish(ctx context.Context, name domain.RepoName, id domain.R
 // changed since Bernard last wrote it.
 var errBranchAdopted = fmt.Errorf("%w: the branch was changed by hand", domain.ErrPreconditionFailed)
 
+// prepareExistingPublication checks that the batch branch is still Bernard's
+// (at old, or, with no head recorded, absent or at a Bernard commit) before
+// the existing merge request is made ready or edited by ensureMR. A branch a
+// human changed is errBranchAdopted.
 func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.RepoName, id domain.RepoID, target string, old domain.ObjectID, batch domain.DepBatch, effects []domain.DepSideEffect) (int64, error) {
 	// The branch must still be Bernard's before its request changes.
 	cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
@@ -838,11 +842,21 @@ func (b *Bernard) publicationBranchHead(ctx context.Context, name domain.RepoNam
 // attempt, before the store writes the guarded dependency record.
 func (b *Bernard) mutateBranchRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 	return b.cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
-		if id == "" || r.RepoID != id {
-			return false, fmt.Errorf("%w: %w", errRecordMoved, domain.ErrNotFound)
+		if err := sameRepo(*r, id); err != nil {
+			return false, err
 		}
 		return fn(r)
 	})
+}
+
+// sameRepo returns an error wrapping domain.ErrNotFound when rec is not the
+// record of the repository id: it was replaced under the same name. A zero id
+// matches no repository.
+func sameRepo(rec domain.RepoDeps, id domain.RepoID) error {
+	if id == "" || rec.RepoID != id {
+		return fmt.Errorf("%w: %w", errRecordMoved, domain.ErrNotFound)
+	}
+	return nil
 }
 
 // moveBranch moves the branch from old to the pending head and records it as
@@ -1098,15 +1112,14 @@ func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, id domain.
 	return mr.Number, nil
 }
 
+// checkBranchRepo checks, without writing, that the record of name is still
+// that of the repository id.
 func (b *Bernard) checkBranchRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) error {
 	rec, err := b.cfg.Store.Get(ctx, name)
 	if err != nil {
-		return err
+		return fmt.Errorf("read the dependency record: %w", err)
 	}
-	if id == "" || rec.RepoID != id {
-		return fmt.Errorf("%w: %w", errRecordMoved, domain.ErrNotFound)
-	}
-	return nil
+	return sameRepo(rec, id)
 }
 
 func (b *Bernard) refreshPublicationMR(ctx context.Context, name domain.RepoName, id domain.RepoID, number int64, mr domain.MergeRequest, batch domain.DepBatch, effects []domain.DepSideEffect, draft bool) error {
