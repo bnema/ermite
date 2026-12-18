@@ -294,7 +294,7 @@ func TestDepsDeletedWithRepository(t *testing.T) {
 	seen, err := d.FirstSeen(ctx, domain.EcosystemGoMod, "a/b", "v1.0.0", "", created)
 	require.NoError(t, err)
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	got, err := d.Get(ctx, n)
 	require.NoError(t, err)

@@ -49,7 +49,7 @@ func TestIssueLinksReplace(t *testing.T) {
 	isref, mrref := scoped(t, s, "isref/", repo), scoped(t, s, "mrref/", repo)
 	require.Positive(t, countKeys(t, s, isref))
 	require.Positive(t, countKeys(t, s, mrref))
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	assert.Zero(t, countKeys(t, s, isref))
 	assert.Zero(t, countKeys(t, s, mrref))
 	_, _, err = links.ReplaceLinks(ctx, repo, 9, []int64{2}, nil, ports.ReferenceEvent{})

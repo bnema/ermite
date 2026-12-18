@@ -153,7 +153,7 @@ func TestOpenMergeRequestTargetIndexFollowsTheWrites(t *testing.T) {
 	assert.Equal(t, []int64{b.Number}, byTarget(t, mrs, n, "main"), "close and merge remove the key")
 
 	// The keys of a deleted repository go with it, both indexes.
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	assert.Empty(t, byTarget(t, mrs, n, "main"))
 	assert.Empty(t, bySource(t, mrs, n, "feat/b"))
 }

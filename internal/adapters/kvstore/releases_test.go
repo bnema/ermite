@@ -89,7 +89,7 @@ func TestReleaseStorage(t *testing.T) {
 	require.NoError(t, err)
 	r.Version, a.Version = 0, 0
 	require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, Used: 3, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	_, err = st.GetRelease(ctx, repo, id)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = st.GetAsset(ctx, a.ID)

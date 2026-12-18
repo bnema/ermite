@@ -147,3 +147,39 @@ func (c *CI) RepoIDForTest(t testing.TB, repo domain.RepoName) domain.RepoID {
 	}
 	return rec.ID
 }
+
+// repoIDOfName is the ID of the repository named name, or "" when there is
+// none.
+func (s *Store) repoIDOfName(ctx context.Context, name domain.RepoName) (domain.RepoID, error) {
+	item, ok := s.db.Get(ctx, repoKey(name))
+	if !ok {
+		return "", nil
+	}
+	rec, err := decodeRepo(item.Value)
+	if err != nil {
+		return "", err
+	}
+	return rec.ID, nil
+}
+
+// DeleteNamedForTest deletes the repository that name names now (Delete
+// pinned to its current ID); a missing one is not an error.
+func (s *Store) DeleteNamedForTest(ctx context.Context, name domain.RepoName) error {
+	id, err := s.repoIDOfName(ctx, name)
+	if err != nil || id == "" {
+		return err
+	}
+	return s.Delete(ctx, name, id)
+}
+
+// MutateNamedForTest is MutateForRepo on the repository that name names now.
+func (s *Store) MutateNamedForTest(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+	id, err := s.repoIDOfName(ctx, name)
+	if err != nil {
+		return domain.Repo{}, err
+	}
+	if id == "" {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	return s.MutateForRepo(ctx, name, id, fn)
+}

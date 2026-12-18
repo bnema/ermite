@@ -97,7 +97,7 @@ func TestUpdate(t *testing.T) {
 	t.Run("exhausted mutation conflicts are returned", func(t *testing.T) {
 		f := newFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
-		f.meta.EXPECT().Mutate(ctx, n, mock.Anything).Return(domain.Repo{}, domain.ErrConflict).Once()
+		f.meta.EXPECT().MutateForRepo(ctx, n, priv.ID, mock.Anything).Return(domain.Repo{}, domain.ErrConflict).Once()
 		_, err := f.repos.Update(ctx, admin, n, ports.UpdateRepoParams{Description: ptr("x")})
 		require.ErrorIs(t, err, domain.ErrConflict)
 	})
@@ -120,7 +120,7 @@ func TestUpdate(t *testing.T) {
 		var order []string
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
 		f.git.EXPECT().HasBranch(ctx, n, "dev").Return(true, nil)
-		f.meta.EXPECT().Mutate(ctx, n, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+		f.meta.EXPECT().MutateForRepo(ctx, n, priv.ID, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
 			order = append(order, "meta")
 			repo := priv
 			_, err := fn(&repo)
@@ -307,7 +307,7 @@ func TestDelete(t *testing.T) {
 		f := newFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
 		f.git.EXPECT().Trash(ctx, n).Return(nil)
-		f.meta.EXPECT().Delete(ctx, n).Return(nil)
+		f.meta.EXPECT().Delete(ctx, n, priv.ID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoDeleted{RepoID: priv.ID, Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
 		require.NoError(t, f.repos.Delete(ctx, tokenPrincipal(domain.ScopeRepoAdmin, "tools"), n))
 	})
@@ -317,7 +317,7 @@ func TestDelete(t *testing.T) {
 		f := newFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
 		f.git.EXPECT().Trash(ctx, n).Return(domain.ErrNotFound)
-		f.meta.EXPECT().Delete(ctx, n).Return(nil)
+		f.meta.EXPECT().Delete(ctx, n, priv.ID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 		require.NoError(t, f.repos.Delete(ctx, domain.Root(), n))
 	})
@@ -462,7 +462,7 @@ func TestUpdateRejectsConcurrentArchive(t *testing.T) {
 	f := newFixture(t)
 	repo := domain.Repo{ID: testRepoID("tools"), Name: name(t, "tools"), Visibility: domain.VisibilityPrivate}
 	f.meta.EXPECT().Get(ctx, repo.Name).Return(repo, nil).Once()
-	f.meta.EXPECT().Mutate(ctx, repo.Name, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+	f.meta.EXPECT().MutateForRepo(ctx, repo.Name, repo.ID, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
 		repo.Archived = true
 		changed, err := fn(&repo)
 		require.False(t, changed)
@@ -483,9 +483,9 @@ func TestDeleteRemovesAttachmentBlobs(t *testing.T) {
 	n := name(t, "tools")
 	repo := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate}
 	a := domain.Attachment{RepoID: repo.ID, ID: "image"}
-	f.meta.EXPECT().Get(ctx, n).Return(repo, nil).Once()
+	f.meta.EXPECT().Get(ctx, n).Return(repo, nil).Twice() // authorization, then the check before Trash
 	f.git.EXPECT().Trash(ctx, n).Return(nil).Once()
-	deleted := f.meta.EXPECT().Delete(ctx, n).Return(nil).Once()
+	deleted := f.meta.EXPECT().Delete(ctx, n, repo.ID).Return(nil).Once()
 	blobs.EXPECT().List(mock.Anything, "attachments/"+string(repo.ID)+"/", mock.Anything).
 		RunAndReturn(func(_ context.Context, _ string, visit func(ports.BlobInfo) error) error {
 			return visit(ports.BlobInfo{Key: a.BlobKey()})
@@ -493,4 +493,46 @@ func TestDeleteRemovesAttachmentBlobs(t *testing.T) {
 	blobs.EXPECT().Delete(mock.Anything, a.BlobKey()).Return(nil).Once()
 	f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 	require.NoError(t, f.repos.Delete(ctx, domain.Root(), n))
+}
+
+// A repository replaced under its name after the authorization of Delete is
+// domain.ErrNotFound: replaced before the directory is trashed, nothing of the
+// replacement is touched; replaced between the trash and the store delete,
+// the store refuses (domain.ErrNotFound) and no CI log, release or attachment
+// blob is removed. RepoDeleted is not published in either case. The fixture's
+// bus, CI, release and blob mocks fail on any unexpected call.
+func TestDeleteRefusesAReplacedRepository(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	n := name(t, "tools")
+	authorized := domain.Repo{ID: "id-authorized", Name: n, Visibility: domain.VisibilityPrivate}
+	replacement := domain.Repo{ID: "id-replacement", Name: n, Visibility: domain.VisibilityPrivate}
+	rig := func(t *testing.T) (*fixture, *mocks.CIRunCleaner, *mocks.ReleaseRepoCleaner) {
+		f := newFixture(t)
+		ci, rel, blobs := mocks.NewCIRunCleaner(t), mocks.NewReleaseRepoCleaner(t), mocks.NewBlobStore(t)
+		f.repos.WithCIRunCleaner(ci).WithReleases(rel).WithAttachmentBlobs(blobs)
+		return f, ci, rel
+	}
+
+	t.Run("before the trash", func(t *testing.T) {
+		t.Parallel()
+		f, _, _ := rig(t)
+		f.meta.EXPECT().Get(ctx, n).Return(authorized, nil).Once()
+		f.meta.EXPECT().Get(ctx, n).Return(replacement, nil).Once()
+		err := f.repos.Delete(ctx, domain.Root(), n)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		f.git.AssertNotCalled(t, "Trash", mock.Anything, mock.Anything)
+	})
+
+	t.Run("between the trash and the store delete", func(t *testing.T) {
+		t.Parallel()
+		f, ci, rel := rig(t)
+		f.meta.EXPECT().Get(ctx, n).Return(authorized, nil).Twice()
+		f.git.EXPECT().Trash(ctx, n).Return(nil).Once()
+		ci.EXPECT().RunIDs(ctx, n).Return([]int64{7}, nil).Once()
+		rel.EXPECT().AssetsOf(ctx, n).Return([]domain.ReleaseAsset{{ID: 1, Repo: n}}, nil).Once()
+		f.meta.EXPECT().Delete(ctx, n, authorized.ID).Return(domain.ErrNotFound).Once()
+		err := f.repos.Delete(ctx, domain.Root(), n)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
 }

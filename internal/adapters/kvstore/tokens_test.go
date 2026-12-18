@@ -296,7 +296,7 @@ func TestSchema16BindsTokenRepoLimits(t *testing.T) {
 	after, err := reopened.Tokens().Get(ctx, "mixed")
 	require.NoError(t, err)
 	assert.Equal(t, mixed, after)
-	require.NoError(t, reopened.Delete(ctx, name(t, "live")))
+	require.NoError(t, reopened.DeleteNamedForTest(ctx, name(t, "live")))
 	require.NoError(t, reopened.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: name(t, "live"), Visibility: domain.VisibilityPrivate}))
 	after, err = reopened.Tokens().Get(ctx, "mixed")
 	require.NoError(t, err)

@@ -22,7 +22,7 @@ func linkedRig(t *testing.T) (*mrRig, *usecase.IssueLinks, *usecase.Issues) {
 	t.Helper()
 	r := newMRRig(t)
 	r.seed()
-	_, err := r.store.Mutate(r.ctx, r.repo, func(repo *domain.Repo) (bool, error) { repo.Settings.Issues = domain.IssuesOwner; return true, nil })
+	_, err := mutateNamed(r.ctx, r.store, r.repo, func(repo *domain.Repo) (bool, error) { repo.Settings.Issues = domain.IssuesOwner; return true, nil })
 	require.NoError(t, err)
 	issueStore := r.store.Issues()
 	links := usecase.NewIssueLinks(usecase.IssueLinksConfig{Meta: r.store, Issues: issueStore, MRs: r.store.MergeRequests(), Links: r.store.IssueLinks(), Git: r.git, Bus: r.bus, Clock: fixedClock{}})
@@ -91,7 +91,7 @@ func TestIssueLinksMergeClosing(t *testing.T) {
 			r.push("feat")
 			mr := r.open("feat")
 			if mode == "off" {
-				_, err = r.store.Mutate(r.ctx, r.repo, func(repo *domain.Repo) (bool, error) { repo.Settings.Issues = domain.IssuesOff; return true, nil })
+				_, err = mutateNamed(r.ctx, r.store, r.repo, func(repo *domain.Repo) (bool, error) { repo.Settings.Issues = domain.IssuesOff; return true, nil })
 				require.NoError(t, err)
 			}
 			issue, err = r.store.Issues().Get(r.ctx, r.repo, issue.Number)

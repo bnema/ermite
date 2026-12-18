@@ -34,7 +34,7 @@ func TestWritePinnedRepoDoesNotMoveToAReplacedRepository(t *testing.T) {
 	err := writePinnedRepo(ctx, s.db, n, 5, "test write", func(b *kv.Batch, sc repoScope) error {
 		staged = append(staged, sc)
 		if len(staged) == 1 {
-			require.NoError(t, s.Delete(ctx, n))
+			require.NoError(t, s.DeleteNamedForTest(ctx, n))
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 		}
 		b.Put(sc.key("pin/"), []byte("x"))
@@ -55,7 +55,7 @@ func TestWritePinnedRepoRetriesAMetadataWrite(t *testing.T) {
 	err := writePinnedRepo(ctx, s.db, n, 5, "test write", func(b *kv.Batch, sc repoScope) error {
 		staged = append(staged, sc)
 		if len(staged) == 1 {
-			_, err := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+			_, err := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 				r.ActiveAt = r.ActiveAt.Add(time.Minute)
 				return true, nil
 			})
@@ -79,7 +79,7 @@ func TestWritePinnedRepoBudgetAndErrors(t *testing.T) {
 	calls := 0
 	err := writePinnedRepo(ctx, s.db, n, 3, "test write", func(b *kv.Batch, sc repoScope) error {
 		calls++
-		_, err := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+		_, err := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 			r.ActiveAt = r.ActiveAt.Add(time.Minute)
 			return true, nil
 		})
@@ -115,7 +115,7 @@ func TestSettingsWriteRetryRejectsAReplacementRepository(t *testing.T) {
 	err := s.Settings().write(ctx, scope, first, "store variable", func(b *kv.Batch, where string) error {
 		attempts++
 		if attempts == 1 {
-			require.NoError(t, s.Delete(ctx, repo))
+			require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 		}
 		b.Put(settingKey(variablePrefix, where, "LATE"), []byte("v"))

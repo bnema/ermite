@@ -137,7 +137,7 @@ func TestIssueCommentsAndSaveCommentPreconditions(t *testing.T) {
 	assert.Equal(t, "first", comments[0].Text.String())
 	assert.Equal(t, int64(2), comments[1].ID)
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	assert.ErrorIs(t, is.SaveComment(ctx, issue, newIssueComment(t, 3, "late")), domain.ErrNotFound)
 }
 
@@ -194,7 +194,7 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 		require.NoError(t, is.SaveComment(ctx, issue, newIssueComment(t, 1, "note")))
 	}
 	gone := []string{scoped(t, s, "is/", n), scoped(t, s, "isc/", n), scoped(t, s, "isopen/", n)}
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	page, err := is.List(ctx, n, ports.ListIssuesParams{})
 	require.NoError(t, err)
@@ -269,14 +269,14 @@ func TestRepoSettingsKeepTheIssuesMode(t *testing.T) {
 	assert.Equal(t, domain.IssuesOff, got.Settings.Issues)
 	for _, m := range []domain.IssuesMode{domain.IssuesOwner, domain.IssuesPublic, domain.IssuesOff} {
 		got.Settings.Issues = m
-		_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
+		_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
 		require.NoError(t, err)
 		again, err := s.Get(ctx, n)
 		require.NoError(t, err)
 		assert.Equal(t, m, again.Settings.Issues)
 	}
 	got.Settings.Issues = "everyone"
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 }
 
@@ -400,7 +400,7 @@ func TestDeleteVersusReopenLeavesNoIssueKeys(t *testing.T) {
 		start := make(chan struct{})
 		wg.Add(2)
 		go func() { defer wg.Done(); <-start; _ = is.Update(ctx, closed) }()
-		go func() { defer wg.Done(); <-start; _ = s.Delete(ctx, n) }()
+		go func() { defer wg.Done(); <-start; _ = s.DeleteNamedForTest(ctx, n) }()
 		close(start)
 		wg.Wait()
 

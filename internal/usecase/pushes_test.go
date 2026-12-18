@@ -307,8 +307,8 @@ func TestPushesRecord(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
 		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
-		repo := domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-time.Hour)}
-		expectRepoMutation(t, f.meta, repo, domain.Repo{Name: n, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, PushedAt: now, ActiveAt: now}).Once()
+		repo := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-time.Hour)}
+		expectRepoMutation(t, f.meta, repo, domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, PushedAt: now, ActiveAt: now}).Once()
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, domain.PushEvent{Repo: n, Updates: ups, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return()
 
@@ -322,7 +322,7 @@ func TestPushesRecord(t *testing.T) {
 		fresh := mocks.NewRepoFreshener(t)
 		fresh.EXPECT().Refresh(ctx, n).Return().Once()
 		f.pushes.WithFreshener(fresh)
-		expectPushMutation(t, f.meta, domain.Repo{Name: n}, nil)
+		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n}, nil)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
@@ -335,7 +335,7 @@ func TestPushesRecord(t *testing.T) {
 		refs := mocks.NewRefsObserver(t)
 		told := refs.EXPECT().RefsChanged(n).Return().Once()
 		f.pushes.WithRefsObserver(refs)
-		expectPushMutation(t, f.meta, domain.Repo{Name: n}, nil)
+		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n}, nil)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().NotBefore(told)
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
@@ -345,7 +345,7 @@ func TestPushesRecord(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
 		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
-		later := domain.Repo{Name: n, PushedAt: now.Add(time.Second), ActiveAt: now.Add(time.Second)}
+		later := domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now.Add(time.Second), ActiveAt: now.Add(time.Second)}
 		expectPushMutation(t, f.meta, later, nil) // a later push recorded meanwhile
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
@@ -425,7 +425,7 @@ func TestPushesDefaultBranchRule(t *testing.T) {
 			t.Parallel()
 			f := newPushFixture(t)
 			f.sched.EXPECT().Schedule(ctx, n).Return().Once()
-			expectPushMutation(t, f.meta, domain.Repo{Name: n, PushedAt: now, ActiveAt: now}, nil)
+			expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now, ActiveAt: now}, nil)
 			f.git.EXPECT().DefaultBranch(ctx, n).Return(tt.head, tt.exists, nil)
 			if tt.want != "" {
 				f.git.EXPECT().SetDefaultBranch(ctx, n, tt.want).Return(nil)
@@ -440,7 +440,7 @@ func TestPushesDefaultBranchRule(t *testing.T) {
 		f := newPushFixture(t)
 		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
 		boom := errors.New("boom")
-		expectPushMutation(t, f.meta, domain.Repo{Name: n, PushedAt: now, ActiveAt: now}, nil)
+		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now, ActiveAt: now}, nil)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", false, nil)
 		f.git.EXPECT().SetDefaultBranch(ctx, n, "dev").Return(boom)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()

@@ -194,7 +194,7 @@ func TestPendingIssueApproveOnDeletedRepoFails(t *testing.T) {
 	ps := s.PendingIssues()
 	p := newPending(t, n, "t", "", created)
 	require.NoError(t, ps.Put(ctx, p))
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	_, err := ps.Approve(ctx, n, p.ID, created.Add(time.Hour))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -216,7 +216,7 @@ func TestRepoDeleteRemovesPendingIssues(t *testing.T) {
 	ispend := scoped(t, s, "ispend/", n)
 	require.Equal(t, 2, countKeys(t, s, ispend))
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	assert.Zero(t, countKeys(t, s, ispend))
 	_, err := ps.Get(ctx, other, keep.ID)
 	assert.NoError(t, err, "another repository keeps its pending issues")

@@ -84,7 +84,7 @@ func TestMirrorRoundTripsAndDelete(t *testing.T) {
 	blob, _, err = s.GetMirrorKey(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []byte("rotated"), blob)
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	_, err = s.GetRepoConfig(ctx, repo)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = s.GetStatus(ctx, repo)

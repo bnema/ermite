@@ -240,7 +240,7 @@ func TestTrafficHitDoesNotReachRecreatedRepository(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: clock.t.Add(-time.Hour), Visibility: domain.VisibilityPrivate}))
 	tr.Hit(repo, domain.TrafficView, netip.MustParseAddr("192.0.2.1"), "Mozilla", "https://old.example/")
-	require.NoError(t, db.Delete(ctx, repo))
+	require.NoError(t, deleteNamed(ctx, db, repo))
 	require.NoError(t, db.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: clock.t.Add(time.Minute), Visibility: domain.VisibilityPublic}))
 	tr.Close(ctx)
 	report, err := tr.RepoTraffic(ctx, repo, 24*time.Hour)

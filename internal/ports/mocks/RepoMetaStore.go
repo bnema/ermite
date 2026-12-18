@@ -105,16 +105,16 @@ func (_c *RepoMetaStore_Create_Call) RunAndReturn(run func(ctx context.Context, 
 }
 
 // Delete provides a mock function for the type RepoMetaStore
-func (_mock *RepoMetaStore) Delete(ctx context.Context, name domain.RepoName) error {
-	ret := _mock.Called(ctx, name)
+func (_mock *RepoMetaStore) Delete(ctx context.Context, name domain.RepoName, id domain.RepoID) error {
+	ret := _mock.Called(ctx, name, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Delete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) error); ok {
-		r0 = returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID) error); ok {
+		r0 = returnFunc(ctx, name, id)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -129,11 +129,12 @@ type RepoMetaStore_Delete_Call struct {
 // Delete is a helper method to define mock.On call
 //   - ctx context.Context
 //   - name domain.RepoName
-func (_e *RepoMetaStore_Expecter) Delete(ctx any, name any) *RepoMetaStore_Delete_Call {
-	return &RepoMetaStore_Delete_Call{Call: _e.mock.On("Delete", ctx, name)}
+//   - id domain.RepoID
+func (_e *RepoMetaStore_Expecter) Delete(ctx any, name any, id any) *RepoMetaStore_Delete_Call {
+	return &RepoMetaStore_Delete_Call{Call: _e.mock.On("Delete", ctx, name, id)}
 }
 
-func (_c *RepoMetaStore_Delete_Call) Run(run func(ctx context.Context, name domain.RepoName)) *RepoMetaStore_Delete_Call {
+func (_c *RepoMetaStore_Delete_Call) Run(run func(ctx context.Context, name domain.RepoName, id domain.RepoID)) *RepoMetaStore_Delete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -143,9 +144,14 @@ func (_c *RepoMetaStore_Delete_Call) Run(run func(ctx context.Context, name doma
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -156,7 +162,7 @@ func (_c *RepoMetaStore_Delete_Call) Return(err error) *RepoMetaStore_Delete_Cal
 	return _c
 }
 
-func (_c *RepoMetaStore_Delete_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName) error) *RepoMetaStore_Delete_Call {
+func (_c *RepoMetaStore_Delete_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName, id domain.RepoID) error) *RepoMetaStore_Delete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -289,46 +295,47 @@ func (_c *RepoMetaStore_List_Call) RunAndReturn(run func(ctx context.Context) ([
 	return _c
 }
 
-// Mutate provides a mock function for the type RepoMetaStore
-func (_mock *RepoMetaStore) Mutate(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error) {
-	ret := _mock.Called(ctx, name, fn)
+// MutateForRepo provides a mock function for the type RepoMetaStore
+func (_mock *RepoMetaStore) MutateForRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error) {
+	ret := _mock.Called(ctx, name, id, fn)
 
 	if len(ret) == 0 {
-		panic("no return value specified for Mutate")
+		panic("no return value specified for MutateForRepo")
 	}
 
 	var r0 domain.Repo
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)); ok {
-		return returnFunc(ctx, name, fn)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)); ok {
+		return returnFunc(ctx, name, id, fn)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, func(*domain.Repo) (changed bool, err error)) domain.Repo); ok {
-		r0 = returnFunc(ctx, name, fn)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, func(*domain.Repo) (changed bool, err error)) domain.Repo); ok {
+		r0 = returnFunc(ctx, name, id, fn)
 	} else {
 		r0 = ret.Get(0).(domain.Repo)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, func(*domain.Repo) (changed bool, err error)) error); ok {
-		r1 = returnFunc(ctx, name, fn)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.RepoID, func(*domain.Repo) (changed bool, err error)) error); ok {
+		r1 = returnFunc(ctx, name, id, fn)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// RepoMetaStore_Mutate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Mutate'
-type RepoMetaStore_Mutate_Call struct {
+// RepoMetaStore_MutateForRepo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MutateForRepo'
+type RepoMetaStore_MutateForRepo_Call struct {
 	*mock.Call
 }
 
-// Mutate is a helper method to define mock.On call
+// MutateForRepo is a helper method to define mock.On call
 //   - ctx context.Context
 //   - name domain.RepoName
+//   - id domain.RepoID
 //   - fn func(*domain.Repo) (changed bool, err error)
-func (_e *RepoMetaStore_Expecter) Mutate(ctx any, name any, fn any) *RepoMetaStore_Mutate_Call {
-	return &RepoMetaStore_Mutate_Call{Call: _e.mock.On("Mutate", ctx, name, fn)}
+func (_e *RepoMetaStore_Expecter) MutateForRepo(ctx any, name any, id any, fn any) *RepoMetaStore_MutateForRepo_Call {
+	return &RepoMetaStore_MutateForRepo_Call{Call: _e.mock.On("MutateForRepo", ctx, name, id, fn)}
 }
 
-func (_c *RepoMetaStore_Mutate_Call) Run(run func(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (changed bool, err error))) *RepoMetaStore_Mutate_Call {
+func (_c *RepoMetaStore_MutateForRepo_Call) Run(run func(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.Repo) (changed bool, err error))) *RepoMetaStore_MutateForRepo_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -338,25 +345,30 @@ func (_c *RepoMetaStore_Mutate_Call) Run(run func(ctx context.Context, name doma
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 func(*domain.Repo) (changed bool, err error)
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(func(*domain.Repo) (changed bool, err error))
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 func(*domain.Repo) (changed bool, err error)
+		if args[3] != nil {
+			arg3 = args[3].(func(*domain.Repo) (changed bool, err error))
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
 }
 
-func (_c *RepoMetaStore_Mutate_Call) Return(repo domain.Repo, err error) *RepoMetaStore_Mutate_Call {
+func (_c *RepoMetaStore_MutateForRepo_Call) Return(repo domain.Repo, err error) *RepoMetaStore_MutateForRepo_Call {
 	_c.Call.Return(repo, err)
 	return _c
 }
 
-func (_c *RepoMetaStore_Mutate_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)) *RepoMetaStore_Mutate_Call {
+func (_c *RepoMetaStore_MutateForRepo_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)) *RepoMetaStore_MutateForRepo_Call {
 	_c.Call.Return(run)
 	return _c
 }

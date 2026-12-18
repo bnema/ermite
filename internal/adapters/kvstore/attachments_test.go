@@ -84,7 +84,7 @@ func TestAttachmentIndexSurvivesRenameAndDeleteCleansInventory(t *testing.T) {
 	assert.Equal(t, a, got)
 	assert.Equal(t, "attachments/"+string(repo.ID)+"/"+a.ID, got.BlobKey())
 
-	require.NoError(t, s.Delete(ctx, renamed))
+	require.NoError(t, s.DeleteNamedForTest(ctx, renamed))
 	for _, key := range [][]byte{attachmentIDKey(a.ID), attachmentKey(sc, a.ID), attachmentIDKey(pending.ID), attachmentKey(sc, pending.ID), sc.key(attachmentUsagePrefix)} {
 		_, ok := s.db.Get(ctx, key)
 		assert.False(t, ok, "key survived delete: %s", key)

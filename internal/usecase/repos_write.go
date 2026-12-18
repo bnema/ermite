@@ -136,7 +136,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 	metaDone := false
 	if params.Description != nil || params.Topics != nil || params.Visibility != nil || params.AllowedMergeModes != nil || params.AllowAutoMerge != nil || params.CIAutoCancel != nil || params.Issues != nil || params.Archived != nil {
 		update := func() error {
-			repo, err = r.updateMeta(ctx, name, params)
+			repo, err = r.updateMeta(ctx, name, repo.ID, params)
 			return err
 		}
 		// Archiving takes the merge lock too, so that a merge which read the
@@ -190,10 +190,11 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 	return repo, nil
 }
 
-// updateMeta applies the metadata fields, retrying when a write (a push
-// recording pushed_at) gets in between.
-func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, params ports.UpdateRepoParams) (domain.Repo, error) {
-	repo, err := r.meta.Mutate(ctx, name, func(repo *domain.Repo) (bool, error) {
+// updateMeta applies the metadata fields to the repository of ID id, the one
+// authorized, retrying when a write (a push recording pushed_at) gets in
+// between. One created again under the name meanwhile is domain.ErrNotFound.
+func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, id domain.RepoID, params ports.UpdateRepoParams) (domain.Repo, error) {
+	repo, err := r.meta.MutateForRepo(ctx, name, id, func(repo *domain.Repo) (bool, error) {
 		if repo.Archived && (params.Archived == nil || *params.Archived) {
 			return false, domain.ErrArchived
 		}
@@ -234,12 +235,23 @@ func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, params por
 // and publishes RepoDeleted. The principal needs repo:admin on it (see
 // adminAccess) and no branch prefixes. A repository whose directory is already gone, left by a
 // delete that failed half way, loses its metadata.
+//
+// Every step is pinned to the repository authorized: one deleted and created
+// again under the name before its directory is trashed, or before its
+// metadata is deleted, is domain.ErrNotFound, and none of the replacement's
+// data (CI logs, release and attachment blobs) is removed and no RepoDeleted
+// is published. The Git directory is named by the repository name only: a
+// replacement created between the last check of the ID and the move to the
+// trash can still lose its directory (the Git side is not pinned yet).
 func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.RepoName) error {
 	repo, err := lookupRepo(ctx, r.meta, name)
 	if err != nil {
 		return err
 	}
 	if err := adminAccess(p, repo); err != nil {
+		return err
+	}
+	if err := r.stillNamed(ctx, repo); err != nil {
 		return err
 	}
 	log := zerowrap.FromCtx(ctx)
@@ -249,9 +261,37 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 	case err != nil:
 		return fmt.Errorf("trash repository %q: %w", name, err)
 	}
+	// Listed before the records go, since the logs are found by run id and
+	// the blobs by asset; acted on only once the metadata of repo.ID is gone.
+	runIDs, assets := r.repoContents(ctx, name)
+	if err := r.meta.Delete(ctx, name, repo.ID); err != nil {
+		return fmt.Errorf("delete metadata of %q: %w", name, err)
+	}
+	r.removeRepoContents(context.WithoutCancel(ctx), repo, runIDs, assets)
+	log.Info().Str("repo", name.String()).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("repository deleted")
+	r.bus.Publish(ctx, domain.RepoDeleted{Repo: name, RepoID: repo.ID, Visibility: repo.Visibility, At: r.clock.Now().UTC(), CreatedAt: repo.CreatedAt})
+	return nil
+}
+
+// stillNamed is domain.ErrNotFound when the name of repo no longer names the
+// repository of its ID: deleted, or deleted and created again.
+func (r *Repos) stillNamed(ctx context.Context, repo domain.Repo) error {
+	cur, err := r.meta.Get(ctx, repo.Name)
+	if err != nil {
+		return err
+	}
+	if cur.ID != repo.ID {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// repoContents lists the CI runs and the release assets of the repository
+// named name; a listing that fails is logged and left to the sweeps.
+func (r *Repos) repoContents(ctx context.Context, name domain.RepoName) ([]int64, []domain.ReleaseAsset) {
+	log := zerowrap.FromCtx(ctx)
 	var runIDs []int64
 	if r.ci != nil {
-		// Listed before the records go: the logs are found by run id.
 		if ids, err := r.ci.RunIDs(ctx, name); err == nil {
 			runIDs = ids
 		} else {
@@ -266,24 +306,26 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 			log.Warn().Err(err).Str("repo", name.String()).Msg("list release assets; orphan sweep will remove their blobs")
 		}
 	}
-	if err := r.meta.Delete(ctx, name); err != nil {
-		return fmt.Errorf("delete metadata of %q: %w", name, err)
-	}
+	return runIDs, assets
+}
+
+// removeRepoContents removes what the deleted repository kept outside its
+// metadata: release and attachment blobs, CI logs and CI memory.
+func (r *Repos) removeRepoContents(ctx context.Context, repo domain.Repo, runIDs []int64, assets []domain.ReleaseAsset) {
 	if r.releases != nil {
-		r.releases.OnRepoDeleted(context.WithoutCancel(ctx), name, assets)
+		r.releases.OnRepoDeleted(ctx, repo.Name, assets)
 	}
-	r.removeRepoAttachmentBlobs(context.WithoutCancel(ctx), repo.ID)
-	if r.ci != nil {
-		r.ci.ForgetRepo(name)
+	r.removeRepoAttachmentBlobs(ctx, repo.ID)
+	if r.ci == nil {
+		return
 	}
+	r.ci.ForgetRepo(repo.Name)
 	if len(runIDs) > 0 {
-		if err := r.ci.RemoveLogs(context.WithoutCancel(ctx), runIDs); err != nil {
-			log.Warn().Err(err).Str("repo", name.String()).Msg("remove the CI logs of the repository; the sweep will")
+		if err := r.ci.RemoveLogs(ctx, runIDs); err != nil {
+			log := zerowrap.FromCtx(ctx)
+			log.Warn().Err(err).Str("repo", repo.Name.String()).Msg("remove the CI logs of the repository; the sweep will")
 		}
 	}
-	log.Info().Str("repo", name.String()).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("repository deleted")
-	r.bus.Publish(ctx, domain.RepoDeleted{Repo: name, RepoID: repo.ID, Visibility: repo.Visibility, At: r.clock.Now().UTC(), CreatedAt: repo.CreatedAt})
-	return nil
 }
 
 // Like release asset cleanup, this runs after metadata deletion. Listing by

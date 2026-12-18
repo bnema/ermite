@@ -148,7 +148,7 @@ func TestCIAnnotationsAreDeleted(t *testing.T) {
 	assert.Equal(t, 2, count(recent))
 
 	// repository deletion
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	assert.Zero(t, count(recent))
 }
 

@@ -298,7 +298,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 	now := u.clock.Now().UTC()
 	var errs []error
 
-	repo, err := touchPushedAt(ctx, u.meta, name, now)
+	repo, err := touchPushedAt(ctx, u.meta, name, id, now)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -324,7 +324,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		u.links.OnBranchesMoved(ctx, p, name, updates)
 	}
 	if u.releases != nil {
-		u.releases.OnRefsMoved(ctx, name, repo.ID, updates) // the repository pushed, as touchPushedAt first observed it
+		u.releases.OnRefsMoved(ctx, name, repo.ID, updates) // the repository pushed (id)
 	}
 	if u.journal != nil {
 		u.journal.OnPush(ctx, domain.AuthorName(p), name, updates)
@@ -344,27 +344,16 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 	return errors.Join(errs...)
 }
 
-// errPushedRepoReplaced stops touchPushedAt on a repository other than the one
-// it first observed.
-var errPushedRepoReplaced = errors.New("pushed repository replaced")
-
 // touchPushedAt stores pushed_at and active_at, preserving later timestamps
 // and retrying when another write got in between. Every attempt is pinned to
-// the first repository it observes: another one created under name meanwhile
-// is not touched. A repository deleted, or replaced, meanwhile is not an
-// error. It returns the repository as stored after mutation. When the
-// mutation does not complete, it still returns the ID it first observed, so
-// that the hooks pinned to it run (Releases.OnRefsMoved); the zero value only
-// when no repository was ever observed. A push (Pushes.Record) and a merge,
+// the repository of ID id, the one pushed to: another one created under name
+// meanwhile is not touched. A repository deleted, or replaced, meanwhile is
+// not an error. It returns the repository as stored after mutation; when the
+// mutation does not complete, a repository holding id only, so that the hooks
+// pinned to it run (Releases.OnRefsMoved). A push (Pushes.Record) and a merge,
 // which moves a branch too, both record through it.
-func touchPushedAt(ctx context.Context, meta ports.RepoMetaStore, name domain.RepoName, now time.Time) (domain.Repo, error) {
-	var first domain.RepoID
-	repo, err := meta.Mutate(ctx, name, func(repo *domain.Repo) (bool, error) {
-		if first == "" {
-			first = repo.ID
-		} else if repo.ID != first {
-			return false, errPushedRepoReplaced
-		}
+func touchPushedAt(ctx context.Context, meta ports.RepoMetaStore, name domain.RepoName, id domain.RepoID, now time.Time) (domain.Repo, error) {
+	repo, err := meta.MutateForRepo(ctx, name, id, func(repo *domain.Repo) (bool, error) {
 		changed := false
 		if now.After(repo.PushedAt) {
 			repo.PushedAt = now
@@ -376,11 +365,11 @@ func touchPushedAt(ctx context.Context, meta ports.RepoMetaStore, name domain.Re
 		}
 		return changed, nil
 	})
-	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errPushedRepoReplaced) {
-		return domain.Repo{ID: first}, nil
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Repo{ID: id}, nil
 	}
 	if err != nil {
-		return domain.Repo{ID: first}, fmt.Errorf("update repository %q: %w", name, err)
+		return domain.Repo{ID: id}, fmt.Errorf("update repository %q: %w", name, err)
 	}
 	return repo, nil
 }
