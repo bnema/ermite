@@ -361,30 +361,33 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch dom
 	}, nil
 }
 
-// startRun starts the runner job of the batch key of rec, which holds its
-// draft merge request, and marks the batch Applying. It is the seam a run
-// queue calls once a slot is free. The caller holds the repository lock.
-func (b *Bernard) startRun(ctx context.Context, rec domain.RepoDeps, key domain.DepBatchKey) (domain.RepoDeps, error) {
-	batch, _, ok := rec.Batch(key)
-	if !ok {
-		return domain.RepoDeps{}, errRecordMoved
-	}
-	params, err := b.runParams(ctx, rec.Repo, batch)
+// startRun starts the runner job of batch, which holds its draft merge
+// request, and marks the batch Applying. It is the seam a run queue calls once
+// a slot is free. Every write is pinned to id, the repository the batch was
+// read from. The caller holds the repository lock.
+func (b *Bernard) startRun(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch) (domain.RepoDeps, error) {
+	params, err := b.runParams(ctx, name, batch)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	return b.startRunWith(ctx, rec.Repo, batch, batch.Refs(), params)
+	return b.startRunWith(ctx, name, id, batch, batch.Refs(), params)
 }
 
 // startRunWith starts the run of params and marks the batch Applying with it.
-func (b *Bernard) startRunWith(ctx context.Context, name domain.RepoName, batch domain.DepBatch, expected []domain.DepRef, params ports.DepsRunParams) (domain.RepoDeps, error) {
+// A repository replaced under name (another id) starts no run; one replaced
+// while the run starts does not record it, and the run no record holds is
+// cancelled.
+func (b *Bernard) startRunWith(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, expected []domain.DepRef, params ports.DepsRunParams) (domain.RepoDeps, error) {
 	cfg := b.cfg
+	if err := b.checkBranchRepo(ctx, name, id); err != nil {
+		return domain.RepoDeps{}, err
+	}
 	run, err := cfg.Runs.StartDepsRun(ctx, params)
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("start the dependency run: %w", err)
 	}
 	snapshot := slices.Clone(batch.Updates)
-	rec, err := cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
+	rec, err := b.mutateBranchRepo(ctx, name, id, func(r *domain.RepoDeps) (bool, error) {
 		if err := movedPrecondition(*r, batch.Key, expected); err != nil {
 			return false, err
 		}
@@ -583,7 +586,7 @@ func (b *Bernard) fail(ctx context.Context, name domain.RepoName, id domain.Repo
 		return
 	}
 	if batch, _, ok := rec.Batch(key); ok {
-		b.refreshDraft(context.WithoutCancel(ctx), name, batch)
+		b.refreshDraft(context.WithoutCancel(ctx), name, id, batch)
 	}
 	b.changed(ctx, name)
 }

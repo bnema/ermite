@@ -74,7 +74,7 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 		eco: mocks.NewDepsEcosystem(t), reg: mocks.NewDepsRegistry(t), bus: mocks.NewEventBus(t), clock: mocks.NewClock(t),
 		at: time.Date(2026, 10, 24, 6, 0, 0, 0, time.UTC),
 	}
-	r.rec = domain.RepoDeps{Repo: r.repo}
+	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String())}
 	r.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(isDepsChanged)).Run(func(_ context.Context, ev domain.Event) {
 		r.changedMu.Lock()
 		r.changed = append(r.changed, ev.(domain.DependencyUpdatesChanged))

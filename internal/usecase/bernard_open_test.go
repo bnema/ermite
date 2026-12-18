@@ -61,6 +61,7 @@ type openRig struct {
 	branchNew domain.ObjectID
 	pushed    []domain.RefUpdate
 	pusher    domain.Principal
+	onRunners func() // called, under mu, as the runners are listed
 
 	changedEvents []domain.DependencyUpdatesChanged
 	changedStates []domain.DepsState // the stored state when each deps.changed was published
@@ -131,7 +132,14 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 		}).Maybe()
 	r.runners = []domain.CIRunner{{Labels: []string{"ubuntu-latest"}, Kinds: []string{"deps", "deps.npm", "deps.gomod-path-majors"}}}
 	r.lister = mocks.NewRunnerLister(t)
-	r.lister.EXPECT().ListRunners(mock.Anything).RunAndReturn(func(context.Context) ([]domain.CIRunner, error) { return r.runners, nil }).Maybe()
+	r.lister.EXPECT().ListRunners(mock.Anything).RunAndReturn(func(context.Context) ([]domain.CIRunner, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.onRunners != nil {
+			r.onRunners()
+		}
+		return r.runners, nil
+	}).Maybe()
 	ecoList := ecos(r)
 	b, err := usecase.NewBernard(usecase.BernardConfig{
 		Store: r.store, Meta: r.meta, Reader: r.reader, Ecosystems: ecoList,

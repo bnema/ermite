@@ -45,6 +45,12 @@ func (b *Bernard) OpenNow(ctx context.Context, p domain.Principal, repo domain.R
 	return b.cfg.Store.Get(ctx, repo)
 }
 
+// QueueStepForTest takes one queue step of the batch key of repo, as drain
+// does, and returns its error.
+func (b *Bernard) QueueStepForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey) error {
+	return b.queueStep(ctx, repo, key)
+}
+
 // SetConcurrencyForTest sets the dependency run limit of b.
 func (b *Bernard) SetConcurrencyForTest(n int) { b.cfg.Concurrency = n }
 

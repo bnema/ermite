@@ -54,6 +54,9 @@ type runnerRig struct {
 	onPush   func(domain.RefUpdate) // called as CI hears of each Bernard push
 	moveErr  error                  // the error of the next UpdateBranch, once
 	movedErr error                  // the error of the next UpdateBranch, once, after it moved the branch
+
+	onBranchHead func(branch string) // called, under mu, as a batch branch is read
+	onStart      func()              // called, under mu, as a run starts
 }
 
 // commitIDs are the ids WriteCommit hands out, in order.
@@ -67,6 +70,9 @@ func (rr *runnerRig) fakeForge() {
 		func(_ context.Context, _ domain.RepoName, b string) (domain.ObjectID, error) {
 			rr.mu.Lock()
 			defer rr.mu.Unlock()
+			if rr.onBranchHead != nil {
+				rr.onBranchHead(b)
+			}
 			if h, ok := rr.branches[b]; ok {
 				return h, nil
 			}
@@ -209,6 +215,11 @@ func newRunnerRig(t *testing.T, goMod string) *runnerRig {
 		}).Maybe()
 	rr.runs.EXPECT().StartDepsRun(mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, p ports.DepsRunParams) (domain.CIRun, error) {
+			rr.mu.Lock()
+			defer rr.mu.Unlock()
+			if rr.onStart != nil {
+				rr.onStart()
+			}
 			rr.started, rr.starts = p, rr.starts+1
 			return domain.CIRun{Repo: p.Repo, ID: runnerRunID, Sha: p.Sha, Ref: p.Ref, Event: domain.CIEventDependencies}, nil
 		}).Maybe()
@@ -1227,4 +1238,61 @@ func TestBernardDraftMetadataRejectsReplacementAfterBranchMove(t *testing.T) {
 	_, err := rr.b.WriteDraftForTest(t.Context(), rr.repo, "")
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Equal(t, replacement, rr.snapshot())
+}
+
+// drafted leaves the batch of rr Drafted on its draft head "d", waiting for a
+// run slot, and returns the same record under a new repository identity.
+func (rr *runnerRig) drafted(mrUpdates ...domain.DepUpdate) domain.RepoDeps {
+	rr.t.Helper()
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	batch := rr.rec.Base()
+	batch.Updates, batch.MRUpdates = []domain.DepUpdate{goUpdate()}, mrUpdates
+	batch.MR, batch.Head, batch.State = 7, oid("d"), domain.DepsDrafted
+	rr.branches["bernard/deps"] = oid("d")
+	replacement := cloneDeps(rr.rec)
+	replacement.RepoID = domain.NewRepoID()
+	return replacement
+}
+
+// The run step of the queue starts no run for, and records none on, a
+// repository replaced under the same name.
+func TestBernardRunStepRejectsAReplacementAtStart(t *testing.T) {
+	t.Run("before the run starts", func(t *testing.T) {
+		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+		replacement := rr.drafted(goUpdate())
+		rr.onRunners = func() { rr.rec = cloneDeps(replacement) } // runParams, before StartDepsRun
+		err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		assert.Zero(t, rr.starts, "no run for the replacement")
+		assert.Equal(t, replacement, rr.snapshot())
+	})
+	t.Run("while the run starts", func(t *testing.T) {
+		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+		replacement := rr.drafted(goUpdate())
+		rr.onStart = func() { rr.rec = cloneDeps(replacement) }
+		rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.repo, int64(runnerRunID)).Return(nil).Once()
+		err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		assert.Equal(t, 1, rr.starts)
+		assert.Equal(t, replacement, rr.snapshot(), "the run is not recorded on the replacement")
+	})
+}
+
+// An automatic batch whose draft no longer holds its versions goes back to
+// Queued, but never on a repository replaced under the same name.
+func TestBernardRunStepRequeueRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	stale := goUpdate()
+	stale.Version = "v0.20.5"
+	replacement := rr.drafted(stale)
+	rr.onBranchHead = func(b string) {
+		if b == "bernard/deps" {
+			rr.rec = cloneDeps(replacement) // runStep checks the branch, then re-queues
+		}
+	}
+	err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, replacement, rr.snapshot(), "the replacement stays Drafted")
+	assert.Zero(t, rr.starts)
 }

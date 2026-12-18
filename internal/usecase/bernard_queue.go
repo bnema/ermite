@@ -135,7 +135,7 @@ func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, key domai
 	case domain.DepsQueued:
 		err = b.serverStep(ctx, repo, d.RepoID, batch)
 	case domain.DepsDrafted:
-		err = b.runStep(ctx, d, batch)
+		err = b.runStep(ctx, repo, d.RepoID, batch)
 	default:
 		return nil
 	}
@@ -182,15 +182,16 @@ func (b *Bernard) serverStep(ctx context.Context, repo domain.RepoName, id domai
 
 // runStep starts the run of a Drafted batch. Its draft must still hold the
 // batch's versions: otherwise a manual batch fails and an automatic one goes
-// back to Queued for a new draft.
-func (b *Bernard) runStep(ctx context.Context, d domain.RepoDeps, batch domain.DepBatch) error {
+// back to Queued for a new draft. Every write is pinned to id, the repository
+// the batch was read from.
+func (b *Bernard) runStep(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch) error {
 	// A human's branch gets no run: the batch settles Idle, its merge
 	// request description says why.
 	if batch.Adopted {
 		return errBranchAdopted
 	}
 	if !batch.Head.IsZero() {
-		cur, err := b.cfg.Git.BranchHead(ctx, d.Repo, batch.BranchName())
+		cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("read %s: %w", batch.BranchName(), err)
 		}
@@ -202,7 +203,7 @@ func (b *Bernard) runStep(ctx context.Context, d domain.RepoDeps, batch domain.D
 		if batch.Manual {
 			return errQueueChanged
 		}
-		_, err := b.cfg.Store.Mutate(ctx, d.Repo, func(r *domain.RepoDeps) (bool, error) {
+		_, err := b.mutateBranchRepo(ctx, name, id, func(r *domain.RepoDeps) (bool, error) {
 			_, i, ok := r.Batch(batch.Key)
 			if !ok || r.Batches[i].State != domain.DepsDrafted {
 				return false, errRecordMoved
@@ -212,7 +213,7 @@ func (b *Bernard) runStep(ctx context.Context, d domain.RepoDeps, batch domain.D
 		})
 		return err
 	}
-	_, err := b.startRun(ctx, d, batch.Key)
+	_, err := b.startRun(ctx, name, id, batch)
 	return err
 }
 

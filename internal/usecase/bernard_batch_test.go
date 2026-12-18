@@ -41,7 +41,7 @@ func TestBernardBatchFailureAndMRCloseAreIsolated(t *testing.T) {
 			require.NoError(t, err)
 			u := domain.DepUpdate{DepRef: domain.DepRef{Name: "pkg", Version: "v2"}}
 			base := domain.DepBatch{Updates: []domain.DepUpdate{u}, MR: 2, State: domain.DepsApplying, RunID: 10}
-			rec := domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{base, {Key: "major", Updates: []domain.DepUpdate{u}, MR: 3, State: domain.DepsApplying, RunID: 11}}}
+			rec := domain.RepoDeps{Repo: repo, RepoID: "id-proj", Batches: []domain.DepBatch{base, {Key: "major", Updates: []domain.DepUpdate{u}, MR: 3, State: domain.DepsApplying, RunID: 11}}}
 			store := mocks.NewDepsStore(t)
 			bus := mocks.NewEventBus(t)
 			clock := mocks.NewClock(t)
@@ -54,7 +54,7 @@ func TestBernardBatchFailureAndMRCloseAreIsolated(t *testing.T) {
 			}).Once()
 			b := Bernard{ctx: t.Context(), cfg: BernardConfig{Store: store, Bus: bus, Clock: clock}}
 			if operation == "failed run" {
-				b.failRun(t.Context(), repo, 11, "failed major", nil)
+				b.failRun(t.Context(), repo, rec.RepoID, 11, "failed major", nil)
 				require.Equal(t, domain.DepsFailed, rec.Batches[1].State)
 				require.Equal(t, "failed major", rec.Batches[1].Error)
 				require.Equal(t, int64(11), rec.Batches[1].RunID)
@@ -102,7 +102,7 @@ func TestBernardDropsEmptyMajorOnMRDone(t *testing.T) {
 			repo, err := domain.ParseRepoName("proj")
 			require.NoError(t, err)
 			base := domain.DepBatch{MR: 2}
-			rec := domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{base, {Key: "major", MR: 3}}}
+			rec := domain.RepoDeps{Repo: repo, RepoID: "id-proj", Batches: []domain.DepBatch{base, {Key: "major", MR: 3}}}
 			store := mocks.NewDepsStore(t)
 			bus := mocks.NewEventBus(t)
 			clock := mocks.NewClock(t)

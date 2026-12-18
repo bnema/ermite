@@ -68,11 +68,12 @@ func keepDepsError(s string) string {
 
 // failRun sets the record to Failed with a bounded reason when it is still
 // applying that run. The log is on the run, which the record keeps linking.
-// details, the run's job when known, pick the commands of Repro.
-func (b *Bernard) failRun(ctx context.Context, repo domain.RepoName, runID int64, reason string, details []domain.CIDepsUpdate) {
+// details, the run's job when known, pick the commands of Repro. The write is
+// pinned to id, the repository the run was read from.
+func (b *Bernard) failRun(ctx context.Context, repo domain.RepoName, id domain.RepoID, runID int64, reason string, details []domain.CIDepsUpdate) {
 	defer b.repoLock(repo)()
 	var failed *domain.DepBatch
-	rec, err := b.cfg.Store.Mutate(context.WithoutCancel(ctx), repo, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.mutateBranchRepo(context.WithoutCancel(ctx), repo, id, func(d *domain.RepoDeps) (bool, error) {
 		failed = nil
 		batch := applyingBatch(d, runID)
 		if batch == nil {
@@ -93,7 +94,7 @@ func (b *Bernard) failRun(ctx context.Context, repo domain.RepoName, runID int64
 				// alone tells the failure.
 				b.noteAdopted(context.WithoutCancel(ctx), repo, batch)
 			} else {
-				b.refreshDraft(context.WithoutCancel(ctx), repo, batch)
+				b.refreshDraft(context.WithoutCancel(ctx), repo, id, batch)
 			}
 		}
 		b.changed(ctx, repo)
@@ -101,8 +102,9 @@ func (b *Bernard) failRun(ctx context.Context, repo domain.RepoName, runID int64
 }
 
 // refreshDraft refreshes the body of the draft merge request of a batch that
-// failed, which keeps its draft title. A batch without a draft has none.
-func (b *Bernard) refreshDraft(ctx context.Context, repo domain.RepoName, batch domain.DepBatch) {
+// failed, which keeps its draft title. A batch without a draft has none. The
+// merge request is edited only while the repository is still id.
+func (b *Bernard) refreshDraft(ctx context.Context, repo domain.RepoName, id domain.RepoID, batch domain.DepBatch) {
 	if batch.MR == 0 || batch.Head.IsZero() || !b.canOpen() {
 		return
 	}
@@ -122,7 +124,7 @@ func (b *Bernard) refreshDraft(ctx context.Context, repo domain.RepoName, batch 
 	}
 	shown := batch
 	shown.Updates = ups
-	if err := b.refreshMR(ctx, repo, batch.MR, mr, shown, nil, true, func() error { return nil }); err != nil {
+	if err := b.refreshPublicationMR(ctx, repo, id, batch.MR, mr, shown, nil, true); err != nil {
 		ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Msg("bernard: show the failure on the draft") // the record holds it
 	}
 }
@@ -175,21 +177,21 @@ func (b *Bernard) reconcileRuns(ctx context.Context, grace time.Duration) {
 				continue
 			}
 			if b.cfg.Runs == nil || batch.RunID == 0 {
-				b.failRun(ctx, r.Repo, batch.RunID, "the run no longer exists", nil)
+				b.failRun(ctx, r.Repo, r.RepoID, batch.RunID, "the run no longer exists", nil)
 				continue
 			}
 			run, err := b.cfg.Runs.GetDepsRun(ctx, r.Repo, batch.RunID)
 			switch {
 			case errors.Is(err, domain.ErrNotFound):
-				b.failRun(ctx, r.Repo, batch.RunID, "the run no longer exists", nil)
+				b.failRun(ctx, r.Repo, r.RepoID, batch.RunID, "the run no longer exists", nil)
 			case err != nil:
 				ctxLog(ctx).Error().Err(err).Str("repo", r.Repo.String()).Int64("run_id", batch.RunID).Msg("bernard: read the run to reconcile")
 			case run.Status == domain.CICompleted && b.cfg.Clock.Now().Sub(run.CompletedAt) < grace:
 				// The observer is probably applying it.
 			case run.Status == domain.CICompleted && run.Conclusion == domain.CISuccess:
-				b.failRun(ctx, r.Repo, batch.RunID, "the result of the run was not applied", nil)
+				b.failRun(ctx, r.Repo, r.RepoID, batch.RunID, "the result of the run was not applied", nil)
 			case run.Status == domain.CICompleted:
-				b.failRun(ctx, r.Repo, batch.RunID, fmt.Sprintf("the run ended: %s", run.Conclusion), nil)
+				b.failRun(ctx, r.Repo, r.RepoID, batch.RunID, fmt.Sprintf("the run ended: %s", run.Conclusion), nil)
 			}
 		}
 	}
@@ -222,18 +224,18 @@ func (b *Bernard) DepsJobEnded(ctx context.Context, run domain.CIRun, job domain
 	}
 	switch {
 	case report != nil && report.Error != "":
-		b.failRun(ctx, run.Repo, run.ID, report.Error, details)
+		b.failRun(ctx, run.Repo, rec.RepoID, run.ID, report.Error, details)
 	case job.Conclusion != domain.CISuccess:
 		reason := fmt.Sprintf("the run ended: %s", job.Conclusion)
 		if msg := keepDepsError(job.Error); msg != "" {
 			reason += ": " + msg
 		}
-		b.failRun(ctx, run.Repo, run.ID, reason, details)
+		b.failRun(ctx, run.Repo, rec.RepoID, run.ID, reason, details)
 	case report == nil:
-		b.failRun(ctx, run.Repo, run.ID, "the runner sent no report", details)
+		b.failRun(ctx, run.Repo, rec.RepoID, run.ID, "the runner sent no report", details)
 	default:
 		if err := b.applyRunnerReport(ctx, rec, run, job, *report); err != nil && !errors.Is(err, errRecordMoved) {
-			b.failRun(ctx, run.Repo, run.ID, err.Error(), details)
+			b.failRun(ctx, run.Repo, rec.RepoID, run.ID, err.Error(), details)
 		}
 	}
 }
