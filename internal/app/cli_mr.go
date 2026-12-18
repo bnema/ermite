@@ -926,12 +926,12 @@ func newMRCommentCmd(env *cliEnv) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if !cmd.Flags().Changed("message") && !approve && !requestChanges {
+			return errors.New("--message is required unless --approve or --request-changes is set")
+		}
 		att := newAttachRun(cmd, *attach, mrCommentLimit)
 		if err := att.check(text); err != nil {
 			return err
-		}
-		if !cmd.Flags().Changed("message") && !approve && !requestChanges {
-			return errors.New("--message is required unless --approve or --request-changes is set")
 		}
 		req := &ermite.AddCommentRequest{Repo: args[0], Number: n, Text: text}
 		if approve {

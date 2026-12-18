@@ -239,9 +239,10 @@ func reusedLinks(stderr string) []string {
 	return strings.Split(strings.TrimRight(after, "\n"), "\n")
 }
 
-// A body at the limit is accepted before the upload, then refused with its
-// link: nothing is created and the uploaded link is listed for reuse. A body
-// already over the limit is refused before any upload.
+// A body that leaves room for the shortest possible link passes the check
+// before the upload, then fails with the real link, which stderr lists for
+// reuse; nothing is created. A body at the limit, or one without room for the
+// links, is refused before any upload.
 func TestAttachTextLimitCLIEndToEnd(t *testing.T) {
 	r := newMRRig(t, domain.VisibilityPublic)
 	env := envFor(r.srv.URL)
@@ -249,8 +250,10 @@ func TestAttachTextLimitCLIEndToEnd(t *testing.T) {
 	runCLI(t, env, "", "repo", "edit", "proj", "--issues", "owner").ok(t)
 	img, _ := writePNG(t, t.TempDir(), "shot.png", 2, 2)
 
-	atLimit := strings.Repeat("é", domain.MaxIssueBodyLen)
-	res := runCLI(t, env, atLimit, "issue", "create", "proj", "--title", "T", "--body-file", "-", "--attach", img)
+	// One link and the blank line before it: the room the check reserves.
+	room := minLinkLen + 2
+	fits := strings.Repeat("é", domain.MaxIssueBodyLen-room)
+	res := runCLI(t, env, fits, "issue", "create", "proj", "--title", "T", "--body-file", "-", "--attach", img)
 	require.Error(t, res.err)
 	assert.Regexp(t, `^the body with 1 attachment link is 10,\d{3} characters, over 10,000$`, res.err.Error())
 	links := reusedLinks(res.stderr)
@@ -259,19 +262,41 @@ func TestAttachTextLimitCLIEndToEnd(t *testing.T) {
 	code, _ := fetchAttachment(t, r.harness, attachmentLink.FindStringSubmatch(links[0])[1])
 	assert.Equal(t, http.StatusOK, code, "the listed image exists")
 
-	res = runCLI(t, env, atLimit+"x", "issue", "create", "proj", "--title", "T", "--body-file", "-", "--attach", img)
-	require.Error(t, res.err)
-	assert.Equal(t, "the body is 10,001 characters, over 10,000: no room for attachment links", res.err.Error())
-	assert.Nil(t, reusedLinks(res.stderr), "nothing was uploaded")
+	for body, want := range map[string]string{
+		strings.Repeat("é", domain.MaxIssueBodyLen):        "the body is 10,000 characters, the limit is 10,000: no room for attachment links",
+		strings.Repeat("é", domain.MaxIssueBodyLen-room+1): "the body is 9,975 characters: with 1 attachment link it would be at least 10,001, over 10,000",
+		strings.Repeat("é", domain.MaxIssueBodyLen+1):      "the body is 10,001 characters, the limit is 10,000: no room for attachment links",
+	} {
+		res = runCLI(t, env, body, "issue", "create", "proj", "--title", "T", "--body-file", "-", "--attach", img)
+		require.Error(t, res.err)
+		assert.Equal(t, want, res.err.Error())
+		assert.Nil(t, reusedLinks(res.stderr), "nothing was uploaded")
+	}
 
-	desc := strings.Repeat("a", domain.MaxTextLen)
+	// Two links: the room is two links, the line break between them and the
+	// blank line.
+	desc := strings.Repeat("a", domain.MaxTextLen-2*minLinkLen-1-2)
 	res = runCLI(t, env, desc, "mr", "create", "proj", "--source", "feat", "--title", "T", "--description-file", "-", "--attach", img, "--attach", img)
 	require.Error(t, res.err)
 	assert.Regexp(t, `^the description with 2 attachment links is 8,\d{3} characters, over 8,000$`, res.err.Error())
 	assert.Len(t, reusedLinks(res.stderr), 2)
+	res = runCLI(t, env, desc+"a", "mr", "create", "proj", "--source", "feat", "--title", "T", "--description-file", "-", "--attach", img, "--attach", img)
+	require.Error(t, res.err)
+	assert.Contains(t, res.err.Error(), "with 2 attachment links it would be at least 8,001, over 8,000")
+	assert.Nil(t, reusedLinks(res.stderr), "nothing was uploaded")
 
 	assert.Empty(t, decode[[]issueOut](t, runCLI(t, env, "", "issue", "list", "proj", "--state", "all", "--json").ok(t).stdout))
 	assert.Empty(t, decode[[]mrOut](t, runCLI(t, env, "", "mr", "list", "proj", "--state", "all", "--json").ok(t).stdout))
+}
+
+func TestMinLinksLen(t *testing.T) {
+	assert.Equal(t, 24, minLinkLen)
+	assert.Zero(t, minLinksLen("text", 0))
+	assert.Equal(t, 24, minLinksLen("", 1))
+	assert.Equal(t, 26, minLinksLen("text", 1))
+	assert.Equal(t, 24+1+24+2, minLinksLen("text", 2))
+	short := []*ermite.Attachment{{Markdown: "![a](http://h/-/attachments/x/a)"}}
+	assert.GreaterOrEqual(t, len(withAttachments("t", short))-1, minLinksLen("t", 1), "a real short link is not shorter")
 }
 
 // A comment on an unknown issue fails after the uploads: the error is the
@@ -320,4 +345,35 @@ func TestThousands(t *testing.T) {
 	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1,000", 10120: "10,120", 1234567: "1,234,567", -8001: "-8,001"} {
 		assert.Equal(t, want, thousands(n))
 	}
+}
+
+// With --attach, a text that is not valid UTF-8 is refused before any call.
+func TestAttachRefusesInvalidUTF8(t *testing.T) {
+	f := versionFake(client.FeatureIssues, client.FeatureMergeRequests, client.FeatureAttachments)
+	url := f.serve(t)
+	img, _ := writePNG(t, t.TempDir(), "a.png", 1, 1)
+	bad := "caf\xe9\n"
+	for _, tc := range []struct {
+		field string
+		args  []string
+	}{
+		{"body", []string{"issue", "create", "proj", "--title", "T", "--body-file", "-"}},
+		{"comment", []string{"issue", "comment", "proj", "2", "-m", "-"}},
+		{"description", []string{"mr", "create", "proj", "--source", "feat", "--title", "T", "--description-file", "-"}},
+		{"comment", []string{"mr", "comment", "proj", "1", "-m", "-"}},
+	} {
+		res := runCLI(t, envFor(url), bad, append(tc.args, "--attach", img)...)
+		require.Error(t, res.err, tc.args)
+		assert.Equal(t, "the "+tc.field+" is not valid UTF-8", res.err.Error(), tc.args)
+		assert.Nil(t, reusedLinks(res.stderr))
+	}
+	calls, _ := f.snapshot()
+	assert.Empty(t, calls, "nothing reaches the server")
+}
+
+// mr comment reports a missing message before it looks at the attachments.
+func TestMRCommentMessageRequiredBeforeAttach(t *testing.T) {
+	res := runCLI(t, envFor("http://127.0.0.1:1"), "", "mr", "comment", "proj", "1", "--attach", filepath.Join(t.TempDir(), "gone.png"))
+	require.Error(t, res.err)
+	assert.Equal(t, "--message is required unless --approve or --request-changes is set", res.err.Error())
 }

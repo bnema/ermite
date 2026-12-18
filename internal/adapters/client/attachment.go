@@ -64,14 +64,14 @@ func (c *Client) UploadAttachment(ctx context.Context, repo, path string) (*ermi
 	if err != nil {
 		return nil, err
 	}
-	return c.UploadAttachmentFrom(ctx, repo, filepath.Base(path), f, size)
+	return c.uploadAttachmentFrom(ctx, repo, filepath.Base(path), f, size)
 }
 
-// UploadAttachmentFrom uploads size bytes of r to repo as name. r must hold
+// uploadAttachmentFrom uploads size bytes of r to repo as name. r must hold
 // exactly size bytes: more or fewer means the source changed while it was
 // read, and the upload is abandoned. The stream is bounded by ctx only.
 // Server errors are described; local errors are returned as they are.
-func (c *Client) UploadAttachmentFrom(ctx context.Context, repo, name string, r io.Reader, size int64) (*ermite.Attachment, error) {
+func (c *Client) uploadAttachmentFrom(ctx context.Context, repo, name string, r io.Reader, size int64) (*ermite.Attachment, error) {
 	// Cancellation aborts the stream on a local failure: the server then
 	// keeps nothing.
 	ctx, cancel := context.WithCancel(ctx)
