@@ -139,6 +139,20 @@ func newHarnessWith(t *testing.T, o harnessOpts, tweak func(*options)) *harness 
 	return h
 }
 
+// waitBudget bounds a wait only when the test has no deadline (go test
+// -timeout 0); otherwise the deadline of the test is the bound.
+const waitBudget = 2 * time.Minute
+
+// waitContext bounds a wait for something that must happen by the deadline
+// of the test, less a second to report the failure and begin cleanup. A
+// fixed bound fails slow race-enabled CI runners that are still progressing.
+func waitContext(parent context.Context, t *testing.T) (context.Context, context.CancelFunc) {
+	if end, ok := t.Deadline(); ok {
+		return context.WithDeadline(parent, end.Add(-time.Second))
+	}
+	return context.WithTimeout(parent, waitBudget)
+}
+
 func (h *harness) url(path string) string { return h.srv.URL + path }
 
 // urlAuth returns a URL with the token as the password.

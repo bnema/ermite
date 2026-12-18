@@ -64,13 +64,15 @@ func (h *pullHook) block(t *testing.T, stage string) (reached <-chan struct{}, r
 }
 
 // await waits for the worker to reach a blocked stage, failing the test when it
-// does not within the bound.
+// does not within the wait budget.
 func await(t *testing.T, reached <-chan struct{}, what string) {
 	t.Helper()
+	ctx, cancel := waitContext(t.Context(), t)
+	defer cancel()
 	select {
 	case <-reached:
-	case <-time.After(15 * time.Second):
-		t.Fatalf("the worker never reached %s", what)
+	case <-ctx.Done():
+		t.Fatalf("the worker never reached %s: %v", what, ctx.Err())
 	}
 }
 

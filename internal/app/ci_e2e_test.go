@@ -177,14 +177,9 @@ func (r *fakeRunner) runJob(j *pb.Job, conclusion pb.CiConclusion, outputs map[s
 	assert.True(r.c.t, res.GetApplied())
 }
 
-// waitContext gives slow race-enabled CI room to make progress while leaving
-// time to report a failure and begin cleanup before the package timeout.
+// waitContext is the wait budget of the harness; see waitContext.
 func (c *ciHarness) waitContext() (context.Context, context.CancelFunc) {
-	deadline := time.Now().Add(2 * time.Minute)
-	if end, ok := c.t.Deadline(); ok && end.Add(-time.Second).Before(deadline) {
-		deadline = end.Add(-time.Second)
-	}
-	return context.WithDeadline(c.ctx, deadline)
+	return waitContext(c.ctx, c.t)
 }
 
 // waitFor runs predicates on the test goroutine: they can use require, and

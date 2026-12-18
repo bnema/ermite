@@ -328,17 +328,19 @@ func TestServeShutdownEndsWatchStreams(t *testing.T) {
 
 	start := time.Now()
 	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	wait, stop := waitContext(t.Context(), t)
+	defer stop()
 	select {
 	case err := <-ended:
 		assert.NoError(t, err, "the stream ends cleanly")
-	case <-time.After(15 * watchWait):
-		t.Fatalf("the stream did not end\n%s", logs.String())
+	case <-wait.Done():
+		t.Fatalf("the stream did not end: %v\n%s", wait.Err(), logs.String())
 	}
 	select {
 	case err := <-exited:
 		require.NoError(t, err, "%s", logs.String())
-	case <-time.After(15 * watchWait):
-		t.Fatalf("the server did not exit\n%s", logs.String())
+	case <-wait.Done():
+		t.Fatalf("the server did not exit: %v\n%s", wait.Err(), logs.String())
 	}
 	assert.Less(t, time.Since(start), 8*time.Second, "shutdown did not wait for its timeout")
 	assert.NotContains(t, logs.String(), `"level":"error"`, "no error logged:\n%s", logs.String())
