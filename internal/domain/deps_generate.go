@@ -10,7 +10,7 @@ import (
 )
 
 // DependencyGenerate configures a repository's dependency generator. Report
-// validation must exclude .git/**, .github/** and symlinks regardless of what
+// validation must exclude protected Git paths and symlinks regardless of what
 // the globs match.
 type DependencyGenerate struct {
 	Command string
@@ -69,7 +69,8 @@ func (g *DependencyGenerate) Allows(p TreePath) bool {
 // ProtectedDepsPath reports paths no runner report may change.
 func ProtectedDepsPath(p TreePath) bool {
 	for segment := range strings.SplitSeq(p.String(), "/") {
-		if strings.EqualFold(segment, ".git") || strings.EqualFold(segment, ".github") {
+		switch strings.ToLower(segment) {
+		case ".git", ".github", ".gitmodules", ".gitattributes":
 			return true
 		}
 	}

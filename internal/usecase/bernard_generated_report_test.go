@@ -72,3 +72,18 @@ func TestGeneratedReportPublishesSnapshotFilesWithMajorUpdate(t *testing.T) {
 	require.Len(t, rr.trees, 2)
 	require.Equal(t, map[domain.TreePath][]byte{mustPath(t, "go.mod"): []byte(mod), mustPath(t, "main.go"): []byte(main), mustPath(t, "x_templ.go"): []byte(generated)}, rr.trees[1])
 }
+
+func TestRunnerReportAlwaysExcludesGitMetadata(t *testing.T) {
+	for _, generated := range []bool{false, true} {
+		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+		if generated {
+			rr.rec.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"**"}}
+		}
+		rr.open(goUpdate())
+		run, job := rr.endedRun(domain.CISuccess)
+		for _, file := range []string{".gitmodules", ".gitattributes", "out/.GitModules", "out/deep/.GITATTRIBUTES", "out/.gitmodules/file", "out/.gitattributes/file"} {
+			report := ports.DepsReport{Files: []ports.DepsFile{{Path: file}}}
+			require.ErrorContains(t, rr.b.CheckDepsReport(t.Context(), run, job, report), "invalid report path")
+		}
+	}
+}

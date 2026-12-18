@@ -65,3 +65,16 @@ func TestDependencyGenerateMatchesFullPath(t *testing.T) {
 		})
 	}
 }
+
+func TestDependencyGenerateExcludesGitMetadata(t *testing.T) {
+	for _, file := range []string{".gitmodules", ".gitattributes", "out/.GitModules", "out/deep/.GITATTRIBUTES", "out/.gitmodules/file", "out/.gitattributes/file"} {
+		t.Run(file, func(t *testing.T) {
+			p, err := ParseTreePath(file)
+			require.NoError(t, err)
+			require.False(t, (&DependencyGenerate{Paths: []string{"**"}}).Allows(p))
+		})
+	}
+	p, err := ParseTreePath("out/.gitattributes.example")
+	require.NoError(t, err)
+	require.True(t, (&DependencyGenerate{Paths: []string{"**"}}).Allows(p))
+}

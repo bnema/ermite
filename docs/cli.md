@@ -127,6 +127,8 @@ A view is a successful page of the repository loaded by a visitor who is not sig
 
 On servers advertising `deps.generate`, use `ermite deps generate <repo> --cmd 'go tool templ generate' --paths '**/*_templ.go'` to set the generator (repeat `--paths` for more globs), or `ermite deps generate <repo> --clear` to remove it. Read it back as `generate` (`command`, `paths`) with `ermite deps list --repo <repo> --json`. The command is visible in settings; never put credentials in it. Generators run only in runner-side dependency jobs, not GitHub Actions-only batches.
 
+Generator globs and runner reports exclude `.git`, `.github`, `.gitmodules`, and `.gitattributes` at any depth, regardless of case.
+
 ### Activity journal
 
 `ermite journal` lists what happened in the repositories, newest first: merge requests and issues opened, merged or closed, tags created or deleted, releases published and pushes to default branches. Entries are kept 30 days. `--since` defaults to `24h` and takes a duration (`90m`, `7d`, `2w`), a date (midnight UTC) or an RFC 3339 time; `--kind` takes `mr_opened`, `mr_merged`, `mr_closed`, `issue_opened`, `issue_closed`, `tag_created`, `tag_deleted`, `release_published`, `push` (comma-separated or repeated); pages are followed up to `--limit` (default 100). The table shows `WHEN`, `REPO`, `KIND`, `DETAIL`, `ACTOR`. `--json` prints an array of `id`, `kind`, `repo`, `at`, `actor`, `number` (merge request or issue, 0 otherwise), `ref` (tag, pushed branch, or target branch of a merge request), `title`, `commit_count` (pushes, at most 100), `commits_capped`, `commit`, `summary`.
