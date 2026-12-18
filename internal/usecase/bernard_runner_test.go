@@ -1446,8 +1446,8 @@ func TestBernardSettlePendingAdoptionRejectsAReplacement(t *testing.T) {
 	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
 	replacement := rr.pending()
 	rr.swapAt("Mutated", replacement) // the pending head is settled, the adoption follows
-	err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
-	require.ErrorIs(t, err, domain.ErrNotFound)
+	// The record of the repository read is gone: the step ends without error.
+	require.NoError(t, rr.b.QueueStepForTest(t.Context(), rr.repo, ""))
 	assert.Equal(t, replacement, rr.snapshot(), "the replacement is not adopted")
 	rr.openRig.mrs.AssertNumberOfCalls(t, "Edit", 0)
 }
