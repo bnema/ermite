@@ -414,7 +414,26 @@ func collectDepsReport(report ports.DepsReport, generate *domain.DependencyGener
 		after[tp] = f.Content
 	}
 
+	if err := rejectReportPathConflicts(after); err != nil {
+		return nil, err
+	}
 	return after, nil
+}
+
+func rejectReportPathConflicts(files map[domain.TreePath][]byte) error {
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p.String())
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		prefix := p + "/"
+		i, _ := slices.BinarySearch(paths, prefix)
+		if i < len(paths) && strings.HasPrefix(paths[i], prefix) {
+			return fmt.Errorf("%w: report path %q is an ancestor of %q", domain.ErrInvalid, p, paths[i])
+		}
+	}
+	return nil
 }
 
 func (b *Bernard) validateDepsFiles(ctx context.Context, repo domain.RepoName, rev domain.Revision, after map[domain.TreePath][]byte, generate *domain.DependencyGenerate, ecosystems []ports.DepsEcosystem, groups map[domain.DepsEcosystem][]domain.DepUpdate) (map[domain.TreePath][]byte, []domain.DepSideEffect, error) {

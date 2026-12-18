@@ -87,3 +87,21 @@ func TestRunnerReportAlwaysExcludesGitMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestGeneratedReportRejectsFileDirectoryConflict(t *testing.T) {
+	for _, paths := range [][]string{{"out", "out-note", "out/file"}, {"out/file", "out-note", "out"}} {
+		t.Run(paths[0], func(t *testing.T) {
+			rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+			rr.rec.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"**"}}
+			rr.open(goUpdate())
+			run, job := rr.endedRun(domain.CISuccess)
+			var report ports.DepsReport
+			for _, path := range paths {
+				report.Files = append(report.Files, ports.DepsFile{Path: path})
+			}
+			err := rr.b.CheckDepsReport(t.Context(), run, job, report)
+			require.ErrorIs(t, err, domain.ErrInvalid)
+			require.ErrorContains(t, err, `report path "out" is an ancestor of "out/file"`)
+		})
+	}
+}
