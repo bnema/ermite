@@ -27,16 +27,19 @@ type ReleaseWrite struct {
 }
 
 // ReleaseStore keeps metadata, never contents. *kvstore.Releases implements it.
+// The reads of one repository take its ID (repo) and name the records by the
+// current name of that ID; an ID no repository has (deleted, even when
+// another one took its name, or being deleted) reads nothing.
 type ReleaseStore interface {
-	GetLatestRelease(ctx context.Context, repo domain.RepoName) (domain.Release, error)
+	GetLatestRelease(ctx context.Context, repo domain.RepoID) (domain.Release, error)
 	NextReleaseID(ctx context.Context) (int64, error)
-	ReleaseUsage(ctx context.Context, repo domain.RepoName) (used int64, version uint64, err error)
-	GetRelease(ctx context.Context, repo domain.RepoName, id int64) (domain.Release, error)
-	GetReleaseByTag(ctx context.Context, repo domain.RepoName, tag string) (domain.Release, error)
-	ListReleases(ctx context.Context, repo domain.RepoName) ([]domain.Release, error)
+	ReleaseUsage(ctx context.Context, repo domain.RepoID) (used int64, version uint64, err error)
+	GetRelease(ctx context.Context, repo domain.RepoID, id int64) (domain.Release, error)
+	GetReleaseByTag(ctx context.Context, repo domain.RepoID, tag string) (domain.Release, error)
+	ListReleases(ctx context.Context, repo domain.RepoID) ([]domain.Release, error)
 	GetAsset(ctx context.Context, id int64) (domain.ReleaseAsset, error)
-	GetAssetByName(ctx context.Context, repo domain.RepoName, releaseID int64, name string) (domain.ReleaseAsset, error)
-	ListAssets(ctx context.Context, repo domain.RepoName, releaseID int64) ([]domain.ReleaseAsset, error)
+	GetAssetByName(ctx context.Context, repo domain.RepoID, releaseID int64, name string) (domain.ReleaseAsset, error)
+	ListAssets(ctx context.Context, repo domain.RepoID, releaseID int64) ([]domain.ReleaseAsset, error)
 	AllAssets(ctx context.Context) ([]domain.ReleaseAsset, error)
 	ApplyReleases(ctx context.Context, w ReleaseWrite) error
 }

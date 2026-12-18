@@ -32,14 +32,14 @@ func (r *releaseRig) requireNoReleases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, testRepoID("replacement"), meta.ID)
 	rels := r.store.Releases()
-	list, err := rels.ListReleases(r.ctx, r.repo)
+	list, err := rels.ListReleases(r.ctx, meta.ID)
 	require.NoError(t, err)
 	require.Empty(t, list)
-	_, err = rels.GetReleaseByTag(r.ctx, r.repo, "v1")
+	_, err = rels.GetReleaseByTag(r.ctx, meta.ID, "v1")
 	require.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = rels.GetLatestRelease(r.ctx, r.repo)
+	_, err = rels.GetLatestRelease(r.ctx, meta.ID)
 	require.ErrorIs(t, err, domain.ErrNotFound)
-	used, version, err := rels.ReleaseUsage(r.ctx, r.repo)
+	used, version, err := rels.ReleaseUsage(r.ctx, meta.ID)
 	require.NoError(t, err)
 	require.Zero(t, used)
 	require.Zero(t, version)
@@ -205,12 +205,18 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 				store := mocks.NewReleaseStore(t)
 				// The tag lookup is the first read of the releases: the
 				// repository is replaced there, and the replacement has a v1.
-				store.EXPECT().GetReleaseByTag(mock.Anything, r.repo, "v1").RunAndReturn(func(ctx context.Context, name domain.RepoName, tag string) (domain.Release, error) {
+				// The lookup is by the authorized ID, which reads nothing of
+				// the replacement; the write that follows is refused.
+				store.EXPECT().GetReleaseByTag(mock.Anything, r.repoID, "v1").RunAndReturn(func(ctx context.Context, id domain.RepoID, tag string) (domain.Release, error) {
 					r.replaceRepo(t)
 					_, err := r.svc.CreateRelease(context.WithoutCancel(ctx), domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1", Draft: true})
 					require.NoError(t, err)
-					return real.GetReleaseByTag(ctx, name, tag)
+					return real.GetReleaseByTag(ctx, id, tag)
 				}).Once()
+				store.EXPECT().NextReleaseID(mock.Anything).RunAndReturn(real.NextReleaseID).Maybe()
+				store.EXPECT().ReleaseUsage(mock.Anything, mock.Anything).RunAndReturn(real.ReleaseUsage).Maybe()
+				store.EXPECT().ListReleases(mock.Anything, mock.Anything).RunAndReturn(real.ListReleases).Maybe()
+				store.EXPECT().ApplyReleases(mock.Anything, mock.Anything).RunAndReturn(real.ApplyReleases).Maybe()
 				return usecase.NewReleases(store, r.blobs, r.store, r.reader, r.tags, r.pushes, nil, r.clock, ports.ReleaseLimits{})
 			},
 		},

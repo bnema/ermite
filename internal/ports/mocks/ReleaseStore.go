@@ -234,7 +234,7 @@ func (_c *ReleaseStore_GetAsset_Call) RunAndReturn(run func(ctx context.Context,
 }
 
 // GetAssetByName provides a mock function for the type ReleaseStore
-func (_mock *ReleaseStore) GetAssetByName(ctx context.Context, repo domain.RepoName, releaseID int64, name string) (domain.ReleaseAsset, error) {
+func (_mock *ReleaseStore) GetAssetByName(ctx context.Context, repo domain.RepoID, releaseID int64, name string) (domain.ReleaseAsset, error) {
 	ret := _mock.Called(ctx, repo, releaseID, name)
 
 	if len(ret) == 0 {
@@ -243,15 +243,15 @@ func (_mock *ReleaseStore) GetAssetByName(ctx context.Context, repo domain.RepoN
 
 	var r0 domain.ReleaseAsset
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, string) (domain.ReleaseAsset, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64, string) (domain.ReleaseAsset, error)); ok {
 		return returnFunc(ctx, repo, releaseID, name)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, string) domain.ReleaseAsset); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64, string) domain.ReleaseAsset); ok {
 		r0 = returnFunc(ctx, repo, releaseID, name)
 	} else {
 		r0 = ret.Get(0).(domain.ReleaseAsset)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64, string) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64, string) error); ok {
 		r1 = returnFunc(ctx, repo, releaseID, name)
 	} else {
 		r1 = ret.Error(1)
@@ -266,22 +266,22 @@ type ReleaseStore_GetAssetByName_Call struct {
 
 // GetAssetByName is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - releaseID int64
 //   - name string
 func (_e *ReleaseStore_Expecter) GetAssetByName(ctx any, repo any, releaseID any, name any) *ReleaseStore_GetAssetByName_Call {
 	return &ReleaseStore_GetAssetByName_Call{Call: _e.mock.On("GetAssetByName", ctx, repo, releaseID, name)}
 }
 
-func (_c *ReleaseStore_GetAssetByName_Call) Run(run func(ctx context.Context, repo domain.RepoName, releaseID int64, name string)) *ReleaseStore_GetAssetByName_Call {
+func (_c *ReleaseStore_GetAssetByName_Call) Run(run func(ctx context.Context, repo domain.RepoID, releaseID int64, name string)) *ReleaseStore_GetAssetByName_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -306,13 +306,13 @@ func (_c *ReleaseStore_GetAssetByName_Call) Return(releaseAsset domain.ReleaseAs
 	return _c
 }
 
-func (_c *ReleaseStore_GetAssetByName_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, releaseID int64, name string) (domain.ReleaseAsset, error)) *ReleaseStore_GetAssetByName_Call {
+func (_c *ReleaseStore_GetAssetByName_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, releaseID int64, name string) (domain.ReleaseAsset, error)) *ReleaseStore_GetAssetByName_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetLatestRelease provides a mock function for the type ReleaseStore
-func (_mock *ReleaseStore) GetLatestRelease(ctx context.Context, repo domain.RepoName) (domain.Release, error) {
+func (_mock *ReleaseStore) GetLatestRelease(ctx context.Context, repo domain.RepoID) (domain.Release, error) {
 	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
@@ -321,15 +321,15 @@ func (_mock *ReleaseStore) GetLatestRelease(ctx context.Context, repo domain.Rep
 
 	var r0 domain.Release
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (domain.Release, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (domain.Release, error)); ok {
 		return returnFunc(ctx, repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) domain.Release); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) domain.Release); ok {
 		r0 = returnFunc(ctx, repo)
 	} else {
 		r0 = ret.Get(0).(domain.Release)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
 		r1 = returnFunc(ctx, repo)
 	} else {
 		r1 = ret.Error(1)
@@ -344,20 +344,20 @@ type ReleaseStore_GetLatestRelease_Call struct {
 
 // GetLatestRelease is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 func (_e *ReleaseStore_Expecter) GetLatestRelease(ctx any, repo any) *ReleaseStore_GetLatestRelease_Call {
 	return &ReleaseStore_GetLatestRelease_Call{Call: _e.mock.On("GetLatestRelease", ctx, repo)}
 }
 
-func (_c *ReleaseStore_GetLatestRelease_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *ReleaseStore_GetLatestRelease_Call {
+func (_c *ReleaseStore_GetLatestRelease_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *ReleaseStore_GetLatestRelease_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -372,13 +372,13 @@ func (_c *ReleaseStore_GetLatestRelease_Call) Return(release domain.Release, err
 	return _c
 }
 
-func (_c *ReleaseStore_GetLatestRelease_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) (domain.Release, error)) *ReleaseStore_GetLatestRelease_Call {
+func (_c *ReleaseStore_GetLatestRelease_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) (domain.Release, error)) *ReleaseStore_GetLatestRelease_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetRelease provides a mock function for the type ReleaseStore
-func (_mock *ReleaseStore) GetRelease(ctx context.Context, repo domain.RepoName, id int64) (domain.Release, error) {
+func (_mock *ReleaseStore) GetRelease(ctx context.Context, repo domain.RepoID, id int64) (domain.Release, error) {
 	ret := _mock.Called(ctx, repo, id)
 
 	if len(ret) == 0 {
@@ -387,15 +387,15 @@ func (_mock *ReleaseStore) GetRelease(ctx context.Context, repo domain.RepoName,
 
 	var r0 domain.Release
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) (domain.Release, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) (domain.Release, error)); ok {
 		return returnFunc(ctx, repo, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) domain.Release); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) domain.Release); ok {
 		r0 = returnFunc(ctx, repo, id)
 	} else {
 		r0 = ret.Get(0).(domain.Release)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
 		r1 = returnFunc(ctx, repo, id)
 	} else {
 		r1 = ret.Error(1)
@@ -410,21 +410,21 @@ type ReleaseStore_GetRelease_Call struct {
 
 // GetRelease is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - id int64
 func (_e *ReleaseStore_Expecter) GetRelease(ctx any, repo any, id any) *ReleaseStore_GetRelease_Call {
 	return &ReleaseStore_GetRelease_Call{Call: _e.mock.On("GetRelease", ctx, repo, id)}
 }
 
-func (_c *ReleaseStore_GetRelease_Call) Run(run func(ctx context.Context, repo domain.RepoName, id int64)) *ReleaseStore_GetRelease_Call {
+func (_c *ReleaseStore_GetRelease_Call) Run(run func(ctx context.Context, repo domain.RepoID, id int64)) *ReleaseStore_GetRelease_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -444,13 +444,13 @@ func (_c *ReleaseStore_GetRelease_Call) Return(release domain.Release, err error
 	return _c
 }
 
-func (_c *ReleaseStore_GetRelease_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id int64) (domain.Release, error)) *ReleaseStore_GetRelease_Call {
+func (_c *ReleaseStore_GetRelease_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, id int64) (domain.Release, error)) *ReleaseStore_GetRelease_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetReleaseByTag provides a mock function for the type ReleaseStore
-func (_mock *ReleaseStore) GetReleaseByTag(ctx context.Context, repo domain.RepoName, tag string) (domain.Release, error) {
+func (_mock *ReleaseStore) GetReleaseByTag(ctx context.Context, repo domain.RepoID, tag string) (domain.Release, error) {
 	ret := _mock.Called(ctx, repo, tag)
 
 	if len(ret) == 0 {
@@ -459,15 +459,15 @@ func (_mock *ReleaseStore) GetReleaseByTag(ctx context.Context, repo domain.Repo
 
 	var r0 domain.Release
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) (domain.Release, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) (domain.Release, error)); ok {
 		return returnFunc(ctx, repo, tag)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) domain.Release); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) domain.Release); ok {
 		r0 = returnFunc(ctx, repo, tag)
 	} else {
 		r0 = ret.Get(0).(domain.Release)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, string) error); ok {
 		r1 = returnFunc(ctx, repo, tag)
 	} else {
 		r1 = ret.Error(1)
@@ -482,21 +482,21 @@ type ReleaseStore_GetReleaseByTag_Call struct {
 
 // GetReleaseByTag is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - tag string
 func (_e *ReleaseStore_Expecter) GetReleaseByTag(ctx any, repo any, tag any) *ReleaseStore_GetReleaseByTag_Call {
 	return &ReleaseStore_GetReleaseByTag_Call{Call: _e.mock.On("GetReleaseByTag", ctx, repo, tag)}
 }
 
-func (_c *ReleaseStore_GetReleaseByTag_Call) Run(run func(ctx context.Context, repo domain.RepoName, tag string)) *ReleaseStore_GetReleaseByTag_Call {
+func (_c *ReleaseStore_GetReleaseByTag_Call) Run(run func(ctx context.Context, repo domain.RepoID, tag string)) *ReleaseStore_GetReleaseByTag_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -516,13 +516,13 @@ func (_c *ReleaseStore_GetReleaseByTag_Call) Return(release domain.Release, err 
 	return _c
 }
 
-func (_c *ReleaseStore_GetReleaseByTag_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, tag string) (domain.Release, error)) *ReleaseStore_GetReleaseByTag_Call {
+func (_c *ReleaseStore_GetReleaseByTag_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, tag string) (domain.Release, error)) *ReleaseStore_GetReleaseByTag_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ListAssets provides a mock function for the type ReleaseStore
-func (_mock *ReleaseStore) ListAssets(ctx context.Context, repo domain.RepoName, releaseID int64) ([]domain.ReleaseAsset, error) {
+func (_mock *ReleaseStore) ListAssets(ctx context.Context, repo domain.RepoID, releaseID int64) ([]domain.ReleaseAsset, error) {
 	ret := _mock.Called(ctx, repo, releaseID)
 
 	if len(ret) == 0 {
@@ -531,17 +531,17 @@ func (_mock *ReleaseStore) ListAssets(ctx context.Context, repo domain.RepoName,
 
 	var r0 []domain.ReleaseAsset
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) ([]domain.ReleaseAsset, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) ([]domain.ReleaseAsset, error)); ok {
 		return returnFunc(ctx, repo, releaseID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) []domain.ReleaseAsset); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) []domain.ReleaseAsset); ok {
 		r0 = returnFunc(ctx, repo, releaseID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.ReleaseAsset)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
 		r1 = returnFunc(ctx, repo, releaseID)
 	} else {
 		r1 = ret.Error(1)
@@ -556,21 +556,21 @@ type ReleaseStore_ListAssets_Call struct {
 
 // ListAssets is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - releaseID int64
 func (_e *ReleaseStore_Expecter) ListAssets(ctx any, repo any, releaseID any) *ReleaseStore_ListAssets_Call {
 	return &ReleaseStore_ListAssets_Call{Call: _e.mock.On("ListAssets", ctx, repo, releaseID)}
 }
 
-func (_c *ReleaseStore_ListAssets_Call) Run(run func(ctx context.Context, repo domain.RepoName, releaseID int64)) *ReleaseStore_ListAssets_Call {
+func (_c *ReleaseStore_ListAssets_Call) Run(run func(ctx context.Context, repo domain.RepoID, releaseID int64)) *ReleaseStore_ListAssets_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -590,13 +590,13 @@ func (_c *ReleaseStore_ListAssets_Call) Return(releaseAssets []domain.ReleaseAss
 	return _c
 }
 
-func (_c *ReleaseStore_ListAssets_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, releaseID int64) ([]domain.ReleaseAsset, error)) *ReleaseStore_ListAssets_Call {
+func (_c *ReleaseStore_ListAssets_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, releaseID int64) ([]domain.ReleaseAsset, error)) *ReleaseStore_ListAssets_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ListReleases provides a mock function for the type ReleaseStore
-func (_mock *ReleaseStore) ListReleases(ctx context.Context, repo domain.RepoName) ([]domain.Release, error) {
+func (_mock *ReleaseStore) ListReleases(ctx context.Context, repo domain.RepoID) ([]domain.Release, error) {
 	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
@@ -605,17 +605,17 @@ func (_mock *ReleaseStore) ListReleases(ctx context.Context, repo domain.RepoNam
 
 	var r0 []domain.Release
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) ([]domain.Release, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) ([]domain.Release, error)); ok {
 		return returnFunc(ctx, repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) []domain.Release); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) []domain.Release); ok {
 		r0 = returnFunc(ctx, repo)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.Release)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
 		r1 = returnFunc(ctx, repo)
 	} else {
 		r1 = ret.Error(1)
@@ -630,20 +630,20 @@ type ReleaseStore_ListReleases_Call struct {
 
 // ListReleases is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 func (_e *ReleaseStore_Expecter) ListReleases(ctx any, repo any) *ReleaseStore_ListReleases_Call {
 	return &ReleaseStore_ListReleases_Call{Call: _e.mock.On("ListReleases", ctx, repo)}
 }
 
-func (_c *ReleaseStore_ListReleases_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *ReleaseStore_ListReleases_Call {
+func (_c *ReleaseStore_ListReleases_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *ReleaseStore_ListReleases_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -658,7 +658,7 @@ func (_c *ReleaseStore_ListReleases_Call) Return(releases []domain.Release, err 
 	return _c
 }
 
-func (_c *ReleaseStore_ListReleases_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) ([]domain.Release, error)) *ReleaseStore_ListReleases_Call {
+func (_c *ReleaseStore_ListReleases_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) ([]domain.Release, error)) *ReleaseStore_ListReleases_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -724,7 +724,7 @@ func (_c *ReleaseStore_NextReleaseID_Call) RunAndReturn(run func(ctx context.Con
 }
 
 // ReleaseUsage provides a mock function for the type ReleaseStore
-func (_mock *ReleaseStore) ReleaseUsage(ctx context.Context, repo domain.RepoName) (int64, uint64, error) {
+func (_mock *ReleaseStore) ReleaseUsage(ctx context.Context, repo domain.RepoID) (int64, uint64, error) {
 	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
@@ -734,20 +734,20 @@ func (_mock *ReleaseStore) ReleaseUsage(ctx context.Context, repo domain.RepoNam
 	var r0 int64
 	var r1 uint64
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (int64, uint64, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (int64, uint64, error)); ok {
 		return returnFunc(ctx, repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) int64); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) int64); ok {
 		r0 = returnFunc(ctx, repo)
 	} else {
 		r0 = ret.Get(0).(int64)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) uint64); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) uint64); ok {
 		r1 = returnFunc(ctx, repo)
 	} else {
 		r1 = ret.Get(1).(uint64)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID) error); ok {
 		r2 = returnFunc(ctx, repo)
 	} else {
 		r2 = ret.Error(2)
@@ -762,20 +762,20 @@ type ReleaseStore_ReleaseUsage_Call struct {
 
 // ReleaseUsage is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 func (_e *ReleaseStore_Expecter) ReleaseUsage(ctx any, repo any) *ReleaseStore_ReleaseUsage_Call {
 	return &ReleaseStore_ReleaseUsage_Call{Call: _e.mock.On("ReleaseUsage", ctx, repo)}
 }
 
-func (_c *ReleaseStore_ReleaseUsage_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *ReleaseStore_ReleaseUsage_Call {
+func (_c *ReleaseStore_ReleaseUsage_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *ReleaseStore_ReleaseUsage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -790,7 +790,7 @@ func (_c *ReleaseStore_ReleaseUsage_Call) Return(used int64, version uint64, err
 	return _c
 }
 
-func (_c *ReleaseStore_ReleaseUsage_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) (int64, uint64, error)) *ReleaseStore_ReleaseUsage_Call {
+func (_c *ReleaseStore_ReleaseUsage_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) (int64, uint64, error)) *ReleaseStore_ReleaseUsage_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -255,7 +255,7 @@ func (g *ReleasesGitHub) ListReleases(ctx context.Context, p domain.Principal, o
 	if err != nil {
 		return nil, "", err
 	}
-	all, err := g.rel.store.ListReleases(ctx, rn)
+	all, err := g.rel.store.ListReleases(ctx, meta.ID)
 	if err != nil {
 		return nil, "", err
 	}

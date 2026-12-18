@@ -46,8 +46,12 @@ func TestReleaseLatestIndexBackfill(t *testing.T) {
 	s, err = Open(ctx, dir)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, s.Close(context.Background())) }()
+	ids := make([]domain.RepoID, len(repos))
+	for i, repo := range repos {
+		ids[i] = scopeOfRepo(t, s, repo).id()
+	}
 	for i, want := range []int64{1, 0, 23} {
-		got, err := s.Releases().GetLatestRelease(ctx, repos[i])
+		got, err := s.Releases().GetLatestRelease(ctx, ids[i])
 		if want == 0 {
 			require.ErrorIs(t, err, domain.ErrNotFound)
 		} else {
@@ -56,11 +60,11 @@ func TestReleaseLatestIndexBackfill(t *testing.T) {
 		}
 	}
 	require.NoError(t, s.buildReleaseLatestIndex(ctx))
-	got, err := s.Releases().GetLatestRelease(ctx, repos[0])
+	got, err := s.Releases().GetLatestRelease(ctx, ids[0])
 	require.NoError(t, err)
 	require.EqualValues(t, 1, got.ID)
 	require.NoError(t, s.DeleteNamedForTest(ctx, repos[0]))
-	_, err = s.Releases().GetLatestRelease(ctx, repos[0])
+	_, err = s.Releases().GetLatestRelease(ctx, ids[0])
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -77,20 +81,20 @@ func TestGetLatestReleaseAtomicUpdate(t *testing.T) {
 	b := domain.Release{ID: 2, Repo: repo, Tag: "b"}
 	store := s.Releases()
 	require.NoError(t, store.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, PutReleases: []domain.Release{a, b}, SetLatest: true, LatestID: a.ID}))
-	a, err = store.GetLatestRelease(ctx, repo)
+	a, err = store.GetLatestRelease(ctx, repoID)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, a.ID)
-	_, version, err := store.ReleaseUsage(ctx, repo)
+	_, version, err := store.ReleaseUsage(ctx, repoID)
 	require.NoError(t, err)
 	a.Prerelease = true
 	require.NoError(t, store.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, PutReleases: []domain.Release{a}, SetLatest: true, LatestID: b.ID}))
-	got, err := store.GetLatestRelease(ctx, repo)
+	got, err := store.GetLatestRelease(ctx, repoID)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, got.ID)
 	// An asset-only/usage write leaves the index untouched, including its version.
 	before, ok := s.db.Get(ctx, relLatestKey(scopeOfRepo(t, s, repo)))
 	require.True(t, ok)
-	_, version, err = store.ReleaseUsage(ctx, repo)
+	_, version, err = store.ReleaseUsage(ctx, repoID)
 	require.NoError(t, err)
 	require.NoError(t, store.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, UsageVersion: version, Used: 10}))
 	after, ok := s.db.Get(ctx, relLatestKey(scopeOfRepo(t, s, repo)))
