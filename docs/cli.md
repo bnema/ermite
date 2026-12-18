@@ -237,8 +237,12 @@ ermite attach <repo> shot.png [more.png…] [--json]
 `--attach` on `issue create`, `issue comment`, `mr create` and `mr comment` uploads each
 file (PNG, JPEG, GIF or WebP; the server checks the bytes) before anything is created,
 then appends its Markdown image link to the body, description or message: one link per
-line, after a blank line. A missing file, a refused image or a server without the
-`attachments` feature fails the command with the file name, and nothing is created.
+line, after a blank line. The text is checked against its limit (10,000 characters for
+issue bodies and comments, 8,000 for merge request descriptions and comments) before the
+uploads, and again with the links. A missing file, a refused image or a server without the
+`attachments` feature fails the command with the file name. On any failure nothing is
+created except the images already uploaded: their links are printed on stderr after
+`ermite: uploaded images, reuse them:`, one per line, to paste into another command.
 `ermite attach` uploads and prints one link per file, to paste into `issue edit` or
 `mr edit`; `--json` prints the attachments (`id`, `repo`, `name`, `content_type`, `size`,
 `created_at`, `url`, `markdown`). Uploads need `repo:write`, `mr:write` or `issue:write` on

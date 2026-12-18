@@ -246,6 +246,15 @@ func ParseIssueBody(s string) (IssueBody, error) {
 	return IssueBody{s: c}, nil
 }
 
+// IssueBodyLen is the length ParseIssueBody checks against MaxIssueBodyLen:
+// the code points of s once cleaned. Invalid UTF-8 counts as it is.
+func IssueBodyLen(s string) int {
+	if !utf8.ValidString(s) {
+		return utf8.RuneCountInString(s)
+	}
+	return utf8.RuneCountInString(cleanText(s, true))
+}
+
 // ParseAuthorLabel cleans s like a title (one line) and validates it: at most
 // MaxAuthorLabelLen code points. The empty label is valid.
 func ParseAuthorLabel(s string) (string, error) {

@@ -228,3 +228,96 @@ func TestWithAttachments(t *testing.T) {
 	assert.Equal(t, "body\n\n![a](u1)\n![b](u2)", withAttachments("body", a))
 	assert.Equal(t, "![a](u1)\n![b](u2)", withAttachments("", a))
 }
+
+// reusedLinks returns the links listed on stderr after "uploaded images, reuse
+// them:", or nil when the notice is missing.
+func reusedLinks(stderr string) []string {
+	_, after, ok := strings.Cut(stderr, "ermite: uploaded images, reuse them:\n")
+	if !ok {
+		return nil
+	}
+	return strings.Split(strings.TrimRight(after, "\n"), "\n")
+}
+
+// A body at the limit is accepted before the upload, then refused with its
+// link: nothing is created and the uploaded link is listed for reuse. A body
+// already over the limit is refused before any upload.
+func TestAttachTextLimitCLIEndToEnd(t *testing.T) {
+	r := newMRRig(t, domain.VisibilityPublic)
+	env := envFor(r.srv.URL)
+	env[client.EnvToken] = adminToken
+	runCLI(t, env, "", "repo", "edit", "proj", "--issues", "owner").ok(t)
+	img, _ := writePNG(t, t.TempDir(), "shot.png", 2, 2)
+
+	atLimit := strings.Repeat("é", domain.MaxIssueBodyLen)
+	res := runCLI(t, env, atLimit, "issue", "create", "proj", "--title", "T", "--body-file", "-", "--attach", img)
+	require.Error(t, res.err)
+	assert.Regexp(t, `^the body with 1 attachment link is 10,\d{3} characters, over 10,000$`, res.err.Error())
+	links := reusedLinks(res.stderr)
+	require.Len(t, links, 1, res.stderr)
+	assert.Regexp(t, attachmentLink, links[0])
+	code, _ := fetchAttachment(t, r.harness, attachmentLink.FindStringSubmatch(links[0])[1])
+	assert.Equal(t, http.StatusOK, code, "the listed image exists")
+
+	res = runCLI(t, env, atLimit+"x", "issue", "create", "proj", "--title", "T", "--body-file", "-", "--attach", img)
+	require.Error(t, res.err)
+	assert.Equal(t, "the body is 10,001 characters, over 10,000: no room for attachment links", res.err.Error())
+	assert.Nil(t, reusedLinks(res.stderr), "nothing was uploaded")
+
+	desc := strings.Repeat("a", domain.MaxTextLen)
+	res = runCLI(t, env, desc, "mr", "create", "proj", "--source", "feat", "--title", "T", "--description-file", "-", "--attach", img, "--attach", img)
+	require.Error(t, res.err)
+	assert.Regexp(t, `^the description with 2 attachment links is 8,\d{3} characters, over 8,000$`, res.err.Error())
+	assert.Len(t, reusedLinks(res.stderr), 2)
+
+	assert.Empty(t, decode[[]issueOut](t, runCLI(t, env, "", "issue", "list", "proj", "--state", "all", "--json").ok(t).stdout))
+	assert.Empty(t, decode[[]mrOut](t, runCLI(t, env, "", "mr", "list", "proj", "--state", "all", "--json").ok(t).stdout))
+}
+
+// A comment on an unknown issue fails after the uploads: the error is the
+// server's and stderr lists the uploaded links.
+func TestAttachUnknownIssueListsLinksCLIEndToEnd(t *testing.T) {
+	r := newMRRig(t, domain.VisibilityPublic)
+	env := envFor(r.srv.URL)
+	env[client.EnvToken] = adminToken
+	runCLI(t, env, "", "repo", "edit", "proj", "--issues", "owner").ok(t)
+	dir := t.TempDir()
+	a, _ := writePNG(t, dir, "a.png", 2, 2)
+	b, _ := writePNG(t, dir, "b.png", 2, 2)
+
+	res := runCLI(t, env, "", "issue", "comment", "proj", "99", "-m", "see", "--attach", a, "--attach", b)
+	require.Error(t, res.err)
+	assert.Contains(t, res.err.Error(), "not found")
+	links := reusedLinks(res.stderr)
+	require.Len(t, links, 2, res.stderr)
+	assert.Contains(t, links[0], "/a.png)")
+	assert.Contains(t, links[1], "/b.png)")
+
+	// Through the binary: the notice, the links, then the error line.
+	stdout, stderr, code := runBinary(t, []string{client.EnvURL + "=" + r.srv.URL, client.EnvToken + "=" + adminToken},
+		"mr", "comment", "proj", "99", "-m", "see", "--attach", a)
+	assert.Empty(t, stdout)
+	assert.Equal(t, 1, code)
+	lines := strings.Split(strings.TrimRight(stderr, "\n"), "\n")
+	require.Len(t, lines, 3, stderr)
+	assert.Equal(t, "ermite: uploaded images, reuse them:", lines[0])
+	assert.Regexp(t, attachmentLink, lines[1])
+	assert.True(t, strings.HasPrefix(lines[2], "ermite: "), lines[2])
+	assert.Contains(t, lines[2], "not found")
+	assert.NotContains(t, stderr, adminToken)
+
+	// `ermite attach` lists the images uploaded before a failure.
+	text := filepath.Join(dir, "notes.txt")
+	require.NoError(t, os.WriteFile(text, []byte("text"), 0o600))
+	res = runCLI(t, env, "", "attach", "proj", a, text)
+	require.Error(t, res.err)
+	assert.Contains(t, res.err.Error(), "notes.txt")
+	require.Len(t, reusedLinks(res.stderr), 1)
+	assert.Empty(t, res.stdout)
+}
+
+func TestThousands(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1,000", 10120: "10,120", 1234567: "1,234,567", -8001: "-8,001"} {
+		assert.Equal(t, want, thousands(n))
+	}
+}

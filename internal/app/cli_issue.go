@@ -230,9 +230,6 @@ func newIssueCreateCmd(env *cliEnv) *cobra.Command {
 	attach := addAttachFlag(cmd)
 	asJSON := addJSONFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if err := checkAttachments(*attach); err != nil {
-			return err
-		}
 		var text string
 		if cmd.Flags().Changed("body-file") {
 			value, err := readTextFile(cmd, bodyFile)
@@ -241,19 +238,22 @@ func newIssueCreateCmd(env *cliEnv) *cobra.Command {
 			}
 			text = value
 		}
+		att := newAttachRun(cmd, *attach, issueBodyLimit)
+		if err := att.check(text); err != nil {
+			return err
+		}
 		c, err := env.issueClient(cmd)
 		if err != nil {
 			return err
 		}
-		text, err = attachText(env.ctx(cmd), c, args[0], text, *attach)
-		if err != nil {
+		if text, err = att.apply(env.ctx(cmd), c, args[0], text); err != nil {
 			return err
 		}
 		res, err := c.Issues().CreateIssue(env.ctx(cmd), &ermite.CreateIssueRequest{
 			Repo: args[0], Title: title, Body: text,
 		})
 		if err != nil {
-			return c.Describe(err)
+			return att.fail(c.Describe(err))
 		}
 		return outputIssue(cmd, res.GetIssue(), *asJSON, "opened", c.URL())
 	}
@@ -435,25 +435,26 @@ func newIssueCommentCmd(env *cliEnv) *cobra.Command {
 		if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("text") {
 			return errors.New("the comment is required: give it with -m, or -m - for standard input")
 		}
-		if err := checkAttachments(*attach); err != nil {
-			return err
-		}
 		text, err := readText(cmd, message)
 		if err != nil {
+			return err
+		}
+		att := newAttachRun(cmd, *attach, issueCommentLimit)
+		if err := att.check(text); err != nil {
 			return err
 		}
 		c, err := env.issueClient(cmd)
 		if err != nil {
 			return err
 		}
-		if text, err = attachText(env.ctx(cmd), c, args[0], text, *attach); err != nil {
+		if text, err = att.apply(env.ctx(cmd), c, args[0], text); err != nil {
 			return err
 		}
 		res, err := c.Issues().AddIssueComment(env.ctx(cmd), &ermite.AddIssueCommentRequest{
 			Repo: args[0], Number: n, Text: text,
 		})
 		if err != nil {
-			return c.Describe(err)
+			return att.fail(c.Describe(err))
 		}
 		if *asJSON {
 			return writeJSON(cmd.OutOrStdout(), toJSONIssueComment(res.GetComment()))

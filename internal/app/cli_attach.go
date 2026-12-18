@@ -5,12 +5,15 @@ package app
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
 	"bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite/internal/adapters/client"
+	"bnema.dev/ermite/internal/domain"
 )
 
 // jsonAttachment is the stable JSON shape of an uploaded image.
@@ -33,9 +36,10 @@ func toJSONAttachment(a *ermite.Attachment) jsonAttachment {
 }
 
 // attachHelp completes the long help of a command with --attach.
-const attachHelp = "\n--attach FILE uploads an image (PNG, JPEG, GIF or WebP; repeatable) before anything is created and\n" +
-	"appends its Markdown link to the text, one per line after a blank line. A failed upload creates\n" +
-	"nothing. Needs a server with the attachments feature."
+const attachHelp = "\n--attach FILE uploads an image (PNG, JPEG, GIF or WebP; repeatable) and appends its Markdown link\n" +
+	"to the text, one per line after a blank line; the text with the links must fit the limit. On a\n" +
+	"failure nothing is created except the images already uploaded, whose links are printed on stderr\n" +
+	"for reuse. Needs a server with the attachments feature."
 
 // addAttachFlag adds the repeatable --attach flag.
 func addAttachFlag(cmd *cobra.Command) *[]string {
@@ -74,11 +78,113 @@ func uploadAttachments(ctx context.Context, c *client.Client, repo string, files
 	for _, f := range files {
 		a, err := c.UploadAttachment(ctx, repo, f)
 		if err != nil {
-			return nil, attachError(f, err)
+			return out, attachError(f, err)
 		}
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// reuseLinks prints the Markdown of the images uploaded before err on stderr,
+// so that they can be pasted elsewhere, then returns err. Nothing is printed
+// without err or without images.
+func reuseLinks(cmd *cobra.Command, links []string, err error) error {
+	if err == nil || len(links) == 0 {
+		return err
+	}
+	w := cmd.ErrOrStderr()
+	_, _ = fmt.Fprintln(w, "ermite: uploaded images, reuse them:")
+	for _, l := range links {
+		_, _ = fmt.Fprintln(w, clean(l))
+	}
+	return err
+}
+
+func markdownOf(atts []*ermite.Attachment) []string {
+	out := make([]string, 0, len(atts))
+	for _, a := range atts {
+		out = append(out, a.GetMarkdown())
+	}
+	return out
+}
+
+// textLimit is the longest text a field accepts, measured as the server does.
+type textLimit struct {
+	field string
+	max   int
+	count func(string) int
+}
+
+var (
+	issueBodyLimit     = textLimit{"body", domain.MaxIssueBodyLen, domain.IssueBodyLen}
+	issueCommentLimit  = textLimit{"comment", domain.MaxIssueBodyLen, domain.IssueBodyLen}
+	mrDescriptionLimit = textLimit{"description", domain.MaxTextLen, utf8.RuneCountInString}
+	mrCommentLimit     = textLimit{"comment", domain.MaxTextLen, utf8.RuneCountInString}
+)
+
+// attachRun is the --attach of one command: it checks the text before any
+// upload, uploads, checks the text with the links, and lists the uploaded
+// links when a later step fails.
+type attachRun struct {
+	cmd   *cobra.Command
+	files []string
+	limit textLimit
+	links []string
+}
+
+func newAttachRun(cmd *cobra.Command, files []string, limit textLimit) *attachRun {
+	return &attachRun{cmd: cmd, files: files, limit: limit}
+}
+
+// check refuses, before any call, a file that cannot be uploaded or a text
+// already over the limit. Without --attach it checks nothing: the server
+// judges the text.
+func (r *attachRun) check(text string) error {
+	if len(r.files) == 0 {
+		return nil
+	}
+	if err := checkAttachments(r.files); err != nil {
+		return err
+	}
+	if n := r.limit.count(text); n > r.limit.max {
+		return fmt.Errorf("the %s is %s characters, over %s: no room for attachment links", r.limit.field, thousands(n), thousands(r.limit.max))
+	}
+	return nil
+}
+
+// apply uploads the files and returns text with their links. It fails, listing
+// the links already uploaded, when an upload fails or the text with the links
+// is over the limit.
+func (r *attachRun) apply(ctx context.Context, c *client.Client, repo, text string) (string, error) {
+	if len(r.files) == 0 {
+		return text, nil
+	}
+	atts, err := uploadAttachments(ctx, c, repo, r.files)
+	r.links = append(r.links, markdownOf(atts)...)
+	if err != nil {
+		return "", r.fail(err)
+	}
+	out := withAttachments(text, atts)
+	if n := r.limit.count(out); n > r.limit.max {
+		noun := "links"
+		if len(atts) == 1 {
+			noun = "link"
+		}
+		return "", r.fail(fmt.Errorf("the %s with %d attachment %s is %s characters, over %s", r.limit.field, len(atts), noun, thousands(n), thousands(r.limit.max)))
+	}
+	return out, nil
+}
+
+// fail lists the uploaded links on stderr, then returns err (nil stays nil).
+func (r *attachRun) fail(err error) error { return reuseLinks(r.cmd, r.links, err) }
+
+// thousands writes n with comma separators: 10,120.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 // withAttachments appends the Markdown of each attachment to text, one per
@@ -87,25 +193,11 @@ func withAttachments(text string, atts []*ermite.Attachment) string {
 	if len(atts) == 0 {
 		return text
 	}
-	lines := make([]string, 0, len(atts))
-	for _, a := range atts {
-		lines = append(lines, a.GetMarkdown())
-	}
-	links := strings.Join(lines, "\n")
+	links := strings.Join(markdownOf(atts), "\n")
 	if text == "" {
 		return links
 	}
 	return text + "\n\n" + links
-}
-
-// attachText uploads files and returns text with their links; text is
-// unchanged without files.
-func attachText(ctx context.Context, c *client.Client, repo, text string, files []string) (string, error) {
-	atts, err := uploadAttachments(ctx, c, repo, files)
-	if err != nil {
-		return "", err
-	}
-	return withAttachments(text, atts), nil
 }
 
 func newAttachCmd(env *cliEnv) *cobra.Command {
@@ -114,7 +206,7 @@ func newAttachCmd(env *cliEnv) *cobra.Command {
 		Short: "Upload images and print their Markdown links",
 		Long: "Upload images (PNG, JPEG, GIF or WebP, checked by the server) to a repository and print one\n" +
 			"Markdown image link per file, in order, to paste into an issue, a merge request or a comment.\n" +
-			"Stops at the first failure.\n" +
+			"Stops at the first failure; the links of the images uploaded before it are printed on stderr.\n" +
 			"Needs repo:write, mr:write or issue:write on the repository and a server with the attachments\n" +
 			"feature. `--attach FILE` on issue create|comment and mr create|comment uploads and appends in one step.\n" +
 			jsonFieldsHelp("an attachment", jsonAttachment{}) + "\n--json prints an array of attachments.",
@@ -132,7 +224,7 @@ func newAttachCmd(env *cliEnv) *cobra.Command {
 		}
 		atts, err := uploadAttachments(env.ctx(cmd), c, args[0], args[1:])
 		if err != nil {
-			return err
+			return reuseLinks(cmd, markdownOf(atts), err)
 		}
 		if *asJSON {
 			out := make([]jsonAttachment, 0, len(atts))

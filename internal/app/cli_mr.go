@@ -360,9 +360,6 @@ func newMRCreateCmd(env *cliEnv) *cobra.Command {
 	attach := addAttachFlag(cmd)
 	asJSON := addJSONFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if err := checkAttachments(*attach); err != nil {
-			return err
-		}
 		var desc string
 		if cmd.Flags().Changed("description-file") {
 			value, err := readTextFile(cmd, descriptionFile)
@@ -370,6 +367,10 @@ func newMRCreateCmd(env *cliEnv) *cobra.Command {
 				return fmt.Errorf("read --description-file: %w", err)
 			}
 			desc = value
+		}
+		att := newAttachRun(cmd, *attach, mrDescriptionLimit)
+		if err := att.check(desc); err != nil {
+			return err
 		}
 		req := &ermite.CreateMergeRequestRequest{
 			Repo: args[0], Title: title, Description: desc,
@@ -379,12 +380,12 @@ func newMRCreateCmd(env *cliEnv) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if req.Description, err = attachText(env.ctx(cmd), c, args[0], desc, *attach); err != nil {
+		if req.Description, err = att.apply(env.ctx(cmd), c, args[0], desc); err != nil {
 			return err
 		}
 		res, err := c.MergeRequests().CreateMergeRequest(env.ctx(cmd), req)
 		if err != nil {
-			return c.Describe(err)
+			return att.fail(c.Describe(err))
 		}
 		return outputMR(cmd, res.GetMergeRequest(), *asJSON, "opened", c.URL())
 	}
@@ -921,11 +922,12 @@ func newMRCommentCmd(env *cliEnv) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if err := checkAttachments(*attach); err != nil {
-			return err
-		}
 		text, err := readText(cmd, message)
 		if err != nil {
+			return err
+		}
+		att := newAttachRun(cmd, *attach, mrCommentLimit)
+		if err := att.check(text); err != nil {
 			return err
 		}
 		if !cmd.Flags().Changed("message") && !approve && !requestChanges {
@@ -964,12 +966,12 @@ func newMRCommentCmd(env *cliEnv) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if req.Text, err = attachText(env.ctx(cmd), c, args[0], req.GetText(), *attach); err != nil {
+		if req.Text, err = att.apply(env.ctx(cmd), c, args[0], req.GetText()); err != nil {
 			return err
 		}
 		res, err := c.MergeRequests().AddComment(env.ctx(cmd), req)
 		if err != nil {
-			return c.Describe(err)
+			return att.fail(c.Describe(err))
 		}
 		if *asJSON {
 			return writeJSON(cmd.OutOrStdout(), toJSONComment(res.GetComment()))

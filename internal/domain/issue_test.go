@@ -156,3 +156,17 @@ func TestIssueHistoryEventKinds(t *testing.T) {
 	assert.Equal(t, "reopened", string(domain.IssueEventReopened))
 	assert.Equal(t, "resolved", string(domain.IssueEventResolved))
 }
+
+// IssueBodyLen measures what ParseIssueBody checks: the text once cleaned.
+func TestIssueBodyLen(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{"", "abc", "a\r\nb", "e\u0301", "a\x00b\u202e", strings.Repeat("é", 10000), strings.Repeat("a", 10001)} {
+		n := domain.IssueBodyLen(in)
+		_, err := domain.ParseIssueBody(in)
+		assert.Equal(t, n <= domain.MaxIssueBodyLen, err == nil, "%q", in)
+	}
+	assert.Equal(t, 3, domain.IssueBodyLen("a\r\nb"), "CRLF counts as one")
+	assert.Equal(t, 1, domain.IssueBodyLen("e\u0301"), "normalized to NFC")
+	assert.Equal(t, 2, domain.IssueBodyLen("a\x00b\u202e"), "controls and bidi are stripped")
+	assert.Equal(t, 2, domain.IssueBodyLen("\xc3\x28"), "invalid UTF-8 counts as is")
+}
