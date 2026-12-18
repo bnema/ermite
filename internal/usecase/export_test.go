@@ -11,9 +11,9 @@ import (
 
 	"bnema.dev/ermite-actions/expr"
 	"bnema.dev/ermite-actions/template"
+	"bnema.dev/ermite-actions/workflow"
 	"bnema.dev/zerowrap"
 
-	"bnema.dev/ermite-actions/workflow"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 )
