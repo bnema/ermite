@@ -44,9 +44,9 @@ type Languages struct {
 	wg     sync.WaitGroup
 
 	mu             sync.Mutex
-	hot, cold      []domain.RepoName // FIFOs: marked by a trigger, then by the backfill
-	queued         map[domain.RepoName]bool
-	running, again map[domain.RepoName]bool
+	hot, cold      []domain.RepoID // FIFOs: marked by a trigger, then by the backfill
+	queued         map[domain.RepoID]bool
+	running, again map[domain.RepoID]bool
 	wake           chan struct{}
 }
 
@@ -59,7 +59,7 @@ func NewLanguages(ctx context.Context, cfg LanguagesConfig) *Languages {
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &Languages{cfg: cfg, ctx: ctx, cancel: cancel,
-		queued: map[domain.RepoName]bool{}, running: map[domain.RepoName]bool{}, again: map[domain.RepoName]bool{},
+		queued: map[domain.RepoID]bool{}, running: map[domain.RepoID]bool{}, again: map[domain.RepoID]bool{},
 		wake: make(chan struct{}, 1)}
 }
 
@@ -76,9 +76,15 @@ func (l *Languages) Close(_ context.Context) {
 	l.wg.Wait()
 }
 
-// OnRepoChanged implements ports.LanguageTrigger: it marks the repository and
-// returns. Any push may call it; the job skips a head that did not move.
-func (l *Languages) OnRepoChanged(_ context.Context, repo domain.RepoName) { l.markHot(repo) }
+// OnRepoChanged implements ports.LanguageTrigger: it marks the repository of
+// ID id and returns. Any push may call it; the job skips a head that did not
+// move. A repository deleted and created again under its name has another ID:
+// it is queued and counted apart.
+func (l *Languages) OnRepoChanged(_ context.Context, id domain.RepoID) {
+	if id != "" {
+		l.markHot(id)
+	}
+}
 
 func (l *Languages) signal() {
 	select {
@@ -87,7 +93,7 @@ func (l *Languages) signal() {
 	}
 }
 
-func (l *Languages) markHot(repo domain.RepoName) {
+func (l *Languages) markHot(repo domain.RepoID) {
 	l.mu.Lock()
 	switch {
 	case l.running[repo]:
@@ -109,7 +115,7 @@ func (l *Languages) markHot(repo domain.RepoName) {
 	l.signal()
 }
 
-func (l *Languages) markCold(repo domain.RepoName) {
+func (l *Languages) markCold(repo domain.RepoID) {
 	l.mu.Lock()
 	if !l.queued[repo] && !l.running[repo] {
 		l.queued[repo] = true
@@ -120,7 +126,7 @@ func (l *Languages) markCold(repo domain.RepoName) {
 }
 
 // next takes the oldest hot repository, else the oldest cold one.
-func (l *Languages) next() (repo domain.RepoName, found bool) {
+func (l *Languages) next() (repo domain.RepoID, found bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
@@ -129,7 +135,7 @@ func (l *Languages) next() (repo domain.RepoName, found bool) {
 	case len(l.cold) > 0:
 		repo, l.cold = l.cold[0], l.cold[1:]
 	default:
-		return domain.RepoName{}, false
+		return "", false
 	}
 	delete(l.queued, repo)
 	l.running[repo] = true
@@ -179,12 +185,12 @@ func (l *Languages) loop() {
 
 // runJob runs one job under a timeout; a failure or a panic is logged and
 // leaves the worker running.
-func (l *Languages) runJob(repo domain.RepoName) {
+func (l *Languages) runJob(id domain.RepoID) {
 	ctx, cancel := context.WithTimeout(l.ctx, languagesJobTimeout)
 	defer cancel()
-	defer logPanic(zerowrap.FromCtx(ctx).WithField("repo", repo.String()), "languages: job panicked")
-	if err := l.compute(ctx, repo); err != nil && l.ctx.Err() == nil && !errors.Is(err, domain.ErrNotFound) {
-		ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Msg("languages: count the languages")
+	defer logPanic(zerowrap.FromCtx(ctx).WithField("repo_id", string(id)), "languages: job panicked")
+	if err := l.compute(ctx, id); err != nil && l.ctx.Err() == nil && !errors.Is(err, domain.ErrNotFound) {
+		ctxLog(ctx).Error().Err(err).Str("repo_id", string(id)).Msg("languages: count the languages")
 	}
 }
 
@@ -194,7 +200,9 @@ func (l *Languages) backfill() {
 		repos, err := l.cfg.Meta.List(l.ctx)
 		if err == nil {
 			for _, r := range repos {
-				l.markCold(r.Name)
+				if r.ID != "" {
+					l.markCold(r.ID)
+				}
 			}
 			return
 		}
@@ -212,16 +220,19 @@ func (l *Languages) backfill() {
 	}
 }
 
-// compute counts the languages of the default branch head of repo unless the
-// stored count is for that head already.
-func (l *Languages) compute(ctx context.Context, repo domain.RepoName) error {
-	r, err := l.cfg.Meta.Get(ctx, repo)
+// compute counts the languages of the default branch head of the repository
+// of ID id unless the stored count is for that head already. The repository
+// is found by its ID: one deleted meanwhile is skipped, whatever now holds its
+// name.
+func (l *Languages) compute(ctx context.Context, id domain.RepoID) error {
+	r, err := l.cfg.Meta.GetByID(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("get the repository: %w", err)
 	}
+	repo := r.Name // the Git directory is still named by the repository name
 	head, err := l.cfg.Reader.ResolveRevision(ctx, repo, domain.Revision{})
 	if errors.Is(err, domain.ErrNotFound) { // empty, or HEAD names no branch
 		return l.cfg.Store.Delete(ctx, repo, r.ID)
@@ -229,7 +240,7 @@ func (l *Languages) compute(ctx context.Context, repo domain.RepoName) error {
 	if err != nil {
 		return fmt.Errorf("resolve HEAD: %w", err)
 	}
-	old, ok, err := l.cfg.Store.Get(ctx, repo)
+	old, ok, err := l.cfg.Store.Get(ctx, r.ID)
 	if err != nil {
 		return fmt.Errorf("read the stored count: %w", err)
 	}
@@ -253,7 +264,7 @@ func (l *Languages) compute(ctx context.Context, repo domain.RepoName) error {
 		return fmt.Errorf("resolve HEAD again: %w", err)
 	}
 	if again.CommitID != head.CommitID {
-		l.markHot(repo) // the head moved: drop this result
+		l.markHot(r.ID) // the head moved: drop this result
 		return nil
 	}
 	if err := l.cfg.Store.Put(ctx, r.ID, rec); err != nil {

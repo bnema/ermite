@@ -657,14 +657,16 @@ type IssueLinkTrigger interface {
 // LanguageTrigger queues the language count of a repository. It only marks
 // the repository and returns. *usecase.Languages implements it.
 type LanguageTrigger interface {
-	OnRepoChanged(ctx context.Context, repo domain.RepoName)
+	OnRepoChanged(ctx context.Context, id domain.RepoID)
 }
 
 // LanguageStore keeps the language count of each repository. The count is
 // derived data: it can always be computed again.
 type LanguageStore interface {
-	// Get returns the record; ok is false when there is none.
-	Get(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error)
+	// Get returns the record of the repository of ID id, named by its
+	// current name; ok is false when there is none or no repository has
+	// that ID.
+	Get(ctx context.Context, id domain.RepoID) (domain.RepoLanguages, bool, error)
 	// Put stores rec for the repository of ID id named rec.Repo.
 	// domain.ErrNotFound: the name names no repository of that ID (gone,
 	// being deleted, or created again).

@@ -306,7 +306,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		errs = append(errs, err)
 	}
 	if u.langs != nil {
-		u.langs.OnRepoChanged(ctx, name) // marks only: the worker skips a head that did not move
+		u.langs.OnRepoChanged(ctx, id) // marks only: the worker skips a head that did not move
 	}
 	if u.fresh != nil {
 		u.fresh.Refresh(ctx, name)

@@ -43,9 +43,10 @@ func (r *Repos) View(ctx context.Context, repo domain.Repo) (ports.RepoView, err
 	}
 	view := ports.RepoView{Repo: repo, DefaultBranch: branch}
 	if r.langStore != nil {
-		// Best effort: a failure or a count of another repository of that name
-		// leaves the languages out.
-		rec, ok, err := r.langStore.Get(ctx, repo.Name)
+		// Best effort: a failure leaves the languages out. The record is read
+		// by the ID, never one of another repository of that name; its
+		// creation time guards a record left from before the re-key.
+		rec, ok, err := r.langStore.Get(ctx, repo.ID)
 		switch {
 		case err != nil:
 			if ctx.Err() == nil {
@@ -166,7 +167,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 			r.mirror.OnPush(ctx, name, []domain.RefUpdate{{Ref: "HEAD"}})
 		}
 		if headErr == nil && r.langs != nil {
-			r.langs.OnRepoChanged(ctx, name) // the count follows the default branch
+			r.langs.OnRepoChanged(ctx, repo.ID) // the count follows the default branch
 		}
 	}
 
