@@ -130,16 +130,16 @@ func (_c *ReleaseTagPushes_CheckRefRules_Call) RunAndReturn(run func(ctx context
 }
 
 // Record provides a mock function for the type ReleaseTagPushes
-func (_mock *ReleaseTagPushes) Record(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate) error {
-	ret := _mock.Called(ctx, p, name, updates)
+func (_mock *ReleaseTagPushes) Record(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) error {
+	ret := _mock.Called(ctx, p, name, id, updates)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Record")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName, []domain.RefUpdate) error); ok {
-		r0 = returnFunc(ctx, p, name, updates)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName, domain.RepoID, []domain.RefUpdate) error); ok {
+		r0 = returnFunc(ctx, p, name, id, updates)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -155,12 +155,13 @@ type ReleaseTagPushes_Record_Call struct {
 //   - ctx context.Context
 //   - p domain.Principal
 //   - name domain.RepoName
+//   - id domain.RepoID
 //   - updates []domain.RefUpdate
-func (_e *ReleaseTagPushes_Expecter) Record(ctx any, p any, name any, updates any) *ReleaseTagPushes_Record_Call {
-	return &ReleaseTagPushes_Record_Call{Call: _e.mock.On("Record", ctx, p, name, updates)}
+func (_e *ReleaseTagPushes_Expecter) Record(ctx any, p any, name any, id any, updates any) *ReleaseTagPushes_Record_Call {
+	return &ReleaseTagPushes_Record_Call{Call: _e.mock.On("Record", ctx, p, name, id, updates)}
 }
 
-func (_c *ReleaseTagPushes_Record_Call) Run(run func(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate)) *ReleaseTagPushes_Record_Call {
+func (_c *ReleaseTagPushes_Record_Call) Run(run func(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)) *ReleaseTagPushes_Record_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -174,15 +175,20 @@ func (_c *ReleaseTagPushes_Record_Call) Run(run func(ctx context.Context, p doma
 		if args[2] != nil {
 			arg2 = args[2].(domain.RepoName)
 		}
-		var arg3 []domain.RefUpdate
+		var arg3 domain.RepoID
 		if args[3] != nil {
-			arg3 = args[3].([]domain.RefUpdate)
+			arg3 = args[3].(domain.RepoID)
+		}
+		var arg4 []domain.RefUpdate
+		if args[4] != nil {
+			arg4 = args[4].([]domain.RefUpdate)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -193,7 +199,7 @@ func (_c *ReleaseTagPushes_Record_Call) Return(err error) *ReleaseTagPushes_Reco
 	return _c
 }
 
-func (_c *ReleaseTagPushes_Record_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate) error) *ReleaseTagPushes_Record_Call {
+func (_c *ReleaseTagPushes_Record_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) error) *ReleaseTagPushes_Record_Call {
 	_c.Call.Return(run)
 	return _c
 }

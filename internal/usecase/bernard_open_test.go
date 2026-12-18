@@ -223,7 +223,7 @@ func (r *openRig) happyGit(oldBranch domain.ObjectID, changes map[domain.TreePat
 		r.op("branch")
 		return nil
 	})
-	r.ci.EXPECT().OnPush(mock.Anything, r.repo, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoName, ups []domain.RefUpdate, p domain.Principal) {
+	r.ci.EXPECT().OnPush(mock.Anything, r.repo, mock.Anything, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, ups []domain.RefUpdate, p domain.Principal) {
 		r.pushed, r.pusher = ups, p
 		r.op("ci")
 	})

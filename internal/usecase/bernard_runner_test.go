@@ -118,7 +118,7 @@ func (rr *runnerRig) fakeForge() {
 			}
 			return nil
 		}).Maybe()
-	rr.ci.EXPECT().OnPush(mock.Anything, rr.repo, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoName, ups []domain.RefUpdate, _ domain.Principal) {
+	rr.ci.EXPECT().OnPush(mock.Anything, rr.repo, mock.Anything, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, ups []domain.RefUpdate, _ domain.Principal) {
 		rr.mu.Lock()
 		rr.step("OnPush")
 		rr.mu.Unlock()
@@ -302,7 +302,7 @@ func TestBernardOpenGoStartsARunAtTheTip(t *testing.T) {
 			assert.Equal(t, []domain.DepUpdate{goUpdate(), actionUpdate()}, got.Base().RunUpdates, "every pending update is kept for the commit")
 
 			assert.Equal(t, ports.DepsRunParams{
-				Repo: rr.repo, Ref: "refs/heads/main", Sha: oid("a").String(), Title: "build(deps): update 2 dependencies",
+				Repo: rr.repo, RepoID: testRepoID(rr.repo.String()), Ref: "refs/heads/main", Sha: oid("a").String(), Title: "build(deps): update 2 dependencies",
 				Job:   domain.CIDepsJob{GoVersion: c.want, Details: []domain.CIDepsUpdate{{Ref: goUpdate().DepRef}}, Requires: []string{"deps"}}, // only the runner-side updates
 				Label: "ubuntu-latest", Timeout: 10 * time.Minute,
 			}, rr.started)
@@ -947,7 +947,7 @@ type releaseRecorder struct {
 	created  []bool
 }
 
-func (h *releaseRecorder) ReleaseHold(_ context.Context, _ domain.RepoName, _ string, sha domain.ObjectID, created bool) error {
+func (h *releaseRecorder) ReleaseHold(_ context.Context, _ domain.RepoName, _ domain.RepoID, _ string, sha domain.ObjectID, created bool) error {
 	h.released = append(h.released, sha)
 	h.created = append(h.created, created)
 	return nil

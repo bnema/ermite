@@ -127,7 +127,7 @@ func TestHookProtocol(t *testing.T) {
 		assert.True(t, r.OK)
 
 		hooks.EXPECT().Record(mock.Anything, mock.MatchedBy(func(got domain.Principal) bool { return got.IsRoot() }),
-			repoName(t, "beta"), updates).Return(nil).Once()
+			repoName(t, "beta"), domain.RepoID("hook-repo"), updates).Return(nil).Once()
 		r = raw(t, sock, `{"token":"`+tokenB+`","hook":"post-receive","updates":`+upd+`}`)
 		assert.True(t, r.OK)
 	})
@@ -155,7 +155,7 @@ func TestHookProtocol(t *testing.T) {
 	})
 
 	t.Run("post-receive failure is still ok for git, with a note", func(t *testing.T) {
-		hooks.EXPECT().Record(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(errors.New("boom")).Once()
+		hooks.EXPECT().Record(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(errors.New("boom")).Once()
 		r := raw(t, sock, `{"token":"`+tokenA+`","hook":"post-receive","updates":`+upd+`}`)
 		assert.True(t, r.OK)
 		assert.NotEmpty(t, r.Message)
@@ -207,8 +207,8 @@ func TestHookRecordSurvivesShutdown(t *testing.T) {
 	started, proceed := make(chan struct{}), make(chan struct{})
 	var cancelled, hasDeadline bool
 	var ctxMu sync.Mutex
-	hooks.EXPECT().Record(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(ctx context.Context, _ domain.Principal, _ domain.RepoName, _ []domain.RefUpdate) error {
+	hooks.EXPECT().Record(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, _ domain.Principal, _ domain.RepoName, _ domain.RepoID, _ []domain.RefUpdate) error {
 			close(started)
 			<-proceed
 			ctxMu.Lock()
@@ -263,7 +263,7 @@ func TestHookConcurrentTokens(t *testing.T) {
 	var wg sync.WaitGroup
 	// Each of the 16 tokens reaches the use case for its own repository, once.
 	for i := range 16 {
-		hooks.EXPECT().Record(mock.Anything, mock.Anything, repoName(t, "r"+string(rune('a'+i))), mock.Anything).Return(nil).Once()
+		hooks.EXPECT().Record(mock.Anything, mock.Anything, repoName(t, "r"+string(rune('a'+i))), domain.RepoID("hook-repo"), mock.Anything).Return(nil).Once()
 	}
 	for i := range 16 {
 		wg.Add(1)
@@ -298,7 +298,7 @@ func TestRunHook(t *testing.T) {
 	})
 
 	t.Run("a ref name with spaces survives", func(t *testing.T) {
-		hooks.EXPECT().Record(mock.Anything, mock.Anything, repoName(t, "alpha"),
+		hooks.EXPECT().Record(mock.Anything, mock.Anything, repoName(t, "alpha"), domain.RepoID("hook-repo"),
 			[]domain.RefUpdate{{Old: domain.ZeroOID, New: oidA, Ref: "refs/heads/a b"}}).Return(nil).Once()
 		require.NoError(t, githttp.RunHook(ctx, "post-receive", strings.NewReader(domain.ZeroOID+" "+oidA+" refs/heads/a b\n"), &bytes.Buffer{}, sock, tok, ports.PushObjects{}))
 	})
@@ -417,7 +417,7 @@ func TestMirrorPostReceiveWarning(t *testing.T) {
 	for _, warning := range []string{"ermite: mirror is failing: network unavailable", "ermite: mirror is paused: main diverged on remote", ""} {
 		t.Run(warning, func(t *testing.T) {
 			hooks := mocks.NewPushHookService(t)
-			hooks.EXPECT().Record(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			hooks.EXPECT().Record(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 			srv, sock := startHooks(t, hooks)
 			w := mocks.NewMirrorWarner(t)
 			w.EXPECT().Warning(mock.Anything, domain.Root(), repoName(t, "proj")).Return(warning)
@@ -437,7 +437,7 @@ func TestMirrorPostReceiveWarning(t *testing.T) {
 
 func TestMirrorPostReceiveTimeout(t *testing.T) {
 	hooks := mocks.NewPushHookService(t)
-	hooks.EXPECT().Record(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	hooks.EXPECT().Record(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	srv, sock := startHooks(t, hooks)
 	w := mocks.NewMirrorWarner(t)
 	release := make(chan struct{})

@@ -65,12 +65,12 @@ func TestCreateRunRefusesAWorkflowDisabledMeanwhile(t *testing.T) {
 	}
 
 	// Enabled: a run is created.
-	_, err := ci.CreateRun(ctx, n, wfRelease, draft)
+	_, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), wfRelease, draft)
 	require.NoError(t, err)
 
 	// Disabled from inside build, after the state was read.
 	calls := 0
-	_, err = ci.CreateRun(ctx, n, wfRelease, func(id, number int64) ports.CIRunDraft {
+	_, err = ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), wfRelease, func(id, number int64) ports.CIRunDraft {
 		calls++
 		if calls == 1 {
 			require.NoError(t, ci.DisableWorkflow(ctx, n, settingsRepoID(t, s, domain.RepoScope(n)), wfRelease, created))
@@ -84,9 +84,9 @@ func TestCreateRunRefusesAWorkflowDisabledMeanwhile(t *testing.T) {
 	assert.Len(t, runs, 1, "no run was stored by the refused call")
 
 	// Other workflows are not affected, and enabling restores it.
-	_, err = ci.CreateRun(ctx, n, ".github/workflows/other.yml", draft)
+	_, err = ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/other.yml", draft)
 	require.NoError(t, err)
 	require.NoError(t, ci.EnableWorkflow(ctx, n, settingsRepoID(t, s, domain.RepoScope(n)), wfRelease))
-	_, err = ci.CreateRun(ctx, n, wfRelease, draft)
+	_, err = ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), wfRelease, draft)
 	require.NoError(t, err)
 }

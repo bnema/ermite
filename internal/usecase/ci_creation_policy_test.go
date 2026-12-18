@@ -35,9 +35,9 @@ func TestCreateRunWorkflowPolicy(t *testing.T) {
 			c := &CI{cfg: CIConfig{Store: store, WorkflowState: state}}
 			build := func(id, number int64) ports.CIRunDraft { return ports.CIRunDraft{} }
 			if tc.want == nil {
-				store.EXPECT().CreateRun(context.Background(), repo, "ci.yml", mock.Anything).Return(ports.CIRunDraft{}, nil).Once()
+				store.EXPECT().CreateRun(context.Background(), repo, domain.RepoID("rid"), "ci.yml", mock.Anything).Return(ports.CIRunDraft{}, nil).Once()
 			}
-			_, err := c.createRun(context.Background(), pushFacts{}, repo, "ci.yml", build)
+			_, err := c.createRun(context.Background(), pushFacts{}, repo, "rid", "ci.yml", build)
 			if tc.want == nil {
 				require.NoError(t, err)
 			} else {

@@ -312,7 +312,7 @@ func TestPushesRecord(t *testing.T) {
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, domain.PushEvent{Repo: n, Updates: ups, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return()
 
-		require.NoError(t, f.pushes.Record(ctx, p, n, ups))
+		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
 
 	t.Run("tells the reader that the repository changed", func(t *testing.T) {
@@ -325,7 +325,7 @@ func TestPushesRecord(t *testing.T) {
 		expectPushMutation(t, f.meta, domain.Repo{Name: n}, nil)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
-		require.NoError(t, f.pushes.Record(ctx, p, n, ups))
+		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
 
 	t.Run("tells the refs observer before publishing", func(t *testing.T) {
@@ -338,7 +338,7 @@ func TestPushesRecord(t *testing.T) {
 		expectPushMutation(t, f.meta, domain.Repo{Name: n}, nil)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().NotBefore(told)
-		require.NoError(t, f.pushes.Record(ctx, p, n, ups))
+		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
 
 	t.Run("pushed_at preserves a later push", func(t *testing.T) {
@@ -349,7 +349,7 @@ func TestPushesRecord(t *testing.T) {
 		expectPushMutation(t, f.meta, later, nil) // a later push recorded meanwhile
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
-		require.NoError(t, f.pushes.Record(ctx, p, n, ups))
+		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
 
 	t.Run("a deleted repository is not an error", func(t *testing.T) {
@@ -359,7 +359,7 @@ func TestPushesRecord(t *testing.T) {
 		expectPushMutation(t, f.meta, domain.Repo{}, domain.ErrNotFound)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
-		require.NoError(t, f.pushes.Record(ctx, p, n, ups))
+		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
 
 	t.Run("a repository deleted before the default branch step is not an error", func(t *testing.T) {
@@ -369,7 +369,7 @@ func TestPushesRecord(t *testing.T) {
 		expectPushMutation(t, f.meta, domain.Repo{}, domain.ErrNotFound)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("", false, domain.ErrNotFound)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
-		require.NoError(t, f.pushes.Record(ctx, p, n, ups))
+		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
 
 	t.Run("a repository deleted before HEAD is set is not an error", func(t *testing.T) {
@@ -380,7 +380,7 @@ func TestPushesRecord(t *testing.T) {
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("trunk", false, nil)
 		f.git.EXPECT().SetDefaultBranch(ctx, n, "main").Return(domain.ErrNotFound)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
-		require.NoError(t, f.pushes.Record(ctx, p, n, ups))
+		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
 
 	t.Run("every step runs when one fails", func(t *testing.T) {
@@ -391,7 +391,7 @@ func TestPushesRecord(t *testing.T) {
 		expectPushMutation(t, f.meta, domain.Repo{}, boom)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("", false, boom)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
-		err := f.pushes.Record(ctx, p, n, ups)
+		err := f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups)
 		assert.ErrorIs(t, err, boom)
 	})
 }
@@ -431,7 +431,7 @@ func TestPushesDefaultBranchRule(t *testing.T) {
 				f.git.EXPECT().SetDefaultBranch(ctx, n, tt.want).Return(nil)
 			}
 			f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
-			require.NoError(t, f.pushes.Record(ctx, p, n, tt.updates))
+			require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), tt.updates))
 		})
 	}
 
@@ -444,7 +444,7 @@ func TestPushesDefaultBranchRule(t *testing.T) {
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", false, nil)
 		f.git.EXPECT().SetDefaultBranch(ctx, n, "dev").Return(boom)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
-		assert.ErrorIs(t, f.pushes.Record(ctx, p, n, []domain.RefUpdate{up("refs/heads/dev")}), boom)
+		assert.ErrorIs(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), []domain.RefUpdate{up("refs/heads/dev")}), boom)
 	})
 }
 

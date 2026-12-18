@@ -186,7 +186,7 @@ func TestReleaseMissingTag(t *testing.T) {
 	r.reader.EXPECT().ResolveRevision(r.ctx, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 	r.tags.EXPECT().CreateTag(r.ctx, r.repo, "new", oid).Return(nil).Once()
 	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/new", Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(nil).Once()
-	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/new", Old: domain.ZeroOID, New: oidA}}).Return(nil).Once()
+	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/new", Old: domain.ZeroOID, New: oidA}}).Return(nil).Once()
 	rel, err := r.svc.CreateRelease(r.ctx, domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "new", TargetCommitish: "main"})
 	require.NoError(t, err)
 	require.Equal(t, oidA, rel.TargetCommitish)
@@ -353,7 +353,7 @@ func TestReleaseUpdateTargetCreatesMissingTag(t *testing.T) {
 	r.reader.EXPECT().ResolveRevision(r.ctx, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 	r.tags.EXPECT().CreateTag(r.ctx, r.repo, "missing", oid).Return(nil).Once()
 	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/missing", Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(nil).Once()
-	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/missing", Old: domain.ZeroOID, New: oidA}}).Return(nil).Once()
+	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/missing", Old: domain.ZeroOID, New: oidA}}).Return(nil).Once()
 	main := "main"
 	rel, err := r.svc.UpdateRelease(r.ctx, domain.Root(), r.repo, draft.ID, ports.UpdateReleaseParams{Draft: &no, TargetCommitish: &main})
 	require.NoError(t, err)
@@ -442,7 +442,7 @@ func (r *releaseRig) expectTag(t *testing.T, tag, id string) {
 	require.NoError(t, err)
 	r.tags.EXPECT().CreateTag(r.ctx, r.repo, tag, oid).Return(nil).Once()
 	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/" + tag, Old: domain.ZeroOID, New: id}}, ports.PushObjects{}).Return(nil).Once()
-	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/" + tag, Old: domain.ZeroOID, New: id}}).Return(nil).Once()
+	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/" + tag, Old: domain.ZeroOID, New: id}}).Return(nil).Once()
 }
 
 func TestReleaseDraftKeepsTarget(t *testing.T) {

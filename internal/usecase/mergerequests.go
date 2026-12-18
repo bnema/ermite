@@ -331,7 +331,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	if m.pulls != nil {
 		// The commits the opening is for are the ones of now.
 		base, _ := m.branchOrZero(ctx, name, target)
-		m.pulls.OnPullRequest(ctx, name, ports.PullRequestEvent{Number: mr.Number, Action: domain.PullOpened, Target: mr.Target, Head: mr.HeadID, Base: base}, p)
+		m.pulls.OnPullRequest(ctx, name, repo.ID, ports.PullRequestEvent{Number: mr.Number, Action: domain.PullOpened, Target: mr.Target, Head: mr.HeadID, Base: base}, p)
 	}
 	return mr, nil
 }
@@ -1011,7 +1011,7 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 			m.links.OnMergeRequestSettled(ctx, repo, mr)
 		}
 		if m.pulls != nil {
-			m.pulls.OnPullRequest(ctx, name, ports.PullRequestEvent{Number: number, Action: domain.PullClosed, Target: mr.Target, Head: mr.HeadID, Base: mr.BaseID}, p)
+			m.pulls.OnPullRequest(ctx, name, repo.ID, ports.PullRequestEvent{Number: number, Action: domain.PullClosed, Target: mr.Target, Head: mr.HeadID, Base: mr.BaseID}, p)
 		}
 		return mr, nil
 	}
@@ -1369,12 +1369,12 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 		m.langs.OnRepoChanged(ctx, name) // marks only; never blocks
 	}
 	if m.pulls != nil {
-		m.pulls.OnPullRequest(ctx, name, ports.PullRequestEvent{Number: mr.Number, Action: domain.PullClosed, Target: mr.Target, Head: mr.HeadID, Base: mr.BaseID, Merged: true}, p)
+		m.pulls.OnPullRequest(ctx, name, repo.ID, ports.PullRequestEvent{Number: mr.Number, Action: domain.PullClosed, Target: mr.Target, Head: mr.HeadID, Base: mr.BaseID, Merged: true}, p)
 	}
 	if m.ci != nil {
 		// GitHub runs the "push" workflows of a merge, with the owner as actor;
 		// the run is trusted with what the merging principal may read.
-		m.ci.OnMerge(ctx, name, updates, p)
+		m.ci.OnMerge(ctx, name, repo.ID, updates, p)
 	}
 	if m.mergeab != nil {
 		m.mergeab.OnBranchesMoved(ctx, name, updates) // the other requests of the moved target

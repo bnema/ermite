@@ -342,7 +342,7 @@ func TestRunnerPriorityWorkflowKind(t *testing.T) {
 		require.Nil(t, priorityFetch(r, fast, ports.FetchJobParams{}))
 		store := r.store.CI()
 		const path = ".github/workflows/test.yml"
-		draft, err := store.CreateRun(r.ctx, r.repo, path, func(id, number int64) ports.CIRunDraft {
+		draft, err := store.CreateRun(r.ctx, r.repo, r.repoID, path, func(id, number int64) ports.CIRunDraft {
 			return ports.CIRunDraft{
 				Run:    domain.CIRun{ID: id, Number: number, Attempt: 1, Repo: r.repo, WorkflowPath: path, Status: domain.CIQueued},
 				Source: domain.CIRunSource{Repo: r.repo, GithubJSON: "{}"},

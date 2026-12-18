@@ -116,8 +116,8 @@ func (_c *CIStore_Apply_Call) RunAndReturn(run func(ctx context.Context, w ports
 }
 
 // CreateRun provides a mock function for the type CIStore
-func (_mock *CIStore) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath string, build func(id int64, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
-	ret := _mock.Called(ctx, repo, workflowPath, build)
+func (_mock *CIStore) CreateRun(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, workflowPath string, build func(id int64, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
+	ret := _mock.Called(ctx, repo, repoID, workflowPath, build)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateRun")
@@ -125,16 +125,16 @@ func (_mock *CIStore) CreateRun(ctx context.Context, repo domain.RepoName, workf
 
 	var r0 ports.CIRunDraft
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, func(id int64, number int64) ports.CIRunDraft) (ports.CIRunDraft, error)); ok {
-		return returnFunc(ctx, repo, workflowPath, build)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, string, func(id int64, number int64) ports.CIRunDraft) (ports.CIRunDraft, error)); ok {
+		return returnFunc(ctx, repo, repoID, workflowPath, build)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, func(id int64, number int64) ports.CIRunDraft) ports.CIRunDraft); ok {
-		r0 = returnFunc(ctx, repo, workflowPath, build)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, string, func(id int64, number int64) ports.CIRunDraft) ports.CIRunDraft); ok {
+		r0 = returnFunc(ctx, repo, repoID, workflowPath, build)
 	} else {
 		r0 = ret.Get(0).(ports.CIRunDraft)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string, func(id int64, number int64) ports.CIRunDraft) error); ok {
-		r1 = returnFunc(ctx, repo, workflowPath, build)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.RepoID, string, func(id int64, number int64) ports.CIRunDraft) error); ok {
+		r1 = returnFunc(ctx, repo, repoID, workflowPath, build)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -149,13 +149,14 @@ type CIStore_CreateRun_Call struct {
 // CreateRun is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - workflowPath string
 //   - build func(id int64, number int64) ports.CIRunDraft
-func (_e *CIStore_Expecter) CreateRun(ctx any, repo any, workflowPath any, build any) *CIStore_CreateRun_Call {
-	return &CIStore_CreateRun_Call{Call: _e.mock.On("CreateRun", ctx, repo, workflowPath, build)}
+func (_e *CIStore_Expecter) CreateRun(ctx any, repo any, repoID any, workflowPath any, build any) *CIStore_CreateRun_Call {
+	return &CIStore_CreateRun_Call{Call: _e.mock.On("CreateRun", ctx, repo, repoID, workflowPath, build)}
 }
 
-func (_c *CIStore_CreateRun_Call) Run(run func(ctx context.Context, repo domain.RepoName, workflowPath string, build func(id int64, number int64) ports.CIRunDraft)) *CIStore_CreateRun_Call {
+func (_c *CIStore_CreateRun_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, workflowPath string, build func(id int64, number int64) ports.CIRunDraft)) *CIStore_CreateRun_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -165,19 +166,24 @@ func (_c *CIStore_CreateRun_Call) Run(run func(ctx context.Context, repo domain.
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 string
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(string)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 func(id int64, number int64) ports.CIRunDraft
+		var arg3 string
 		if args[3] != nil {
-			arg3 = args[3].(func(id int64, number int64) ports.CIRunDraft)
+			arg3 = args[3].(string)
+		}
+		var arg4 func(id int64, number int64) ports.CIRunDraft
+		if args[4] != nil {
+			arg4 = args[4].(func(id int64, number int64) ports.CIRunDraft)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -188,7 +194,7 @@ func (_c *CIStore_CreateRun_Call) Return(cIRunDraft ports.CIRunDraft, err error)
 	return _c
 }
 
-func (_c *CIStore_CreateRun_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, workflowPath string, build func(id int64, number int64) ports.CIRunDraft) (ports.CIRunDraft, error)) *CIStore_CreateRun_Call {
+func (_c *CIStore_CreateRun_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, workflowPath string, build func(id int64, number int64) ports.CIRunDraft) (ports.CIRunDraft, error)) *CIStore_CreateRun_Call {
 	_c.Call.Return(run)
 	return _c
 }

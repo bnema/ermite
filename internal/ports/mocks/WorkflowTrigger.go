@@ -48,8 +48,8 @@ func (_m *WorkflowTrigger) EXPECT() *WorkflowTrigger_Expecter {
 }
 
 // OnMerge provides a mock function for the type WorkflowTrigger
-func (_mock *WorkflowTrigger) OnMerge(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, merger domain.Principal) {
-	_mock.Called(ctx, repo, updates, merger)
+func (_mock *WorkflowTrigger) OnMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, merger domain.Principal) {
+	_mock.Called(ctx, repo, id, updates, merger)
 	return
 }
 
@@ -61,13 +61,14 @@ type WorkflowTrigger_OnMerge_Call struct {
 // OnMerge is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - id domain.RepoID
 //   - updates []domain.RefUpdate
 //   - merger domain.Principal
-func (_e *WorkflowTrigger_Expecter) OnMerge(ctx any, repo any, updates any, merger any) *WorkflowTrigger_OnMerge_Call {
-	return &WorkflowTrigger_OnMerge_Call{Call: _e.mock.On("OnMerge", ctx, repo, updates, merger)}
+func (_e *WorkflowTrigger_Expecter) OnMerge(ctx any, repo any, id any, updates any, merger any) *WorkflowTrigger_OnMerge_Call {
+	return &WorkflowTrigger_OnMerge_Call{Call: _e.mock.On("OnMerge", ctx, repo, id, updates, merger)}
 }
 
-func (_c *WorkflowTrigger_OnMerge_Call) Run(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, merger domain.Principal)) *WorkflowTrigger_OnMerge_Call {
+func (_c *WorkflowTrigger_OnMerge_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, merger domain.Principal)) *WorkflowTrigger_OnMerge_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -77,19 +78,24 @@ func (_c *WorkflowTrigger_OnMerge_Call) Run(run func(ctx context.Context, repo d
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 []domain.RefUpdate
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].([]domain.RefUpdate)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 domain.Principal
+		var arg3 []domain.RefUpdate
 		if args[3] != nil {
-			arg3 = args[3].(domain.Principal)
+			arg3 = args[3].([]domain.RefUpdate)
+		}
+		var arg4 domain.Principal
+		if args[4] != nil {
+			arg4 = args[4].(domain.Principal)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -100,14 +106,14 @@ func (_c *WorkflowTrigger_OnMerge_Call) Return() *WorkflowTrigger_OnMerge_Call {
 	return _c
 }
 
-func (_c *WorkflowTrigger_OnMerge_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, merger domain.Principal)) *WorkflowTrigger_OnMerge_Call {
+func (_c *WorkflowTrigger_OnMerge_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, merger domain.Principal)) *WorkflowTrigger_OnMerge_Call {
 	_c.Run(run)
 	return _c
 }
 
 // OnPush provides a mock function for the type WorkflowTrigger
-func (_mock *WorkflowTrigger) OnPush(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, pusher domain.Principal) {
-	_mock.Called(ctx, repo, updates, pusher)
+func (_mock *WorkflowTrigger) OnPush(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, pusher domain.Principal) {
+	_mock.Called(ctx, repo, id, updates, pusher)
 	return
 }
 
@@ -119,13 +125,14 @@ type WorkflowTrigger_OnPush_Call struct {
 // OnPush is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - id domain.RepoID
 //   - updates []domain.RefUpdate
 //   - pusher domain.Principal
-func (_e *WorkflowTrigger_Expecter) OnPush(ctx any, repo any, updates any, pusher any) *WorkflowTrigger_OnPush_Call {
-	return &WorkflowTrigger_OnPush_Call{Call: _e.mock.On("OnPush", ctx, repo, updates, pusher)}
+func (_e *WorkflowTrigger_Expecter) OnPush(ctx any, repo any, id any, updates any, pusher any) *WorkflowTrigger_OnPush_Call {
+	return &WorkflowTrigger_OnPush_Call{Call: _e.mock.On("OnPush", ctx, repo, id, updates, pusher)}
 }
 
-func (_c *WorkflowTrigger_OnPush_Call) Run(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, pusher domain.Principal)) *WorkflowTrigger_OnPush_Call {
+func (_c *WorkflowTrigger_OnPush_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, pusher domain.Principal)) *WorkflowTrigger_OnPush_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -135,19 +142,24 @@ func (_c *WorkflowTrigger_OnPush_Call) Run(run func(ctx context.Context, repo do
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 []domain.RefUpdate
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].([]domain.RefUpdate)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 domain.Principal
+		var arg3 []domain.RefUpdate
 		if args[3] != nil {
-			arg3 = args[3].(domain.Principal)
+			arg3 = args[3].([]domain.RefUpdate)
+		}
+		var arg4 domain.Principal
+		if args[4] != nil {
+			arg4 = args[4].(domain.Principal)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -158,7 +170,7 @@ func (_c *WorkflowTrigger_OnPush_Call) Return() *WorkflowTrigger_OnPush_Call {
 	return _c
 }
 
-func (_c *WorkflowTrigger_OnPush_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, pusher domain.Principal)) *WorkflowTrigger_OnPush_Call {
+func (_c *WorkflowTrigger_OnPush_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, pusher domain.Principal)) *WorkflowTrigger_OnPush_Call {
 	_c.Run(run)
 	return _c
 }

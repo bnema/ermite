@@ -60,7 +60,7 @@ func (c *CI) StartDepsRun(ctx context.Context, p ports.DepsRunParams) (domain.CI
 	minutes := max(int32(1), int32((p.Timeout+time.Minute-1)/time.Minute)) //nolint:gosec // a few minutes
 	pusher := domain.PusherOf(domain.Bot(p.Repo))
 	job := p.Job
-	draft, err := c.cfg.Store.CreateRun(ctx, p.Repo, domain.DepsWorkflowPath, func(id, number int64) ports.CIRunDraft {
+	draft, err := c.cfg.Store.CreateRun(ctx, p.Repo, p.RepoID, domain.DepsWorkflowPath, func(id, number int64) ports.CIRunDraft {
 		return ports.CIRunDraft{
 			Run: domain.CIRun{
 				Repo: p.Repo, ID: id, Number: number, Attempt: 1, WorkflowPath: domain.DepsWorkflowPath, WorkflowName: domain.DepsWorkflowName,

@@ -404,7 +404,7 @@ func TestResolveDoesNotCreateAnEnvironmentOnAReplacementRepository(t *testing.T)
 	old, err := e.store.Get(ctx, e.repo)
 	require.NoError(t, err)
 	ci := e.store.CI()
-	draft, err := ci.CreateRun(ctx, old.Name, "w.yml", func(id, number int64) ports.CIRunDraft {
+	draft, err := ci.CreateRun(ctx, old.Name, old.ID, "w.yml", func(id, number int64) ports.CIRunDraft {
 		return ports.CIRunDraft{Run: domain.CIRun{Repo: old.Name, ID: id, Number: number, WorkflowPath: "w.yml", Attempt: 1, CreatedAt: now}}
 	})
 	require.NoError(t, err)
@@ -502,7 +502,9 @@ func TestDispatchSkipsAJobWhoseRepositoryIsFenced(t *testing.T) {
 func queueSettingsJob(t *testing.T, r *depsRig, repo domain.RepoName, env string, ready time.Time) domain.CIRun {
 	t.Helper()
 	const path = ".github/workflows/test.yml"
-	draft, err := r.store.CI().CreateRun(r.ctx, repo, path, func(id, number int64) ports.CIRunDraft {
+	meta, err := r.store.Get(r.ctx, repo)
+	require.NoError(t, err)
+	draft, err := r.store.CI().CreateRun(r.ctx, repo, meta.ID, path, func(id, number int64) ports.CIRunDraft {
 		return ports.CIRunDraft{
 			Run:    domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: path, Event: "push", Trusted: true, Status: domain.CIQueued},
 			Source: domain.CIRunSource{Repo: repo, GithubJSON: "{}", WorkflowYAML: "on: push\njobs:\n  j:\n    steps:\n      - run: echo ${{ secrets.A }}\n"},

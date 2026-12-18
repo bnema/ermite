@@ -57,9 +57,9 @@ func (c *CI) handleDelete(ctx context.Context, t ciTrigger, u domain.RefUpdate, 
 	if strings.HasPrefix(u.Ref, "refs/tags/") && deletedTags > workflow.MaxTagsPerPush {
 		return nil
 	}
-	repo, err := c.cfg.Meta.Get(ctx, t.repo)
-	if err != nil {
-		return nil // deleted meanwhile
+	repo, ok := c.triggerRepo(ctx, t)
+	if !ok {
+		return nil
 	}
 	tip := c.defaultTipOf(ctx, t.repo)
 	if tip.commit.IsZero() {

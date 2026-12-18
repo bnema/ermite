@@ -296,7 +296,7 @@ func TestLanguagesPushRecordNotifies(t *testing.T) {
 	f.bus.On("Publish", mock.Anything, mock.Anything).Return()
 	f.sched.On("Schedule", mock.Anything, n).Return()
 	trigger.EXPECT().OnRepoChanged(mock.Anything, n).Return().Once()
-	require.NoError(t, f.pushes.WithLanguages(trigger).Record(context.Background(), domain.Root(), n, []domain.RefUpdate{}))
+	require.NoError(t, f.pushes.WithLanguages(trigger).Record(context.Background(), domain.Root(), n, testRepoID("tools"), []domain.RefUpdate{}))
 }
 
 func TestLanguagesMergeNotifies(t *testing.T) {

@@ -293,7 +293,7 @@ func workflowReadError(name domain.RepoName, err error) error {
 // journal, publishes a PushEvent and schedules maintenance. Every
 // step runs even when an earlier one fails; the failures are returned together
 // and the push itself is not affected.
-func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate) error {
+func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) error {
 	log := zerowrap.FromCtx(ctx)
 	now := u.clock.Now().UTC()
 	var errs []error
@@ -315,7 +315,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		u.refs.RefsChanged(name)
 	}
 	if u.ci != nil {
-		u.ci.OnPush(ctx, name, updates, p) // queues only: never slows or fails the push
+		u.ci.OnPush(ctx, name, id, updates, p) // queues only: never slows or fails the push; id: the repository pushed
 	}
 	if u.mergeab != nil {
 		u.mergeab.OnBranchesMoved(ctx, name, updates) // queues only

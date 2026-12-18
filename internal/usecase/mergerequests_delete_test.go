@@ -283,8 +283,9 @@ func TestMergeRemovesTheSourceRecordAfterDeletingIt(t *testing.T) {
 // panicHooks is a CI trigger whose merge hook panics.
 type panicHooks struct{}
 
-func (panicHooks) OnPush(context.Context, domain.RepoName, []domain.RefUpdate, domain.Principal) {}
-func (panicHooks) OnMerge(context.Context, domain.RepoName, []domain.RefUpdate, domain.Principal) {
+func (panicHooks) OnPush(context.Context, domain.RepoName, domain.RepoID, []domain.RefUpdate, domain.Principal) {
+}
+func (panicHooks) OnMerge(context.Context, domain.RepoName, domain.RepoID, []domain.RefUpdate, domain.Principal) {
 	panic("boom from ci")
 }
 

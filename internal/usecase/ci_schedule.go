@@ -450,7 +450,7 @@ func (c *CI) fireSchedule(ctx context.Context, repo domain.Repo, def string, e *
 	// Whoever moved the default branch to this commit, with their trust
 	// (ci_tips.go); the owner's name and no trust when that is not known.
 	actor, pusher, trusted := c.scheduleActor(ctx, repo.Name, def, e.tip)
-	t := ciTrigger{repo: repo.Name, actor: actor, pusher: pusher, trusted: trusted, at: c.now()}
+	t := ciTrigger{repo: repo.Name, repoID: repo.ID, actor: actor, pusher: pusher, trusted: trusted, at: c.now()}
 	if problem := c.matrixProblem(ctx, repo, t, facts, sw.path, wf); problem.text != "" {
 		name := sw.path
 		if problem.named {

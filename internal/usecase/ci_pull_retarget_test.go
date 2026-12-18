@@ -165,10 +165,10 @@ func TestCreateRunRejectsTargetChangeUnderGate(t *testing.T) {
 				c.pull.gate = gate
 			}
 			if tc.stored {
-				store.EXPECT().CreateRun(mock.Anything, repo, "ci.yml", mock.Anything).Return(ports.CIRunDraft{}, nil).Once()
+				store.EXPECT().CreateRun(mock.Anything, repo, domain.RepoID("rid"), "ci.yml", mock.Anything).Return(ports.CIRunDraft{}, nil).Once()
 			}
 			f := pushFacts{pull: &pullFacts{mr: mr, action: tc.action}}
-			_, err := c.createRun(t.Context(), f, repo, "ci.yml", build)
+			_, err := c.createRun(t.Context(), f, repo, "rid", "ci.yml", build)
 			if tc.want == nil {
 				require.NoError(t, err)
 			} else {

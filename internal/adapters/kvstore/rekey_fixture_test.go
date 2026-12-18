@@ -38,7 +38,7 @@ func fillForeignReader(t *testing.T, s *Store, repo domain.RepoName, foreignName
 	require.NoError(t, err)
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: foreign, Visibility: domain.VisibilityPrivate, CreatedAt: at}))
 	ci := s.CI()
-	d, err := ci.CreateRun(ctx, foreign, ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
+	d, err := ci.CreateRun(ctx, foreign, ci.RepoIDForTest(t, foreign), ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
 		return ports.CIRunDraft{
 			Run: domain.CIRun{
 				Repo: foreign, ID: id, Number: number, Attempt: 1, WorkflowPath: ".github/workflows/ci.yml", WorkflowName: "ci",
@@ -174,7 +174,7 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 	ci := s.CI()
 	const wf = ".github/workflows/ci.yml"
 	sha := strings.Repeat("a", 40)
-	d, err := ci.CreateRun(ctx, repo, wf, func(id, number int64) ports.CIRunDraft {
+	d, err := ci.CreateRun(ctx, repo, ci.RepoIDForTest(t, repo), wf, func(id, number int64) ports.CIRunDraft {
 		j := domain.CIJob{
 			ID: domain.NewJobID(id, 0, 0), RunID: id, Attempt: 1, RunAttempt: 1, Repo: repo, Key: "build", Name: "build",
 			Phase: domain.CIPhaseReady, ReadyAt: at, CreatedAt: at, Labels: []string{"self-hosted"}, TimeoutMinutes: 60, Planned: true,

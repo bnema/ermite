@@ -257,7 +257,7 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 			oid, err = r.resolve(ctx, rel.Repo, "refs/tags/"+rel.Tag)
 		} else if err == nil {
 			if _, err = r.authorizedRepo(ctx, rel.Repo, id); err == nil {
-				err = r.pushes.Record(ctx, p, rel.Repo, update)
+				err = r.pushes.Record(ctx, p, rel.Repo, id, update)
 			}
 		}
 	}

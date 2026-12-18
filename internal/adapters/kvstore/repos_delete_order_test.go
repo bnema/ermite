@@ -114,7 +114,7 @@ func TestSweepAfterAnInterruptedChunkLeavesNoCheck(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 	ci := s.CI()
 	sha := strings.Repeat("a", 40)
-	d, err := ci.CreateRun(ctx, repo, "w.yml", func(id, number int64) ports.CIRunDraft {
+	d, err := ci.CreateRun(ctx, repo, ci.RepoIDForTest(t, repo), "w.yml", func(id, number int64) ports.CIRunDraft {
 		var draft ports.CIRunDraft
 		draft.Run = domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", WorkflowName: "ci", Event: "push", Ref: "refs/heads/main", Sha: sha, Status: domain.CIQueued, CreatedAt: rekeyCreated}
 		for i := range 2 {
@@ -261,7 +261,7 @@ func TestFencedRepositoryTakesNoWrite(t *testing.T) {
 
 	_, err = s.Get(ctx, repo)
 	require.NoError(t, err, "a fenced repository is still read")
-	_, err = s.CI().CreateRun(ctx, repo, "w.yml", func(id, number int64) ports.CIRunDraft {
+	_, err = s.CI().CreateRun(ctx, repo, s.CI().RepoIDForTest(t, repo), "w.yml", func(id, number int64) ports.CIRunDraft {
 		return ports.CIRunDraft{Run: domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
 	})
 	assert.ErrorIs(t, err, domain.ErrNotFound, "CreateRun")

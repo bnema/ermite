@@ -430,6 +430,7 @@ func (b *Bernard) startRunWith(ctx context.Context, name domain.RepoName, id dom
 	if err := b.checkBranchRepo(ctx, name, id); err != nil {
 		return domain.RepoDeps{}, err
 	}
+	params.RepoID = id
 	run, err := cfg.Runs.StartDepsRun(ctx, params)
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("start the dependency run: %w", err)
@@ -728,7 +729,7 @@ func (b *Bernard) publish(ctx context.Context, name domain.RepoName, id domain.R
 	b.changed(ctx, name)
 	if !moved && cfg.Hold != nil {
 		// The draft head is the final one: the runs it held start now.
-		if err := cfg.Hold.ReleaseHold(ctx, name, batch.BranchName(), head, draft.Created); err != nil {
+		if err := cfg.Hold.ReleaseHold(ctx, name, id, batch.BranchName(), head, draft.Created); err != nil {
 			ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: release the runs of the head")
 		}
 	}
@@ -947,7 +948,7 @@ func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, id domai
 		ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: record the head of the branch")
 	}
 	if cfg.CI != nil {
-		cfg.CI.OnPush(ctx, name, upd, bot)
+		cfg.CI.OnPush(ctx, name, id, upd, bot)
 	}
 	return head, nil
 }

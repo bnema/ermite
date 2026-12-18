@@ -94,7 +94,10 @@ var errPullRetargeted = errors.New("merge request target changed")
 
 // pullEvent is one activity of a merge request waiting to be handled.
 type pullEvent struct {
-	repo   domain.RepoName
+	repo domain.RepoName
+	// repoID is the repository of the merge request when the activity
+	// happened: a repository created again under the name gets no run.
+	repoID domain.RepoID
 	number int64
 	action string
 	// targetBranch is the merge request target when the activity happened.
@@ -124,7 +127,7 @@ type pullEvent struct {
 }
 
 func (e pullEvent) trigger(at time.Time) ciTrigger {
-	return ciTrigger{repo: e.repo, actor: e.actor, pusher: e.pusher, trusted: e.trusted, at: at, log: e.log}
+	return ciTrigger{repo: e.repo, repoID: e.repoID, actor: e.actor, pusher: e.pusher, trusted: e.trusted, at: at, log: e.log}
 }
 
 // defaultTip is the tip of the default branch at one moment (CI-4, D4).
@@ -208,12 +211,12 @@ func (c *CI) stage(stage string) {
 }
 
 // OnPullRequest queues an activity of a merge request.
-func (c *CI) OnPullRequest(ctx context.Context, repo domain.RepoName, ev ports.PullRequestEvent, p domain.Principal) {
+func (c *CI) OnPullRequest(ctx context.Context, repo domain.RepoName, id domain.RepoID, ev ports.PullRequestEvent, p domain.Principal) {
 	if !c.pullEnabled() {
 		return
 	}
 	e := pullEvent{
-		repo: repo, number: ev.Number, action: ev.Action, targetBranch: ev.Target, head: ev.Head, base: ev.Base,
+		repo: repo, repoID: id, number: ev.Number, action: ev.Action, targetBranch: ev.Target, head: ev.Head, base: ev.Base,
 		actor: domain.AuthorName(p), pusher: domain.PusherOf(p), run: !p.ViaJobToken(), log: zerowrap.FromCtx(ctx),
 		actorTrusted: domain.TrustedActor(p), target: c.defaultTipOf(ctx, repo),
 	}
@@ -364,7 +367,7 @@ func (c *CI) pullBaseTrusted(ctx context.Context, repo domain.RepoName, number i
 // refresh worker, which is the only fully asynchronous part. A push that touches
 // no merge request queues nothing and marks nothing; the whole-repository rescan
 // is for overflow, truncation and startup.
-func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted, run, release bool) {
+func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted, run, release bool) {
 	if !c.pullEnabled() {
 		return
 	}
@@ -421,9 +424,10 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, updates 
 			Msg("ci pull request snapshot of a push is cut short: more than the bound of merge requests have a pushed branch as source; the pull_request runs of the others are not started and the repository is rescanned")
 		c.markPullDirty(repo)
 	}
-	tips := map[string]domain.ObjectID{}
-	baseTrusted := map[string]bool{}
-	var target *defaultTip // the default tip of the snapshot, read once
+	snap := &pushSnapshot{
+		c: c, repo: repo, id: id, actor: actor, pusher: pusher, trusted: trusted, release: release, log: log,
+		tips: map[string]domain.ObjectID{}, baseTrusted: map[string]bool{},
+	}
 	for _, n := range numbers {
 		mr, err := c.cfg.MRs.Get(ctx, repo, n)
 		if err != nil || !mr.IsOpen() {
@@ -434,33 +438,59 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, updates 
 			continue
 		}
 		if run {
-			if head, herr := domain.ParseObjectID(u.New); herr == nil {
-				base, seen := tips[mr.Target]
-				if !seen {
-					base, _ = c.cfg.Git.BranchHead(ctx, repo, mr.Target)
-					tips[mr.Target] = base
-				}
-				before, _ := domain.ParseObjectID(u.Old) // zero for a new branch
-				// The pusher's trust covers the head; the base of the snapshot
-				// must have been pushed by a trusted principal too.
-				bt, checked := baseTrusted[mr.Target]
-				if trusted && !checked {
-					bt = c.pullBaseTrusted(ctx, repo, mr.Number, domain.PullSynchronize, mr.Target, base)
-					baseTrusted[mr.Target] = bt
-				}
-				evTrusted := trusted && bt
-				if target == nil {
-					t := c.defaultTipOf(ctx, repo)
-					target = &t
-				}
-				c.queuePullEvent(pullEvent{
-					repo: repo, number: mr.Number, action: domain.PullSynchronize, targetBranch: mr.Target, head: head, base: base, before: before,
-					actor: actor, pusher: pusher, trusted: evTrusted, actorTrusted: trusted, target: *target, run: true, release: release, log: log,
-				})
-			}
+			snap.synchronize(ctx, mr, u)
 		}
 		c.queuePullRefresh(pullKey{repo, mr.Number})
 	}
+}
+
+// pushSnapshot is what onBranchesMoved takes of one push for the synchronize
+// events it queues: the target tips and their trust and the default tip, each
+// read once for the push.
+type pushSnapshot struct {
+	c       *CI
+	repo    domain.RepoName
+	id      domain.RepoID
+	actor   string
+	pusher  domain.CIPusher
+	trusted bool
+	release bool
+	log     zerowrap.Logger
+
+	tips        map[string]domain.ObjectID
+	baseTrusted map[string]bool
+	target      *defaultTip
+}
+
+// synchronize queues the synchronize event of mr, whose source the push set
+// as u says.
+func (s *pushSnapshot) synchronize(ctx context.Context, mr domain.MergeRequest, u domain.RefUpdate) {
+	c := s.c
+	head, err := domain.ParseObjectID(u.New)
+	if err != nil {
+		return
+	}
+	base, seen := s.tips[mr.Target]
+	if !seen {
+		base, _ = c.cfg.Git.BranchHead(ctx, s.repo, mr.Target)
+		s.tips[mr.Target] = base
+	}
+	before, _ := domain.ParseObjectID(u.Old) // zero for a new branch
+	// The pusher's trust covers the head; the base of the snapshot must have
+	// been pushed by a trusted principal too.
+	bt, checked := s.baseTrusted[mr.Target]
+	if s.trusted && !checked {
+		bt = c.pullBaseTrusted(ctx, s.repo, mr.Number, domain.PullSynchronize, mr.Target, base)
+		s.baseTrusted[mr.Target] = bt
+	}
+	if s.target == nil {
+		t := c.defaultTipOf(ctx, s.repo)
+		s.target = &t
+	}
+	c.queuePullEvent(pullEvent{
+		repo: s.repo, repoID: s.id, number: mr.Number, action: domain.PullSynchronize, targetBranch: mr.Target, head: head, base: base, before: before,
+		actor: s.actor, pusher: s.pusher, trusted: s.trusted && bt, actorTrusted: s.trusted, target: *s.target, run: true, release: s.release, log: s.log,
+	})
 }
 
 // markPullDirty marks a repository for a rescan of its merge requests.
@@ -691,11 +721,12 @@ func (c *CI) whileOpen(ctx context.Context, repo domain.RepoName, number int64, 
 	return err
 }
 
-// createRun stores a run. The run of an open merge request is stored under the
-// gate, so that one that is closed meanwhile gets none (errPullClosed), nor one
-// that was retargeted since the merge the run is for was computed
-// (errPullRetargeted).
-func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, wfPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
+// createRun stores a run in the repository id, the one its trigger is for: a
+// repository replaced under its name since is domain.ErrNotFound. The run of
+// an open merge request is stored under the gate, so that one that is closed
+// meanwhile gets none (errPullClosed), nor one that was retargeted since the
+// merge the run is for was computed (errPullRetargeted).
+func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, id domain.RepoID, wfPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
 	off, err := c.workflowDisabled(ctx, repo, wfPath)
 	if err != nil {
 		return ports.CIRunDraft{}, err
@@ -705,7 +736,7 @@ func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, w
 	}
 
 	if f.pull == nil || f.pull.action == domain.PullClosed {
-		return c.cfg.Store.CreateRun(ctx, repo, wfPath, build)
+		return c.cfg.Store.CreateRun(ctx, repo, id, wfPath, build)
 	}
 	var d ports.CIRunDraft
 	err = c.whileOpen(ctx, repo, f.pull.mr.Number, func() error {
@@ -716,7 +747,7 @@ func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, w
 		if fresh.Target != f.pull.mr.Target {
 			return errPullRetargeted
 		}
-		d, err = c.cfg.Store.CreateRun(ctx, repo, wfPath, build)
+		d, err = c.cfg.Store.CreateRun(ctx, repo, id, wfPath, build)
 		return err
 	})
 	return d, err
@@ -1017,11 +1048,11 @@ func (c *CI) startPullRuns(ctx context.Context, e pullEvent, mr domain.MergeRequ
 	if len(runners) == 0 {
 		return nil
 	}
-	repo, err := c.cfg.Meta.Get(ctx, e.repo)
-	if err != nil {
-		return nil // deleted meanwhile
-	}
 	t := e.trigger(c.now())
+	repo, ok := c.triggerRepo(ctx, t)
+	if !ok {
+		return nil // deleted or replaced meanwhile
+	}
 	ref, sha := domain.PullMergeRef(mr.Number), st.merge
 	switch {
 	case target:
