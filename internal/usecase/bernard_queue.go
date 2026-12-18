@@ -133,6 +133,9 @@ func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, id domain
 	// A publication a failure or a crash interrupted is settled first: the
 	// branch checks below compare with the head it leaves.
 	d, err := b.settlePending(ctx, id, key, nil, true)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil // the repository was deleted since the queue listed it
+	}
 	if err != nil {
 		ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Msg("bernard: read the record of a queued batch")
 		return err

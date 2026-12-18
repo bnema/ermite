@@ -825,3 +825,17 @@ func TestBernardQueueStepOnAReplacedRepositoryIsARecordMove(t *testing.T) {
 	defer r.mu.Unlock()
 	assert.Empty(t, r.changedEvents)
 }
+
+// A batch whose repository was deleted after the queue listed it is no failure:
+// the step takes nothing, returns nil and logs no error.
+func TestBernardQueueStepOfADeletedRepositoryIsNoFailure(t *testing.T) {
+	r := newOpenRig(t, domain.EcosystemActions, true)
+	gone := domain.NewRepoID() // the store holds no record for it
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: gone}, nil).Once() // the test resolves the ID
+	before := r.snapshot()
+	var logs bytes.Buffer
+	ctx := zerowrap.WithCtx(t.Context(), zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &logs}))
+	require.NoError(t, r.b.QueueStepForTest(ctx, r.repo, ""))
+	assert.Equal(t, before, r.snapshot())
+	assert.NotContains(t, logs.String(), `"level":"error"`)
+}
