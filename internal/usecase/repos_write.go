@@ -233,25 +233,23 @@ func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, id domain.
 
 // Delete moves the repository directory to the trash, removes its metadata
 // and publishes RepoDeleted. The principal needs repo:admin on it (see
-// adminAccess) and no branch prefixes. A repository whose directory is already gone, left by a
-// delete that failed half way, loses its metadata.
+// adminAccess) and no branch prefixes. A repository whose directory is already
+// gone, left by a delete that failed half way, loses its metadata: calling
+// Delete again completes it.
 //
-// Every step is pinned to the repository authorized: one deleted and created
-// again under the name before its directory is trashed, or before its
-// metadata is deleted, is domain.ErrNotFound, and none of the replacement's
-// data (CI logs, release and attachment blobs) is removed and no RepoDeleted
-// is published. The Git directory is named by the repository name only: a
-// replacement created between the last check of the ID and the move to the
-// trash can still lose its directory (the Git side is not pinned yet).
+// The metadata delete is pinned to the ID authorized: when the name names
+// another repository by then (deleted and created again), it is
+// domain.ErrNotFound, none of the replacement's data (CI logs, release and
+// attachment blobs) is removed and no RepoDeleted is published. The Git
+// directory is named by the repository name only (the Git side is not pinned
+// yet): a replacement created between the authorization and the move to the
+// trash loses its directory.
 func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.RepoName) error {
 	repo, err := lookupRepo(ctx, r.meta, name)
 	if err != nil {
 		return err
 	}
 	if err := adminAccess(p, repo); err != nil {
-		return err
-	}
-	if err := r.stillNamed(ctx, repo); err != nil {
 		return err
 	}
 	log := zerowrap.FromCtx(ctx)
@@ -270,19 +268,6 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 	r.removeRepoContents(context.WithoutCancel(ctx), repo, runIDs, assets)
 	log.Info().Str("repo", name.String()).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("repository deleted")
 	r.bus.Publish(ctx, domain.RepoDeleted{Repo: name, RepoID: repo.ID, Visibility: repo.Visibility, At: r.clock.Now().UTC(), CreatedAt: repo.CreatedAt})
-	return nil
-}
-
-// stillNamed is domain.ErrNotFound when the name of repo no longer names the
-// repository of its ID: deleted, or deleted and created again.
-func (r *Repos) stillNamed(ctx context.Context, repo domain.Repo) error {
-	cur, err := r.meta.Get(ctx, repo.Name)
-	if err != nil {
-		return err
-	}
-	if cur.ID != repo.ID {
-		return domain.ErrNotFound
-	}
 	return nil
 }
 
