@@ -143,7 +143,8 @@ func TestReleasesOfARecreatedRepository(t *testing.T) {
 	ctx := context.Background()
 	s := openInternal(t)
 	repo := mustRepoName(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+	oldID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: oldID, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 	f := fillReleases(t, s, repo)
 	// The repository record replaced without Delete's cleanup.
 	newID := domain.NewRepoID()
@@ -164,6 +165,13 @@ func TestReleasesOfARecreatedRepository(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, used)
 	assert.Zero(t, version)
+	// The old ID, whose reservation still names the name, reads nothing
+	// either: the name holds another repository.
+	_, err = rels.GetRelease(ctx, oldID, f.release)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	list, err = rels.ListReleases(ctx, oldID)
+	require.NoError(t, err)
+	assert.Empty(t, list)
 	// The new repository writes its own usage gate from scratch.
 	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: newID, Used: 1}))
 
