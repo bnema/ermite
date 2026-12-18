@@ -146,6 +146,12 @@ func (c *Client) TrustedKeys() ermiteconnect.TrustedKeyServiceClient {
 	return ermiteconnect.NewTrustedKeyServiceClient(connect.NewClient(connecthttp.NewTransport(c.http, c.base, connecthttp.WithReadMaxBytes(0)), c.opts...))
 }
 
+// Attachments returns the AttachmentService client. Its upload is a client
+// stream, so the unary timeout does not apply.
+func (c *Client) Attachments() ermiteconnect.AttachmentServiceClient {
+	return ermiteconnect.NewAttachmentServiceClient(connect.NewClient(connecthttp.NewTransport(c.http, c.base, connecthttp.WithReadMaxBytes(0)), c.opts...))
+}
+
 // Server returns the ServerService client.
 func (c *Client) Server() ermiteconnect.ServerServiceClient {
 	return ermiteconnect.NewServerServiceClient(connect.NewClient(connecthttp.NewTransport(c.http, c.base, connecthttp.WithReadMaxBytes(0)), c.opts...))
