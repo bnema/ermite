@@ -102,3 +102,42 @@ func TestUploadAttachmentDescribesServerErrors(t *testing.T) {
 	assert.Equal(t, "invalid request: attachment is not a supported image", err.Error())
 	assert.NotContains(t, err.Error(), "ermite_secret")
 }
+
+// changedFile opens a file of 2 MiB + 10 bytes, takes its size, then lets
+// change alter it before the upload reads it.
+func changedFile(t *testing.T, change func(path string)) (*os.File, int64) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "shot.png")
+	require.NoError(t, os.WriteFile(path, bytes.Repeat([]byte("x"), 2<<20+10), 0o600))
+	f, err := os.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	info, err := f.Stat()
+	require.NoError(t, err)
+	change(path)
+	return f, info.Size()
+}
+
+func TestUploadAttachmentRefusesAFileThatGrew(t *testing.T) {
+	var got received
+	c := start(t, &fake{upload: recordUpload(&got)}, client.Config{})
+	f, size := changedFile(t, func(path string) {
+		w, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		require.NoError(t, err)
+		_, err = w.Write([]byte("more"))
+		require.NoError(t, err)
+		require.NoError(t, w.Close())
+	})
+	_, err := c.UploadAttachmentFrom(t.Context(), "proj", "shot.png", f, size)
+	require.ErrorIs(t, err, client.ErrChangedWhileRead)
+	assert.Contains(t, err.Error(), "more than 2097162 bytes")
+}
+
+func TestUploadAttachmentRefusesAFileThatShrank(t *testing.T) {
+	var got received
+	c := start(t, &fake{upload: recordUpload(&got)}, client.Config{})
+	f, size := changedFile(t, func(path string) { require.NoError(t, os.Truncate(path, 1<<20+5)) })
+	_, err := c.UploadAttachmentFrom(t.Context(), "proj", "shot.png", f, size)
+	require.ErrorIs(t, err, client.ErrChangedWhileRead)
+	assert.Contains(t, err.Error(), "1048581 bytes instead of 2097162")
+}

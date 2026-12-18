@@ -64,6 +64,14 @@ func (c *Client) UploadAttachment(ctx context.Context, repo, path string) (*ermi
 	if err != nil {
 		return nil, err
 	}
+	return c.UploadAttachmentFrom(ctx, repo, filepath.Base(path), f, size)
+}
+
+// UploadAttachmentFrom uploads size bytes of r to repo as name. r must hold
+// exactly size bytes: more or fewer means the source changed while it was
+// read, and the upload is abandoned. The stream is bounded by ctx only.
+// Server errors are described; local errors are returned as they are.
+func (c *Client) UploadAttachmentFrom(ctx context.Context, repo, name string, r io.Reader, size int64) (*ermite.Attachment, error) {
 	// Cancellation aborts the stream on a local failure: the server then
 	// keeps nothing.
 	ctx, cancel := context.WithCancel(ctx)
@@ -73,10 +81,10 @@ func (c *Client) UploadAttachment(ctx context.Context, repo, path string) (*ermi
 		return nil, c.Describe(err)
 	}
 	err = stream.Send(&ermite.UploadAttachmentRequest{Part: &ermite.UploadAttachmentRequest_Metadata{
-		Metadata: &ermite.AttachmentMetadata{Repo: repo, Name: filepath.Base(path), Size: size},
+		Metadata: &ermite.AttachmentMetadata{Repo: repo, Name: name, Size: size},
 	}})
 	if err == nil {
-		err = sendAttachmentData(stream, io.LimitReader(f, size), size)
+		err = sendAttachmentData(stream, r, size)
 		var local *localError
 		if errors.As(err, &local) {
 			return nil, local.err
@@ -98,13 +106,19 @@ type localError struct{ err error }
 
 func (e *localError) Error() string { return e.err.Error() }
 
-// sendAttachmentData sends exactly size bytes of r in chunks. A send error is
-// returned as is: the server's answer explains it.
+// ErrChangedWhileRead marks a source whose length differs from the size
+// announced to the server.
+var ErrChangedWhileRead = errors.New("the file changed while it was read")
+
+// sendAttachmentData sends exactly size bytes of r in chunks, then checks that
+// r holds nothing more. A send error is returned as is: the server's answer
+// explains it.
 func sendAttachmentData(stream attachmentSender, r io.Reader, size int64) error {
 	buf := make([]byte, AttachmentChunk)
+	limited := io.LimitReader(r, size)
 	var sent int64
 	for {
-		n, err := io.ReadFull(r, buf)
+		n, err := io.ReadFull(limited, buf)
 		if n > 0 {
 			if serr := stream.Send(&ermite.UploadAttachmentRequest{Part: &ermite.UploadAttachmentRequest_Data{Data: buf[:n]}}); serr != nil {
 				return serr
@@ -119,7 +133,15 @@ func sendAttachmentData(stream attachmentSender, r io.Reader, size int64) error 
 		}
 	}
 	if sent != size {
-		return &localError{fmt.Errorf("the file changed while it was read: %d of %d bytes", sent, size)}
+		return &localError{fmt.Errorf("%w: %d bytes instead of %d", ErrChangedWhileRead, sent, size)}
+	}
+	var one [1]byte
+	n, err := io.ReadFull(r, one[:])
+	if n > 0 {
+		return &localError{fmt.Errorf("%w: more than %d bytes", ErrChangedWhileRead, size)}
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return &localError{err}
 	}
 	return nil
 }
