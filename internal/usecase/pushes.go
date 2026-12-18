@@ -334,7 +334,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
 	if u.mirror != nil {
-		u.mirror.OnPush(ctx, name, updates) // marks only: never blocks
+		u.mirror.OnPush(ctx, id, updates) // marks only: never blocks
 	}
 	u.maint.Schedule(ctx, name)
 	log.Info().

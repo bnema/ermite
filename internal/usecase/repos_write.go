@@ -164,7 +164,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 			}
 		} else if r.mirror != nil {
 			// The default branch decides which refs are mirrored.
-			r.mirror.OnPush(ctx, name, []domain.RefUpdate{{Ref: "HEAD"}})
+			r.mirror.OnPush(ctx, repo.ID, []domain.RefUpdate{{Ref: "HEAD"}})
 		}
 		if headErr == nil && r.langs != nil {
 			r.langs.OnRepoChanged(ctx, repo.ID) // the count follows the default branch

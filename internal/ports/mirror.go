@@ -13,7 +13,11 @@ import (
 type MirrorStore interface {
 	GetGlobal(ctx context.Context) (domain.MirrorGlobalConfig, error) // zero value, nil error when unset
 	PutGlobal(ctx context.Context, g domain.MirrorGlobalConfig) error
-	GetRepoConfig(ctx context.Context, repo domain.RepoName) (domain.MirrorRepoConfig, error) // domain.ErrNotFound when none
+	// GetRepoConfig, GetStatus and GetSnapshot read the record of the
+	// repository of ID id, named by its current name: domain.ErrNotFound when
+	// there is none or no repository has that ID (deleted, even when another
+	// one took its name, or being deleted).
+	GetRepoConfig(ctx context.Context, id domain.RepoID) (domain.MirrorRepoConfig, error)
 	// PutRepoConfig, DeleteRepoConfig, PutStatus and PutSnapshot write for the
 	// repository repo of ID id, read earlier (the authorization or the sync
 	// job): ErrNotFound when it is gone or the name names another repository.
@@ -21,10 +25,10 @@ type MirrorStore interface {
 	PutRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID, c domain.MirrorRepoConfig) error
 	DeleteRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID) error // a missing config is not an error
 	ListRepoConfigs(ctx context.Context) ([]domain.MirrorRepoConfig, error)             // by repo name; with ListStatus, what ListStatus of the service reads
-	GetStatus(ctx context.Context, repo domain.RepoName) (domain.MirrorStatus, error)   // ErrNotFound when none
+	GetStatus(ctx context.Context, id domain.RepoID) (domain.MirrorStatus, error)
 	PutStatus(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorStatus) error
-	ListStatus(ctx context.Context) ([]domain.MirrorStatus, error)                        // stored statuses only
-	GetSnapshot(ctx context.Context, repo domain.RepoName) (domain.MirrorSnapshot, error) // ErrNotFound when none
+	ListStatus(ctx context.Context) ([]domain.MirrorStatus, error) // stored statuses only
+	GetSnapshot(ctx context.Context, id domain.RepoID) (domain.MirrorSnapshot, error)
 	PutSnapshot(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorSnapshot) error
 }
 
@@ -71,7 +75,7 @@ type MirrorPusher interface {
 
 // MirrorTrigger is what Pushes.Record tells the mirrors. *usecase.Mirrors implements it.
 type MirrorTrigger interface {
-	OnPush(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate) // never blocks
+	OnPush(ctx context.Context, id domain.RepoID, updates []domain.RefUpdate) // never blocks; id: the repository pushed
 }
 
 // MirrorWarner is what the post-receive hook and the web ask. *usecase.Mirrors implements it.

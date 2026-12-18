@@ -41,7 +41,7 @@ type mirrorFixture struct {
 	statusPuts int
 	events     []domain.Event
 	onPutRepo  func() // runs inside PutRepoConfig, set before concurrency starts
-	afterGet   func() // runs after each repository read (Meta.Get), set before concurrency starts
+	afterGet   func() // runs after each repository read (Meta.Get, Meta.GetByID), set before concurrency starts
 	afterList  func() // runs after each repository listing (Meta.List), set before concurrency starts
 	statusErr  map[domain.RepoName]error
 }
@@ -75,6 +75,19 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		}
 		return domain.Repo{}, domain.ErrNotFound
 	}).Maybe()
+	meta.EXPECT().GetByID(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID) (domain.Repo, error) {
+		if f.afterGet != nil {
+			defer f.afterGet()
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, r := range f.repos {
+			if r.ID == id {
+				return r, nil
+			}
+		}
+		return domain.Repo{}, domain.ErrNotFound
+	}).Maybe()
 	meta.EXPECT().List(mock.Anything).RunAndReturn(func(context.Context) ([]domain.Repo, error) {
 		if f.afterList != nil {
 			defer f.afterList()
@@ -94,10 +107,10 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		f.global = g
 		return nil
 	}).Maybe()
-	store.EXPECT().GetRepoConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n domain.RepoName) (domain.MirrorRepoConfig, error) {
+	store.EXPECT().GetRepoConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID) (domain.MirrorRepoConfig, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if c, ok := f.cfgs[n]; ok {
+		if c, ok := f.cfgs[f.nameOfLocked(id)]; ok {
 			return c, nil
 		}
 		return domain.MirrorRepoConfig{}, domain.ErrNotFound
@@ -132,10 +145,10 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		}
 		return out, nil
 	}).Maybe()
-	store.EXPECT().GetStatus(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n domain.RepoName) (domain.MirrorStatus, error) {
+	store.EXPECT().GetStatus(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID) (domain.MirrorStatus, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if s, ok := f.status[n]; ok {
+		if s, ok := f.status[f.nameOfLocked(id)]; ok {
 			return s, nil
 		}
 		return domain.MirrorStatus{}, domain.ErrNotFound
@@ -162,10 +175,10 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		}
 		return out, nil
 	}).Maybe()
-	store.EXPECT().GetSnapshot(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n domain.RepoName) (domain.MirrorSnapshot, error) {
+	store.EXPECT().GetSnapshot(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID) (domain.MirrorSnapshot, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if s, ok := f.snaps[n]; ok {
+		if s, ok := f.snaps[f.nameOfLocked(id)]; ok {
 			return s, nil
 		}
 		return domain.MirrorSnapshot{}, domain.ErrNotFound
@@ -220,6 +233,17 @@ func (f *mirrorFixture) pinnedLocked(n domain.RepoName, id domain.RepoID) error 
 		}
 	}
 	return domain.ErrNotFound
+}
+
+// nameOfLocked is the name of the repository of ID id, the zero name when no
+// repository has it: the store reads by ID. f.mu is held.
+func (f *mirrorFixture) nameOfLocked(id domain.RepoID) domain.RepoName {
+	for _, r := range f.repos {
+		if r.ID == id {
+			return r.Name
+		}
+	}
+	return domain.RepoName{}
 }
 
 // replaceRepo deletes the repository n and creates another one under its

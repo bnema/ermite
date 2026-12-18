@@ -127,17 +127,20 @@ func TestMirrorWritesRefuseAReplacementBeforeTheFirstAttempt(t *testing.T) {
 	require.ErrorIs(t, s.DeleteRepoConfig(ctx, n, id), domain.ErrNotFound)
 	require.ErrorIs(t, s.PutStatus(ctx, n, "", domain.MirrorStatus{Repo: n, State: domain.MirrorFailing}), domain.ErrNotFound)
 
-	got, err := s.GetRepoConfig(ctx, n)
+	got, err := s.GetRepoConfig(ctx, newID)
 	require.NoError(t, err)
 	assert.Equal(t, kept, got, "the replacement's config is neither overwritten nor deleted")
-	_, err = s.GetStatus(ctx, n)
+	_, err = s.GetStatus(ctx, newID)
 	require.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = s.GetSnapshot(ctx, n)
+	_, err = s.GetSnapshot(ctx, newID)
 	require.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = s.GetRepoConfig(ctx, id)
+	require.ErrorIs(t, err, domain.ErrNotFound, "the old ID never reads the replacement's config")
 }
 
 // The repository records of the mirror refuse a zero name, which names no
-// repository, before building a key; the global records do not take one.
+// repository, before building a key, and read nothing for an empty ID; the
+// global records do not take one.
 func TestMirrorRepoRecordsRefuseAZeroName(t *testing.T) {
 	ctx := context.Background()
 	s, _ := pinStore(t)
@@ -146,12 +149,12 @@ func TestMirrorRepoRecordsRefuseAZeroName(t *testing.T) {
 	require.ErrorIs(t, s.PutRepoConfig(ctx, zero, id, domain.MirrorRepoConfig{URL: "git@example.org:x"}), domain.ErrInvalidName)
 	require.ErrorIs(t, s.PutStatus(ctx, zero, id, domain.MirrorStatus{State: domain.MirrorFailing}), domain.ErrInvalidName)
 	require.ErrorIs(t, s.PutSnapshot(ctx, zero, id, domain.MirrorSnapshot{URL: "git@example.org:x"}), domain.ErrInvalidName)
-	_, err := s.GetRepoConfig(ctx, zero)
-	require.ErrorIs(t, err, domain.ErrInvalidName)
-	_, err = s.GetStatus(ctx, zero)
-	require.ErrorIs(t, err, domain.ErrInvalidName)
-	_, err = s.GetSnapshot(ctx, zero)
-	require.ErrorIs(t, err, domain.ErrInvalidName)
+	_, err := s.GetRepoConfig(ctx, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = s.GetStatus(ctx, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = s.GetSnapshot(ctx, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
 	require.ErrorIs(t, s.DeleteRepoConfig(ctx, zero, id), domain.ErrInvalidName)
 	assert.Zero(t, s.CountKeysForTest(ctx, "mirror/"))
 

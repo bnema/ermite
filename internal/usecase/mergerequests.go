@@ -1364,7 +1364,7 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 		Repo: name, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, Updates: updates,
 	})
 	if m.mirror != nil {
-		m.mirror.OnPush(ctx, name, updates) // marks dirty only; never blocks
+		m.mirror.OnPush(ctx, repo.ID, updates) // marks dirty only; never blocks
 	}
 	if m.langs != nil {
 		m.langs.OnRepoChanged(ctx, repo.ID) // marks only; never blocks
