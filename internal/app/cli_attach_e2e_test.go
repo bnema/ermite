@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package app
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"bnema.dev/ermite-api/gen/ermite"
+	"bnema.dev/ermite/internal/adapters/client"
+	"bnema.dev/ermite/internal/domain"
+)
+
+// attachmentLink matches the Markdown link of an uploaded image.
+var attachmentLink = regexp.MustCompile(`!\[[^\]]*\]\((http://example\.test/-/attachments/[^)]+)\)`)
+
+// writePNG writes a w×h PNG of noise in dir and returns its path and bytes.
+// Noise does not compress: 1100×300 is larger than one upload chunk.
+func writePNG(t *testing.T, dir, name string, w, h int) (string, []byte) {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	rng := rand.New(rand.NewPCG(1, 2))
+	for i := range img.Pix {
+		img.Pix[i] = byte(rng.Uint32())
+	}
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, img))
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.WriteFile(path, buf.Bytes(), 0o600))
+	return path, buf.Bytes()
+}
+
+// fetchAttachment downloads an attachment link from the harness anonymously.
+func fetchAttachment(t *testing.T, h *harness, link string) (int, []byte) {
+	t.Helper()
+	u, err := url.Parse(link)
+	require.NoError(t, err)
+	resp, err := http.Get(h.url(u.EscapedPath()))
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, body
+}
+
+type attachmentOut struct {
+	ID          string  `json:"id"`
+	Repo        string  `json:"repo"`
+	Name        string  `json:"name"`
+	ContentType string  `json:"content_type"`
+	Size        int64   `json:"size"`
+	CreatedAt   *string `json:"created_at"`
+	URL         string  `json:"url"`
+	Markdown    string  `json:"markdown"`
+}
+
+// Upload, then issue create with an attachment read with a body on stdin: the
+// body ends with the Markdown and the image is served.
+func TestAttachIssueCreateCLIEndToEnd(t *testing.T) {
+	r := newMRRig(t, domain.VisibilityPublic)
+	env := envFor(r.srv.URL)
+	env[client.EnvToken] = adminToken
+	runCLI(t, env, "", "repo", "edit", "proj", "--issues", "owner").ok(t)
+	dir := t.TempDir()
+	big, bigData := writePNG(t, dir, "big shot.png", 1100, 300)
+	require.Greater(t, len(bigData), client.AttachmentChunk, "the upload spans several chunks")
+	small, smallData := writePNG(t, dir, "small.png", 4, 4)
+
+	res := runCLI(t, env, "It crashes.\n", "issue", "create", "proj", "--title", "Crash", "--body-file", "-",
+		"--attach", big, "--attach", small, "--json").ok(t)
+	issue := decode[issueOut](t, res.stdout)
+	lines := strings.Split(issue.Body, "\n")
+	require.Len(t, lines, 4, issue.Body)
+	assert.Equal(t, []string{"It crashes.", ""}, lines[:2])
+	links := attachmentLink.FindAllStringSubmatch(issue.Body, -1)
+	require.Len(t, links, 2)
+	assert.Equal(t, links[0][0], lines[2])
+	assert.Equal(t, links[1][0], lines[3])
+	assert.Contains(t, lines[2], "big%20shot.png")
+
+	code, got := fetchAttachment(t, r.harness, links[0][1])
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, bigData, got)
+	code, got = fetchAttachment(t, r.harness, links[1][1])
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, smallData, got)
+
+	// Without a body, the link is the whole body.
+	res = runCLI(t, env, "", "issue", "create", "proj", "--title", "Only an image", "--attach", small, "--json").ok(t)
+	body := decode[issueOut](t, res.stdout).Body
+	assert.Regexp(t, `^!\[small\\\.png\]\(http://example\.test/-/attachments/[^)]+/small\.png\)$`, body)
+
+	// issue comment with -m - from standard input.
+	res = runCLI(t, env, "See this.\n", "issue", "comment", "proj", "2", "-m", "-", "--attach", small, "--json").ok(t)
+	text := decode[issueCommentOut](t, res.stdout).Text
+	assert.Regexp(t, `^See this\.\n\n!\[small\\\.png\]\(http://example\.test/-/attachments/`, text)
+}
+
+// A missing file and a refused non-image create nothing, name the file and
+// never print the token.
+func TestAttachFailuresCreateNothingCLIEndToEnd(t *testing.T) {
+	r := newMRRig(t, domain.VisibilityPublic)
+	secret := r.token([]domain.Scope{domain.ScopeRepoRead, domain.ScopeIssueWrite, domain.ScopeMRWrite})
+	env := envFor(r.srv.URL)
+	env[client.EnvToken] = secret
+	adminEnv := envFor(r.srv.URL)
+	adminEnv[client.EnvToken] = adminToken
+	runCLI(t, adminEnv, "", "repo", "edit", "proj", "--issues", "owner").ok(t)
+	dir := t.TempDir()
+	img, _ := writePNG(t, dir, "ok.png", 2, 2)
+	text := filepath.Join(dir, "notes.txt")
+	require.NoError(t, os.WriteFile(text, []byte("just some text\n"), 0o600))
+	missing := filepath.Join(dir, "gone.png")
+
+	res := runCLI(t, env, "", "issue", "create", "proj", "--title", "T", "--attach", img, "--attach", missing)
+	require.Error(t, res.err)
+	assert.Contains(t, res.err.Error(), "gone.png")
+	assert.NotContains(t, res.err.Error()+res.stderr, secret)
+
+	res = runCLI(t, env, "", "issue", "create", "proj", "--title", "T", "--attach", img, "--attach", text)
+	require.Error(t, res.err)
+	assert.Contains(t, res.err.Error(), "notes.txt")
+	assert.Contains(t, res.err.Error(), "invalid request")
+	assert.NotContains(t, res.err.Error()+res.stderr, secret)
+
+	res = runCLI(t, env, "", "mr", "create", "proj", "--source", "feat", "--title", "T", "--attach", text)
+	require.Error(t, res.err)
+	assert.Contains(t, res.err.Error(), "notes.txt")
+
+	list := decode[[]issueOut](t, runCLI(t, adminEnv, "", "issue", "list", "proj", "--state", "all", "--json").ok(t).stdout)
+	assert.Empty(t, list, "no issue was created")
+	mrs := decode[[]mrOut](t, runCLI(t, adminEnv, "", "mr", "list", "proj", "--state", "all", "--json").ok(t).stdout)
+	assert.Empty(t, mrs, "no merge request was created")
+
+	// Through the binary: one error line, naming the file.
+	stdout, stderr, code := runBinary(t, []string{client.EnvURL + "=" + r.srv.URL, client.EnvToken + "=" + secret},
+		"attach", "proj", text)
+	assert.Empty(t, stdout)
+	requireOneLineError(t, stderr, code, "notes.txt")
+	assert.NotContains(t, stderr, secret)
+}
+
+// mr create and mr comment --attach, and `ermite attach --json`.
+func TestAttachMRAndStandaloneCLIEndToEnd(t *testing.T) {
+	r := newMRRig(t, domain.VisibilityPublic)
+	env := envFor(r.srv.URL)
+	env[client.EnvToken] = adminToken
+	dir := t.TempDir()
+	img, data := writePNG(t, dir, "diagram.png", 3, 3)
+
+	res := runCLI(t, env, "", "mr", "create", "proj", "--source", "feat", "--title", "Change", "--attach", img, "--json").ok(t)
+	assert.Regexp(t, `^!\[diagram\\\.png\]\(http://example\.test/-/attachments/`, decode[mrOut](t, res.stdout).Description)
+
+	res = runCLI(t, env, "Looks off.\n", "mr", "comment", "proj", "1", "-m", "-", "--attach", img, "--attach", img, "--json").ok(t)
+	cm := decode[jsonComment](t, res.stdout)
+	lines := strings.Split(cm.Text, "\n")
+	require.Len(t, lines, 4, cm.Text)
+	assert.Equal(t, "Looks off.", lines[0])
+	assert.Empty(t, lines[1])
+	assert.Regexp(t, attachmentLink, lines[2])
+	assert.Regexp(t, attachmentLink, lines[3])
+	assert.NotEqual(t, lines[2], lines[3], "each upload is a new attachment")
+
+	res = runCLI(t, env, "", "attach", "proj", img, img, "--json").ok(t)
+	assert.Equal(t, []string{"content_type", "created_at", "id", "markdown", "name", "repo", "size", "url"},
+		keys(t, strings.TrimSpace(res.stdout)[1:strings.Index(res.stdout, "}")+1]))
+	atts := decode[[]attachmentOut](t, res.stdout)
+	require.Len(t, atts, 2)
+	a := atts[0]
+	assert.Equal(t, "proj", a.Repo)
+	assert.Equal(t, "diagram.png", a.Name)
+	assert.Equal(t, "image/png", a.ContentType)
+	assert.EqualValues(t, len(data), a.Size)
+	assert.NotNil(t, a.CreatedAt)
+	assert.Equal(t, "http://example.test/-/attachments/"+a.ID+"/diagram.png", a.URL)
+	assert.Equal(t, `![diagram\.png](`+a.URL+")", a.Markdown, "the server escapes the name")
+	code, got := fetchAttachment(t, r.harness, a.URL)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, data, got)
+
+	res = runCLI(t, env, "", "attach", "proj", img).ok(t)
+	assert.Regexp(t, `^!\[diagram\\\.png\]\(http://example\.test/-/attachments/[^)]+/diagram\.png\)\n$`, res.stdout)
+}
+
+// A server without the attachments feature is refused before any upload or
+// creation.
+func TestAttachNeedsFeature(t *testing.T) {
+	f := versionFake(client.FeatureIssues, client.FeatureMergeRequests)
+	f.createIssue = func(*ermite.CreateIssueRequest) (*ermite.CreateIssueResponse, error) {
+		t.Error("the issue must not be created")
+		return &ermite.CreateIssueResponse{}, nil
+	}
+	url := f.serve(t)
+	img, _ := writePNG(t, t.TempDir(), "a.png", 1, 1)
+	for _, args := range [][]string{
+		{"issue", "create", "proj", "--title", "T", "--attach", img},
+		{"issue", "comment", "proj", "2", "-m", "x", "--attach", img},
+		{"mr", "create", "proj", "--source", "feat", "--title", "T", "--attach", img},
+		{"mr", "comment", "proj", "1", "-m", "x", "--attach", img},
+		{"attach", "proj", img},
+	} {
+		res := runCLI(t, envFor(url), "", args...)
+		require.Error(t, res.err, args)
+		assert.Equal(t, "the server does not support attachments, so it cannot store image attachments (upgrade the server, see `ermite version`)", res.err.Error(), args)
+	}
+	calls, _ := f.snapshot()
+	for _, c := range calls {
+		assert.Equal(t, "GetVersion", c, "only the features are read")
+	}
+}
+
+func TestWithAttachments(t *testing.T) {
+	a := []*ermite.Attachment{{Markdown: "![a](u1)"}, {Markdown: "![b](u2)"}}
+	assert.Equal(t, "body", withAttachments("body", nil))
+	assert.Equal(t, "body\n\n![a](u1)\n![b](u2)", withAttachments("body", a))
+	assert.Equal(t, "![a](u1)\n![b](u2)", withAttachments("", a))
+}

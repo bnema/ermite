@@ -63,6 +63,8 @@ ermite mr merge <repo> <n> --head <id> [--expect-target <branch>] [--mode fast-f
 
 ermite issue create <repo> --title … [--body-file PATH|-] | list <repo> [--state open|closed|resolved|all]
 ermite issue show <repo> <n> | comment <repo> <n> -m … | close <repo> <n> | resolve <repo> <n> | reopen <repo> <n>
+ermite attach <repo> <file>... [--json]   # upload images, print their Markdown links
+# issue create|comment and mr create|comment take --attach <file> (repeatable)
 # issue show prints `resolved by !N` when a merge resolved it, linked merge requests, and timestamped history interleaved with comments; --json adds closed_by_merge_request, references and events
 # mr show lists linked issues (number, state, resolves marker) and their history; --json adds issues and issue_events
 
@@ -195,7 +197,7 @@ downloads are removed. Resume is within the command, not across invocations.
 
 ## Output
 
-- `--json` prints stable field names (listed in each `--help`) on `repo list|show|create|edit`, `issue create|list|show|comment|close|resolve|reopen`, `token create|list`, `run list|view|cancel|rerun`, `runner list|edit`, `mirror key|config|status`, `deps`, `journal`, `release pending` and `version`.
+- `--json` prints stable field names (listed in each `--help`) on `repo list|show|create|edit`, `issue create|list|show|comment|close|resolve|reopen`, `attach`, `token create|list`, `run list|view|cancel|rerun`, `runner list|edit`, `mirror key|config|status`, `deps`, `journal`, `release pending` and `version`.
 - `watch --json` prints one object per line. `merge_request_mergeability` events carry `mergeability` (`state`, `behind`, `conflict_paths`…) and print as `repo!n mergeability: behind by 2`.
 - For merge or `--auto`, use `--expect-target` with the `target_branch` from the same `mr show --json` as `--head`. Servers advertising `merge_requests.retarget` refuse a target mismatch; older servers ignore the field.
 - A merge needs passing checks on the head (no failed, queued or running checks); a head with no checks can merge. `mr merge --ignore-checks` bypasses this, needs `mr:force-merge`, and cannot be combined with `--auto` or `--cancel-auto`. The `cli` preset includes `mr:force-merge`; `agent` does not. Adding `--scope mr:merge` lets an agent merge only with passing checks.
@@ -223,3 +225,21 @@ Supply at least one edit flag. Omitted fields stay unchanged. Commands print “
 Edits publish dedicated `issue_edited` and `merge_request_edited` live events, not comment events. `ermite watch` shows the repository, item number and `changed_fields` (`title` or `body` for issues; `title`, `description` or `target_branch` for merge requests); unknown event kinds are ignored.
 
 For issue and merge request creation and editing, `--body-file` and `--description-file` read a file, or stdin with `-` (1 MiB limit). An empty file clears text on edit; omitting the flag on creation leaves the text empty. Inline `--body` and `--description` are not accepted for these commands. Repository descriptions remain inline.
+
+### Attach images
+
+```sh
+ermite issue create <repo> --title T [--body-file PATH|-] --attach shot.png [--attach other.png]
+ermite mr comment <repo> <n> -m - --attach diff.png < note.md
+ermite attach <repo> shot.png [more.png…] [--json]
+```
+
+`--attach` on `issue create`, `issue comment`, `mr create` and `mr comment` uploads each
+file (PNG, JPEG, GIF or WebP; the server checks the bytes) before anything is created,
+then appends its Markdown image link to the body, description or message: one link per
+line, after a blank line. A missing file, a refused image or a server without the
+`attachments` feature fails the command with the file name, and nothing is created.
+`ermite attach` uploads and prints one link per file, to paste into `issue edit` or
+`mr edit`; `--json` prints the attachments (`id`, `repo`, `name`, `content_type`, `size`,
+`created_at`, `url`, `markdown`). Uploads need `repo:write`, `mr:write` or `issue:write` on
+the repository. The server deletes an image no text references after 7 days.

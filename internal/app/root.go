@@ -37,7 +37,7 @@ func newRootCmdWith(env *cliEnv) *cobra.Command {
 	root.AddCommand(
 		newServeCmd(), newHookCmd(),
 		newMirrorCmd(env), newVersionCmd(env), newRepoCmd(env), newTokenCmd(env), newWatchCmd(env),
-		newMRCmd(env), newIssueCmd(env), newReleaseCmd(env), newSigningKeyCmd(env), newWebCmd(env), newConfigCmd(env),
+		newMRCmd(env), newIssueCmd(env), newAttachCmd(env), newReleaseCmd(env), newSigningKeyCmd(env), newWebCmd(env), newConfigCmd(env),
 		newRunCmd(env), newWorkflowCmd(env), newRunnerCmd(env), newSecretCmd(env), newVariableCmd(env), newEnvironmentCmd(env), newOIDCCmd(env), newDepsCmd(env), newJournalCmd(env),
 	)
 	wrapLongHelp(root)

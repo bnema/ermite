@@ -219,7 +219,7 @@ func newIssueCreateCmd(env *cliEnv) *cobra.Command {
 			"10,000 characters; disallowed control characters are stripped (a body may hold line breaks).\n" +
 			"--body-file PATH reads the optional body from a file; - reads standard input (1 MiB limit).\n" +
 			"Inline body text is not accepted. Prints a confirmation, then the full web URL on its own line.\n" +
-			"Needs the issue:write scope." + "\nJSON: an issue (see `ermite issue --help`).",
+			"Needs the issue:write scope." + attachHelp + "\nJSON: an issue (see `ermite issue --help`).",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeRepoNames(env),
 	}
@@ -227,8 +227,12 @@ func newIssueCreateCmd(env *cliEnv) *cobra.Command {
 	cmd.Flags().StringVar(&bodyFile, "body-file", "", "read the body from this file, or - for standard input")
 	_ = cmd.MarkFlagRequired("title")
 	_ = cmd.MarkFlagFilename("body-file")
+	attach := addAttachFlag(cmd)
 	asJSON := addJSONFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := checkAttachments(*attach); err != nil {
+			return err
+		}
 		var text string
 		if cmd.Flags().Changed("body-file") {
 			value, err := readTextFile(cmd, bodyFile)
@@ -238,6 +242,10 @@ func newIssueCreateCmd(env *cliEnv) *cobra.Command {
 			text = value
 		}
 		c, err := env.issueClient(cmd)
+		if err != nil {
+			return err
+		}
+		text, err = attachText(env.ctx(cmd), c, args[0], text, *attach)
 		if err != nil {
 			return err
 		}
@@ -410,13 +418,14 @@ func newIssueCommentCmd(env *cliEnv) *cobra.Command {
 		Use:   "comment <repo> <number>",
 		Short: "Comment on an issue",
 		Long: "Add a plain-text comment (at most 10,000 characters; disallowed control characters are stripped).\n" +
-			"-m - reads it from standard input. Needs the issue:write scope." + "\nJSON: an issue comment (see `ermite issue --help`).",
+			"-m - reads it from standard input. Needs the issue:write scope." + attachHelp + "\nJSON: an issue comment (see `ermite issue --help`).",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completeIssueRepoThenNumber(env),
 	}
 	cmd.Flags().StringVarP(&message, "message", "m", "", "text of the comment, or - to read standard input (required)")
 	cmd.Flags().StringVar(&message, "text", "", "alias of --message")
 	_ = cmd.Flags().MarkHidden("text")
+	attach := addAttachFlag(cmd)
 	asJSON := addJSONFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		n, err := parseIssueNumber(args[1])
@@ -426,12 +435,18 @@ func newIssueCommentCmd(env *cliEnv) *cobra.Command {
 		if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("text") {
 			return errors.New("the comment is required: give it with -m, or -m - for standard input")
 		}
+		if err := checkAttachments(*attach); err != nil {
+			return err
+		}
 		text, err := readText(cmd, message)
 		if err != nil {
 			return err
 		}
 		c, err := env.issueClient(cmd)
 		if err != nil {
+			return err
+		}
+		if text, err = attachText(env.ctx(cmd), c, args[0], text, *attach); err != nil {
 			return err
 		}
 		res, err := c.Issues().AddIssueComment(env.ctx(cmd), &ermite.AddIssueCommentRequest{
