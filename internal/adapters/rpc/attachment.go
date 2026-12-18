@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strings"
 	"unicode"
 
@@ -31,7 +32,8 @@ func (s *attachmentService) UploadAttachment(ctx context.Context, stream ermitec
 	if p.IsAnonymous() {
 		return nil, connectError(ctx, domain.ErrUnauthenticated)
 	}
-	msg, err := receiveAttachmentMessage(stream)
+	deadline := attachmentDeadlineFrom(ctx)
+	msg, err := receiveAttachmentMessage(stream, deadline)
 	if errors.Is(err, io.EOF) {
 		return nil, connectError(ctx, attachmentMetadataRequired())
 	}
@@ -46,7 +48,7 @@ func (s *attachmentService) UploadAttachment(ctx context.Context, stream ermitec
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
-	a, err := s.uploader.Upload(ctx, p, repo, meta.GetName(), meta.GetSize(), &attachmentChunks{stream: stream})
+	a, err := s.uploader.Upload(ctx, p, repo, meta.GetName(), meta.GetSize(), &attachmentChunks{stream: stream, deadline: deadline})
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
@@ -54,12 +56,22 @@ func (s *attachmentService) UploadAttachment(ctx context.Context, stream ermitec
 }
 
 // The transport also caps messages, including ones too large to decode.
-func receiveAttachmentMessage(stream ermiteconnect.AttachmentServiceUploadAttachmentServerStream) (*pb.UploadAttachmentRequest, error) {
+// Each message received gives the client a new idle period.
+func receiveAttachmentMessage(stream ermiteconnect.AttachmentServiceUploadAttachmentServerStream, deadline *attachmentDeadline) (*pb.UploadAttachmentRequest, error) {
 	msg, err := stream.Receive()
 	if connect.CodeOf(err) == connect.CodeResourceExhausted {
 		return nil, fmt.Errorf("%w: attachment message exceeds transport limit", domain.ErrInvalid)
 	}
-	return msg, err
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return nil, fmt.Errorf("attachment upload timed out: %w", context.DeadlineExceeded)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := deadline.extend(); err != nil {
+		return nil, fmt.Errorf("extend attachment read deadline: %w", err)
+	}
+	return msg, nil
 }
 
 func attachmentMetadataRequired() error {
@@ -67,8 +79,9 @@ func attachmentMetadataRequired() error {
 }
 
 type attachmentChunks struct {
-	stream ermiteconnect.AttachmentServiceUploadAttachmentServerStream
-	buf    []byte
+	stream   ermiteconnect.AttachmentServiceUploadAttachmentServerStream
+	deadline *attachmentDeadline
+	buf      []byte
 }
 
 func (r *attachmentChunks) Read(p []byte) (int, error) {
@@ -76,7 +89,7 @@ func (r *attachmentChunks) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 	for len(r.buf) == 0 {
-		msg, err := receiveAttachmentMessage(r.stream)
+		msg, err := receiveAttachmentMessage(r.stream, r.deadline)
 		if errors.Is(err, io.EOF) {
 			return 0, io.EOF
 		}
@@ -86,6 +99,10 @@ func (r *attachmentChunks) Read(p []byte) (int, error) {
 		data, ok := msg.GetPart().(*pb.UploadAttachmentRequest_Data)
 		if !ok {
 			return 0, fmt.Errorf("%w: expected attachment data after metadata", domain.ErrInvalid)
+		}
+		if len(data.Data) == 0 {
+			// An empty message would extend the idle deadline without progress.
+			return 0, fmt.Errorf("%w: attachment data message is empty", domain.ErrInvalid)
 		}
 		if len(data.Data) > attachmentChunkMax {
 			return 0, fmt.Errorf("%w: attachment chunk exceeds 1 MiB", domain.ErrInvalid)

@@ -224,7 +224,7 @@ func New(cfg Config) *API {
 	if cfg.Attachments != nil {
 		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
 		ermiteconnect.RegisterAttachmentServiceHandler(server, &attachmentService{uploader: cfg.Attachments, origin: cfg.AttachmentOrigin})
-		connecthttp.Mount(mux, server, append(slices.Clone(opts), connecthttp.WithReadMaxBytes(attachmentMaxRequestBytes))...)
+		connecthttp.Mount(attachmentMux{mux}, server, append(slices.Clone(opts), connecthttp.WithReadMaxBytes(attachmentMaxRequestBytes))...)
 	}
 	if cfg.Runner != nil {
 		runnerOpts := append(slices.Clone(opts), connecthttp.WithReadMaxBytes(RunnerMaxRequestBytes))

@@ -75,6 +75,7 @@ func TestAttachmentRPCUploadProtocol(t *testing.T) {
 		{"zero size", []*pb.UploadAttachmentRequest{attachmentMetadata("shot.gif", 0)}, true, false, connect.CodeInvalidArgument},
 		{"short body", []*pb.UploadAttachmentRequest{meta, attachmentData([]byte("GIF"))}, true, true, connect.CodeInvalidArgument},
 		{"long body", []*pb.UploadAttachmentRequest{attachmentMetadata("shot.gif", 5), gif}, true, true, connect.CodeInvalidArgument},
+		{"empty data", []*pb.UploadAttachmentRequest{meta, attachmentData(nil), gif}, true, true, connect.CodeInvalidArgument},
 		{"chunk limit", []*pb.UploadAttachmentRequest{meta, attachmentData(make([]byte, attachmentChunkMax+1))}, true, true, connect.CodeInvalidArgument},
 		{"transport limit", []*pb.UploadAttachmentRequest{meta, attachmentData(make([]byte, attachmentMaxRequestBytes+1))}, true, true, connect.CodeInvalidArgument},
 		{"file limit", []*pb.UploadAttachmentRequest{attachmentMetadata("shot.gif", domain.DefaultAttachmentMax+1)}, true, false, connect.CodeResourceExhausted},
