@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -196,4 +198,37 @@ func TestAttachmentRPCCleanupFailure(t *testing.T) {
 	requireCode(t, connect.CodeInvalidArgument, err)
 	assert.NotContains(t, err.Error(), "/srv/ermite")
 	assert.NotContains(t, err.Error(), "permission denied")
+}
+
+// The paste-ready Markdown is accepted unchanged by MR text validation and
+// issue normalization, whatever the filename holds; the name and the URL keep
+// the original characters.
+func TestAttachmentRPCMarkdownLabelRoundTrip(t *testing.T) {
+	for _, name := range []string{
+		"a [b] (c).gif",
+		"line\u2028para\u2029.gif",
+		"\u202egif.exe\u202c\u2066x\u2069\u200e\u200f\u061c\u202a\u202b\u202d\u2067\u2068.gif",
+		"cafe\u0301 <\u0338.gif", // NFD: issue normalization composes it.
+	} {
+		t.Run(name, func(t *testing.T) {
+			auth, up := mocks.NewAuthService(t), mocks.NewAttachmentUploader(t)
+			auth.EXPECT().Authenticate(mock.Anything, "key").Return(domain.Root(), nil).Once()
+			a := domain.Attachment{ID: "abcdef", Repo: mustRepoName(t, "demo"), Name: name, Size: 6, ContentType: "image/gif"}
+			up.EXPECT().Upload(mock.Anything, domain.Root(), a.Repo, a.Name, a.Size, mock.Anything).Return(a, nil).Once()
+			res, err := callAttachment(t, Config{Auth: auth, Attachments: up, AttachmentOrigin: "https://forge.example"}, "key", attachmentMetadata(a.Name, a.Size))
+			require.NoError(t, err)
+			got := res.GetAttachment()
+			assert.Equal(t, name, got.GetName())
+			assert.Equal(t, "https://forge.example/-/attachments/abcdef/"+url.PathEscape(name), got.GetUrl())
+			md := got.GetMarkdown()
+			assert.True(t, strings.HasSuffix(md, "]("+got.GetUrl()+")"), md)
+
+			text, err := domain.ParsePlainText(md)
+			require.NoError(t, err)
+			assert.Equal(t, md, text.String())
+			body, err := domain.ParseIssueBody(md)
+			require.NoError(t, err)
+			assert.Equal(t, md, body.String())
+		})
+	}
 }
