@@ -641,3 +641,77 @@ func TestPushCheckRefusesARepositoryReplacedAfterOpen(t *testing.T) {
 	_, err = e.store.CI().GetRefTip(ctx, e.repo, ref)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
+
+// The records of a push are one write: every branch and tag it moves or
+// deletes, none of ermite's other refs.
+func TestPushCheckRecordsEveryTipInOneWrite(t *testing.T) {
+	ctx := t.Context()
+	f := newPushFixture(t)
+	n := name(t, "proj")
+	id := testRepoID(n.String())
+	f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: id, Name: n}, nil).Once()
+	tips := mocks.NewCIRefTipStore(t)
+	f.pushes.WithRefTips(tips)
+	root := domain.Root()
+	want := []domain.CIRefTip{
+		{Repo: n, RepoID: id, Ref: "refs/heads/main", Sha: oidB, Actor: domain.AuthorName(root), Pusher: domain.PusherOf(root), Trusted: true},
+		{Repo: n, RepoID: id, Ref: "refs/tags/v1", Sha: oidA, Actor: domain.AuthorName(root), Pusher: domain.PusherOf(root), Trusted: true},
+	}
+	tips.EXPECT().WriteRefTips(mock.Anything, n, id, want, []string{"refs/heads/old"}).Return(nil).Once()
+	updates := []domain.RefUpdate{
+		{Ref: "refs/heads/main", Old: oidA, New: oidB},
+		{Ref: "refs/notes/commits", Old: domain.ZeroOID, New: oidA},
+		{Ref: "refs/tags/v1", Old: domain.ZeroOID, New: oidA},
+		{Ref: "refs/heads/old", Old: oidA, New: domain.ZeroOID},
+	}
+	require.NoError(t, f.pushes.Check(ctx, root, n, id, updates, ports.PushObjects{}))
+}
+
+// A record that cannot be written refuses the push; a push of no branch or
+// tag writes none.
+func TestPushCheckRefusesWhenTheTipsCannotBeWritten(t *testing.T) {
+	ctx := t.Context()
+	f := newPushFixture(t)
+	n := name(t, "proj")
+	id := testRepoID(n.String())
+	f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: id, Name: n}, nil).Twice()
+	tips := mocks.NewCIRefTipStore(t)
+	f.pushes.WithRefTips(tips)
+	tips.EXPECT().WriteRefTips(mock.Anything, n, id, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+	updates := []domain.RefUpdate{{Ref: "refs/heads/main", Old: oidA, New: oidB}, {Ref: "refs/heads/feat", Old: domain.ZeroOID, New: oidA}}
+	require.ErrorIs(t, f.pushes.Check(ctx, domain.Root(), n, id, updates, ports.PushObjects{}), domain.ErrConflict)
+	notes := []domain.RefUpdate{{Ref: "refs/notes/commits", Old: domain.ZeroOID, New: oidA}}
+	require.NoError(t, f.pushes.Check(ctx, domain.Root(), n, id, notes, ports.PushObjects{}))
+}
+
+// A push of several refs checked against a repository replaced since its
+// metadata was read is refused, and leaves every record of the replacement as
+// it was: none of its refs is recorded or removed.
+func TestPushCheckOfAReplacedRepositoryLeavesEveryTip(t *testing.T) {
+	ctx := t.Context()
+	e := newSettings(t, 0)
+	old, err := e.store.Get(ctx, e.repo)
+	require.NoError(t, err)
+	newID := replaceSettingsRepo(t, e, old)
+	before := []domain.CIRefTip{
+		{Repo: e.repo, RepoID: newID, Ref: "refs/heads/main", Sha: oidA, Actor: "root", Trusted: true},
+		{Repo: e.repo, RepoID: newID, Ref: "refs/tags/v1", Sha: oidA, Actor: "root", Trusted: true},
+	}
+	require.NoError(t, e.store.CI().WriteRefTips(ctx, e.repo, newID, before, nil))
+	f := newPushFixture(t)
+	f.meta.EXPECT().Get(ctx, e.repo).Return(old, nil).Once() // read before the replacement
+	f.pushes.WithRefTips(e.store.CI())
+	updates := []domain.RefUpdate{
+		{Ref: "refs/heads/feat", Old: domain.ZeroOID, New: oidB},
+		{Ref: "refs/heads/main", Old: oidA, New: oidB},
+		{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID},
+	}
+	require.ErrorIs(t, f.pushes.Check(ctx, domain.Root(), e.repo, old.ID, updates, ports.PushObjects{}), domain.ErrNotFound)
+	for _, want := range before {
+		got, err := e.store.CI().GetRefTip(ctx, e.repo, want.Ref)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+	_, err = e.store.CI().GetRefTip(ctx, e.repo, "refs/heads/feat")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+}

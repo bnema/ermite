@@ -202,9 +202,9 @@ func TestCreateAndDeleteTrust(t *testing.T) {
 	// it: the default tip's code runs, so untrusted.
 	c.mustGit(c.wt, "push", "-q", c.urlAuth(adminToken, "/proj.git"), "agent/x:refs/heads/other")
 	c.finish(runner) // create
-	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
+	require.NoError(t, c.forge.store.CI().WriteRefTips(c.ctx, c.name("proj"), c.refTipRepoID(), []domain.CIRefTip{{
 		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/main", Sha: main, Actor: "claude", Trusted: false,
-	}))
+	}}, nil))
 	c.mustGit(c.wt, "push", "-q", c.urlAuth(adminToken, "/proj.git"), ":other")
 	job = c.finish(runner)
 	assert.Equal(t, "delete", c.ghContext(job)["event_name"])

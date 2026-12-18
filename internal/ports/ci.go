@@ -103,13 +103,14 @@ type CIRepoTokenStore interface {
 // *kvstore.CI implements it; the records go with the repository. Writes
 // return domain.ErrNotFound if the repository no longer matches the given ID.
 type CIRefTipStore interface {
-	// PutRefTip stores the record of a ref, replacing the earlier one. A
-	// repository that does not exist is domain.ErrNotFound.
-	PutRefTip(ctx context.Context, t domain.CIRefTip) error
+	// WriteRefTips stores the records of tips, replacing the earlier ones, and
+	// removes the records of the refs of deleted (a missing one is not an
+	// error), all at once or not at all, pinned to the repository id. Every tip
+	// names repo and id (domain.ErrInvalid otherwise). A repository that does
+	// not exist or no longer has the ID id is domain.ErrNotFound.
+	WriteRefTips(ctx context.Context, repo domain.RepoName, id domain.RepoID, tips []domain.CIRefTip, deleted []string) error
 	// GetRefTip returns the record of a ref, or domain.ErrNotFound.
 	GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (domain.CIRefTip, error)
-	// DeleteRefTip removes the record of a ref; a missing one is not an error.
-	DeleteRefTip(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string) error
 	// DeleteRefTipIf removes the record of a ref only when it still names
 	// sha; a missing or different one is left alone and is not an error.
 	DeleteRefTipIf(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref, sha string) error

@@ -89,7 +89,7 @@ func (rr *runnerRig) fakeForge() {
 		rr.commits = append(rr.commits, string(obj))
 		return oid(commitIDs[len(rr.commits)-1]), nil
 	}).Maybe()
-	rr.tips.EXPECT().PutRefTip(mock.Anything, mock.Anything).Return(nil).Maybe()
+	rr.tips.EXPECT().WriteRefTips(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	rr.git.EXPECT().CommitTree(mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, domain.ObjectID) (domain.ObjectID, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()

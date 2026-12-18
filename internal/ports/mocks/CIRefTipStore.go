@@ -47,75 +47,6 @@ func (_m *CIRefTipStore) EXPECT() *CIRefTipStore_Expecter {
 	return &CIRefTipStore_Expecter{mock: &_m.Mock}
 }
 
-// DeleteRefTip provides a mock function for the type CIRefTipStore
-func (_mock *CIRefTipStore) DeleteRefTip(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string) error {
-	ret := _mock.Called(ctx, repo, id, ref)
-
-	if len(ret) == 0 {
-		panic("no return value specified for DeleteRefTip")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, string) error); ok {
-		r0 = returnFunc(ctx, repo, id, ref)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// CIRefTipStore_DeleteRefTip_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteRefTip'
-type CIRefTipStore_DeleteRefTip_Call struct {
-	*mock.Call
-}
-
-// DeleteRefTip is a helper method to define mock.On call
-//   - ctx context.Context
-//   - repo domain.RepoName
-//   - id domain.RepoID
-//   - ref string
-func (_e *CIRefTipStore_Expecter) DeleteRefTip(ctx any, repo any, id any, ref any) *CIRefTipStore_DeleteRefTip_Call {
-	return &CIRefTipStore_DeleteRefTip_Call{Call: _e.mock.On("DeleteRefTip", ctx, repo, id, ref)}
-}
-
-func (_c *CIRefTipStore_DeleteRefTip_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string)) *CIRefTipStore_DeleteRefTip_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 domain.RepoName
-		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
-		}
-		var arg2 domain.RepoID
-		if args[2] != nil {
-			arg2 = args[2].(domain.RepoID)
-		}
-		var arg3 string
-		if args[3] != nil {
-			arg3 = args[3].(string)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-			arg3,
-		)
-	})
-	return _c
-}
-
-func (_c *CIRefTipStore_DeleteRefTip_Call) Return(err error) *CIRefTipStore_DeleteRefTip_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *CIRefTipStore_DeleteRefTip_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string) error) *CIRefTipStore_DeleteRefTip_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // DeleteRefTipIf provides a mock function for the type CIRefTipStore
 func (_mock *CIRefTipStore) DeleteRefTipIf(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string, sha string) error {
 	ret := _mock.Called(ctx, repo, id, ref, sha)
@@ -263,59 +194,77 @@ func (_c *CIRefTipStore_GetRefTip_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
-// PutRefTip provides a mock function for the type CIRefTipStore
-func (_mock *CIRefTipStore) PutRefTip(ctx context.Context, t domain.CIRefTip) error {
-	ret := _mock.Called(ctx, t)
+// WriteRefTips provides a mock function for the type CIRefTipStore
+func (_mock *CIRefTipStore) WriteRefTips(ctx context.Context, repo domain.RepoName, id domain.RepoID, tips []domain.CIRefTip, deleted []string) error {
+	ret := _mock.Called(ctx, repo, id, tips, deleted)
 
 	if len(ret) == 0 {
-		panic("no return value specified for PutRefTip")
+		panic("no return value specified for WriteRefTips")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.CIRefTip) error); ok {
-		r0 = returnFunc(ctx, t)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, []domain.CIRefTip, []string) error); ok {
+		r0 = returnFunc(ctx, repo, id, tips, deleted)
 	} else {
 		r0 = ret.Error(0)
 	}
 	return r0
 }
 
-// CIRefTipStore_PutRefTip_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PutRefTip'
-type CIRefTipStore_PutRefTip_Call struct {
+// CIRefTipStore_WriteRefTips_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WriteRefTips'
+type CIRefTipStore_WriteRefTips_Call struct {
 	*mock.Call
 }
 
-// PutRefTip is a helper method to define mock.On call
+// WriteRefTips is a helper method to define mock.On call
 //   - ctx context.Context
-//   - t domain.CIRefTip
-func (_e *CIRefTipStore_Expecter) PutRefTip(ctx any, t any) *CIRefTipStore_PutRefTip_Call {
-	return &CIRefTipStore_PutRefTip_Call{Call: _e.mock.On("PutRefTip", ctx, t)}
+//   - repo domain.RepoName
+//   - id domain.RepoID
+//   - tips []domain.CIRefTip
+//   - deleted []string
+func (_e *CIRefTipStore_Expecter) WriteRefTips(ctx any, repo any, id any, tips any, deleted any) *CIRefTipStore_WriteRefTips_Call {
+	return &CIRefTipStore_WriteRefTips_Call{Call: _e.mock.On("WriteRefTips", ctx, repo, id, tips, deleted)}
 }
 
-func (_c *CIRefTipStore_PutRefTip_Call) Run(run func(ctx context.Context, t domain.CIRefTip)) *CIRefTipStore_PutRefTip_Call {
+func (_c *CIRefTipStore_WriteRefTips_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, tips []domain.CIRefTip, deleted []string)) *CIRefTipStore_WriteRefTips_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.CIRefTip
+		var arg1 domain.RepoName
 		if args[1] != nil {
-			arg1 = args[1].(domain.CIRefTip)
+			arg1 = args[1].(domain.RepoName)
+		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 []domain.CIRefTip
+		if args[3] != nil {
+			arg3 = args[3].([]domain.CIRefTip)
+		}
+		var arg4 []string
+		if args[4] != nil {
+			arg4 = args[4].([]string)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
+			arg3,
+			arg4,
 		)
 	})
 	return _c
 }
 
-func (_c *CIRefTipStore_PutRefTip_Call) Return(err error) *CIRefTipStore_PutRefTip_Call {
+func (_c *CIRefTipStore_WriteRefTips_Call) Return(err error) *CIRefTipStore_WriteRefTips_Call {
 	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *CIRefTipStore_PutRefTip_Call) RunAndReturn(run func(ctx context.Context, t domain.CIRefTip) error) *CIRefTipStore_PutRefTip_Call {
+func (_c *CIRefTipStore_WriteRefTips_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, tips []domain.CIRefTip, deleted []string) error) *CIRefTipStore_WriteRefTips_Call {
 	_c.Call.Return(run)
 	return _c
 }
