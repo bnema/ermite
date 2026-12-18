@@ -702,3 +702,28 @@ func TestBernardMREventDoesNotActOnAReplacement(t *testing.T) {
 		})
 	}
 }
+
+// A push event whose repository cannot be read is dropped: it may be about a
+// repository deleted since.
+func TestBernardPushWithUnreadableRepositoryChangesNothing(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		err  error
+	}{
+		{"gone", domain.ErrNotFound},
+		{"read error", errors.New("disk")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newOpenRig(t, domain.EcosystemActions, true)
+			batch := r.rec.Base()
+			batch.Updates, batch.MR, batch.Head, batch.Branch = []domain.DepUpdate{actionUpdate()}, 4, oid("d"), "bernard/deps"
+			r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{}, c.err).Once()
+			before := r.snapshot()
+			r.b.PushForTest(domain.PushEvent{
+				Repo:    r.repo,
+				Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("d").String(), New: oid("5").String()}},
+			})
+			assert.Equal(t, before, r.snapshot())
+		})
+	}
+}

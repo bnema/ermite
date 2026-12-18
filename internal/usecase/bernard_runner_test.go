@@ -111,6 +111,7 @@ func (rr *runnerRig) fakeForge() {
 				return domain.ErrConflict
 			}
 			rr.branches[b] = next
+			rr.step("UpdateBranch")
 			if err := rr.movedErr; err != nil {
 				rr.movedErr = nil
 				return err
@@ -118,6 +119,9 @@ func (rr *runnerRig) fakeForge() {
 			return nil
 		}).Maybe()
 	rr.ci.EXPECT().OnPush(mock.Anything, rr.repo, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoName, ups []domain.RefUpdate, _ domain.Principal) {
+		rr.mu.Lock()
+		rr.step("OnPush")
+		rr.mu.Unlock()
 		if rr.onPush != nil {
 			for _, u := range ups {
 				rr.onPush(u)
@@ -1260,6 +1264,28 @@ func (rr *runnerRig) swapAt(op string, replacement domain.RepoDeps) {
 	}
 }
 
+// replaceAt replaces the record, once, at the step op, with the record as it
+// is then under a new repository identity, and returns a func that gives that
+// replacement.
+func (rr *runnerRig) replaceAt(op string) func() domain.RepoDeps {
+	var replacement domain.RepoDeps
+	done := false
+	rr.at = func(got string) {
+		if got == op && !done {
+			done = true
+			replacement = cloneDeps(rr.rec)
+			replacement.RepoID = domain.NewRepoID()
+			rr.rec = cloneDeps(replacement)
+		}
+	}
+	return func() domain.RepoDeps {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		require.True(rr.t, done, "the record was replaced at "+op)
+		return cloneDeps(replacement)
+	}
+}
+
 // drafted leaves the batch of rr Drafted on its draft head "d", waiting for a
 // run slot, and returns the same record under a new repository identity.
 func (rr *runnerRig) drafted(mrUpdates ...domain.DepUpdate) domain.RepoDeps {
@@ -1480,4 +1506,45 @@ func TestBernardFailedRunDraftRejectsAReplacement(t *testing.T) {
 	assert.Equal(t, replacement, snap)
 	assert.Equal(t, domain.DepsFailed, snap.Base().State, "the failure was recorded before the swap")
 	assert.Len(t, rr.edits, edits, "the replacement's merge request is not edited")
+}
+
+// A failed queue step is recorded only on the repository it ran for.
+func TestBernardQueueFailureRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	replacement := rr.drafted(goUpdate())
+	rr.runners = nil                      // the run step fails: no runner
+	rr.swapAt("ListRunners", replacement) // the failure is recorded after
+	err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+	require.ErrorIs(t, err, domain.ErrPreconditionFailed)
+	assert.Equal(t, replacement, rr.snapshot(), "the replacement does not fail")
+	assert.Empty(t, rr.edits)
+}
+
+// The final write of a publication records the merge request and the head
+// only on the repository the commit was published for.
+func TestBernardPublishFinalWriteRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.open(goUpdate())
+	replacement := rr.replaceAt("OnPush") // the branch moved and its head was recorded
+	goMod, goSum := goModText("go 1.24", "", textNew), sumLine("golang.org/x/text", "v0.20.0")+sumLine("golang.org/x/text", "v0.21.0")
+	rr.end(goReport(goMod, goSum), domain.CISuccess)
+	got, want := rr.snapshot(), replacement()
+	assert.Equal(t, want, got, "the replacement stays Applying")
+	assert.Equal(t, domain.DepsApplying, got.Base().State)
+}
+
+// The head a branch move records is recorded only on the repository whose
+// branch moved: a replacement keeps its pending head.
+func TestBernardMoveBranchSettleRejectsAReplacement(t *testing.T) {
+	gomod, err := domain.ParseTreePath("go.mod")
+	require.NoError(t, err)
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.drafted(goUpdate())
+	replacement := rr.replaceAt("UpdateBranch") // after the pending head was written
+	head, moved, err := rr.b.WriteBranchForTest(t.Context(), rr.repo, "", oid("a"), oid("a"), oid("d"), map[domain.TreePath][]byte{gomod: []byte("x")})
+	require.NoError(t, err, "the move happened: the failed record of the head is only logged")
+	require.True(t, moved)
+	want := replacement()
+	assert.Equal(t, head, want.Base().Pending, "the replacement was taken with the pending head")
+	assert.Equal(t, want, rr.snapshot(), "its pending head is not promoted")
 }
