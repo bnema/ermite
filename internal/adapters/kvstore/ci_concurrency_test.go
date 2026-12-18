@@ -21,21 +21,15 @@ func entry(run int64) *domain.CIConcurrencyEntry {
 }
 
 // update runs one transaction on a group.
-func update(t *testing.T, ci interface {
-	UpdateConcurrency(context.Context, domain.RepoName, string, func(*domain.CIConcurrencyGroupState) error) error
-}, n domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState)) {
+func update(t *testing.T, ci *kvstore.CI, n domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState)) {
 	t.Helper()
-	require.NoError(t, ci.UpdateConcurrency(context.Background(), n, group, func(st *domain.CIConcurrencyGroupState) error {
+	require.NoError(t, ci.UpdateConcurrency(context.Background(), n, ci.RepoIDForTest(t, n), group, func(st *domain.CIConcurrencyGroupState) error {
 		fn(st)
 		return nil
 	}))
 }
 
-type txer interface {
-	UpdateConcurrency(context.Context, domain.RepoName, string, func(*domain.CIConcurrencyGroupState) error) error
-}
-
-func read(t *testing.T, ci txer, n domain.RepoName, group string) (st domain.CIConcurrencyGroupState) {
+func read(t *testing.T, ci *kvstore.CI, n domain.RepoName, group string) (st domain.CIConcurrencyGroupState) {
 	t.Helper()
 	update(t, ci, n, group, func(s *domain.CIConcurrencyGroupState) { st = *s })
 	return st
@@ -153,7 +147,7 @@ func TestCIConcurrencyGroupCompareAndSwap(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := ci.UpdateConcurrency(ctx, n, "g", func(s *domain.CIConcurrencyGroupState) error {
+			err := ci.UpdateConcurrency(ctx, n, ci.RepoIDForTest(t, n), "g", func(s *domain.CIConcurrencyGroupState) error {
 				w.calls++
 				w.claimed = false
 				if w.calls == 1 {
@@ -197,7 +191,7 @@ func TestCIConcurrencyAMarkChangeIsGatedByTheRecord(t *testing.T) {
 		s.Marks = map[string]domain.CIConcurrencyMark{entry(1).Key(): markOf(*entry(1), domain.CIConcurrencyHolding)}
 	})
 	calls := 0
-	require.NoError(t, ci.UpdateConcurrency(ctx, n, "g", func(s *domain.CIConcurrencyGroupState) error {
+	require.NoError(t, ci.UpdateConcurrency(ctx, n, ci.RepoIDForTest(t, n), "g", func(s *domain.CIConcurrencyGroupState) error {
 		calls++
 		if calls == 1 {
 			update(t, ci, n, "g", func(o *domain.CIConcurrencyGroupState) { o.Record.Pending = []domain.CIConcurrencyEntry{*entry(2)} })
@@ -221,7 +215,7 @@ func TestCIConcurrencyUnchangedRecordKeepsItsPrecondition(t *testing.T) {
 	_, ci, n := ciRepo(t)
 	calls := 0
 	var second domain.CIConcurrencyGroupState
-	err := ci.UpdateConcurrency(ctx, n, "g", func(s *domain.CIConcurrencyGroupState) error {
+	err := ci.UpdateConcurrency(ctx, n, ci.RepoIDForTest(t, n), "g", func(s *domain.CIConcurrencyGroupState) error {
 		calls++
 		if calls == 1 {
 			// Another writer creates the group while this decision is made.
@@ -287,7 +281,7 @@ func TestCIConcurrencyGroupsAreDeletedWithTheRepository(t *testing.T) {
 		st.Marks = map[string]domain.CIConcurrencyMark{entry(1).Key(): markOf(*entry(1), domain.CIConcurrencyHolding)}
 	})
 	require.NoError(t, s.Delete(ctx, n))
-	err := ci.UpdateConcurrency(ctx, n, "g", func(st *domain.CIConcurrencyGroupState) error {
+	err := ci.UpdateConcurrency(ctx, n, ci.RepoIDForTest(t, n), "g", func(st *domain.CIConcurrencyGroupState) error {
 		st.Record.Running = entry(2)
 		return nil
 	})
@@ -362,7 +356,7 @@ func TestCIImplicitConcurrencyNamespace(t *testing.T) {
 	ctx := context.Background()
 	const text = `[".github/workflows/ci.yml","push","refs/heads/main"]`
 	update(t, ci, n, text, func(st *domain.CIConcurrencyGroupState) { st.Record.Running = entry(1) })
-	require.NoError(t, ci.UpdateImplicitConcurrency(ctx, n, text, func(st *domain.CIConcurrencyGroupState) error {
+	require.NoError(t, ci.UpdateImplicitConcurrency(ctx, n, ci.RepoIDForTest(t, n), text, func(st *domain.CIConcurrencyGroupState) error {
 		assert.True(t, st.IsEmpty(), "identical user text cannot reach server namespace")
 		st.Record.Running = &domain.CIConcurrencyEntry{RunID: 2, Attempt: 1, Implicit: true}
 		return nil

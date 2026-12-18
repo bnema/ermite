@@ -302,11 +302,20 @@ func TestCIConcurrencyErrors(t *testing.T) {
 	assert.Equal(t, "'queue: max' cannot be combined with 'cancel-in-progress: true'.", strings.TrimSpace(c.jobsOf(r2)[0].GetError()))
 }
 
+// repoIDOf is the ID of the repository named name, which the writes behind the
+// use case's back are pinned to.
+func (c *ciHarness) repoIDOf(name string) domain.RepoID {
+	c.t.Helper()
+	repo, err := c.forge.store.Get(c.ctx, c.h(name))
+	require.NoError(c.t, err)
+	return repo.ID
+}
+
 // holdGroup writes a group behind the use case's back, as a crash would leave
 // it: the entries are named and marked whatever the state of their runs.
 func (c *ciHarness) holdGroup(group string, running *domain.CIConcurrencyEntry, pending ...domain.CIConcurrencyEntry) {
 	c.t.Helper()
-	require.NoError(c.t, c.forge.store.CI().UpdateConcurrency(c.ctx, c.h("proj"), group, func(st *domain.CIConcurrencyGroupState) error {
+	require.NoError(c.t, c.forge.store.CI().UpdateConcurrency(c.ctx, c.h("proj"), c.repoIDOf("proj"), group, func(st *domain.CIConcurrencyGroupState) error {
 		st.Record.Running, st.Record.Pending = running, pending
 		st.Marks = map[string]domain.CIConcurrencyMark{}
 		if running != nil {
@@ -321,7 +330,7 @@ func (c *ciHarness) holdGroup(group string, running *domain.CIConcurrencyEntry, 
 
 func (c *ciHarness) groupState(group string) (st domain.CIConcurrencyGroupState) {
 	c.t.Helper()
-	require.NoError(c.t, c.forge.store.CI().UpdateConcurrency(c.ctx, c.h("proj"), group, func(s *domain.CIConcurrencyGroupState) error {
+	require.NoError(c.t, c.forge.store.CI().UpdateConcurrency(c.ctx, c.h("proj"), c.repoIDOf("proj"), group, func(s *domain.CIConcurrencyGroupState) error {
 		st = *s
 		return nil
 	}))
@@ -563,7 +572,7 @@ func TestCIConcurrencyCrashBetweenGroupAndEntry(t *testing.T) {
 	for i := range jobs {
 		jobs[i].Concurrency.State = domain.CIConcurrencyIdle
 	}
-	_, err = store.Apply(c.ctx, ports.CIWrite{Runs: []domain.CIRun{run}, Jobs: jobs})
+	_, err = store.Apply(c.ctx, ports.CIWrite{RepoID: c.repoIDOf("proj"), Runs: []domain.CIRun{run}, Jobs: jobs})
 	require.NoError(t, err)
 	rec := c.groupRecord("Deploy")
 	require.Len(t, rec.Pending, 1)
@@ -745,7 +754,7 @@ func TestCIConcurrencyReconcileAtRestart(t *testing.T) {
 	require.NoError(t, err)
 	jobs[0].Phase, jobs[0].Conclusion = domain.CIPhaseEnded, domain.CISuccess
 	run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, time.Now()
-	_, err = store.Apply(c.ctx, ports.CIWrite{Jobs: jobs, Runs: []domain.CIRun{run}})
+	_, err = store.Apply(c.ctx, ports.CIWrite{RepoID: c.repoIDOf("proj"), Jobs: jobs, Runs: []domain.CIRun{run}})
 	require.NoError(t, err)
 	c.holdGroup("Stale", &domain.CIConcurrencyEntry{RunID: r1.GetId(), Attempt: 1})
 	rec := c.groupRecord("Deploy")
@@ -1021,7 +1030,7 @@ func TestCIJobConcurrencyCrashBetweenGroupAndJob(t *testing.T) {
 	require.Len(t, jobs, 1)
 	entry := domain.CIConcurrencyEntry{RunID: r2.GetId(), Attempt: 1, JobID: jobs[0].ID}
 	jobs[0].Concurrency.State = domain.CIConcurrencyIdle // the write that was lost
-	_, err = store.Apply(c.ctx, ports.CIWrite{Jobs: jobs})
+	_, err = store.Apply(c.ctx, ports.CIWrite{RepoID: jobs[0].RepoID, Jobs: jobs})
 	require.NoError(t, err)
 	rec := c.groupRecord("jobgroup")
 	require.Len(t, rec.Pending, 1)
@@ -1167,7 +1176,7 @@ func TestCIConcurrencyPrunesStaleMarksInBoundedBatches(t *testing.T) {
 		cfg.ConcurrencyPruneBatch = bound
 	})
 	runner := c.registerRunner("alpha", "ubuntu-latest")
-	require.NoError(t, c.forge.store.CI().UpdateConcurrency(c.ctx, c.h("proj"), "Deploy", func(st *domain.CIConcurrencyGroupState) error {
+	require.NoError(t, c.forge.store.CI().UpdateConcurrency(c.ctx, c.h("proj"), c.repoIDOf("proj"), "Deploy", func(st *domain.CIConcurrencyGroupState) error {
 		st.Marks = map[string]domain.CIConcurrencyMark{}
 		for i := range stale {
 			e := domain.CIConcurrencyEntry{RunID: int64(9000 + i), Attempt: 1, JobID: "9000-0-0"}
@@ -1386,7 +1395,7 @@ func TestCIImplicitConcurrencyReconciliation(t *testing.T) {
 	require.Len(t, groups, 1)
 	require.True(t, groups[0].Implicit)
 	group := groups[0].Group
-	require.NoError(t, c.forge.store.CI().UpdateImplicitConcurrency(c.ctx, c.h(c.repo), group, func(st *domain.CIConcurrencyGroupState) error {
+	require.NoError(t, c.forge.store.CI().UpdateImplicitConcurrency(c.ctx, c.h(c.repo), c.repoIDOf(c.repo), group, func(st *domain.CIConcurrencyGroupState) error {
 		st.Record.Running.Canceling = true // persisted decision whose delivery was lost
 		return nil
 	}))

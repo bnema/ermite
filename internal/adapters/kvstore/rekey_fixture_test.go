@@ -58,7 +58,7 @@ func fillForeignReader(t *testing.T, s *Store, repo domain.RepoName, foreignName
 		ID: "reader-" + foreignName, Hash: domain.HashTokenSecret("ermitegh_reader_" + foreignName), Repo: repo, RepoID: read.ID, RunID: d.Run.ID, RunAttempt: 1,
 		JobID: d.Jobs[0].ID, Archive: true, Sha: strings.Repeat("1", 40), ExpiresAt: at.Add(time.Hour), CreatedAt: at,
 	}
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{tok}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: read.ID, RepoTokens: []domain.CIRepoToken{tok}})
 	require.NoError(t, err)
 	return foreignReader{runID: d.Run.ID, jobID: d.Jobs[0].ID, token: tok}
 }
@@ -196,7 +196,8 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 	j := d.Jobs[0]
 	j.Phase = domain.CIPhaseRunning
 	_, err = ci.Apply(ctx, ports.CIWrite{
-		Jobs: []domain.CIJob{j},
+		RepoID: ci.RepoIDForTest(t, repo),
+		Jobs:   []domain.CIJob{j},
 		RepoTokens: []domain.CIRepoToken{{
 			// The ID never holds the name: global keys name no repository.
 			ID: domain.HashTokenSecret("id_" + repo.String()).String()[:16], Hash: domain.HashTokenSecret("ermitegh_" + repo.String()), Repo: repo, RunID: d.Run.ID, RunAttempt: 1, JobID: j.ID,
@@ -219,8 +220,8 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 		st.Marks = map[string]domain.CIConcurrencyMark{e.Key(): {Entry: e, Group: "g", State: domain.CIConcurrencyHolding}}
 		return nil
 	}
-	require.NoError(t, ci.UpdateConcurrency(ctx, repo, "g", hold))
-	require.NoError(t, ci.UpdateImplicitConcurrency(ctx, repo, "g", hold))
+	require.NoError(t, ci.UpdateConcurrency(ctx, repo, ci.RepoIDForTest(t, repo), "g", hold))
+	require.NoError(t, ci.UpdateImplicitConcurrency(ctx, repo, ci.RepoIDForTest(t, repo), "g", hold))
 	require.NoError(t, ci.WriteRefTips(ctx, repo, scopeOfRepo(t, s, repo).id(), []domain.CIRefTip{{Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Ref: "refs/heads/main", Sha: sha, Actor: "a"}}, nil))
 	require.NoError(t, ci.DisableWorkflow(ctx, repo, scopeOfRepo(t, s, repo).id(), ".github/workflows/off.yml", at))
 

@@ -1808,16 +1808,16 @@ func (_c *CIStore_Sweep_Call) RunAndReturn(run func(ctx context.Context, before 
 }
 
 // UpdateConcurrency provides a mock function for the type CIStore
-func (_mock *CIStore) UpdateConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
-	ret := _mock.Called(ctx, repo, group, fn)
+func (_mock *CIStore) UpdateConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
+	ret := _mock.Called(ctx, repo, repoID, group, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateConcurrency")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, func(*domain.CIConcurrencyGroupState) error) error); ok {
-		r0 = returnFunc(ctx, repo, group, fn)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, string, func(*domain.CIConcurrencyGroupState) error) error); ok {
+		r0 = returnFunc(ctx, repo, repoID, group, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1832,13 +1832,14 @@ type CIStore_UpdateConcurrency_Call struct {
 // UpdateConcurrency is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - group string
 //   - fn func(*domain.CIConcurrencyGroupState) error
-func (_e *CIStore_Expecter) UpdateConcurrency(ctx any, repo any, group any, fn any) *CIStore_UpdateConcurrency_Call {
-	return &CIStore_UpdateConcurrency_Call{Call: _e.mock.On("UpdateConcurrency", ctx, repo, group, fn)}
+func (_e *CIStore_Expecter) UpdateConcurrency(ctx any, repo any, repoID any, group any, fn any) *CIStore_UpdateConcurrency_Call {
+	return &CIStore_UpdateConcurrency_Call{Call: _e.mock.On("UpdateConcurrency", ctx, repo, repoID, group, fn)}
 }
 
-func (_c *CIStore_UpdateConcurrency_Call) Run(run func(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error)) *CIStore_UpdateConcurrency_Call {
+func (_c *CIStore_UpdateConcurrency_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error)) *CIStore_UpdateConcurrency_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -1848,19 +1849,24 @@ func (_c *CIStore_UpdateConcurrency_Call) Run(run func(ctx context.Context, repo
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 string
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(string)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 func(*domain.CIConcurrencyGroupState) error
+		var arg3 string
 		if args[3] != nil {
-			arg3 = args[3].(func(*domain.CIConcurrencyGroupState) error)
+			arg3 = args[3].(string)
+		}
+		var arg4 func(*domain.CIConcurrencyGroupState) error
+		if args[4] != nil {
+			arg4 = args[4].(func(*domain.CIConcurrencyGroupState) error)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -1871,22 +1877,22 @@ func (_c *CIStore_UpdateConcurrency_Call) Return(err error) *CIStore_UpdateConcu
 	return _c
 }
 
-func (_c *CIStore_UpdateConcurrency_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error) *CIStore_UpdateConcurrency_Call {
+func (_c *CIStore_UpdateConcurrency_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error) *CIStore_UpdateConcurrency_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UpdateImplicitConcurrency provides a mock function for the type CIStore
-func (_mock *CIStore) UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
-	ret := _mock.Called(ctx, repo, group, fn)
+func (_mock *CIStore) UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
+	ret := _mock.Called(ctx, repo, repoID, group, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateImplicitConcurrency")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, func(*domain.CIConcurrencyGroupState) error) error); ok {
-		r0 = returnFunc(ctx, repo, group, fn)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, string, func(*domain.CIConcurrencyGroupState) error) error); ok {
+		r0 = returnFunc(ctx, repo, repoID, group, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1901,13 +1907,14 @@ type CIStore_UpdateImplicitConcurrency_Call struct {
 // UpdateImplicitConcurrency is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - group string
 //   - fn func(*domain.CIConcurrencyGroupState) error
-func (_e *CIStore_Expecter) UpdateImplicitConcurrency(ctx any, repo any, group any, fn any) *CIStore_UpdateImplicitConcurrency_Call {
-	return &CIStore_UpdateImplicitConcurrency_Call{Call: _e.mock.On("UpdateImplicitConcurrency", ctx, repo, group, fn)}
+func (_e *CIStore_Expecter) UpdateImplicitConcurrency(ctx any, repo any, repoID any, group any, fn any) *CIStore_UpdateImplicitConcurrency_Call {
+	return &CIStore_UpdateImplicitConcurrency_Call{Call: _e.mock.On("UpdateImplicitConcurrency", ctx, repo, repoID, group, fn)}
 }
 
-func (_c *CIStore_UpdateImplicitConcurrency_Call) Run(run func(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error)) *CIStore_UpdateImplicitConcurrency_Call {
+func (_c *CIStore_UpdateImplicitConcurrency_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error)) *CIStore_UpdateImplicitConcurrency_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -1917,19 +1924,24 @@ func (_c *CIStore_UpdateImplicitConcurrency_Call) Run(run func(ctx context.Conte
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 string
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(string)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 func(*domain.CIConcurrencyGroupState) error
+		var arg3 string
 		if args[3] != nil {
-			arg3 = args[3].(func(*domain.CIConcurrencyGroupState) error)
+			arg3 = args[3].(string)
+		}
+		var arg4 func(*domain.CIConcurrencyGroupState) error
+		if args[4] != nil {
+			arg4 = args[4].(func(*domain.CIConcurrencyGroupState) error)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -1940,7 +1952,7 @@ func (_c *CIStore_UpdateImplicitConcurrency_Call) Return(err error) *CIStore_Upd
 	return _c
 }
 
-func (_c *CIStore_UpdateImplicitConcurrency_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error) *CIStore_UpdateImplicitConcurrency_Call {
+func (_c *CIStore_UpdateImplicitConcurrency_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error) *CIStore_UpdateImplicitConcurrency_Call {
 	_c.Call.Return(run)
 	return _c
 }

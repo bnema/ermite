@@ -75,7 +75,7 @@ func fillRepoCI(t *testing.T, s *Store, repo domain.RepoName) ciFixture {
 		ID: "tok-" + repo.String(), Hash: domain.HashTokenSecret("ermitegh_" + repo.String()), Repo: repo, RunID: d.Run.ID, RunAttempt: 1,
 		JobID: d.Jobs[0].ID, ExpiresAt: at.Add(time.Hour), CreatedAt: at,
 	}
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{tok}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, repo), RepoTokens: []domain.CIRepoToken{tok}})
 	require.NoError(t, err)
 	got, err := ci.GetRepoToken(ctx, tok.ID)
 	require.NoError(t, err)
@@ -87,8 +87,8 @@ func fillRepoCI(t *testing.T, s *Store, repo domain.RepoName) ciFixture {
 		st.Marks = map[string]domain.CIConcurrencyMark{e.Key(): {Entry: e, Group: "g", State: domain.CIConcurrencyHolding}}
 		return nil
 	}
-	require.NoError(t, ci.UpdateConcurrency(ctx, repo, "g", hold))
-	require.NoError(t, ci.UpdateImplicitConcurrency(ctx, repo, "g", hold))
+	require.NoError(t, ci.UpdateConcurrency(ctx, repo, ci.RepoIDForTest(t, repo), "g", hold))
+	require.NoError(t, ci.UpdateImplicitConcurrency(ctx, repo, ci.RepoIDForTest(t, repo), "g", hold))
 	require.NoError(t, ci.WriteRefTips(ctx, repo, scopeOfRepo(t, s, repo).id(), []domain.CIRefTip{{Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Ref: "refs/heads/main", Sha: sha, Actor: repo.String()}}, nil))
 	require.NoError(t, ci.DisableWorkflow(ctx, repo, scopeOfRepo(t, s, repo).id(), ".github/workflows/off.yml", at))
 

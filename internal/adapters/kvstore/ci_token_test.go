@@ -26,7 +26,8 @@ func repoToken(id, secret string, run jobRefT, repo domain.RepoName, archive boo
 func TestCIRepoTokensLifecycle(t *testing.T) {
 	ctx := context.Background()
 	s, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 2))
+	id := ci.RepoIDForTest(t, n)
+	d, err := ci.CreateRun(ctx, n, id, "w.yml", draftOf(n, "w.yml", 2))
 	require.NoError(t, err)
 	a, b := d.Jobs[0], d.Jobs[1]
 	refA := jobRefT{RunID: d.Run.ID, JobID: a.ID}
@@ -35,7 +36,7 @@ func TestCIRepoTokensLifecycle(t *testing.T) {
 	own := repoToken("t1", "ermitegh_own", refA, n, false)
 	arch := repoToken("t2", "ermitegh_arch", refA, n, true)
 	other := repoToken("t3", "ermitegh_other", refB, n, false)
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{own, arch, other}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RepoTokens: []domain.CIRepoToken{own, arch, other}})
 	require.NoError(t, err)
 
 	got, err := ci.FindRepoTokenByHash(ctx, own.Hash)
@@ -62,11 +63,11 @@ func TestCIRepoTokensLifecycle(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// A token that exists is not created twice.
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{own}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RepoTokens: []domain.CIRepoToken{own}})
 	assert.Error(t, err)
 
 	// Revoking a job deletes its tokens, and only its tokens.
-	_, err = ci.Apply(ctx, ports.CIWrite{RevokeJobs: []ports.CIJobRef{{RunID: d.Run.ID, RunAttempt: 1, JobID: a.ID}}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RevokeJobs: []ports.CIJobRef{{RunID: d.Run.ID, RunAttempt: 1, JobID: a.ID}}})
 	require.NoError(t, err)
 	for _, tok := range []domain.CIRepoToken{own, arch} {
 		_, err = ci.FindRepoTokenByHash(ctx, tok.Hash)
@@ -78,12 +79,12 @@ func TestCIRepoTokensLifecycle(t *testing.T) {
 	assert.NoError(t, err, "the other job keeps its token")
 
 	// Revoking again, or a job without tokens, changes nothing.
-	_, err = ci.Apply(ctx, ports.CIWrite{RevokeJobs: []ports.CIJobRef{{RunID: d.Run.ID, RunAttempt: 1, JobID: a.ID}, {RunID: 99, RunAttempt: 1, JobID: "99-0-0"}}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RevokeJobs: []ports.CIJobRef{{RunID: d.Run.ID, RunAttempt: 1, JobID: a.ID}, {RunID: 99, RunAttempt: 1, JobID: "99-0-0"}}})
 	require.NoError(t, err)
 
 	// A token can be revoked and created again in one batch (a new assignment).
 	again := repoToken("t4", "ermitegh_again", refB, n, false)
-	_, err = ci.Apply(ctx, ports.CIWrite{RevokeJobs: []ports.CIJobRef{{RunID: d.Run.ID, RunAttempt: 1, JobID: b.ID}}, RepoTokens: []domain.CIRepoToken{again}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RevokeJobs: []ports.CIJobRef{{RunID: d.Run.ID, RunAttempt: 1, JobID: b.ID}}, RepoTokens: []domain.CIRepoToken{again}})
 	require.NoError(t, err)
 	_, err = ci.FindRepoTokenByHash(ctx, other.Hash)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -94,7 +95,7 @@ func TestCIRepoTokensLifecycle(t *testing.T) {
 	require.NoError(t, s.Delete(ctx, n))
 	_, err = ci.FindRepoTokenByHash(ctx, again.Hash)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "deleting the repository deletes the tokens of its runs")
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{repoToken("t5", "ermitegh_late", refA, n, false)}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: id, RepoTokens: []domain.CIRepoToken{repoToken("t5", "ermitegh_late", refA, n, false)}})
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -107,7 +108,7 @@ func TestCIActionResolutionsAreKeptPerAttemptAndSwept(t *testing.T) {
 		RunID: d.Run.ID, RunAttempt: 1, Key: "actions/checkout@v4", NameWithOwner: "actions/checkout",
 		ResolvedSHA: "1111111111111111111111111111111111111111", Source: domain.CIActionGitHub,
 	}
-	_, err = ci.Apply(ctx, ports.CIWrite{Resolutions: []domain.CIActionResolution{r}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Resolutions: []domain.CIActionResolution{r}})
 	require.NoError(t, err)
 
 	got, err := ci.GetActionResolution(ctx, d.Run.ID, 1, "actions/checkout@v4")
@@ -120,13 +121,13 @@ func TestCIActionResolutionsAreKeptPerAttemptAndSwept(t *testing.T) {
 
 	// With a token of the run, both go when the run is swept.
 	tok := repoToken("t1", "ermitegh_x", jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}, n, false)
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{tok}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RepoTokens: []domain.CIRepoToken{tok}})
 	require.NoError(t, err)
 	run, _ := ci.GetRun(ctx, n, d.Run.ID)
 	run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, created
 	job, _ := ci.GetJob(ctx, run.ID, 1, d.Jobs[0].ID)
 	job.Phase, job.Conclusion = domain.CIPhaseEnded, domain.CISuccess
-	_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}})
 	require.NoError(t, err)
 	ids, err := ci.Sweep(ctx, created.Add(time.Hour))
 	require.NoError(t, err)
@@ -156,8 +157,9 @@ func TestCIArchiveTokensGoWithTheRepositoryTheyRead(t *testing.T) {
 
 	own := repoToken("own", "ermitegh_own", ref, run, false)
 	arch := repoToken("arch", "ermitegh_arch", ref, target, true)
+	arch.RepoID = ci.RepoIDForTest(t, target) // a token of another repository names its ID
 	arch.Sha = "1111111111111111111111111111111111111111"
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{own, arch}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, run), RepoTokens: []domain.CIRepoToken{own, arch}})
 	require.NoError(t, err)
 	got, err := ci.FindRepoTokenByHash(ctx, arch.Hash)
 	require.NoError(t, err)
@@ -173,7 +175,7 @@ func TestCIArchiveTokensGoWithTheRepositoryTheyRead(t *testing.T) {
 	assert.NoError(t, err, "the token of the run's own repository is untouched")
 
 	// Revoking the job afterwards finds no stale entry to trip on.
-	_, err = ci.Apply(ctx, ports.CIWrite{RevokeJobs: []ports.CIJobRef{{RunID: d.Run.ID, RunAttempt: 1, JobID: ref.JobID}}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, run), RevokeJobs: []ports.CIJobRef{{RunID: d.Run.ID, RunAttempt: 1, JobID: ref.JobID}}})
 	require.NoError(t, err)
 	_, err = ci.FindRepoTokenByHash(ctx, own.Hash)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -205,7 +207,7 @@ func TestCIRepoTokenKeepsItsPermissions(t *testing.T) {
 	with := repoToken("p1", "ermitegh_with", ref, n, false)
 	with.Permissions = map[string]string{"contents": "write", "metadata": "read"}
 	without := repoToken("p2", "ermitegh_without", ref, n, false)
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{with, without}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RepoTokens: []domain.CIRepoToken{with, without}})
 	require.NoError(t, err)
 
 	got, err := ci.GetRepoToken(ctx, "p1")
@@ -234,12 +236,12 @@ func TestCIRepoTokenBindsToTheRepositoryID(t *testing.T) {
 
 	stale := repoToken("stale", "ermitegh_stale", ref, n, false)
 	stale.RepoID = domain.NewRepoID()
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{stale}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RepoTokens: []domain.CIRepoToken{stale}})
 	assert.ErrorIs(t, err, domain.ErrConflict, "an ID of another repository is refused")
 
 	own := repoToken("own", "ermitegh_own", ref, n, false)
 	arch := repoToken("arch", "ermitegh_arch", ref, n, true)
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{own, arch}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RepoTokens: []domain.CIRepoToken{own, arch}})
 	require.NoError(t, err)
 	for _, tok := range []domain.CIRepoToken{own, arch} {
 		got, err := ci.FindRepoTokenByHash(ctx, tok.Hash)
@@ -279,7 +281,7 @@ func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
 	})
 	defer restore()
 	own := repoToken("own", "ermitegh_own", ref, n, false)
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoTokens: []domain.CIRepoToken{own}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RepoTokens: []domain.CIRepoToken{own}})
 	require.NoError(t, err)
 	restore()
 	got, err := ci.FindRepoTokenByHash(ctx, own.Hash)
@@ -306,7 +308,7 @@ func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
 	run := d.Run
 	run.Status = domain.CIInProgress
 	mixed := repoToken("mixed", "ermitegh_mixed", ref, n, false)
-	v, err := ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, RepoTokens: []domain.CIRepoToken{mixed}})
+	v, err := ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{run}, RepoTokens: []domain.CIRepoToken{mixed}})
 	require.NoError(t, err)
 	restore()
 	stored, err := ci.GetRun(ctx, n, run.ID)
@@ -318,32 +320,34 @@ func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
 }
 
 // The retry of a flush after a metadata write never hides another conflict:
-// a run or a job written meanwhile, or the repository created again under its
-// name, is domain.ErrConflict, and the tokens of the batch are not written.
+// a run or a job written meanwhile is domain.ErrConflict, the repository
+// created again under its name domain.ErrNotFound (the write is pinned to the
+// first one), and the tokens of the batch are not written.
 func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name  string
 		write func(t *testing.T, s *kvstore.Store, ci *kvstore.CI, n domain.RepoName, run domain.CIRun)
+		want  error
 	}{
 		{"the run moved", func(t *testing.T, s *kvstore.Store, ci *kvstore.CI, n domain.RepoName, run domain.CIRun) {
 			run.Status = domain.CICompleted
-			_, err := ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}})
+			_, err := ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{run}})
 			require.NoError(t, err)
-		}},
+		}, domain.ErrConflict},
 		{"the job moved", func(t *testing.T, _ *kvstore.Store, ci *kvstore.CI, _ domain.RepoName, run domain.CIRun) {
 			jobs, err := ci.ListJobs(ctx, run.ID, run.Attempt)
 			require.NoError(t, err)
 			require.Len(t, jobs, 1)
 			j := jobs[0]
 			j.Phase = domain.CIPhaseWaiting
-			_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j}})
+			_, err = ci.Apply(ctx, ports.CIWrite{RepoID: j.RepoID, Jobs: []domain.CIJob{j}})
 			require.NoError(t, err)
-		}},
+		}, domain.ErrConflict},
 		{"the repository was created again", func(t *testing.T, s *kvstore.Store, _ *kvstore.CI, n domain.RepoName, _ domain.CIRun) {
 			require.NoError(t, s.Delete(ctx, n))
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-		}},
+		}, domain.ErrNotFound}, // pinned to the first one: never written to the new one
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, ci, n := ciRepo(t)
@@ -374,8 +378,8 @@ func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 			job := d.Jobs[0]
 			job.Name = "build (renamed)"
 			tok := repoToken("tok", "ermitegh_tok", ref, n, false)
-			_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}, RepoTokens: []domain.CIRepoToken{tok}})
-			require.ErrorIs(t, err, domain.ErrConflict)
+			_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}, RepoTokens: []domain.CIRepoToken{tok}})
+			require.ErrorIs(t, err, tc.want)
 			assert.Equal(t, 1, calls, "not staged again")
 			restore()
 			_, err = ci.GetRepoToken(ctx, tok.ID)
@@ -406,7 +410,7 @@ func TestCIApplyGivesUpWhenTheRepositoryKeepsMoving(t *testing.T) {
 	run := d.Run
 	run.Status = domain.CIInProgress
 	tok := repoToken("tok", "ermitegh_tok", ref, n, false)
-	_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, RepoTokens: []domain.CIRepoToken{tok}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{run}, RepoTokens: []domain.CIRepoToken{tok}})
 	require.ErrorIs(t, err, domain.ErrConflict)
 	restore()
 	assert.Equal(t, kvstore.ApplyTriesForTest, calls, "every attempt staged, none more")

@@ -778,18 +778,6 @@ func (r *repoScopes) guard(ctx context.Context, b *kv.Batch, repo domain.RepoNam
 	return nil
 }
 
-// sameIDs tells whether every repository read so far that first also read
-// has the ID first read: first is the repoScopes of an earlier attempt, kept
-// as it is rather than copied.
-func (r *repoScopes) sameIDs(first *repoScopes) bool {
-	for repo, s := range r.got {
-		if was, ok := first.got[repo]; ok && was.id != s.id {
-			return false
-		}
-	}
-	return true
-}
-
 // onlyRecordsMoved tells, after a batch guarded on repos failed, whether the
 // guarded records explain it: every one of them is still there with the ID
 // read, and at least one has another version (a metadata write). It is false

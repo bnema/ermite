@@ -63,7 +63,7 @@ func TestWebInboxEndToEnd(t *testing.T) {
 	assert.Contains(t, queued, `id="owner-nav"`, "a queued run can change the counts")
 	// Completion removes the row in the same live fragment.
 	draft.Run.Status, draft.Run.Conclusion = domain.CICompleted, domain.CISuccess
-	_, err = r.forge.store.CI().Apply(r.ctx, ports.CIWrite{Runs: []domain.CIRun{draft.Run}})
+	_, err = r.forge.store.CI().Apply(r.ctx, ports.CIWrite{RepoID: proj.ID, Runs: []domain.CIRun{draft.Run}})
 	require.NoError(t, err)
 	r.forge.Bus.Publish(r.ctx, domain.RunUpdated{Run: draft.Run, At: time.Now(), Visibility: domain.VisibilityPublic, CreatedAt: time.Now()})
 	completed := fragmentWith(t, stream, "no runs in progress.")

@@ -200,17 +200,25 @@ func encodeConcurrencyState(s domain.CIConcurrencyGroupState) []byte {
 // calls fn again on the new state. The group of a repository that does not
 // exist is empty: fn sees it so, and a change that leaves it non-empty is
 // domain.ErrNotFound.
-func (c *CI) UpdateConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
-	return c.updateConcurrency(ctx, repo, group, fn, false)
+//
+// Every attempt reads the repository again and requires it to have the ID
+// repoID: a repository deleted and created again under its name, before the
+// first attempt or between two, is domain.ErrNotFound, and fn never sees the
+// groups of the new one (nor is called for it).
+func (c *CI) UpdateConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
+	return c.updateConcurrency(ctx, repo, repoID, group, fn, false)
 }
 
 // UpdateImplicitConcurrency stores server groups outside the user namespace.
-func (c *CI) UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
-	return c.updateConcurrency(ctx, repo, group, fn, true)
+func (c *CI) UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
+	return c.updateConcurrency(ctx, repo, repoID, group, fn, true)
 }
 
 //hexcheck:ignore suspicious-business-logic-in-adapter compare-and-swap loop over a record and its marks in one batch: the rule is fn, decided by the caller
-func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit bool) error {
+func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit bool) error {
+	if repoID == "" {
+		return domain.ErrNotFound
+	}
 	for range updateConcurrencyTries {
 		scopes := newRepoScopes(c.db)
 		sc, err := scopes.scope(ctx, repo)
@@ -227,73 +235,115 @@ func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, group 
 		if err != nil {
 			return err
 		}
-		key, mprefix := concurKeys(sc, group, implicit)
-		var state domain.CIConcurrencyGroupState
-		var version uint64
-		if item, ok := c.db.Get(ctx, key); ok {
-			var err error
-			if state.Record, err = decodeConcurrencyRecord(item.Value); err != nil {
-				return err
-			}
-			version = item.Version
+		if sc.id() != repoID {
+			return domain.ErrNotFound // replaced under its name
 		}
-		// The marks are read after the record: a transaction that commits in
-		// between has changed the record, and the batch below conflicts.
-		state.Marks = map[string]domain.CIConcurrencyMark{}
-		for _, item := range c.db.Snapshot(ctx).Prefix(ctx, []byte(mprefix)) {
-			m, err := decodeConcurrencyMark(item.Value)
-			if err != nil {
-				return err
+		err = c.updateConcurrencyOnce(ctx, scopes, repo, sc, group, fn, implicit)
+		if errors.Is(err, kv.ErrConflict) {
+			if scopes.fenced(ctx) {
+				return domain.ErrNotFound // being deleted
 			}
-			state.Marks[m.Entry.Key()] = m
+			continue
 		}
-		// The state as read, in bytes, before fn sees it: fn may change the
-		// entries it is given in place, and a copy of the struct shares them.
-		before, stored := encodeConcurrencyState(state), maps.Clone(state.Marks)
-		if err := fn(&state); err != nil {
-			return err
-		}
-		var b kv.Batch
-		if version == 0 {
-			b.RequireAbsent(key)
-		} else {
-			b.RequireVersion(key, version)
-		}
-		// A state left as it was is not written, but the batch still holds the
-		// precondition: the decision was made on the state that was read.
-		if !bytes.Equal(before, encodeConcurrencyState(state)) {
-			for k, m := range state.Marks {
-				if old, ok := stored[k]; !ok || old != m {
-					b.Put([]byte(mprefix+k), encodeConcurrencyMark(m))
-				}
-			}
-			for k := range stored {
-				if _, ok := state.Marks[k]; !ok {
-					b.Delete([]byte(mprefix + k))
-				}
-			}
-			if state.IsEmpty() {
-				b.Delete(key)
-			} else {
-				b.Put(key, encodeConcurrencyRecord(state.Record)) // rewritten even if equal: it is the version gate
-				if err := scopes.guard(ctx, &b, repo); err != nil {
-					return err
-				}
-			}
-		}
-		scopes.fence(&b)
-		if _, err := c.db.Apply(ctx, &b); err != nil {
-			if errors.Is(err, kv.ErrConflict) {
-				if scopes.fenced(ctx) {
-					return domain.ErrNotFound // being deleted
-				}
-				continue
-			}
-			return fmt.Errorf("write concurrency group: %w", err)
-		}
-		return nil
+		return err
 	}
 	return fmt.Errorf("%w: concurrency group is busy", domain.ErrConflict)
+}
+
+// updateConcurrencyOnce is one attempt of updateConcurrency on the group of
+// the repository of scope sc, read through scopes: kv.ErrConflict when the
+// batch lost to another write.
+//
+//hexcheck:ignore suspicious-business-logic-in-adapter one compare-and-swap attempt: the rule is fn, decided by the caller
+func (c *CI) updateConcurrencyOnce(ctx context.Context, scopes *repoScopes, repo domain.RepoName, sc repoScope, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit bool) error {
+	key, mprefix := concurKeys(sc, group, implicit)
+	read, err := c.readConcurrency(ctx, key, mprefix)
+	if err != nil {
+		return err
+	}
+	// The state as read, in bytes, before fn sees it: fn may change the
+	// entries it is given in place, and a copy of the struct shares them.
+	state := read.state
+	before, stored := encodeConcurrencyState(state), maps.Clone(state.Marks)
+	if err := fn(&state); err != nil {
+		return err
+	}
+	var b kv.Batch
+	if read.version == 0 {
+		b.RequireAbsent(key)
+	} else {
+		b.RequireVersion(key, read.version)
+	}
+	// A state left as it was is not written, but the batch still holds the
+	// precondition: the decision was made on the state that was read.
+	if !bytes.Equal(before, encodeConcurrencyState(state)) {
+		stageConcurrency(&b, key, mprefix, stored, state)
+		if !state.IsEmpty() {
+			if err := scopes.guard(ctx, &b, repo); err != nil {
+				return err
+			}
+		}
+	}
+	scopes.fence(&b)
+	if _, err := c.db.Apply(ctx, &b); err != nil {
+		if errors.Is(err, kv.ErrConflict) {
+			return err
+		}
+		return fmt.Errorf("write concurrency group: %w", err)
+	}
+	return nil
+}
+
+// readGroup is a concurrency group as read, with the version of its record
+// (0: absent).
+type readGroup struct {
+	state   domain.CIConcurrencyGroupState
+	version uint64
+}
+
+// readConcurrency reads the record of a group at key, then its marks under
+// mprefix: a transaction that commits in between has changed the record, and
+// the batch of the caller, which requires the version read, conflicts.
+func (c *CI) readConcurrency(ctx context.Context, key []byte, mprefix string) (readGroup, error) {
+	var out readGroup
+	if item, ok := c.db.Get(ctx, key); ok {
+		rec, err := decodeConcurrencyRecord(item.Value)
+		if err != nil {
+			return readGroup{}, err
+		}
+		out.state.Record, out.version = rec, item.Version
+	}
+	out.state.Marks = map[string]domain.CIConcurrencyMark{}
+	for _, item := range c.db.Snapshot(ctx).Prefix(ctx, []byte(mprefix)) {
+		m, err := decodeConcurrencyMark(item.Value)
+		if err != nil {
+			return readGroup{}, err
+		}
+		out.state.Marks[m.Entry.Key()] = m
+	}
+	return out, nil
+}
+
+// stageConcurrency stages the change of a group from the marks stored to
+// state: the marks that changed or went, and the record, removed with the
+// group when it is empty, rewritten otherwise even if equal (it is the
+// version gate).
+func stageConcurrency(b *kv.Batch, key []byte, mprefix string, stored map[string]domain.CIConcurrencyMark, state domain.CIConcurrencyGroupState) {
+	for k, m := range state.Marks {
+		if old, ok := stored[k]; !ok || old != m {
+			b.Put([]byte(mprefix+k), encodeConcurrencyMark(m))
+		}
+	}
+	for k := range stored {
+		if _, ok := state.Marks[k]; !ok {
+			b.Delete([]byte(mprefix + k))
+		}
+	}
+	if state.IsEmpty() {
+		b.Delete(key)
+		return
+	}
+	b.Put(key, encodeConcurrencyRecord(state.Record))
 }
 
 // ListConcurrency returns every stored group with its marks. The repository
@@ -320,7 +370,7 @@ func (c *CI) ListConcurrency(ctx context.Context) ([]ports.CIConcurrencyGroup, e
 		}
 		g, ok := byID[id{sc, group, implicit}]
 		if !ok {
-			g = &ports.CIConcurrencyGroup{Implicit: implicit, Repo: repo, Group: group, State: domain.CIConcurrencyGroupState{Marks: map[string]domain.CIConcurrencyMark{}}}
+			g = &ports.CIConcurrencyGroup{Implicit: implicit, Repo: repo, RepoID: sc.id(), Group: group, State: domain.CIConcurrencyGroupState{Marks: map[string]domain.CIConcurrencyMark{}}}
 			byID[id{sc, group, implicit}] = g
 		}
 		return g

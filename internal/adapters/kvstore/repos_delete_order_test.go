@@ -129,7 +129,7 @@ func TestSweepAfterAnInterruptedChunkLeavesNoCheck(t *testing.T) {
 	run, err := ci.GetRun(ctx, repo, d.Run.ID)
 	require.NoError(t, err)
 	run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, rekeyCreated
-	_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, repo), Runs: []domain.CIRun{run}})
 	require.NoError(t, err)
 	before := rekeyCreated.Add(time.Hour)
 
@@ -227,7 +227,7 @@ func TestDeleteFenceStopsAJobUpdateBetweenChunks(t *testing.T) {
 
 	job.Phase, job.ReadyAt = domain.CIPhaseReady, rekeyCreated.Add(time.Minute)
 	job.TokenHash = domain.HashTokenSecret("ermitejob_late")
-	_, err = s.CI().Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{job}})
+	_, err = s.CI().Apply(ctx, ports.CIWrite{RepoID: job.RepoID, Jobs: []domain.CIJob{job}})
 	require.ErrorIs(t, err, domain.ErrNotFound, "a fenced repository takes no write")
 
 	require.NoError(t, s.Delete(ctx, repo))
@@ -298,7 +298,7 @@ func TestDeleteFenceStopsAResolutionsOnlyFlushBetweenChunks(t *testing.T) {
 	require.NoError(t, err)
 	deleteRaw(t, s, order[:cut+1]) // the chunks committed up to the resolution
 
-	late := ports.CIWrite{Resolutions: []domain.CIActionResolution{{
+	late := ports.CIWrite{RepoID: s.CI().RepoIDForTest(t, repo), Resolutions: []domain.CIActionResolution{{
 		RunID: runID, RunAttempt: 1, Key: "actions/setup-go@v5", NameWithOwner: "actions/setup-go",
 		ResolvedSHA: strings.Repeat("2", 40), Source: domain.CIActionGitHub,
 	}}}

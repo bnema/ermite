@@ -131,7 +131,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 				t.Cleanup(func() { afterRepoTokenSnapshot = nil })
 				run := d.Run
 				run.Status = domain.CIInProgress
-				_, err = s.CI().Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}})
+				_, err = s.CI().Apply(ctx, ports.CIWrite{RepoID: s.CI().RepoIDForTest(t, repo), Runs: []domain.CIRun{run}})
 				return err
 			},
 			key: nil,

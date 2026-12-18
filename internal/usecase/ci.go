@@ -512,6 +512,17 @@ func (c *CI) loadRun(ctx context.Context, runID int64, attempt int32) (*runState
 // latest reports whether the state holds the latest attempt of the run.
 func (rs *runState) latest() bool { return rs.attempt == rs.run.Attempt }
 
+// repoID is the ID of the repository the run was created in, read from its
+// source: every write of the run is pinned to it, so that none lands on a
+// repository created again under the name. Empty when the state has no
+// source, which the store refuses.
+func (rs *runState) repoID() domain.RepoID {
+	if rs.src == nil {
+		return ""
+	}
+	return rs.src.RepoID
+}
+
 func (rs *runState) find(id string) *domain.CIJob {
 	for i := range rs.jobs {
 		if rs.jobs[i].ID == id {
@@ -537,7 +548,7 @@ func (rs *runState) checkOf(j domain.CIJob) domain.CICheck {
 func (rs *runState) flush(ctx context.Context) error {
 	c := rs.c
 	now := c.now()
-	var w ports.CIWrite
+	w := ports.CIWrite{RepoID: rs.repoID()}
 	var changedJobs []int
 	completing := false
 	for i := range rs.jobs {
