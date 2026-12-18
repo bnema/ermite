@@ -243,6 +243,20 @@ func guardRepoScope(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.Rep
 	return sc, nil
 }
 
+// guardRepoIDScope is guardRepoScope for a write authorized on the repository
+// of ID id: a repository that no longer has that ID (deleted and created again
+// under the name) is domain.ErrNotFound, like a missing one.
+func guardRepoIDScope(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.RepoName, id domain.RepoID) (repoScope, error) {
+	sc, err := guardRepoScope(ctx, db, b, repo)
+	if err != nil {
+		return "", err
+	}
+	if id == "" || sc.id() != id {
+		return "", domain.ErrNotFound
+	}
+	return sc, nil
+}
+
 // guardRepoItem is guardRepoScope for a repository record item of scope sc
 // read already: the batch requires item at its version, rewrites it, and
 // requires the repository not to be fenced for deletion.
@@ -836,6 +850,33 @@ func writePinnedRepo(ctx context.Context, db *kv.DB, repo domain.RepoName, tries
 		}
 		if !pin.hold(sc) {
 			return fmt.Errorf("%s of %q: %w", what, repo, domain.ErrConflict)
+		}
+		if err := stage(&b, sc); err != nil {
+			return err
+		}
+		_, err = db.Apply(ctx, &b)
+		if errors.Is(err, kv.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("%s of %q: %w", what, repo, err)
+		}
+		return nil
+	}
+	return fmt.Errorf("%s of %q: %w", what, repo, domain.ErrConflict)
+}
+
+// writePinnedRepoID is writePinnedRepo for a write authorized on the
+// repository of ID id: every attempt guards that ID (guardRepoIDScope), so the
+// write is domain.ErrNotFound once the name names another repository, on the
+// first attempt as on a retry. A conflict is retried up to tries attempts,
+// then domain.ErrConflict; what prefixes the errors.
+func writePinnedRepoID(ctx context.Context, db *kv.DB, repo domain.RepoName, id domain.RepoID, tries int, what string, stage func(b *kv.Batch, sc repoScope) error) error {
+	for range tries {
+		var b kv.Batch
+		sc, err := guardRepoIDScope(ctx, db, &b, repo, id)
+		if err != nil {
+			return err
 		}
 		if err := stage(&b, sc); err != nil {
 			return err
