@@ -60,7 +60,7 @@ func (s *Server) issueComment(ctx context.Context, r *http.Request) (ActionResul
 	if err != nil {
 		return s.actionRefreshFailed(ctx, r, result, back, err)
 	}
-	views := s.issueCommentViews(ctx, d, []domain.IssueComment{c})
+	views := s.issueCommentViews(s.withDiscussionImages(ctx, d.repo.ID), d, []domain.IssueComment{c})
 	result.Fragment = issueCommentCreated(views[0], len(detail.Comments), CommentForm{ID: "cf-general", Action: issueHref(repo, n, "comments"), Title: "comment on the issue", Issue: true})
 	return result, nil
 }

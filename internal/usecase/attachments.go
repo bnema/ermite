@@ -11,6 +11,7 @@ import (
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/zerowrap"
 )
 
 // Attachments uploads images and resolves them under current repository visibility.
@@ -49,7 +50,8 @@ func (u *Attachments) Upload(ctx context.Context, p domain.Principal, name domai
 		return domain.Attachment{}, err
 	}
 	if err := u.writeAndPublish(ctx, &a, body); err != nil {
-		return domain.Attachment{}, errors.Join(err, u.abortUpload(context.WithoutCancel(ctx), a))
+		u.abortUpload(context.WithoutCancel(ctx), a)
+		return domain.Attachment{}, err
 	}
 	return a, nil
 }
@@ -65,7 +67,7 @@ func (u *Attachments) uploadRepo(ctx context.Context, p domain.Principal, name d
 	if !canRead(p, repo) {
 		return domain.Repo{}, domain.ErrNotFound
 	}
-	if !p.Allows(domain.ScopeRepoRead, repo.Name, repo.ID) || !canUploadAttachment(p, repo) {
+	if !canUploadAttachment(p, repo) {
 		return domain.Repo{}, domain.ErrForbidden
 	}
 	return repo, nil
@@ -139,28 +141,38 @@ func attachmentReadError(err error) error {
 	return err
 }
 
-func (u *Attachments) abortUpload(ctx context.Context, a domain.Attachment) error {
-	blobErr := u.blobs.Delete(ctx, a.BlobKey())
-	refundErr := u.store.RefundAttachment(ctx, a.RepoID, a.ID)
-	if errors.Is(refundErr, domain.ErrNotFound) {
-		refundErr = nil
-	} // repository deletion already removed the reservation
-	return errors.Join(blobErr, refundErr)
+// abortUpload releases a failed upload. Its failures are logged, never
+// returned: they must not replace the upload error the client sees.
+func (u *Attachments) abortUpload(ctx context.Context, a domain.Attachment) {
+	log := zerowrap.FromCtx(ctx).WithFields(map[string]any{"attachment_id": a.ID, "repo_id": string(a.RepoID)})
+	if err := u.blobs.Delete(ctx, a.BlobKey()); err != nil {
+		log.Error().Err(err).Msg("delete aborted attachment blob")
+	}
+	// A missing reservation means repository deletion already removed it.
+	if err := u.store.RefundAttachment(ctx, a.RepoID, a.ID); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		log.Error().Err(err).Msg("refund aborted attachment")
+	}
 }
 
 // Get resolves a published attachment and checks access to its repository's
 // current name and identity, never to a replacement with the same name.
 func (u *Attachments) Get(ctx context.Context, p domain.Principal, id string) (domain.Attachment, error) {
+	a, _, err := u.GetWithVisibility(ctx, p, id)
+	return a, err
+}
+
+// GetWithVisibility returns the authorized attachment and the visibility checked.
+func (u *Attachments) GetWithVisibility(ctx context.Context, p domain.Principal, id string) (domain.Attachment, domain.Visibility, error) {
 	a, err := u.store.GetAttachment(ctx, id)
 	if err != nil {
-		return domain.Attachment{}, err
+		return domain.Attachment{}, "", err
 	}
 	repo, err := lookupRepo(ctx, u.repos, a.Repo)
 	if err != nil {
-		return domain.Attachment{}, err
+		return domain.Attachment{}, "", err
 	}
 	if repo.ID != a.RepoID || !canRead(p, repo) {
-		return domain.Attachment{}, domain.ErrNotFound
+		return domain.Attachment{}, "", domain.ErrNotFound
 	}
-	return a, nil
+	return a, repo.Visibility, nil
 }

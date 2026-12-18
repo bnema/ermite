@@ -31,6 +31,11 @@ const MaxRequestBytes = 1 << 20
 // for the envelope (job id, step number, block id, framing).
 const RunnerMaxRequestBytes = MaxRequestBytes + 64<<10
 
+// attachmentMaxRequestBytes allows a maximum-size chunk in ProtoJSON:
+// padded base64 takes four bytes per three input bytes, plus a bounded envelope.
+// attachmentChunks still enforces the decoded size independently.
+const attachmentMaxRequestBytes = 4*((attachmentChunkMax+2)/3) + 64<<10
+
 // CompleteJobMaxRequestBytes bounds the size of a CompleteJob request message,
 // which may carry a deps report of up to 8 MiB of file content (bytes fields
 // are not inflated on the wire in protobuf binary, but JSON encodes them as
@@ -68,7 +73,11 @@ type Config struct {
 	// Issues serves IssueService.
 	Issues ports.IssueService
 	// Releases serves ReleaseService when set; leave unset rather than a typed nil.
-	Releases ports.ReleaseService
+	Releases         ports.ReleaseService
+	Attachments      ports.AttachmentUploader
+	AttachmentOrigin string
+	// ServeAttachmentURLs indicates the web route is wired alongside this API.
+	ServeAttachmentURLs bool
 	// IssueModeration serves the moderation calls of IssueService.
 	IssueModeration ports.IssueModerationService
 	Version         string
@@ -139,6 +148,9 @@ func New(cfg Config) *API {
 	connecthttp.Mount(mux, server, opts...)
 
 	features := slices.Clone(Features)
+	if cfg.Attachments != nil && cfg.ServeAttachmentURLs {
+		features = append(features, "attachments")
+	}
 	if cfg.Mirrors != nil {
 		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
 		ermiteconnect.RegisterMirrorServiceHandler(server, &mirrorService{cfg.Mirrors})
@@ -208,6 +220,11 @@ func New(cfg Config) *API {
 		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
 		ermiteconnect.RegisterReleaseServiceHandler(server, &releaseService{rel: cfg.Releases, journal: cfg.Journal})
 		connecthttp.Mount(mux, server, releaseOpts...)
+	}
+	if cfg.Attachments != nil {
+		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
+		ermiteconnect.RegisterAttachmentServiceHandler(server, &attachmentService{uploader: cfg.Attachments, origin: cfg.AttachmentOrigin})
+		connecthttp.Mount(attachmentMux{mux}, server, append(slices.Clone(opts), connecthttp.WithReadMaxBytes(attachmentMaxRequestBytes))...)
 	}
 	if cfg.Runner != nil {
 		runnerOpts := append(slices.Clone(opts), connecthttp.WithReadMaxBytes(RunnerMaxRequestBytes))

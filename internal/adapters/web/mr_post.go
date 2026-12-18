@@ -591,7 +591,13 @@ func (s *Server) mrCommentResult(ctx context.Context, r *http.Request, changed d
 	}
 	p := MRPage{NoteAuthor: domain.AuthorName(principal(ctx)), NFiles: detail.Stats.FilesChanged}
 	s.mrVerdicts(&p, detail.Verdicts)
-	s.placeComments(ctx, &p, name.String(), n, detail.Comments, detail.MergeRequest.HeadID.String(), false, true, nil)
+	record := domain.Repo{Name: name}
+	if s.cfg.Attachments != nil {
+		if current, err := s.repoRecord(ctx, name); err == nil {
+			record = current
+		}
+	}
+	s.placeComments(s.withDiscussionImages(ctx, record.ID), &p, name.String(), n, detail.Comments, detail.MergeRequest.HeadID.String(), false, true, nil)
 	var find func([]CommentView) *CommentView
 	find = func(cs []CommentView) *CommentView {
 		for i := range cs {

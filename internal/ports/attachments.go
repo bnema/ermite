@@ -4,6 +4,7 @@ package ports
 
 import (
 	"context"
+	"io"
 
 	"bnema.dev/ermite/internal/domain"
 )
@@ -16,4 +17,14 @@ type AttachmentStore interface {
 	PublishAttachment(ctx context.Context, a domain.Attachment) error
 	RefundAttachment(ctx context.Context, repoID domain.RepoID, id string) error
 	GetAttachment(ctx context.Context, id string) (domain.Attachment, error)
+}
+
+// AttachmentUploader accepts an authenticated, size-declared image stream.
+type AttachmentUploader interface {
+	Upload(ctx context.Context, p domain.Principal, repo domain.RepoName, name string, size int64, body io.Reader) (domain.Attachment, error)
+}
+
+// AttachmentReader resolves published images under current repository visibility.
+type AttachmentReader interface {
+	GetWithVisibility(ctx context.Context, p domain.Principal, id string) (domain.Attachment, domain.Visibility, error)
 }

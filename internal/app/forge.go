@@ -168,9 +168,10 @@ type forge struct {
 	// Deps is Bernard, or usecase.DisabledBernard with ERMITE_DEPS_ENABLED=0.
 	Deps ports.DepsService
 	// bernard is nil when disabled; it starts and stops with the server.
-	bernard  *usecase.Bernard
-	Releases *usecase.Releases
-	Blobs    ports.BlobStore
+	bernard     *usecase.Bernard
+	Releases    *usecase.Releases
+	Attachments *usecase.Attachments
+	Blobs       ports.BlobStore
 	// Settings are the secrets, variables and environments of CI.
 	Settings *usecase.CISettings
 	// Mirrors exposes Warning and Badge for the hook server and web composition.
@@ -309,6 +310,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		return nil, err
 	}
 	f.Releases = usecase.NewReleases(store.Releases(), f.Blobs, store, reader, git, f.Pushes, f.Bus, clock, ports.ReleaseLimits{AssetMax: cfg.ReleaseAssetMax, AssetsMax: int64(cfg.ReleaseAssetsMax), Quota: cfg.ReleaseQuota})
+	f.Attachments = usecase.NewAttachments(store.Attachments(), f.Blobs, store, clock, cfg.AttachmentMax, cfg.AttachmentQuota)
 	f.Pushes.WithReleases(f.Releases)
 	f.Releases.WithJournal(journal)
 	f.Repos.WithReleases(f.Releases).WithAttachmentBlobs(f.Blobs)
@@ -499,34 +501,37 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		jobArtifacts, artifacts = f.CI, f.CI
 	}
 	f.API = rpc.New(rpc.Config{
-		Traffic:         f.Traffic,
-		Auth:            f.Auth,
-		Mirrors:         f.Mirrors,
-		Repos:           f.Repos,
-		Tokens:          f.Tokens,
-		Browse:          f.Browse,
-		Events:          f.EventLog,
-		MergeRequests:   f.MergeRequests,
-		Issues:          f.Issues,
-		IssueModeration: f.IssueModeration,
-		SigningKey:      f.SigningKey,
-		TrustedKeys:     f.Signatures,
-		Sessions:        f.Sessions,
-		Passkeys:        apiPasskeys,
-		Deps:            f.Deps,
-		Journal:         f.Inbox,
-		Runner:          f.CI,
-		Runs:            f.CI,
-		Secrets:         f.Settings,
-		Variables:       f.Settings,
-		Environments:    f.Settings,
-		OIDCKeys:        f.OIDC,
-		JobArtifacts:    jobArtifacts,
-		Artifacts:       artifacts,
-		Releases:        f.Releases,
-		Version:         serverVersion(),
-		TrustedProxies:  cfg.TrustedProxies,
-		Limiter:         limiter,
+		Traffic:             f.Traffic,
+		Auth:                f.Auth,
+		Mirrors:             f.Mirrors,
+		Repos:               f.Repos,
+		Tokens:              f.Tokens,
+		Browse:              f.Browse,
+		Events:              f.EventLog,
+		MergeRequests:       f.MergeRequests,
+		Issues:              f.Issues,
+		IssueModeration:     f.IssueModeration,
+		SigningKey:          f.SigningKey,
+		TrustedKeys:         f.Signatures,
+		Sessions:            f.Sessions,
+		Passkeys:            apiPasskeys,
+		Deps:                f.Deps,
+		Journal:             f.Inbox,
+		Runner:              f.CI,
+		Runs:                f.CI,
+		Secrets:             f.Settings,
+		Variables:           f.Settings,
+		Environments:        f.Settings,
+		OIDCKeys:            f.OIDC,
+		JobArtifacts:        jobArtifacts,
+		Artifacts:           artifacts,
+		Releases:            f.Releases,
+		Attachments:         f.Attachments,
+		ServeAttachmentURLs: true,
+		AttachmentOrigin:    (&url.URL{Scheme: publicURL.Scheme, Host: publicURL.Host}).String(),
+		Version:             serverVersion(),
+		TrustedProxies:      cfg.TrustedProxies,
+		Limiter:             limiter,
 	})
 
 	gh := githttp.New(githttp.Config{

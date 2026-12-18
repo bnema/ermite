@@ -127,6 +127,11 @@ Merging an MR whose text names `Fixes #N` resolves issue N. History survives rem
 
 JSON: `repo`, `url`, `number`, `title`, `body`, `state`, `author`, `created_at`, `updated_at`, `comment_count`, `closed_by_merge_request`. `show` adds `comments` (`id`, `author`, `text`, `created_at`), `references` (`number`, `title`, `state`, `closes`) and `events` (`id`, `kind` referenced|closed|reopened|resolved|edited, `issue`, `merge_request`, `merge_request_title`, `closes`, `actor`, `created_at`, `changed_fields`). `mr show` gives `issues` and `issue_events` with the same fields.
 
+## Image attachments
+
+Servers advertising `attachments` accept image uploads through `AttachmentService/UploadAttachment` and serve the returned `/-/attachments/{id}/{name}` URL under current repository visibility. There is no attachment CLI command yet.
+Discussion Markdown displays only this repository’s attachment images. Images in anonymous issue submissions are not displayed.
+
 ## Releases
 
 Needs the `releases` feature. Reads follow repo visibility; drafts need write access. Writes need `release:write` (not branch-limited) or a CI job with `contents: write`; `release:draft` only manages drafts. Select a release by tag or id; `view` and `download` also accept `latest`.

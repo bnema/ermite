@@ -648,6 +648,7 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 		src = filesSrc(d.name(), n, since, res.DiffBaseID.String(), head)
 	}
 	collapseFiles(p.Files, res.Diff.Files, fileLinks{src: src, from: from, repo: d.name(), rev: head})
+	ctx = s.withDiscussionImages(ctx, d.repo.ID)
 	if err := s.mrFacts(ctx, r, d, &p, res); err != nil {
 		return nil, 0, err
 	}
@@ -771,7 +772,7 @@ func (s *Server) mrFacts(ctx context.Context, r *http.Request, d *repoData, p *M
 		// Relative links point into the source branch as it is now (its head
 		// commit); the heading ids carry their own prefix, apart from the
 		// ids of the diff.
-		h, err := s.md.renderNote([]byte(desc), d.name(), head, "mr-desc-", s.noteResolver(ctx, d.name(), res.Comments))
+		h, err := s.md.renderDiscussion([]byte(desc), d.name(), head, "mr-desc-", s.noteResolver(ctx, d.name(), res.Comments), discussionImages(ctx))
 		if err != nil {
 			return err
 		}
@@ -1065,11 +1066,12 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 	var view func(domain.Comment, bool) CommentView
 	view = func(c domain.Comment, replyable bool) CommentView {
 		cid := strconv.FormatInt(c.ID, 10)
-		body, err := s.md.renderNote([]byte(c.Text.String()), repo, head, "c"+cid+"-", exists)
+		images := discussionImages(ctx)
+		body, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"-", exists, images)
 		if err != nil {
 			body = ""
 		}
-		bodySplit, err := s.md.renderNote([]byte(c.Text.String()), repo, head, "c"+cid+"s-", exists)
+		bodySplit, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"s-", exists, images)
 		if err != nil {
 			bodySplit = ""
 		}
