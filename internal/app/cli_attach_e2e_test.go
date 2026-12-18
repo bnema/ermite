@@ -370,3 +370,10 @@ func TestAttachRefusesInvalidUTF8(t *testing.T) {
 	calls, _ := f.snapshot()
 	assert.Empty(t, calls, "nothing reaches the server")
 }
+
+// mr comment reports a missing message before it looks at the attachments.
+func TestMRCommentMessageRequiredBeforeAttach(t *testing.T) {
+	res := runCLI(t, envFor("http://127.0.0.1:1"), "", "mr", "comment", "proj", "1", "--attach", filepath.Join(t.TempDir(), "gone.png"))
+	require.Error(t, res.err)
+	assert.Equal(t, "--message is required unless --approve or --request-changes is set", res.err.Error())
+}
