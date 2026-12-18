@@ -137,8 +137,8 @@ func newAttachRun(cmd *cobra.Command, files []string, limit textLimit) *attachRu
 }
 
 // check refuses, before any call, a file that cannot be uploaded or a text
-// already over the limit. Without --attach it checks nothing: the server
-// judges the text.
+// with no room left for the links: nothing is uploaded when the final text
+// cannot fit. Without --attach it checks nothing: the server judges the text.
 func (r *attachRun) check(text string) error {
 	if len(r.files) == 0 {
 		return nil
@@ -146,10 +146,43 @@ func (r *attachRun) check(text string) error {
 	if err := checkAttachments(r.files); err != nil {
 		return err
 	}
-	if n := r.limit.count(text); n > r.limit.max {
-		return fmt.Errorf("the %s is %s characters, over %s: no room for attachment links", r.limit.field, thousands(n), thousands(r.limit.max))
+	n := r.limit.count(text)
+	if n >= r.limit.max {
+		return fmt.Errorf("the %s is %s characters, the limit is %s: no room for attachment links", r.limit.field, thousands(n), thousands(r.limit.max))
+	}
+	if least := n + minLinksLen(text, len(r.files)); least > r.limit.max {
+		return fmt.Errorf("the %s is %s characters: with %s it would be at least %s, over %s",
+			r.limit.field, thousands(n), linkCount(len(r.files)), thousands(least), thousands(r.limit.max))
 	}
 	return nil
+}
+
+// minLinkLen is a lower bound on the length of one attachment link: the
+// server writes ![label](origin/-/attachments/id/name) with a label and a
+// name of at least one character each, an id of at least one and an origin
+// that is never empty, so the link is never shorter than this template.
+const minLinkLen = 2 + len("![](/-/attachments/x/)")
+
+// minLinksLen is the fewest characters files links add to text: each link,
+// the line breaks between them and the blank line before them when text is
+// not empty (see withAttachments).
+func minLinksLen(text string, files int) int {
+	if files == 0 {
+		return 0
+	}
+	n := files*minLinkLen + files - 1
+	if text != "" {
+		n += len("\n\n")
+	}
+	return n
+}
+
+// linkCount is "1 attachment link" or "N attachment links".
+func linkCount(n int) string {
+	if n == 1 {
+		return "1 attachment link"
+	}
+	return strconv.Itoa(n) + " attachment links"
 }
 
 // apply uploads the files and returns text with their links. It fails, listing
@@ -166,11 +199,7 @@ func (r *attachRun) apply(ctx context.Context, c *client.Client, repo, text stri
 	}
 	out := withAttachments(text, atts)
 	if n := r.limit.count(out); n > r.limit.max {
-		noun := "links"
-		if len(atts) == 1 {
-			noun = "link"
-		}
-		return "", r.fail(fmt.Errorf("the %s with %d attachment %s is %s characters, over %s", r.limit.field, len(atts), noun, thousands(n), thousands(r.limit.max)))
+		return "", r.fail(fmt.Errorf("the %s with %s is %s characters, over %s", r.limit.field, linkCount(len(atts)), thousands(n), thousands(r.limit.max)))
 	}
 	return out, nil
 }
