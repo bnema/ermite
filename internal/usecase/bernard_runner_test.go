@@ -1208,3 +1208,23 @@ func TestBernardCompletedJobDoesNotAdoptAReplacement(t *testing.T) {
 	assert.Len(t, rr.commits, 1, "only the original draft commit")
 	assert.True(t, rr.mr(7).IsDraft())
 }
+
+func TestBernardDraftMetadataRejectsReplacementAfterBranchMove(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.rec.Base().Updates = []domain.DepUpdate{goUpdate()}
+	replacement := rr.snapshot()
+	replacement.RepoID = domain.NewRepoID()
+	// The draft MR is created after the branch moves, but before its number
+	// is recorded. Replace the repo at that boundary, keeping the batch key.
+	rr.openRig.mrs.ExpectedCalls = slices.DeleteFunc(rr.openRig.mrs.ExpectedCalls, func(c *mock.Call) bool { return c.Method == "Create" })
+	rr.openRig.mrs.EXPECT().Create(mock.Anything, mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, ports.CreateMergeRequestParams) (domain.MergeRequest, error) {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		assert.Equal(t, oid("d"), rr.branches["bernard/deps"])
+		rr.rec = cloneDeps(replacement)
+		return domain.MergeRequest{Number: 7}, nil
+	}).Once()
+	_, err := rr.b.WriteDraftForTest(t.Context(), rr.repo, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, replacement, rr.snapshot())
+}

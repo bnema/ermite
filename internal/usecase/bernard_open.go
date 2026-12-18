@@ -443,7 +443,7 @@ func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domai
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	rec, err := b.cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
+	rec, err := b.mutateBranchRepo(ctx, name, id, func(r *domain.RepoDeps) (bool, error) {
 		if err := movedPrecondition(*r, batch.Key, expected); err != nil {
 			return false, err
 		}
@@ -728,19 +728,25 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id doma
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
+	if err := b.checkBranchRepo(ctx, name, id); err != nil {
+		return domain.ObjectID{}, false, err
+	}
 	tree, err := cfg.Git.WriteTree(ctx, name, base, changes)
 	if err != nil {
 		return domain.ObjectID{}, false, fmt.Errorf("write the tree: %w", err)
 	}
 	if !old.IsZero() && parent == old {
 		if same, err := cfg.Git.CommitTree(ctx, name, parent); err == nil && same == tree {
-			return parent, false, nil
+			return parent, false, b.checkBranchRepo(ctx, name, id)
 		}
 	}
 	commit := domain.NewBotCommit(tree, parent, domain.BotSubject(batch), batch.Updates, domain.Identity{}, cfg.Committer, cfg.Clock.Now())
 	armored, err := cfg.Signer.Sign(commit.Payload())
 	if err != nil {
 		return domain.ObjectID{}, false, fmt.Errorf("sign the commit: %w", err)
+	}
+	if err := b.checkBranchRepo(ctx, name, id); err != nil {
+		return domain.ObjectID{}, false, err
 	}
 	head, err = cfg.Git.WriteCommit(ctx, name, commit.Signed(armored))
 	if err != nil {
