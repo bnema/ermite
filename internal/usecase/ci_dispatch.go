@@ -43,7 +43,7 @@ func (c *CI) DispatchWorkflow(ctx context.Context, p domain.Principal, name doma
 	if err != nil {
 		return domain.CIRun{}, err
 	}
-	if off, err := c.workflowDisabled(ctx, name, wfPath); err != nil {
+	if off, err := c.workflowDisabled(ctx, repo.ID, wfPath); err != nil {
 		return domain.CIRun{}, err
 	} else if off {
 		return domain.CIRun{}, fmt.Errorf("%w: %s is disabled (`ermite workflow enable`)", domain.ErrPreconditionFailed, wfPath)
@@ -92,7 +92,7 @@ func (c *CI) DispatchWorkflow(ctx context.Context, p domain.Principal, name doma
 	// commit was (domain.CIRefTip), as a re-run of an agent's run by the owner
 	// does not unlock secrets. A ref with no record is not trusted. This holds for
 	// every caller, the owner and a job token alike.
-	trusted = trusted && c.refTrusted(ctx, name, pin)
+	trusted = trusted && c.refTrusted(ctx, name, repo.ID, pin)
 	t := ciTrigger{repo: name, repoID: repo.ID, actor: actor, pusher: pusher, trusted: trusted, at: c.now()}
 	if problem := c.matrixProblem(ctx, repo, t, f, wfPath, wf); problem.text != "" {
 		return domain.CIRun{}, fmt.Errorf("%w: %s", domain.ErrInvalid, problem.text)

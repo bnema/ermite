@@ -22,7 +22,7 @@ func autoOpenRig(t *testing.T) *bernardRig {
 	r.b.EnableAutoOpenForTest(mocks.NewMergeGit(t), mocks.NewGitRepos(t), mocks.NewCommitSigner(t), mocks.NewMergeRequestService(t), mocks.NewMergeRequestStore(t))
 	c := goCand("a/mod", r.old("v0.21.0"), r.old("v1.0.0"))
 	r.cands = []domain.DepCandidate{c}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil).Maybe()
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil).Maybe()
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe()
 	r.reg.EXPECT().GoMajorPaths(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Maybe()
@@ -36,7 +36,7 @@ func autoOpenRig(t *testing.T) *bernardRig {
 func (r *bernardRig) daily() {
 	r.t.Helper()
 	r.repoReads()
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}}, nil).Once()
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo, ID: testRepoID(r.repo.String())}}, nil).Once()
 	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Maybe()
 	r.at = time.Date(2026, 10, 24, 6, 0, 0, 0, time.UTC)
 	r.b.ScheduleNow(r.t.Context())

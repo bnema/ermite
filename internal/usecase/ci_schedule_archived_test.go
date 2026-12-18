@@ -17,15 +17,15 @@ func TestScheduleSkipsArchivedAndPrunesCache(t *testing.T) {
 	require.NoError(t, err)
 	meta := mocks.NewRepoMetaStore(t)
 	store := mocks.NewCIStore(t)
-	repo := domain.Repo{Name: n, Archived: true}
+	repo := domain.Repo{Name: n, ID: domain.NewRepoID(), Archived: true}
 	meta.EXPECT().List(ctx).Return([]domain.Repo{repo}, nil).Once()
 	store.EXPECT().ListRunners(ctx).Return([]domain.CIRunner{{ID: "runner"}}, nil).Once()
 	c := &CI{cfg: CIConfig{Meta: meta, Store: store}, sched: newScheduler(time.Time{})}
-	c.sched.put(n, &scheduleEntry{})
-	c.sched.markDirty(n)
+	c.sched.put(repo.ID, &scheduleEntry{})
+	c.sched.markDirty(n, repo.ID)
 	pass := c.startPass(ctx, time.Now())
 	require.Empty(t, pass.repos)
-	require.Equal(t, -1, c.CachedSchedules(n))
+	require.Equal(t, -1, c.CachedSchedules(repo.ID))
 	require.Empty(t, c.sched.takeDirty(1))
 	// The final firing path also refuses an archived repository without touching storage.
 	require.NoError(t, c.fireSchedule(ctx, repo, "main", nil, domain.Commit{}, scheduledWorkflow{}, "* * * * *"))
@@ -44,9 +44,10 @@ func TestScheduleCachedBeforeArchiveDoesNotFire(t *testing.T) {
 	git := mocks.NewMergeGit(t)
 	repos.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil).Once()
 	git.EXPECT().BranchHead(ctx, n, "main").Return(tip, nil).Once()
-	meta.EXPECT().Get(ctx, n).Return(domain.Repo{Name: n, Archived: true}, nil).Once()
+	repo := domain.Repo{Name: n, ID: domain.NewRepoID()}
+	meta.EXPECT().GetByID(ctx, repo.ID).Return(domain.Repo{Name: n, ID: repo.ID, Archived: true}, nil).Once()
 	c := &CI{cfg: CIConfig{Meta: meta, Repos: repos, Git: git, Store: mocks.NewCIStore(t)}, sched: newScheduler(time.Time{})}
-	c.sched.put(n, &scheduleEntry{tip: tip, files: []scheduledWorkflow{{path: ".github/workflows/cron.yml", crons: []scheduledCron{{spec: "* * * * *", sched: domain.CronSchedule{Cron: cron, Loc: time.UTC}}}}}})
-	require.NoError(t, c.scheduleRepo(ctx, n, time.Now().UTC().Truncate(time.Minute)))
-	require.Equal(t, -1, c.CachedSchedules(n))
+	c.sched.put(repo.ID, &scheduleEntry{tip: tip, files: []scheduledWorkflow{{path: ".github/workflows/cron.yml", crons: []scheduledCron{{spec: "* * * * *", sched: domain.CronSchedule{Cron: cron, Loc: time.UTC}}}}}})
+	require.NoError(t, c.scheduleRepo(ctx, repo, time.Now().UTC().Truncate(time.Minute)))
+	require.Equal(t, -1, c.CachedSchedules(repo.ID))
 }

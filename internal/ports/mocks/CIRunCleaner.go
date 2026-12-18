@@ -48,8 +48,8 @@ func (_m *CIRunCleaner) EXPECT() *CIRunCleaner_Expecter {
 }
 
 // ForgetRepo provides a mock function for the type CIRunCleaner
-func (_mock *CIRunCleaner) ForgetRepo(repo domain.RepoName) {
-	_mock.Called(repo)
+func (_mock *CIRunCleaner) ForgetRepo(id domain.RepoID) {
+	_mock.Called(id)
 	return
 }
 
@@ -59,16 +59,16 @@ type CIRunCleaner_ForgetRepo_Call struct {
 }
 
 // ForgetRepo is a helper method to define mock.On call
-//   - repo domain.RepoName
-func (_e *CIRunCleaner_Expecter) ForgetRepo(repo any) *CIRunCleaner_ForgetRepo_Call {
-	return &CIRunCleaner_ForgetRepo_Call{Call: _e.mock.On("ForgetRepo", repo)}
+//   - id domain.RepoID
+func (_e *CIRunCleaner_Expecter) ForgetRepo(id any) *CIRunCleaner_ForgetRepo_Call {
+	return &CIRunCleaner_ForgetRepo_Call{Call: _e.mock.On("ForgetRepo", id)}
 }
 
-func (_c *CIRunCleaner_ForgetRepo_Call) Run(run func(repo domain.RepoName)) *CIRunCleaner_ForgetRepo_Call {
+func (_c *CIRunCleaner_ForgetRepo_Call) Run(run func(id domain.RepoID)) *CIRunCleaner_ForgetRepo_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 domain.RepoName
+		var arg0 domain.RepoID
 		if args[0] != nil {
-			arg0 = args[0].(domain.RepoName)
+			arg0 = args[0].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -82,7 +82,7 @@ func (_c *CIRunCleaner_ForgetRepo_Call) Return() *CIRunCleaner_ForgetRepo_Call {
 	return _c
 }
 
-func (_c *CIRunCleaner_ForgetRepo_Call) RunAndReturn(run func(repo domain.RepoName)) *CIRunCleaner_ForgetRepo_Call {
+func (_c *CIRunCleaner_ForgetRepo_Call) RunAndReturn(run func(id domain.RepoID)) *CIRunCleaner_ForgetRepo_Call {
 	_c.Run(run)
 	return _c
 }
@@ -145,8 +145,8 @@ func (_c *CIRunCleaner_RemoveLogs_Call) RunAndReturn(run func(ctx context.Contex
 }
 
 // RunIDs provides a mock function for the type CIRunCleaner
-func (_mock *CIRunCleaner) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error) {
-	ret := _mock.Called(ctx, repo)
+func (_mock *CIRunCleaner) RunIDs(ctx context.Context, id domain.RepoID) ([]int64, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RunIDs")
@@ -154,18 +154,18 @@ func (_mock *CIRunCleaner) RunIDs(ctx context.Context, repo domain.RepoName) ([]
 
 	var r0 []int64
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) ([]int64, error)); ok {
-		return returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) ([]int64, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) []int64); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) []int64); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]int64)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -179,20 +179,20 @@ type CIRunCleaner_RunIDs_Call struct {
 
 // RunIDs is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *CIRunCleaner_Expecter) RunIDs(ctx any, repo any) *CIRunCleaner_RunIDs_Call {
-	return &CIRunCleaner_RunIDs_Call{Call: _e.mock.On("RunIDs", ctx, repo)}
+//   - id domain.RepoID
+func (_e *CIRunCleaner_Expecter) RunIDs(ctx any, id any) *CIRunCleaner_RunIDs_Call {
+	return &CIRunCleaner_RunIDs_Call{Call: _e.mock.On("RunIDs", ctx, id)}
 }
 
-func (_c *CIRunCleaner_RunIDs_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *CIRunCleaner_RunIDs_Call {
+func (_c *CIRunCleaner_RunIDs_Call) Run(run func(ctx context.Context, id domain.RepoID)) *CIRunCleaner_RunIDs_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -207,7 +207,7 @@ func (_c *CIRunCleaner_RunIDs_Call) Return(int64s []int64, err error) *CIRunClea
 	return _c
 }
 
-func (_c *CIRunCleaner_RunIDs_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) ([]int64, error)) *CIRunCleaner_RunIDs_Call {
+func (_c *CIRunCleaner_RunIDs_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) ([]int64, error)) *CIRunCleaner_RunIDs_Call {
 	_c.Call.Return(run)
 	return _c
 }

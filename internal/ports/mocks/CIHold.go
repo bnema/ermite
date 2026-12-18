@@ -48,16 +48,16 @@ func (_m *CIHold) EXPECT() *CIHold_Expecter {
 }
 
 // Held provides a mock function for the type CIHold
-func (_mock *CIHold) Held(ctx context.Context, repo domain.RepoName, branch string, sha domain.ObjectID) bool {
-	ret := _mock.Called(ctx, repo, branch, sha)
+func (_mock *CIHold) Held(ctx context.Context, id domain.RepoID, branch string, sha domain.ObjectID) bool {
+	ret := _mock.Called(ctx, id, branch, sha)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Held")
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, domain.ObjectID) bool); ok {
-		r0 = returnFunc(ctx, repo, branch, sha)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string, domain.ObjectID) bool); ok {
+		r0 = returnFunc(ctx, id, branch, sha)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
@@ -71,22 +71,22 @@ type CIHold_Held_Call struct {
 
 // Held is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - branch string
 //   - sha domain.ObjectID
-func (_e *CIHold_Expecter) Held(ctx any, repo any, branch any, sha any) *CIHold_Held_Call {
-	return &CIHold_Held_Call{Call: _e.mock.On("Held", ctx, repo, branch, sha)}
+func (_e *CIHold_Expecter) Held(ctx any, id any, branch any, sha any) *CIHold_Held_Call {
+	return &CIHold_Held_Call{Call: _e.mock.On("Held", ctx, id, branch, sha)}
 }
 
-func (_c *CIHold_Held_Call) Run(run func(ctx context.Context, repo domain.RepoName, branch string, sha domain.ObjectID)) *CIHold_Held_Call {
+func (_c *CIHold_Held_Call) Run(run func(ctx context.Context, id domain.RepoID, branch string, sha domain.ObjectID)) *CIHold_Held_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -111,7 +111,7 @@ func (_c *CIHold_Held_Call) Return(b bool) *CIHold_Held_Call {
 	return _c
 }
 
-func (_c *CIHold_Held_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, branch string, sha domain.ObjectID) bool) *CIHold_Held_Call {
+func (_c *CIHold_Held_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, branch string, sha domain.ObjectID) bool) *CIHold_Held_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -139,8 +139,8 @@ func (_c *DepsStore_FirstSeen_Call) RunAndReturn(run func(ctx context.Context, e
 }
 
 // Get provides a mock function for the type DepsStore
-func (_mock *DepsStore) Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, error) {
-	ret := _mock.Called(ctx, repo)
+func (_mock *DepsStore) Get(ctx context.Context, id domain.RepoID) (domain.RepoDeps, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Get")
@@ -148,16 +148,16 @@ func (_mock *DepsStore) Get(ctx context.Context, repo domain.RepoName) (domain.R
 
 	var r0 domain.RepoDeps
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (domain.RepoDeps, error)); ok {
-		return returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (domain.RepoDeps, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) domain.RepoDeps); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) domain.RepoDeps); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		r0 = ret.Get(0).(domain.RepoDeps)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -171,20 +171,20 @@ type DepsStore_Get_Call struct {
 
 // Get is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *DepsStore_Expecter) Get(ctx any, repo any) *DepsStore_Get_Call {
-	return &DepsStore_Get_Call{Call: _e.mock.On("Get", ctx, repo)}
+//   - id domain.RepoID
+func (_e *DepsStore_Expecter) Get(ctx any, id any) *DepsStore_Get_Call {
+	return &DepsStore_Get_Call{Call: _e.mock.On("Get", ctx, id)}
 }
 
-func (_c *DepsStore_Get_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *DepsStore_Get_Call {
+func (_c *DepsStore_Get_Call) Run(run func(ctx context.Context, id domain.RepoID)) *DepsStore_Get_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -199,7 +199,7 @@ func (_c *DepsStore_Get_Call) Return(repoDeps domain.RepoDeps, err error) *DepsS
 	return _c
 }
 
-func (_c *DepsStore_Get_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, error)) *DepsStore_Get_Call {
+func (_c *DepsStore_Get_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) (domain.RepoDeps, error)) *DepsStore_Get_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -274,8 +274,8 @@ func (_c *DepsStore_IgnoreForRepo_Call) RunAndReturn(run func(ctx context.Contex
 }
 
 // IsIgnored provides a mock function for the type DepsStore
-func (_mock *DepsStore) IsIgnored(ctx context.Context, repo domain.RepoName, ref domain.DepRef) (bool, error) {
-	ret := _mock.Called(ctx, repo, ref)
+func (_mock *DepsStore) IsIgnored(ctx context.Context, id domain.RepoID, ref domain.DepRef) (bool, error) {
+	ret := _mock.Called(ctx, id, ref)
 
 	if len(ret) == 0 {
 		panic("no return value specified for IsIgnored")
@@ -283,16 +283,16 @@ func (_mock *DepsStore) IsIgnored(ctx context.Context, repo domain.RepoName, ref
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.DepRef) (bool, error)); ok {
-		return returnFunc(ctx, repo, ref)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.DepRef) (bool, error)); ok {
+		return returnFunc(ctx, id, ref)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.DepRef) bool); ok {
-		r0 = returnFunc(ctx, repo, ref)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.DepRef) bool); ok {
+		r0 = returnFunc(ctx, id, ref)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.DepRef) error); ok {
-		r1 = returnFunc(ctx, repo, ref)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.DepRef) error); ok {
+		r1 = returnFunc(ctx, id, ref)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -306,21 +306,21 @@ type DepsStore_IsIgnored_Call struct {
 
 // IsIgnored is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - ref domain.DepRef
-func (_e *DepsStore_Expecter) IsIgnored(ctx any, repo any, ref any) *DepsStore_IsIgnored_Call {
-	return &DepsStore_IsIgnored_Call{Call: _e.mock.On("IsIgnored", ctx, repo, ref)}
+func (_e *DepsStore_Expecter) IsIgnored(ctx any, id any, ref any) *DepsStore_IsIgnored_Call {
+	return &DepsStore_IsIgnored_Call{Call: _e.mock.On("IsIgnored", ctx, id, ref)}
 }
 
-func (_c *DepsStore_IsIgnored_Call) Run(run func(ctx context.Context, repo domain.RepoName, ref domain.DepRef)) *DepsStore_IsIgnored_Call {
+func (_c *DepsStore_IsIgnored_Call) Run(run func(ctx context.Context, id domain.RepoID, ref domain.DepRef)) *DepsStore_IsIgnored_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.DepRef
 		if args[2] != nil {
@@ -340,7 +340,7 @@ func (_c *DepsStore_IsIgnored_Call) Return(b bool, err error) *DepsStore_IsIgnor
 	return _c
 }
 
-func (_c *DepsStore_IsIgnored_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, ref domain.DepRef) (bool, error)) *DepsStore_IsIgnored_Call {
+func (_c *DepsStore_IsIgnored_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, ref domain.DepRef) (bool, error)) *DepsStore_IsIgnored_Call {
 	_c.Call.Return(run)
 	return _c
 }

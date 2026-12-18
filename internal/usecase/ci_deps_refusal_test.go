@@ -33,12 +33,12 @@ func newRefusalRig(t *testing.T) *refusalRig {
 	j.Deps = &domain.CIDepsJob{GoVersion: "1.26.1"}
 	run := domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1, Event: domain.CIEventDependencies}
 	u.expectToken(jobSecret, j)
-	u.store.EXPECT().GetRun(mock.Anything, j.Repo, j.RunID).Return(run, nil)
-	u.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: j.Repo}, nil)
+	u.store.EXPECT().GetRun(mock.Anything, j.RepoID, j.RunID).Return(run, nil)
+	u.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: j.Repo, RepoID: j.RepoID}, nil)
 	// A fresh slice each time: the use case ends the job in the slice it gets.
 	u.store.EXPECT().ListJobs(mock.Anything, j.RunID, int32(1)).RunAndReturn(
 		func(context.Context, int64, int32) ([]domain.CIJob, error) { return []domain.CIJob{j}, nil })
-	u.meta.EXPECT().Get(mock.Anything, j.Repo).Return(domain.Repo{}, domain.ErrNotFound).Maybe() // nobody to tell
+	u.meta.EXPECT().GetByID(mock.Anything, j.RepoID).Return(domain.Repo{}, domain.ErrNotFound).Maybe() // nobody to tell
 	obs := mocks.NewDepsRunObserver(t)
 	obs.EXPECT().CheckDepsReport(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(fmt.Errorf("%w: unexpected report path %q", domain.ErrInvalid, "evil.sh"))

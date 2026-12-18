@@ -40,7 +40,7 @@ func (c *CI) startCreateRuns(ctx context.Context, repo domain.Repo, t ciTrigger,
 		return err
 	}
 	ct := t
-	ct.trusted = t.trusted && c.refTrusted(ctx, repo.Name, pinnedRef{ref: f.update.Ref, commit: f.commit, object: newID})
+	ct.trusted = t.trusted && c.refTrusted(ctx, repo.Name, repo.ID, pinnedRef{ref: f.update.Ref, commit: f.commit, object: newID})
 	if t.trusted && !ct.trusted {
 		ctxLog(ctx).Info().Str("repo", repo.Name.String()).Str("ref", f.update.Ref).
 			Msg("ci create runs are not trusted: the created ref is not at a commit a trusted principal pushed")
@@ -61,7 +61,7 @@ func (c *CI) handleDelete(ctx context.Context, t ciTrigger, u domain.RefUpdate, 
 	if !ok {
 		return nil
 	}
-	tip := c.defaultTipOf(ctx, t.repo)
+	tip := c.defaultTipOf(ctx, t.repo, repo.ID)
 	if tip.commit.IsZero() {
 		return nil // no default branch to run from
 	}
@@ -72,7 +72,7 @@ func (c *CI) handleDelete(ctx context.Context, t ciTrigger, u domain.RefUpdate, 
 	if len(head) == 0 {
 		return fmt.Errorf("read the head commit of %s: %w", tip.branch, domain.ErrNotFound)
 	}
-	files, err := c.workflowFiles(ctx, t.repo, tip.commit)
+	files, err := c.workflowFiles(ctx, t.repo, repo.ID, tip.commit)
 	if err != nil || len(files) == 0 {
 		return err
 	}

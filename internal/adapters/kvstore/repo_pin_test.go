@@ -66,7 +66,7 @@ func TestDepsMutateForRepoRefusesAReplacementBeforeTheFirstAttempt(t *testing.T)
 	list, err := d.List(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, list, "the replacement has no dependency record")
-	ok, err := d.IsIgnored(ctx, n, pinRef)
+	ok, err := d.IsIgnored(ctx, d.RepoIDForTest(t, n), pinRef)
 	require.NoError(t, err)
 	assert.False(t, ok, "the replacement ignores nothing")
 }

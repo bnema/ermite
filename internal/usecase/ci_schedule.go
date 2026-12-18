@@ -70,14 +70,16 @@ type scheduleEntry struct {
 // schedulePass is the look at one minute over the repositories.
 type schedulePass struct {
 	minute time.Time
-	repos  []domain.RepoName
+	repos  []domain.Repo
 	next   int
 }
 
+// scheduler keeps its state per repository ID: a repository created again
+// under the name of a deleted one shares nothing with it.
 type scheduler struct {
 	mu    sync.Mutex
-	dirty map[domain.RepoName]struct{}
-	cache map[domain.RepoName]*scheduleEntry
+	dirty map[domain.RepoID]domain.RepoName
+	cache map[domain.RepoID]*scheduleEntry
 	// passed is the minute of the last pass that went through every repository.
 	passed time.Time
 
@@ -93,65 +95,67 @@ type scheduler struct {
 
 func newScheduler(boot time.Time) *scheduler {
 	return &scheduler{
-		dirty: map[domain.RepoName]struct{}{}, cache: map[domain.RepoName]*scheduleEntry{},
+		dirty: map[domain.RepoID]domain.RepoName{}, cache: map[domain.RepoID]*scheduleEntry{},
 		// The minute ermite starts in belongs to the process before it.
 		last: boot.UTC().Truncate(time.Minute),
 	}
 }
 
-func (s *scheduler) get(repo domain.RepoName) *scheduleEntry {
+func (s *scheduler) get(id domain.RepoID) *scheduleEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cache[repo]
+	return s.cache[id]
 }
 
-func (s *scheduler) put(repo domain.RepoName, e *scheduleEntry) {
+func (s *scheduler) put(id domain.RepoID, e *scheduleEntry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cache[repo] = e
+	s.cache[id] = e
 }
 
-func (s *scheduler) drop(repo domain.RepoName) {
+func (s *scheduler) drop(id domain.RepoID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.cache, repo)
+	delete(s.cache, id)
 }
 
-// markDirty remembers that the default branch of a repository may have moved.
-func (s *scheduler) markDirty(repo domain.RepoName) {
+// markDirty remembers that the default branch of the repository of ID id,
+// named repo, may have moved.
+func (s *scheduler) markDirty(repo domain.RepoName, id domain.RepoID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, cached := s.cache[repo]; cached {
-		s.dirty[repo] = struct{}{}
+	if _, cached := s.cache[id]; cached {
+		s.dirty[id] = repo
 	}
 }
 
-func (s *scheduler) forgetDirty(repo domain.RepoName) {
+func (s *scheduler) forgetDirty(id domain.RepoID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.dirty, repo)
+	delete(s.dirty, id)
 }
 
-// takeDirty removes and returns at most n marked repositories.
-func (s *scheduler) takeDirty(n int) []domain.RepoName {
+// takeDirty removes and returns at most n marked repositories (their ID and
+// the name they were marked under).
+func (s *scheduler) takeDirty(n int) []domain.Repo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []domain.RepoName
-	for r := range s.dirty {
+	var out []domain.Repo
+	for id, name := range s.dirty {
 		if len(out) == n {
 			break
 		}
-		out = append(out, r)
-		delete(s.dirty, r)
+		out = append(out, domain.Repo{ID: id, Name: name})
+		delete(s.dirty, id)
 	}
 	return out
 }
 
 // prune forgets the repositories that are not in keep.
-func (s *scheduler) prune(keep []domain.RepoName) {
-	live := make(map[domain.RepoName]struct{}, len(keep))
+func (s *scheduler) prune(keep []domain.Repo) {
+	live := make(map[domain.RepoID]struct{}, len(keep))
 	for _, r := range keep {
-		live[r] = struct{}{}
+		live[r.ID] = struct{}{}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -167,10 +171,11 @@ func (s *scheduler) prune(keep []domain.RepoName) {
 	}
 }
 
-// CachedSchedules is the number of scheduled workflows the scheduler holds for a
-// repository, -1 when it holds nothing for it. For tests and diagnostics.
-func (c *CI) CachedSchedules(repo domain.RepoName) int {
-	if e := c.sched.get(repo); e != nil {
+// CachedSchedules is the number of scheduled workflows the scheduler holds for
+// the repository of ID id, -1 when it holds nothing for it. For tests and
+// diagnostics.
+func (c *CI) CachedSchedules(id domain.RepoID) int {
+	if e := c.sched.get(id); e != nil {
 		return len(e.files)
 	}
 	return -1
@@ -185,11 +190,11 @@ func (c *CI) SchedulePassed() time.Time {
 }
 
 // markSchedulesDirty tells the scheduler that these updates may have moved the
-// default branch of the repository.
-func (c *CI) markSchedulesDirty(repo domain.RepoName, updates []domain.RefUpdate) {
+// default branch of the repository of ID id.
+func (c *CI) markSchedulesDirty(repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) {
 	for _, u := range updates {
 		if strings.HasPrefix(u.Ref, "refs/heads/") {
-			c.sched.markDirty(repo)
+			c.sched.markDirty(repo, id)
 			return
 		}
 	}
@@ -231,8 +236,8 @@ func (c *CI) scheduleTick(ctx context.Context) {
 	budget := c.cfg.ScheduleBudget
 	for _, repo := range s.takeDirty(budget) {
 		budget--
-		if s.get(repo) != nil && !c.scheduleCurrent(ctx, repo) {
-			s.drop(repo)
+		if s.get(repo.ID) != nil && !c.scheduleCurrent(ctx, repo) {
+			s.drop(repo.ID)
 		}
 	}
 	if minute := c.now().Truncate(time.Minute); minute.After(s.last) {
@@ -245,13 +250,13 @@ func (c *CI) scheduleTick(ctx context.Context) {
 	for p != nil && p.next < len(p.repos) && budget > 0 && ctx.Err() == nil {
 		repo := p.repos[p.next]
 		p.next++
-		s.cursor = repo
+		s.cursor = repo.Name
 		budget--
 		if c.cfg.ScheduleVisit != nil {
-			c.cfg.ScheduleVisit(repo)
+			c.cfg.ScheduleVisit(repo.Name)
 		}
 		if err := c.scheduleRepo(ctx, repo, p.minute); err != nil && ctx.Err() == nil {
-			ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Msg("ci schedule failed")
+			ctxLog(ctx).Error().Err(err).Str("repo", repo.Name.String()).Msg("ci schedule failed")
 		}
 	}
 	if p != nil && p.next >= len(p.repos) {
@@ -271,12 +276,12 @@ func (c *CI) startPass(ctx context.Context, minute time.Time) *schedulePass {
 		ctxLog(ctx).Error().Err(err).Msg("ci schedule: list the repositories")
 		return p
 	}
-	names := make([]domain.RepoName, 0, len(repos))
+	names := make([]domain.Repo, 0, len(repos))
 	for _, r := range repos {
 		if r.Archived {
 			continue
 		}
-		names = append(names, r.Name)
+		names = append(names, r)
 	}
 	c.sched.prune(names)
 	if runners, err := c.cfg.Store.ListRunners(ctx); err != nil || len(runners) == 0 {
@@ -286,7 +291,7 @@ func (c *CI) startPass(ctx context.Context, minute time.Time) *schedulePass {
 	// name order), and wrap around.
 	start := 0
 	if !c.sched.cursor.IsZero() {
-		for start < len(names) && names[start].String() <= c.sched.cursor.String() {
+		for start < len(names) && names[start].Name.String() <= c.sched.cursor.String() {
 			start++
 		}
 	}
@@ -296,12 +301,12 @@ func (c *CI) startPass(ctx context.Context, minute time.Time) *schedulePass {
 
 // scheduleCurrent reports whether the cached schedules of a repository were
 // read at the tip of its default branch as it is now.
-func (c *CI) scheduleCurrent(ctx context.Context, repo domain.RepoName) bool {
-	e := c.sched.get(repo)
+func (c *CI) scheduleCurrent(ctx context.Context, repo domain.Repo) bool {
+	e := c.sched.get(repo.ID)
 	if e == nil {
 		return false
 	}
-	tip, ok := c.defaultTip(ctx, repo)
+	tip, ok := c.defaultTip(ctx, repo.Name)
 	return ok && tip == e.tip
 }
 
@@ -382,43 +387,45 @@ func dueFor(e *scheduleEntry, minute time.Time) (idx []int, specs []string) {
 
 // scheduleRepo starts the scheduled workflows of a repository that are due at
 // the minute.
-func (c *CI) scheduleRepo(ctx context.Context, repo domain.RepoName, minute time.Time) error {
+func (c *CI) scheduleRepo(ctx context.Context, repo domain.Repo, minute time.Time) error {
+	name, id := repo.Name, repo.ID
 	// The cache is of the commit the run will be on: it is read again when the
 	// default branch moved (a push marked it, or the default branch was changed).
-	tip, ok := c.defaultTip(ctx, repo)
+	tip, ok := c.defaultTip(ctx, name)
 	if !ok {
-		c.sched.drop(repo)
+		c.sched.drop(id)
 		return nil
 	}
-	e := c.sched.get(repo)
+	e := c.sched.get(id)
 	if e == nil || e.tip != tip {
 		var err error
-		if e, err = c.loadSchedules(ctx, repo); err != nil {
+		if e, err = c.loadSchedules(ctx, name); err != nil {
 			return fmt.Errorf("read the schedules: %w", err)
 		}
 		if c.cfg.ScheduleLoaded != nil {
-			c.cfg.ScheduleLoaded(repo)
+			c.cfg.ScheduleLoaded(name)
 		}
-		c.sched.put(repo, e)
+		c.sched.put(id, e)
 	}
 	idx, specs := dueFor(e, minute)
 	if len(idx) == 0 {
 		return nil
 	}
-	meta, err := c.cfg.Meta.Get(ctx, repo)
+	// Read again for its current settings: the pass listed it earlier.
+	meta, err := c.cfg.Meta.GetByID(ctx, id)
 	if err != nil {
-		c.sched.drop(repo)
+		c.sched.drop(id)
 		return nil // deleted meanwhile
 	}
 	if meta.Archived {
-		c.sched.drop(repo)
+		c.sched.drop(id)
 		return nil
 	}
-	def, _, err := c.cfg.Repos.DefaultBranch(ctx, repo)
+	def, _, err := c.cfg.Repos.DefaultBranch(ctx, name)
 	if err != nil {
 		return nil
 	}
-	commits, _, err := c.cfg.Git.ListRange(ctx, repo, domain.ObjectID{}, e.tip, 1)
+	commits, _, err := c.cfg.Git.ListRange(ctx, name, domain.ObjectID{}, e.tip, 1)
 	if err != nil || len(commits) == 0 {
 		return fmt.Errorf("read the head commit of %s: %w", def, err)
 	}
@@ -436,7 +443,7 @@ func (c *CI) fireSchedule(ctx context.Context, repo domain.Repo, def string, e *
 	}
 	// The cache holds the disabled workflows too; the state is read now (and the
 	// store checks it again when the run is stored).
-	if off, err := c.workflowDisabled(ctx, repo.Name, sw.path); err != nil || off {
+	if off, err := c.workflowDisabled(ctx, repo.ID, sw.path); err != nil || off {
 		return err
 	}
 	wf, perrs := parseWorkflow(sw.path, sw.yaml)
@@ -449,7 +456,7 @@ func (c *CI) fireSchedule(ctx context.Context, repo domain.Repo, def string, e *
 	}
 	// Whoever moved the default branch to this commit, with their trust
 	// (ci_tips.go); the owner's name and no trust when that is not known.
-	actor, pusher, trusted := c.scheduleActor(ctx, repo.Name, def, e.tip)
+	actor, pusher, trusted := c.scheduleActor(ctx, repo.Name, repo.ID, def, e.tip)
 	t := ciTrigger{repo: repo.Name, repoID: repo.ID, actor: actor, pusher: pusher, trusted: trusted, at: c.now()}
 	if problem := c.matrixProblem(ctx, repo, t, facts, sw.path, wf); problem.text != "" {
 		name := sw.path

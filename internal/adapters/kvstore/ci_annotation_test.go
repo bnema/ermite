@@ -134,7 +134,7 @@ func TestCIAnnotationsAreDeleted(t *testing.T) {
 		d  ports.CIRunDraft
 		at time.Time
 	}{{oldRun, created}, {recent, created.Add(100 * 24 * time.Hour)}} {
-		run, _ := ci.GetRun(ctx, n, tc.d.Run.ID)
+		run, _ := ci.GetRun(ctx, ci.RepoIDForTest(t, n), tc.d.Run.ID)
 		run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, tc.at
 		job, _ := ci.GetJob(ctx, run.ID, 1, tc.d.Jobs[0].ID)
 		job.Phase, job.Conclusion = domain.CIPhaseEnded, domain.CISuccess

@@ -52,7 +52,7 @@ func (c *CI) StartDepsRun(ctx context.Context, p ports.DepsRunParams) (domain.CI
 	if label == "" {
 		return domain.CIRun{}, fmt.Errorf("%w: a dependency run needs a runner label", domain.ErrInvalid)
 	}
-	repo, err := lookupRepo(ctx, c.cfg.Meta, p.Repo)
+	repo, err := c.cfg.Meta.GetByID(ctx, p.RepoID)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -90,10 +90,10 @@ func (c *CI) StartDepsRun(ctx context.Context, p ports.DepsRunParams) (domain.CI
 
 // CancelDepsRun cancels a dependency run like the owner's cancel does, on a
 // server-side decision. A completed run is left alone; a run that is not a
-// dependency run of repo is domain.ErrNotFound.
-func (c *CI) CancelDepsRun(ctx context.Context, repo domain.RepoName, runID int64) error {
+// dependency run of the repository of ID repoID is domain.ErrNotFound.
+func (c *CI) CancelDepsRun(ctx context.Context, repoID domain.RepoID, runID int64) error {
 	return c.withRun(ctx, runID, 0, func(rs *runState) error {
-		if !rs.run.IsDeps() || rs.run.Repo != repo {
+		if !rs.run.IsDeps() || repoID == "" || rs.repoID() != repoID {
 			return domain.ErrNotFound
 		}
 		if rs.run.Status == domain.CICompleted || rs.run.CancelRequested {
@@ -105,9 +105,9 @@ func (c *CI) CancelDepsRun(ctx context.Context, repo domain.RepoName, runID int6
 	})
 }
 
-// GetDepsRun reads a run for Bernard.
-func (c *CI) GetDepsRun(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error) {
-	return c.runOf(ctx, repo, id)
+// GetDepsRun reads a run of the repository of ID repoID for Bernard.
+func (c *CI) GetDepsRun(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error) {
+	return c.runOf(ctx, repoID, id)
 }
 
 // notifyDepsEnded tells the observer, in the background and outside the lock of
@@ -148,7 +148,7 @@ func (c *CI) checkDepsResult(ctx context.Context, j domain.CIJob, params ports.C
 	if observer == nil {
 		return "", nil
 	}
-	run, err := c.runOf(ctx, j.Repo, j.RunID)
+	run, err := c.runOf(ctx, j.RepoID, j.RunID)
 	if err != nil {
 		return "", err
 	}

@@ -183,7 +183,7 @@ func TestCreateRunDoesNotMoveToAReplacedRepository(t *testing.T) {
 	sc := scopeOfRepo(t, s, repo)
 	_, ok := s.db.Get(ctx, runNumKey(sc, "w.yml"))
 	assert.False(t, ok, "the workflow of the new repository has no run number")
-	ids, err := ci.RunIDs(ctx, repo)
+	ids, err := ci.RunIDs(ctx, scopeOfRepo(t, s, repo).id())
 	require.NoError(t, err)
 	assert.Empty(t, ids)
 	n := 0
@@ -210,7 +210,7 @@ func TestCreateRunRefusesARepositoryReplacedBeforeTheCall(t *testing.T) {
 		return ports.CIRunDraft{}
 	})
 	require.ErrorIs(t, err, domain.ErrNotFound)
-	ids, err := ci.RunIDs(ctx, repo)
+	ids, err := ci.RunIDs(ctx, scopeOfRepo(t, s, repo).id())
 	require.NoError(t, err)
 	assert.Empty(t, ids)
 	_, ok := s.db.Get(ctx, []byte(runSeqKey))

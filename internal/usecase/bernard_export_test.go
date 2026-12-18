@@ -4,7 +4,6 @@ package usecase
 
 import (
 	"context"
-	"time"
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
@@ -12,7 +11,7 @@ import (
 
 // UnderRepoLock holds Bernard's per-repository lock while fn runs.
 func (b *Bernard) UnderRepoLock(repo domain.RepoName, fn func()) {
-	defer b.repoLock(repo)()
+	defer b.repoLock(b.idForTest(b.ctx, repo))()
 	fn()
 }
 
@@ -43,13 +42,23 @@ func (b *Bernard) OpenNow(ctx context.Context, p domain.Principal, repo domain.R
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	return b.cfg.Store.Get(ctx, repo)
+	return b.cfg.Store.Get(ctx, b.idForTest(ctx, repo))
+}
+
+// idForTest resolves the ID of the repository named repo through cfg.Meta;
+// the zero ID when it is unknown.
+func (b *Bernard) idForTest(ctx context.Context, repo domain.RepoName) domain.RepoID {
+	r, err := b.cfg.Meta.Get(ctx, repo)
+	if err != nil {
+		return ""
+	}
+	return r.ID
 }
 
 // QueueStepForTest takes one queue step of the batch key of repo, as drain
 // does, and returns its error.
 func (b *Bernard) QueueStepForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey) error {
-	return b.queueStep(ctx, repo, key)
+	return b.queueStep(ctx, repo, b.idForTest(ctx, repo), key)
 }
 
 // SetConcurrencyForTest sets the dependency run limit of b.
@@ -68,8 +77,9 @@ func (b *Bernard) EnableAutoOpenForTest(git ports.MergeGit, repos ports.GitRepos
 // WriteDraftForTest takes the server step of the batch key of repo as the
 // queue does, without the run step.
 func (b *Bernard) WriteDraftForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey) (domain.RepoDeps, error) {
-	defer b.repoLock(repo)()
-	d, err := b.cfg.Store.Get(ctx, repo)
+	id := b.idForTest(ctx, repo)
+	defer b.repoLock(id)()
+	d, err := b.cfg.Store.Get(ctx, id)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -87,7 +97,7 @@ func (b *Bernard) RestartWithAutoOpenAtForTest(at string) (*Bernard, error) {
 // MergeForTest processes a merge and waits for its follow-up check. An
 // error reading the record is returned without processing the merge.
 func (b *Bernard) MergeForTest(mr domain.MergeRequest) error {
-	d, err := b.cfg.Store.Get(b.ctx, mr.Repo)
+	d, err := b.cfg.Store.Get(b.ctx, b.idForTest(b.ctx, mr.Repo))
 	if err != nil {
 		return err
 	}
@@ -102,8 +112,9 @@ func (b *Bernard) PushForTest(e domain.PushEvent) { b.onPush(e) }
 // WriteBranchForTest writes changes on the branch of the batch key of repo as
 // the publications do, pinned to the repository the record names.
 func (b *Bernard) WriteBranchForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, bool, error) {
-	defer b.repoLock(repo)()
-	d, err := b.cfg.Store.Get(ctx, repo)
+	id := b.idForTest(ctx, repo)
+	defer b.repoLock(id)()
+	d, err := b.cfg.Store.Get(ctx, id)
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
@@ -114,8 +125,9 @@ func (b *Bernard) WriteBranchForTest(ctx context.Context, repo domain.RepoName, 
 // EnsureMRForTest opens or refreshes the merge request of the batch key of
 // repo into target, pinned to the repository the record names.
 func (b *Bernard) EnsureMRForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey, target string, draft bool) (int64, error) {
-	defer b.repoLock(repo)()
-	d, err := b.cfg.Store.Get(ctx, repo)
+	id := b.idForTest(ctx, repo)
+	defer b.repoLock(id)()
+	d, err := b.cfg.Store.Get(ctx, id)
 	if err != nil {
 		return 0, err
 	}
@@ -127,8 +139,8 @@ func (b *Bernard) EnsureMRForTest(ctx context.Context, repo domain.RepoName, key
 func (b *Bernard) SettleAllPendingForTest(ctx context.Context) { b.settleAllPending(ctx) }
 
 // MREventForTest handles the event of the end of a merge request as the event
-// watcher does.
-func (b *Bernard) MREventForTest(mr domain.MergeRequest, merged bool, created time.Time) {
-	b.onMREvent(mr, merged, created)
+// watcher does, for the repository of ID id.
+func (b *Bernard) MREventForTest(mr domain.MergeRequest, merged bool, id domain.RepoID) {
+	b.onMREvent(mr, merged, id)
 	b.wg.Wait()
 }

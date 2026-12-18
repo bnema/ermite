@@ -49,7 +49,7 @@ func testBernardPNPM(t *testing.T, lock string) {
 	}).Maybe()
 	reg.EXPECT().NPMVersions(mock.Anything, "react", "v18.0.0").Return([]domain.DepVersion{{Version: "v18.1.0", Published: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}}, nil)
 	reg.EXPECT().Malicious(mock.Anything, domain.EcosystemNPM, "react", "v18.1.0").Return(false, nil)
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil).Maybe()
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil).Maybe()
 	checked, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
 	require.Len(t, checked.Base().Updates, 1)
@@ -71,7 +71,7 @@ func testBernardPNPM(t *testing.T, lock string) {
 	require.Equal(t, "^18.1.0", job.Details[0].Range)
 	require.Empty(t, job.Details[0].Root)
 	run := domain.CIRun{Repo: r.repo, ID: 77, Sha: oid("a").String()}
-	ciJob := domain.CIJob{Deps: &job}
+	ciJob := domain.CIJob{RepoID: r.rec.RepoID, Deps: &job}
 	updated := strings.Replace(files["packages/app/package.json"], "^18.0.0", "^18.1.0", 1)
 	report := ports.DepsReport{Files: []ports.DepsFile{{Path: "packages/app/package.json", Content: []byte(updated)}, {Path: "pnpm-lock.yaml", Content: []byte("opaque updated lock")}}}
 	require.NoError(t, r.b.CheckDepsReport(context.Background(), run, ciJob, report))
@@ -119,7 +119,7 @@ func TestBernardBrokenPackageJSONKeepsGoUpdates(t *testing.T) {
 	reg.EXPECT().GoMajorPaths(mock.Anything, "example.com/lib").Return(nil, nil)
 	reg.EXPECT().GoDirective(mock.Anything, "example.com/lib", "v1.1.0").Return("1.22", nil)
 	reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "example.com/lib", "v1.1.0").Return(false, nil)
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil).Maybe()
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil).Maybe()
 	checked, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
 	require.Len(t, checked.Base().Updates, 1)

@@ -24,22 +24,22 @@ func TestCIWorkflowDisabledState(t *testing.T) {
 		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
 	}
 
-	got, err := ci.DisabledWorkflows(ctx, a)
+	got, err := ci.DisabledWorkflows(ctx, ci.RepoIDForTest(t, a))
 	require.NoError(t, err)
 	assert.Empty(t, got)
 
 	require.NoError(t, ci.DisableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), wfRelease, created))
 	require.NoError(t, ci.DisableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), wfRelease, created), "idempotent")
 	require.NoError(t, ci.DisableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), ".github/workflows/aur.yml", created))
-	got, err = ci.DisabledWorkflows(ctx, a)
+	got, err = ci.DisabledWorkflows(ctx, ci.RepoIDForTest(t, a))
 	require.NoError(t, err)
 	assert.Equal(t, []string{".github/workflows/aur.yml", wfRelease}, got)
-	got, _ = ci.DisabledWorkflows(ctx, b)
+	got, _ = ci.DisabledWorkflows(ctx, ci.RepoIDForTest(t, b))
 	assert.Empty(t, got, "per repository")
 
 	require.NoError(t, ci.EnableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), wfRelease))
 	require.NoError(t, ci.EnableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), wfRelease), "idempotent")
-	got, _ = ci.DisabledWorkflows(ctx, a)
+	got, _ = ci.DisabledWorkflows(ctx, ci.RepoIDForTest(t, a))
 	assert.Equal(t, []string{".github/workflows/aur.yml"}, got)
 
 	assert.ErrorIs(t, ci.DisableWorkflow(ctx, name(t, "gone"), domain.NewRepoID(), wfRelease, created), domain.ErrNotFound)
@@ -47,7 +47,7 @@ func TestCIWorkflowDisabledState(t *testing.T) {
 	// The state goes with the repository: a new one under the same name starts enabled.
 	require.NoError(t, s.DeleteNamedForTest(ctx, a))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: a, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
-	got, _ = ci.DisabledWorkflows(ctx, a)
+	got, _ = ci.DisabledWorkflows(ctx, ci.RepoIDForTest(t, a))
 	assert.Empty(t, got)
 }
 
@@ -79,7 +79,7 @@ func TestCreateRunRefusesAWorkflowDisabledMeanwhile(t *testing.T) {
 	})
 	assert.ErrorIs(t, err, domain.ErrWorkflowDisabled)
 	assert.Equal(t, 1, calls, "refused on the retry, before build")
-	runs, err := ci.ListRuns(ctx, n, 0, 10)
+	runs, err := ci.ListRuns(ctx, ci.RepoIDForTest(t, n), 0, 10)
 	require.NoError(t, err)
 	assert.Len(t, runs, 1, "no run was stored by the refused call")
 

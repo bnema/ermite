@@ -150,10 +150,10 @@ func TestInboxDepsJoinsTheRun(t *testing.T) {
 	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	upd := []domain.DepUpdate{{DepRef: domain.DepRef{Name: "x/y", Version: "v1.1.0"}, Current: "v1.0.0", Kind: domain.DepMinor}}
 	older, newer := now.Add(-48*time.Hour), now.Add(-time.Hour)
-	withRun := domain.RepoDeps{Repo: name(t, "alpha"), CheckedAt: older, Batches: []domain.DepBatch{{Updates: upd, State: domain.DepsApplying, RunID: 5}}}
+	withRun := domain.RepoDeps{Repo: name(t, "alpha"), RepoID: testRepoID("alpha"), CheckedAt: older, Batches: []domain.DepBatch{{Updates: upd, State: domain.DepsApplying, RunID: 5}}}
 	withRun.Batches = append(withRun.Batches, domain.DepBatch{Key: "major", MR: 10})
-	gone := domain.RepoDeps{Repo: name(t, "beta"), CheckedAt: newer, Batches: []domain.DepBatch{{Updates: append(upd, upd...), State: domain.DepsFailed, RunID: 9}}}
-	none := domain.RepoDeps{Repo: name(t, "gamma"), CheckedAt: older, Batches: []domain.DepBatch{{Updates: upd}, {Key: "hidden", State: domain.DepsFailed, RunID: 1}}}
+	gone := domain.RepoDeps{Repo: name(t, "beta"), RepoID: testRepoID("beta"), CheckedAt: newer, Batches: []domain.DepBatch{{Updates: append(upd, upd...), State: domain.DepsFailed, RunID: 9}}}
+	none := domain.RepoDeps{Repo: name(t, "gamma"), RepoID: testRepoID("gamma"), CheckedAt: older, Batches: []domain.DepBatch{{Updates: upd}, {Key: "hidden", State: domain.DepsFailed, RunID: 1}}}
 
 	meta, store, clock, ci := mocks.NewRepoMetaStore(t), mocks.NewDepsStore(t), mocks.NewClock(t), mocks.NewCIStore(t)
 	in := usecase.NewInbox(usecase.InboxConfig{Meta: meta, Deps: store, Clock: clock, CI: ci})
@@ -162,8 +162,8 @@ func TestInboxDepsJoinsTheRun(t *testing.T) {
 	for _, r := range []string{"alpha", "beta", "gamma"} {
 		meta.EXPECT().Get(mock.Anything, name(t, r)).Return(domain.Repo{Name: name(t, r)}, nil)
 	}
-	ci.EXPECT().GetRun(mock.Anything, name(t, "alpha"), int64(5)).Return(domain.CIRun{ID: 5, Number: 3, Status: domain.CIQueued}, nil)
-	ci.EXPECT().GetRun(mock.Anything, name(t, "beta"), int64(9)).Return(domain.CIRun{}, domain.ErrNotFound)
+	ci.EXPECT().GetRun(mock.Anything, testRepoID("alpha"), int64(5)).Return(domain.CIRun{ID: 5, Number: 3, Status: domain.CIQueued}, nil)
+	ci.EXPECT().GetRun(mock.Anything, testRepoID("beta"), int64(9)).Return(domain.CIRun{}, domain.ErrNotFound)
 
 	got, err := in.Deps(context.Background(), domain.Owner())
 	require.NoError(t, err)
@@ -182,14 +182,14 @@ func TestInboxDepsKeepsTheRowWhenTheRunCannotBeRead(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	upd := []domain.DepUpdate{{DepRef: domain.DepRef{Name: "x/y", Version: "v1.1.0"}, Current: "v1.0.0", Kind: domain.DepMinor}}
-	rec := domain.RepoDeps{Repo: name(t, "alpha"), Batches: []domain.DepBatch{{Updates: upd, State: domain.DepsApplying, RunID: 5}}}
+	rec := domain.RepoDeps{Repo: name(t, "alpha"), RepoID: testRepoID("alpha"), Batches: []domain.DepBatch{{Updates: upd, State: domain.DepsApplying, RunID: 5}}}
 
 	meta, store, clock, ci := mocks.NewRepoMetaStore(t), mocks.NewDepsStore(t), mocks.NewClock(t), mocks.NewCIStore(t)
 	in := usecase.NewInbox(usecase.InboxConfig{Meta: meta, Deps: store, Clock: clock, CI: ci})
 	clock.EXPECT().Now().Return(now)
 	store.EXPECT().List(mock.Anything).Return([]domain.RepoDeps{rec}, nil)
 	meta.EXPECT().Get(mock.Anything, rec.Repo).Return(domain.Repo{Name: rec.Repo}, nil)
-	ci.EXPECT().GetRun(mock.Anything, rec.Repo, int64(5)).Return(domain.CIRun{}, errors.New("disk"))
+	ci.EXPECT().GetRun(mock.Anything, rec.RepoID, int64(5)).Return(domain.CIRun{}, errors.New("disk"))
 
 	got, err := in.Deps(context.Background(), domain.Owner())
 	require.NoError(t, err)
@@ -240,11 +240,11 @@ func TestInboxDepsQueue(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	upd := []domain.DepUpdate{{DepRef: domain.DepRef{Name: "x/y", Version: "v1.1.0"}, Current: "v1.0.0", Kind: domain.DepMinor}}
-	alpha := domain.RepoDeps{Repo: name(t, "alpha"), Batches: []domain.DepBatch{
+	alpha := domain.RepoDeps{Repo: name(t, "alpha"), RepoID: testRepoID("alpha"), Batches: []domain.DepBatch{
 		{Updates: upd, State: domain.DepsDrafted, QueuedAt: now.Add(-time.Hour)},
 		{Key: "m", Updates: upd, State: domain.DepsApplying},
 	}}
-	beta := domain.RepoDeps{Repo: name(t, "beta"), Batches: []domain.DepBatch{{Updates: upd, State: domain.DepsQueued, Manual: true, QueuedAt: now}}}
+	beta := domain.RepoDeps{Repo: name(t, "beta"), RepoID: testRepoID("beta"), Batches: []domain.DepBatch{{Updates: upd, State: domain.DepsQueued, Manual: true, QueuedAt: now}}}
 
 	meta, store, clock := mocks.NewRepoMetaStore(t), mocks.NewDepsStore(t), mocks.NewClock(t)
 	in := usecase.NewInbox(usecase.InboxConfig{Meta: meta, Deps: store, Clock: clock, DepsLimit: 2})

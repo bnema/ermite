@@ -60,12 +60,12 @@ func newPinFixture(t *testing.T, replace string) *pinFixture {
 	f.store.EXPECT().FindJobByToken(mock.Anything, hash, mock.Anything).Return(j, nil).Maybe()
 	f.store.EXPECT().GetJob(mock.Anything, j.RunID, j.RunAttempt, j.ID).Return(j, nil).Maybe()
 	f.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: repo, RepoID: pinAuthorized}, nil).Maybe()
-	f.store.EXPECT().GetRun(mock.Anything, repo, j.RunID).Return(domain.CIRun{ID: j.RunID, Repo: repo, Ref: "refs/heads/main"}, nil).Maybe()
+	f.store.EXPECT().GetRun(mock.Anything, pinAuthorized, j.RunID).Return(domain.CIRun{ID: j.RunID, Repo: repo, Ref: "refs/heads/main"}, nil).Maybe()
 	f.meta = mocks.NewRepoMetaStore(t)
 	f.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{ID: pinAuthorized, Name: repo, Visibility: domain.VisibilityPrivate}, nil).Maybe()
 
 	f.arts = mocks.NewCIArtifactStore(t)
-	f.arts.EXPECT().ArtifactUsage(mock.Anything, repo).Return(0, 1, nil).Maybe()
+	f.arts.EXPECT().ArtifactUsage(mock.Anything, pinAuthorized).Return(0, 1, nil).Maybe()
 	f.arts.EXPECT().NextArtifactID(mock.Anything).Return(9, nil).Maybe()
 	f.arts.EXPECT().BlockArtifactIDs(mock.Anything).Return(nil, nil).Maybe()
 	f.arts.EXPECT().ApplyArtifacts(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, w ports.CIArtifactWrite) error {
@@ -100,14 +100,14 @@ func (f *pinFixture) artifact(state domain.CIArtifactState) domain.CIArtifact {
 
 func (f *pinFixture) has(a domain.CIArtifact) {
 	f.arts.EXPECT().GetArtifact(mock.Anything, a.ID).Return(a, nil).Maybe()
-	f.arts.EXPECT().RunArtifacts(mock.Anything, f.repo, a.RunID).Return([]domain.CIArtifact{a}, nil).Maybe()
+	f.arts.EXPECT().RunArtifacts(mock.Anything, pinAuthorized, a.RunID).Return([]domain.CIArtifact{a}, nil).Maybe()
 }
 
 // pinPaths are the artifact writes; each returns the error of the call, nil
 // for those that log it.
 var pinPaths = map[string]func(t *testing.T, f *pinFixture) error{
 	"create": func(t *testing.T, f *pinFixture) error {
-		f.arts.EXPECT().RunArtifacts(mock.Anything, f.repo, f.job.RunID).Return(nil, nil).Maybe()
+		f.arts.EXPECT().RunArtifacts(mock.Anything, pinAuthorized, f.job.RunID).Return(nil, nil).Maybe()
 		_, err := f.c.CreateJobArtifact(t.Context(), f.secret, ports.CreateJobArtifactParams{JobID: f.job.ID, Name: "dist"})
 		return err
 	},

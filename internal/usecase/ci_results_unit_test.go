@@ -37,7 +37,7 @@ func TestUpdateJobReplacesAnnotationsPerStep(t *testing.T) {
 		written = w
 		return 9, nil
 	}).Once()
-	u.meta.EXPECT().Get(mock.Anything, j.Repo).Return(domain.Repo{Name: j.Repo}, nil)
+	u.meta.EXPECT().GetByID(mock.Anything, j.RepoID).Return(domain.Repo{Name: j.Repo, ID: j.RepoID}, nil)
 	u.logs.EXPECT().Count(mock.Anything, mock.Anything).Return(0, nil)
 	u.bus.EXPECT().Publish(mock.Anything, mock.Anything).Return()
 
@@ -172,8 +172,8 @@ func TestGetStepSummariesAndListAnnotations(t *testing.T) {
 	repo := name(t, "proj")
 	j := ciJob(t, domain.CIPhaseEnded, jobSecret)
 	j.Attempt, j.RunAttempt = 1, 2 // kept from attempt 1 by a re-run
-	u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, Visibility: domain.VisibilityPublic}, nil)
-	u.store.EXPECT().GetRun(mock.Anything, repo, int64(7)).Return(domain.CIRun{Repo: repo, ID: 7, Attempt: 2}, nil)
+	u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, ID: testRepoID(repo.String()), Visibility: domain.VisibilityPublic}, nil)
+	u.store.EXPECT().GetRun(mock.Anything, testRepoID(repo.String()), int64(7)).Return(domain.CIRun{Repo: repo, ID: 7, Attempt: 2}, nil)
 	u.store.EXPECT().GetJob(mock.Anything, int64(7), int32(2), jobIDOne).Return(j, nil)
 	u.store.EXPECT().ListJobs(mock.Anything, int64(7), int32(2)).Return([]domain.CIJob{j}, nil)
 	u.store.EXPECT().JobAnnotations(mock.Anything, int64(7), int32(1), jobIDOne).Return([]domain.CIAnnotation{warn(1, "from attempt 1")}, nil)
@@ -203,8 +203,8 @@ func TestListAnnotationsIsBoundedAndTruncated(t *testing.T) {
 	u := newCIUnit(t, nil)
 	repo := name(t, "proj")
 	j := ciJob(t, domain.CIPhaseEnded, jobSecret)
-	u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, Visibility: domain.VisibilityPublic}, nil)
-	u.store.EXPECT().GetRun(mock.Anything, repo, int64(7)).Return(domain.CIRun{Repo: repo, ID: 7, Attempt: 1}, nil)
+	u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, ID: testRepoID(repo.String()), Visibility: domain.VisibilityPublic}, nil)
+	u.store.EXPECT().GetRun(mock.Anything, testRepoID(repo.String()), int64(7)).Return(domain.CIRun{Repo: repo, ID: 7, Attempt: 1}, nil)
 	u.store.EXPECT().ListJobs(mock.Anything, int64(7), int32(1)).Return([]domain.CIJob{j}, nil)
 	many := make([]domain.CIAnnotation, 1001)
 	for i := range many {
@@ -236,8 +236,8 @@ func TestGetStepSummariesPassesTheBudget(t *testing.T) {
 	u := newCIUnit(t, nil)
 	repo := name(t, "proj")
 	j := ciJob(t, domain.CIPhaseEnded, jobSecret)
-	u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, Visibility: domain.VisibilityPublic}, nil)
-	u.store.EXPECT().GetRun(mock.Anything, repo, int64(7)).Return(domain.CIRun{Repo: repo, ID: 7, Attempt: 1}, nil)
+	u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, ID: testRepoID(repo.String()), Visibility: domain.VisibilityPublic}, nil)
+	u.store.EXPECT().GetRun(mock.Anything, testRepoID(repo.String()), int64(7)).Return(domain.CIRun{Repo: repo, ID: 7, Attempt: 1}, nil)
 	u.store.EXPECT().GetJob(mock.Anything, int64(7), int32(1), jobIDOne).Return(j, nil)
 	ref := ports.CILogRef{RunID: 7, JobID: jobIDOne, Attempt: 1}
 	u.sums.EXPECT().List(mock.Anything, ref, domain.CIMaxListedSummaries, int64(4096)).

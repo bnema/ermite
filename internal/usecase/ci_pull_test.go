@@ -188,13 +188,14 @@ func TestPullTipsTrustedFailsClosed(t *testing.T) {
 		{"merged: the base is not in the merge result", merging, world{mr: mergedMR, tips: mergedTips, mergeRef: merge, commits: mergeCommit, mb: other}, false},
 		{"merged: the merge base cannot be read", merging, world{mr: mergedMR, tips: mergedTips, mergeRef: merge, commits: mergeCommit, mbErr: boom}, false},
 	}
+	id := domain.NewRepoID()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := tc.w
 			mrs := mocks.NewMergeRequestStore(t)
 			mrs.EXPECT().Get(mock.Anything, repo, int64(1)).Return(w.mr, w.mrErr).Maybe()
 			tips := mocks.NewCIRefTipStore(t)
-			tips.EXPECT().GetRefTip(mock.Anything, repo, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, ref string) (domain.CIRefTip, error) {
+			tips.EXPECT().GetRefTip(mock.Anything, id, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoID, ref string) (domain.CIRefTip, error) {
 				if w.tipErr != nil {
 					return domain.CIRefTip{}, w.tipErr
 				}
@@ -216,7 +217,7 @@ func TestPullTipsTrustedFailsClosed(t *testing.T) {
 			git.EXPECT().MergeBase(mock.Anything, repo, mock.Anything, merged).Return(w.mb, w.mbErr).Maybe()
 
 			cfg := usecase.CIConfig{MRs: mrs, RefTips: tips, Pull: pull, Git: git}
-			got, _ := usecase.PullTipsTrusted(context.Background(), cfg, repo, tc.ev)
+			got, _ := usecase.PullTipsTrusted(context.Background(), cfg, repo, id, tc.ev)
 			assert.Equal(t, tc.want, got)
 		})
 	}

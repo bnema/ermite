@@ -48,8 +48,8 @@ func (_m *CIChecksReader) EXPECT() *CIChecksReader_Expecter {
 }
 
 // CommitChecks provides a mock function for the type CIChecksReader
-func (_mock *CIChecksReader) CommitChecks(ctx context.Context, repo domain.RepoName, sha string) ([]domain.CICheck, error) {
-	ret := _mock.Called(ctx, repo, sha)
+func (_mock *CIChecksReader) CommitChecks(ctx context.Context, id domain.RepoID, sha string) ([]domain.CICheck, error) {
+	ret := _mock.Called(ctx, id, sha)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CommitChecks")
@@ -57,18 +57,18 @@ func (_mock *CIChecksReader) CommitChecks(ctx context.Context, repo domain.RepoN
 
 	var r0 []domain.CICheck
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) ([]domain.CICheck, error)); ok {
-		return returnFunc(ctx, repo, sha)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) ([]domain.CICheck, error)); ok {
+		return returnFunc(ctx, id, sha)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) []domain.CICheck); ok {
-		r0 = returnFunc(ctx, repo, sha)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) []domain.CICheck); ok {
+		r0 = returnFunc(ctx, id, sha)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.CICheck)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string) error); ok {
-		r1 = returnFunc(ctx, repo, sha)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, string) error); ok {
+		r1 = returnFunc(ctx, id, sha)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -82,21 +82,21 @@ type CIChecksReader_CommitChecks_Call struct {
 
 // CommitChecks is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - sha string
-func (_e *CIChecksReader_Expecter) CommitChecks(ctx any, repo any, sha any) *CIChecksReader_CommitChecks_Call {
-	return &CIChecksReader_CommitChecks_Call{Call: _e.mock.On("CommitChecks", ctx, repo, sha)}
+func (_e *CIChecksReader_Expecter) CommitChecks(ctx any, id any, sha any) *CIChecksReader_CommitChecks_Call {
+	return &CIChecksReader_CommitChecks_Call{Call: _e.mock.On("CommitChecks", ctx, id, sha)}
 }
 
-func (_c *CIChecksReader_CommitChecks_Call) Run(run func(ctx context.Context, repo domain.RepoName, sha string)) *CIChecksReader_CommitChecks_Call {
+func (_c *CIChecksReader_CommitChecks_Call) Run(run func(ctx context.Context, id domain.RepoID, sha string)) *CIChecksReader_CommitChecks_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -116,7 +116,7 @@ func (_c *CIChecksReader_CommitChecks_Call) Return(cIChecks []domain.CICheck, er
 	return _c
 }
 
-func (_c *CIChecksReader_CommitChecks_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, sha string) ([]domain.CICheck, error)) *CIChecksReader_CommitChecks_Call {
+func (_c *CIChecksReader_CommitChecks_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, sha string) ([]domain.CICheck, error)) *CIChecksReader_CommitChecks_Call {
 	_c.Call.Return(run)
 	return _c
 }

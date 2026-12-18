@@ -263,7 +263,7 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 	}
 	// Listed before the records go, since the logs are found by run id and
 	// the blobs by asset; acted on only once the metadata of repo.ID is gone.
-	runIDs, assets := r.repoContents(ctx, name)
+	runIDs, assets := r.repoContents(ctx, repo)
 	if err := r.meta.Delete(ctx, name, repo.ID); err != nil {
 		return fmt.Errorf("delete metadata of %q: %w", name, err)
 	}
@@ -286,13 +286,14 @@ func (r *Repos) stillNamed(ctx context.Context, repo domain.Repo) error {
 	return nil
 }
 
-// repoContents lists the CI runs and the release assets of the repository
-// named name; a listing that fails is logged and left to the sweeps.
-func (r *Repos) repoContents(ctx context.Context, name domain.RepoName) ([]int64, []domain.ReleaseAsset) {
+// repoContents lists the CI runs and the release assets of the repository;
+// a listing that fails is logged and left to the sweeps.
+func (r *Repos) repoContents(ctx context.Context, repo domain.Repo) ([]int64, []domain.ReleaseAsset) {
 	log := zerowrap.FromCtx(ctx)
+	name := repo.Name
 	var runIDs []int64
 	if r.ci != nil {
-		if ids, err := r.ci.RunIDs(ctx, name); err == nil {
+		if ids, err := r.ci.RunIDs(ctx, repo.ID); err == nil {
 			runIDs = ids
 		} else {
 			log.Warn().Err(err).Str("repo", name.String()).Msg("list the CI runs of the repository; their logs are left to the sweep")
@@ -319,7 +320,7 @@ func (r *Repos) removeRepoContents(ctx context.Context, repo domain.Repo, runIDs
 	if r.ci == nil {
 		return
 	}
-	r.ci.ForgetRepo(repo.Name)
+	r.ci.ForgetRepo(repo.ID)
 	if len(runIDs) > 0 {
 		if err := r.ci.RemoveLogs(ctx, runIDs); err != nil {
 			log := zerowrap.FromCtx(ctx)

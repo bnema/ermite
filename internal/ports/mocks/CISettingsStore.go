@@ -620,8 +620,8 @@ func (_c *CISettingsStore_GetVariable_Call) RunAndReturn(run func(ctx context.Co
 }
 
 // ListEnvironments provides a mock function for the type CISettingsStore
-func (_mock *CISettingsStore) ListEnvironments(ctx context.Context, repo domain.RepoName) ([]domain.Environment, error) {
-	ret := _mock.Called(ctx, repo)
+func (_mock *CISettingsStore) ListEnvironments(ctx context.Context, id domain.RepoID) ([]domain.Environment, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListEnvironments")
@@ -629,18 +629,18 @@ func (_mock *CISettingsStore) ListEnvironments(ctx context.Context, repo domain.
 
 	var r0 []domain.Environment
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) ([]domain.Environment, error)); ok {
-		return returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) ([]domain.Environment, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) []domain.Environment); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) []domain.Environment); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.Environment)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -654,20 +654,20 @@ type CISettingsStore_ListEnvironments_Call struct {
 
 // ListEnvironments is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *CISettingsStore_Expecter) ListEnvironments(ctx any, repo any) *CISettingsStore_ListEnvironments_Call {
-	return &CISettingsStore_ListEnvironments_Call{Call: _e.mock.On("ListEnvironments", ctx, repo)}
+//   - id domain.RepoID
+func (_e *CISettingsStore_Expecter) ListEnvironments(ctx any, id any) *CISettingsStore_ListEnvironments_Call {
+	return &CISettingsStore_ListEnvironments_Call{Call: _e.mock.On("ListEnvironments", ctx, id)}
 }
 
-func (_c *CISettingsStore_ListEnvironments_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *CISettingsStore_ListEnvironments_Call {
+func (_c *CISettingsStore_ListEnvironments_Call) Run(run func(ctx context.Context, id domain.RepoID)) *CISettingsStore_ListEnvironments_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -682,7 +682,7 @@ func (_c *CISettingsStore_ListEnvironments_Call) Return(environments []domain.En
 	return _c
 }
 
-func (_c *CISettingsStore_ListEnvironments_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) ([]domain.Environment, error)) *CISettingsStore_ListEnvironments_Call {
+func (_c *CISettingsStore_ListEnvironments_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) ([]domain.Environment, error)) *CISettingsStore_ListEnvironments_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -1266,7 +1266,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 	} else if behind {
 		return domain.MergeRequest{}, fmt.Errorf("%w: nothing to merge, %q already contains %s", domain.ErrPreconditionFailed, mr.Target, head)
 	}
-	if opts.auto != nil && opts.auto.activity != nil && !opts.auto.activity.Settled(ctx, name, number) {
+	if opts.auto != nil && opts.auto.activity != nil && !opts.auto.activity.Settled(ctx, repoID, number) {
 		return domain.MergeRequest{}, errAutoMergeWait
 	}
 	tree, err := m.checkMode(ctx, mr, mode, tip, head)
@@ -1280,7 +1280,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		return domain.MergeRequest{}, fmt.Errorf("%w: auto-merge is off in %s", domain.ErrPreconditionFailed, name)
 	}
 	if !params.IgnoreChecks || opts.auto != nil {
-		checks, err := m.readMergeChecks(ctx, name, head)
+		checks, err := m.readMergeChecks(ctx, repoID, head)
 		if err == nil {
 			err = checksPolicy(checks)
 		}
@@ -1437,11 +1437,11 @@ func (m *MergeRequests) WhileOpen(ctx context.Context, name domain.RepoName, num
 
 // readMergeChecks reads one snapshot, classifying an incomplete result as a
 // failed precondition rather than treating it as a passing set of checks.
-func (m *MergeRequests) readMergeChecks(ctx context.Context, name domain.RepoName, head domain.ObjectID) ([]domain.CICheck, error) {
+func (m *MergeRequests) readMergeChecks(ctx context.Context, repoID domain.RepoID, head domain.ObjectID) ([]domain.CICheck, error) {
 	if m.checks == nil {
 		return nil, nil
 	}
-	checks, err := m.checks.CommitChecks(ctx, name, head.String())
+	checks, err := m.checks.CommitChecks(ctx, repoID, head.String())
 	if errors.Is(err, domain.ErrResourceExhausted) {
 		return nil, fmt.Errorf("%w: too many checks to tell whether they passed: %v", domain.ErrPreconditionFailed, err)
 	}

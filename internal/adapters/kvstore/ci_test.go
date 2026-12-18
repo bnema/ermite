@@ -158,7 +158,7 @@ func TestCIApplyChecksVersions(t *testing.T) {
 	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 
-	a, err := ci.GetRun(ctx, n, d.Run.ID)
+	a, err := ci.GetRun(ctx, ci.RepoIDForTest(t, n), d.Run.ID)
 	require.NoError(t, err)
 	b := a
 	a.Status = domain.CIInProgress
@@ -175,15 +175,15 @@ func TestCIChecksAreOrderedAndLimited(t *testing.T) {
 	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 3))
 	require.NoError(t, err)
 
-	checks, more, err := ci.ListChecks(ctx, n, d.Run.Sha, 10)
+	checks, more, err := ci.ListChecks(ctx, ci.RepoIDForTest(t, n), d.Run.Sha, 10)
 	require.NoError(t, err)
 	assert.Len(t, checks, 3)
 	assert.False(t, more)
-	checks, more, err = ci.ListChecks(ctx, n, d.Run.Sha, 2)
+	checks, more, err = ci.ListChecks(ctx, ci.RepoIDForTest(t, n), d.Run.Sha, 2)
 	require.NoError(t, err)
 	assert.Len(t, checks, 2)
 	assert.True(t, more)
-	none, _, err := ci.ListChecks(ctx, n, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 10)
+	none, _, err := ci.ListChecks(ctx, ci.RepoIDForTest(t, n), "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 10)
 	require.NoError(t, err)
 	assert.Empty(t, none)
 }
@@ -199,19 +199,19 @@ func TestCIListRunsNewestFirstAndBounded(t *testing.T) {
 		_, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 0))
 		require.NoError(t, err)
 	}
-	runs, err := ci.ListRuns(ctx, n, 0, 3)
+	runs, err := ci.ListRuns(ctx, ci.RepoIDForTest(t, n), 0, 3)
 	require.NoError(t, err)
 	require.Len(t, runs, 3)
 	assert.Equal(t, []int64{6, 5, 4}, []int64{runs[0].ID, runs[1].ID, runs[2].ID})
-	runs, err = ci.ListRuns(ctx, n, 4, 10)
+	runs, err = ci.ListRuns(ctx, ci.RepoIDForTest(t, n), 4, 10)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{3, 2}, []int64{runs[0].ID, runs[1].ID})
-	runs, err = ci.ListRuns(ctx, n, 0, 0)
+	runs, err = ci.ListRuns(ctx, ci.RepoIDForTest(t, n), 0, 0)
 	require.NoError(t, err)
 	require.Len(t, runs, 5)
 	assert.Equal(t, int64(6), runs[0].ID)
 	assert.Equal(t, int64(2), runs[4].ID)
-	ids, err := ci.RunIDs(ctx, n)
+	ids, err := ci.RunIDs(ctx, ci.RepoIDForTest(t, n))
 	require.NoError(t, err)
 	assert.Len(t, ids, 5)
 }
@@ -291,7 +291,7 @@ func TestCISweepRemovesOldCompletedRunsOnly(t *testing.T) {
 		d  ports.CIRunDraft
 		at time.Time
 	}{{oldRun, created}, {newRun, created.Add(100 * 24 * time.Hour)}} {
-		run, _ := ci.GetRun(ctx, n, tc.d.Run.ID)
+		run, _ := ci.GetRun(ctx, ci.RepoIDForTest(t, n), tc.d.Run.ID)
 		run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, tc.at
 		job, _ := ci.GetJob(ctx, run.ID, 1, tc.d.Jobs[0].ID)
 		job.Phase, job.Conclusion = domain.CIPhaseEnded, domain.CISuccess
@@ -303,15 +303,15 @@ func TestCISweepRemovesOldCompletedRunsOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []int64{oldRun.Run.ID}, ids)
 
-	_, err = ci.GetRun(ctx, n, oldRun.Run.ID)
+	_, err = ci.GetRun(ctx, ci.RepoIDForTest(t, n), oldRun.Run.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = ci.GetRunSource(ctx, oldRun.Run.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	jobs, _ := ci.ListJobs(ctx, oldRun.Run.ID, 1)
 	assert.Empty(t, jobs)
-	_, err = ci.GetRun(ctx, n, newRun.Run.ID)
+	_, err = ci.GetRun(ctx, ci.RepoIDForTest(t, n), newRun.Run.ID)
 	assert.NoError(t, err)
-	_, err = ci.GetRun(ctx, n, openRun.Run.ID)
+	_, err = ci.GetRun(ctx, ci.RepoIDForTest(t, n), openRun.Run.ID)
 	assert.NoError(t, err, "an open run is never swept")
 
 	// Numbers are never reused.
@@ -330,13 +330,13 @@ func TestCIRepositoryDeletionRemovesEverythingAndRestartsNumbers(t *testing.T) {
 
 	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
-	_, err = ci.GetRun(ctx, n, d.Run.ID)
+	_, err = ci.GetRun(ctx, ci.RepoIDForTest(t, n), d.Run.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = ci.GetRunSource(ctx, d.Run.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	jobs, _ := ci.ListJobs(ctx, d.Run.ID, 1)
 	assert.Empty(t, jobs)
-	checks, _, _ := ci.ListChecks(ctx, n, d.Run.Sha, 10)
+	checks, _, _ := ci.ListChecks(ctx, ci.RepoIDForTest(t, n), d.Run.Sha, 10)
 	assert.Empty(t, checks)
 	ready, _ := ci.ListReadyJobs(ctx, 10)
 	assert.Empty(t, ready)
@@ -413,7 +413,7 @@ func TestCIRunNameRoundTripsAndDefaultsToTheWorkflowName(t *testing.T) {
 
 	old, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 0))
 	require.NoError(t, err)
-	got, err := ci.GetRun(ctx, n, old.Run.ID)
+	got, err := ci.GetRun(ctx, ci.RepoIDForTest(t, n), old.Run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "ci", got.WorkflowName)
 	assert.Equal(t, "ci", got.Name, "no stored name: the workflow name")
@@ -424,7 +424,7 @@ func TestCIRunNameRoundTripsAndDefaultsToTheWorkflowName(t *testing.T) {
 		return d
 	})
 	require.NoError(t, err)
-	got, err = ci.GetRun(ctx, n, named.Run.ID)
+	got, err = ci.GetRun(ctx, ci.RepoIDForTest(t, n), named.Run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "run push on branch by someone", got.Name)
 	assert.Equal(t, "ci", got.WorkflowName, "the workflow name is unchanged")
@@ -436,7 +436,7 @@ func TestCIRunTrustedRoundTripsAndDefaultsToFalse(t *testing.T) {
 
 	old, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 0))
 	require.NoError(t, err)
-	got, err := ci.GetRun(ctx, n, old.Run.ID)
+	got, err := ci.GetRun(ctx, ci.RepoIDForTest(t, n), old.Run.ID)
 	require.NoError(t, err)
 	assert.False(t, got.Trusted, "a run without the flag is not trusted")
 
@@ -446,7 +446,7 @@ func TestCIRunTrustedRoundTripsAndDefaultsToFalse(t *testing.T) {
 		return d
 	})
 	require.NoError(t, err)
-	got, err = ci.GetRun(ctx, n, trusted.Run.ID)
+	got, err = ci.GetRun(ctx, ci.RepoIDForTest(t, n), trusted.Run.ID)
 	require.NoError(t, err)
 	assert.True(t, got.Trusted)
 }
@@ -476,7 +476,7 @@ func TestCIDepsJobRoundTripsAndIsListedReady(t *testing.T) {
 	require.Len(t, ready, 1)
 	assert.Equal(t, want, ready[0].Deps)
 
-	got, err := ci.GetRun(ctx, n, d.Run.ID)
+	got, err := ci.GetRun(ctx, ci.RepoIDForTest(t, n), d.Run.ID)
 	require.NoError(t, err)
 	assert.True(t, got.IsDeps())
 	jobs, err := ci.ListJobs(ctx, d.Run.ID, d.Run.Attempt)

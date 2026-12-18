@@ -126,6 +126,9 @@ type pullEvent struct {
 	log     zerowrap.Logger
 }
 
+// key is the merge request of the event, by the ID of its repository.
+func (e pullEvent) key() pullKey { return pullKey{id: e.repoID, number: e.number} }
+
 func (e pullEvent) trigger(at time.Time) ciTrigger {
 	return ciTrigger{repo: e.repo, repoID: e.repoID, actor: e.actor, pusher: e.pusher, trusted: e.trusted, at: at, log: e.log}
 }
@@ -142,7 +145,7 @@ type defaultTip struct {
 // whether a trusted principal pushed it. The zero value when the repository
 // has no default branch (no pull_request_target run), and not trusted on any
 // error or without a record (refTrusted).
-func (c *CI) defaultTipOf(ctx context.Context, repo domain.RepoName) defaultTip {
+func (c *CI) defaultTipOf(ctx context.Context, repo domain.RepoName, id domain.RepoID) defaultTip {
 	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, repo)
 	if err != nil || !exists {
 		return defaultTip{}
@@ -151,12 +154,22 @@ func (c *CI) defaultTipOf(ctx context.Context, repo domain.RepoName) defaultTip 
 	if err != nil {
 		return defaultTip{}
 	}
-	return defaultTip{branch: def, commit: tip, trusted: c.refTrusted(ctx, repo, pinnedRef{ref: "refs/heads/" + def, commit: tip, object: tip})}
+	return defaultTip{branch: def, commit: tip, trusted: c.refTrusted(ctx, repo, id, pinnedRef{ref: "refs/heads/" + def, commit: tip, object: tip})}
 }
 
+// pullKey names a merge request by the ID of its repository: a repository
+// created again under the name of a deleted one shares no counter, refresh or
+// attempt with it.
 type pullKey struct {
-	repo   domain.RepoName
+	id     domain.RepoID
 	number int64
+}
+
+// pullItem is a merge request waiting for a refresh: its key, and the name of
+// its repository for the Git work and the logs.
+type pullItem struct {
+	repo domain.RepoName
+	key  pullKey
 }
 
 // pullQueue is what the two workers read.
@@ -175,11 +188,12 @@ type pullQueue struct {
 	mu      sync.Mutex
 	max     int // bound of the waiting refreshes
 	pending map[pullKey]bool
-	order   []pullKey
-	// dirty are the repositories whose merge requests may have stale refs: the
-	// bound is the number of repositories.
-	dirty      map[domain.RepoName]bool
-	dirtyOrder []domain.RepoName
+	order   []pullItem
+	// dirty are the repositories whose merge requests may have stale refs, by
+	// ID with the name they were marked under: the bound is the number of
+	// repositories.
+	dirty      map[domain.RepoID]domain.RepoName
+	dirtyOrder []domain.RepoID
 	// attempts remember the last state tried for each merge request, so that a
 	// rescan does not try again what it already tried (a conflict).
 	attempts *pullAttempts
@@ -190,7 +204,7 @@ type pullQueue struct {
 func newPullQueue(size, max, attempts int) *pullQueue {
 	return &pullQueue{
 		events: make(chan pullEvent, size), max: max, pending: map[pullKey]bool{},
-		dirty: map[domain.RepoName]bool{}, attempts: newPullAttempts(attempts), wake: make(chan struct{}, 1),
+		dirty: map[domain.RepoID]domain.RepoName{}, attempts: newPullAttempts(attempts), wake: make(chan struct{}, 1),
 	}
 }
 
@@ -218,10 +232,10 @@ func (c *CI) OnPullRequest(ctx context.Context, repo domain.RepoName, id domain.
 	e := pullEvent{
 		repo: repo, repoID: id, number: ev.Number, action: ev.Action, targetBranch: ev.Target, head: ev.Head, base: ev.Base,
 		actor: domain.AuthorName(p), pusher: domain.PusherOf(p), run: !p.ViaJobToken(), log: zerowrap.FromCtx(ctx),
-		actorTrusted: domain.TrustedActor(p), target: c.defaultTipOf(ctx, repo),
+		actorTrusted: domain.TrustedActor(p), target: c.defaultTipOf(ctx, repo, id),
 	}
 	if e.actorTrusted {
-		e.trusted, e.merge = c.pullTipsTrusted(ctx, repo, ev)
+		e.trusted, e.merge = c.pullTipsTrusted(ctx, repo, id, ev)
 	}
 	c.queuePullEvent(e)
 }
@@ -251,7 +265,7 @@ func (c *CI) OnPullRequest(ctx context.Context, repo domain.RepoName, id domain.
 // A synchronize carries the trust of the push that set the source to its head
 // (onBranchesMoved), and its base is checked there. The closing a merge makes
 // is checked by mergedTrusted.
-func (c *CI) pullTipsTrusted(ctx context.Context, repo domain.RepoName, ev ports.PullRequestEvent) (bool, domain.ObjectID) {
+func (c *CI) pullTipsTrusted(ctx context.Context, repo domain.RepoName, id domain.RepoID, ev ports.PullRequestEvent) (bool, domain.ObjectID) {
 	mr, err := c.cfg.MRs.Get(ctx, repo, ev.Number)
 	if err != nil {
 		pullUntrusted(ctx, repo, ev, err, "the merge request cannot be read")
@@ -275,16 +289,16 @@ func (c *CI) pullTipsTrusted(ctx context.Context, repo domain.RepoName, ev ports
 		}
 	}
 	if ev.Merged {
-		return c.mergedTrusted(ctx, repo, ev, mr, base), merge
+		return c.mergedTrusted(ctx, repo, id, ev, mr, base), merge
 	}
-	if !c.refTrusted(ctx, repo, pinnedRef{ref: "refs/heads/" + mr.Source, commit: ev.Head, object: ev.Head}) {
+	if !c.refTrusted(ctx, repo, id, pinnedRef{ref: "refs/heads/" + mr.Source, commit: ev.Head, object: ev.Head}) {
 		pullUntrusted(ctx, repo, ev, nil, "the head was not pushed by a trusted principal")
 		return false, merge
 	}
 	if ev.Action == domain.PullClosed && merge.IsZero() {
 		return true, merge
 	}
-	return c.pullBaseTrusted(ctx, repo, ev.Number, ev.Action, mr.Target, base), merge
+	return c.pullBaseTrusted(ctx, repo, id, ev.Number, ev.Action, mr.Target, base), merge
 }
 
 // pullUntrusted logs why the runs of an activity are not trusted.
@@ -319,7 +333,7 @@ func (c *CI) lastMerge(ctx context.Context, repo domain.RepoName, number int64) 
 // run executes is the one merged (the parents of the last merge commit were
 // checked against it), and the base it executes, if any, is in the merge
 // result's history. The records of the source branch are gone by then.
-func (c *CI) mergedTrusted(ctx context.Context, repo domain.RepoName, ev ports.PullRequestEvent, mr domain.MergeRequest, base domain.ObjectID) bool {
+func (c *CI) mergedTrusted(ctx context.Context, repo domain.RepoName, id domain.RepoID, ev ports.PullRequestEvent, mr domain.MergeRequest, base domain.ObjectID) bool {
 	switch {
 	case ev.Action != domain.PullClosed || mr.State != domain.MRStateMerged || mr.MergedCommitID.IsZero():
 		pullUntrusted(ctx, repo, ev, nil, "the request is not merged")
@@ -327,7 +341,7 @@ func (c *CI) mergedTrusted(ctx context.Context, repo domain.RepoName, ev ports.P
 	case ev.Head.IsZero() || ev.Head != mr.HeadID:
 		pullUntrusted(ctx, repo, ev, nil, "the head is not the merged one")
 		return false
-	case !c.refTrusted(ctx, repo, pinnedRef{ref: "refs/heads/" + mr.Target, commit: mr.MergedCommitID, object: mr.MergedCommitID}):
+	case !c.refTrusted(ctx, repo, id, pinnedRef{ref: "refs/heads/" + mr.Target, commit: mr.MergedCommitID, object: mr.MergedCommitID}):
 		pullUntrusted(ctx, repo, ev, nil, "the merge result was not set by a trusted principal")
 		return false
 	}
@@ -344,8 +358,8 @@ func (c *CI) mergedTrusted(ctx context.Context, repo domain.RepoName, ev ports.P
 // pullBaseTrusted reports whether the target branch was set to exactly base by
 // a trusted principal: the merge commit of a run carries the target's files
 // too, its workflow included.
-func (c *CI) pullBaseTrusted(ctx context.Context, repo domain.RepoName, number int64, action, target string, base domain.ObjectID) bool {
-	if c.refTrusted(ctx, repo, pinnedRef{ref: "refs/heads/" + target, commit: base, object: base}) {
+func (c *CI) pullBaseTrusted(ctx context.Context, repo domain.RepoName, id domain.RepoID, number int64, action, target string, base domain.ObjectID) bool {
+	if c.refTrusted(ctx, repo, id, pinnedRef{ref: "refs/heads/" + target, commit: base, object: base}) {
 		return true
 	}
 	ctxLog(ctx).Info().Str("repo", repo.String()).Int64("number", number).Str("action", action).Str("base", base.String()).
@@ -396,14 +410,14 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, id domai
 	switch {
 	case err != nil:
 		log.Error().Err(err).Str("repo", repo.String()).Msg("ci: look up the merge requests targeting a pushed branch: the repository is rescanned")
-		c.markPullDirty(repo)
+		c.markPullDirty(repo, id)
 	case tgtTruncated:
 		log.Error().Str("repo", repo.String()).Int("bound", c.cfg.PullSnapshot).
 			Msg("ci pull request refresh of a push is cut short: more than the bound of merge requests target the pushed branches; the repository is rescanned")
-		c.markPullDirty(repo)
+		c.markPullDirty(repo, id)
 	}
 	for _, n := range targets {
-		c.queuePullRefresh(pullKey{repo, n})
+		c.queuePullRefresh(pullItem{repo, pullKey{id, n}})
 	}
 
 	// The requests whose source branch was pushed come from the index of the open
@@ -415,14 +429,14 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, id domai
 	numbers, truncated, err := c.cfg.MRs.OpenBySource(ctx, repo, branches, c.cfg.PullSnapshot)
 	if err != nil {
 		log.Error().Err(err).Str("repo", repo.String()).Msg("ci: look up the merge requests of a push: its pull_request runs are not started; the repository is rescanned")
-		c.markPullDirty(repo)
+		c.markPullDirty(repo, id)
 		if len(numbers) == 0 {
 			return
 		}
 	} else if truncated {
 		log.Error().Str("repo", repo.String()).Int("bound", c.cfg.PullSnapshot).
 			Msg("ci pull request snapshot of a push is cut short: more than the bound of merge requests have a pushed branch as source; the pull_request runs of the others are not started and the repository is rescanned")
-		c.markPullDirty(repo)
+		c.markPullDirty(repo, id)
 	}
 	snap := &pushSnapshot{
 		c: c, repo: repo, id: id, actor: actor, pusher: pusher, trusted: trusted, release: release, log: log,
@@ -440,7 +454,7 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, id domai
 		if run {
 			snap.synchronize(ctx, mr, u)
 		}
-		c.queuePullRefresh(pullKey{repo, mr.Number})
+		c.queuePullRefresh(pullItem{repo, pullKey{id, mr.Number}})
 	}
 }
 
@@ -480,11 +494,11 @@ func (s *pushSnapshot) synchronize(ctx context.Context, mr domain.MergeRequest, 
 	// been pushed by a trusted principal too.
 	bt, checked := s.baseTrusted[mr.Target]
 	if s.trusted && !checked {
-		bt = c.pullBaseTrusted(ctx, s.repo, mr.Number, domain.PullSynchronize, mr.Target, base)
+		bt = c.pullBaseTrusted(ctx, s.repo, s.id, mr.Number, domain.PullSynchronize, mr.Target, base)
 		s.baseTrusted[mr.Target] = bt
 	}
 	if s.target == nil {
-		t := c.defaultTipOf(ctx, s.repo)
+		t := c.defaultTipOf(ctx, s.repo, s.id)
 		s.target = &t
 	}
 	c.queuePullEvent(pullEvent{
@@ -493,20 +507,21 @@ func (s *pushSnapshot) synchronize(ctx context.Context, mr domain.MergeRequest, 
 	})
 }
 
-// markPullDirty marks a repository for a rescan of its merge requests.
-func (c *CI) markPullDirty(repo domain.RepoName) {
+// markPullDirty marks the repository of ID id, named repo, for a rescan of its
+// merge requests.
+func (c *CI) markPullDirty(repo domain.RepoName, id domain.RepoID) {
 	c.pull.mu.Lock()
-	c.pull.markDirty(repo)
+	c.pull.markDirty(repo, id)
 	c.pull.mu.Unlock()
 	c.wakePull()
 }
 
-// markDirty records that the merge requests of a repository may be stale. The
-// caller holds mu.
-func (q *pullQueue) markDirty(repo domain.RepoName) {
-	if !q.dirty[repo] {
-		q.dirty[repo] = true
-		q.dirtyOrder = append(q.dirtyOrder, repo)
+// markDirty records that the merge requests of the repository of ID id, named
+// repo, may be stale. The caller holds mu.
+func (q *pullQueue) markDirty(repo domain.RepoName, id domain.RepoID) {
+	if _, ok := q.dirty[id]; !ok {
+		q.dirty[id] = repo
+		q.dirtyOrder = append(q.dirtyOrder, id)
 	}
 }
 
@@ -524,7 +539,7 @@ func (c *CI) queuePullEvent(e pullEvent) {
 	c.mu.Lock()
 	closed := c.closed
 	if !closed {
-		c.pulls[pullKey{repo: e.repo, number: e.number}]++
+		c.pulls[e.key()]++
 	}
 	c.mu.Unlock()
 	if closed {
@@ -533,7 +548,7 @@ func (c *CI) queuePullEvent(e pullEvent) {
 	select {
 	case c.pull.events <- e:
 	default:
-		c.finishPull(pullKey{repo: e.repo, number: e.number})
+		c.finishPull(e.key())
 		e.log.Error().Str("repo", e.repo.String()).Int64("number", e.number).Str("action", e.action).Msg("ci pull request queue is full: this activity of a merge request is not run")
 	}
 }
@@ -542,16 +557,16 @@ func (c *CI) queuePullEvent(e pullEvent) {
 // date; asking again while it waits changes nothing. When the queue is full the
 // repository is marked dirty instead: the worker rescans its open merge requests
 // once it has capacity.
-func (c *CI) queuePullRefresh(k pullKey) {
+func (c *CI) queuePullRefresh(it pullItem) {
 	q := c.pull
 	q.mu.Lock()
 	switch {
-	case q.pending[k]:
+	case q.pending[it.key]:
 	case len(q.pending) < q.max:
-		q.pending[k] = true
-		q.order = append(q.order, k)
+		q.pending[it.key] = true
+		q.order = append(q.order, it)
 	default:
-		q.markDirty(k.repo)
+		q.markDirty(it.repo, it.key.id)
 	}
 	q.mu.Unlock()
 	c.wakePull()
@@ -559,20 +574,21 @@ func (c *CI) queuePullRefresh(k pullKey) {
 
 // nextPullWork takes what the refresh worker does next: a refresh, or a dirty
 // repository to rescan, in that order.
-func (c *CI) nextPullWork() (key *pullKey, dirty *domain.RepoName) {
+func (c *CI) nextPullWork() (item *pullItem, dirty *domain.Repo) {
 	q := c.pull
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	switch {
 	case len(q.order) > 0:
-		k := q.order[0]
+		it := q.order[0]
 		q.order = q.order[1:]
-		delete(q.pending, k)
-		return &k, nil
+		delete(q.pending, it.key)
+		return &it, nil
 	case len(q.dirtyOrder) > 0:
-		r := q.dirtyOrder[0]
+		id := q.dirtyOrder[0]
 		q.dirtyOrder = q.dirtyOrder[1:]
-		delete(q.dirty, r)
+		r := domain.Repo{ID: id, Name: q.dirty[id]}
+		delete(q.dirty, id)
 		return nil, &r
 	}
 	return nil, nil
@@ -581,7 +597,11 @@ func (c *CI) nextPullWork() (key *pullKey, dirty *domain.RepoName) {
 // RescanPulls rescans the merge requests of a repository now, on the calling
 // goroutine, as the refresh worker does for a repository it marked dirty. It is
 // for tests and operators' tooling; the server never needs to call it.
-func (c *CI) RescanPulls(ctx context.Context, repo domain.RepoName) error {
+func (c *CI) RescanPulls(ctx context.Context, name domain.RepoName) error {
+	repo, err := lookupRepo(ctx, c.cfg.Meta, name)
+	if err != nil {
+		return err
+	}
 	return c.rescanPulls(ctx, repo)
 }
 
@@ -593,8 +613,9 @@ func (c *CI) RescanPulls(ctx context.Context, repo domain.RepoName) error {
 // already tried (a head that conflicts has no merge ref, so it never looks
 // current) is skipped until one of its branches moves. It repairs what a
 // saturated queue, a failed discovery or a restart left behind.
-func (c *CI) rescanPulls(ctx context.Context, repo domain.RepoName) error {
+func (c *CI) rescanPulls(ctx context.Context, r domain.Repo) error {
 	c.stage(pullStageRescan)
+	repo := r.Name
 	mrs, err := c.cfg.MRs.ListOpen(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("list the open merge requests: %w", err)
@@ -608,10 +629,11 @@ func (c *CI) rescanPulls(ctx context.Context, repo domain.RepoName) error {
 		if herr != nil || berr != nil {
 			continue // a branch is gone: nothing to publish
 		}
-		if c.pull.attempts.tried(pullKey{repo, mr.Number}, base, head) || c.pullRefsCurrent(ctx, mr, head, base) {
+		k := pullKey{r.ID, mr.Number}
+		if c.pull.attempts.tried(k, base, head) || c.pullRefsCurrent(ctx, mr, head, base) {
 			continue
 		}
-		if err := c.refreshPull(ctx, pullKey{repo, mr.Number}); err != nil && !errors.Is(err, errPullClosed) {
+		if err := c.refreshPull(ctx, pullItem{repo, k}); err != nil && !errors.Is(err, errPullClosed) {
 			ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Int64("number", mr.Number).Msg("ci: refresh the refs of a merge request in a rescan")
 		}
 	}
@@ -644,7 +666,7 @@ func (c *CI) rescanAllPulls(ctx context.Context) {
 	q := c.pull
 	q.mu.Lock()
 	for _, r := range repos {
-		q.markDirty(r.Name)
+		q.markDirty(r.Name, r.ID)
 	}
 	q.mu.Unlock()
 	c.wakePull()
@@ -659,7 +681,7 @@ func (c *CI) pullLoop() {
 			return
 		case e := <-c.pull.events:
 			c.guardPull(e.log, e.repo, func(ctx context.Context) error { return c.handlePullEvent(ctx, e) })
-			c.finishPull(pullKey{repo: e.repo, number: e.number})
+			c.finishPull(e.key())
 			c.kickAutoMerge(c.ctx, e.repo)
 		}
 	}
@@ -671,15 +693,15 @@ func (c *CI) refreshLoop() {
 	defer c.wg.Done()
 	c.rescanAllPulls(c.ctx)
 	for {
-		key, dirty := c.nextPullWork()
+		item, dirty := c.nextPullWork()
 		if c.ctx.Err() != nil {
 			return
 		}
 		switch {
-		case key != nil:
-			c.guardPull(zerowrap.FromCtx(c.ctx), key.repo, func(ctx context.Context) error { return c.refreshPull(ctx, *key) })
+		case item != nil:
+			c.guardPull(zerowrap.FromCtx(c.ctx), item.repo, func(ctx context.Context) error { return c.refreshPull(ctx, *item) })
 		case dirty != nil:
-			c.guardPull(zerowrap.FromCtx(c.ctx), *dirty, func(ctx context.Context) error { return c.rescanPulls(ctx, *dirty) })
+			c.guardPull(zerowrap.FromCtx(c.ctx), dirty.Name, func(ctx context.Context) error { return c.rescanPulls(ctx, *dirty) })
 		default:
 			select {
 			case <-c.ctx.Done():
@@ -727,7 +749,7 @@ func (c *CI) whileOpen(ctx context.Context, repo domain.RepoName, number int64, 
 // meanwhile gets none (errPullClosed), nor one that was retargeted since the
 // merge the run is for was computed (errPullRetargeted).
 func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, id domain.RepoID, wfPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
-	off, err := c.workflowDisabled(ctx, repo, wfPath)
+	off, err := c.workflowDisabled(ctx, id, wfPath)
 	if err != nil {
 		return ports.CIRunDraft{}, err
 	}
@@ -802,7 +824,7 @@ func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 				return ignoreNotFound(err) // the new target is gone: nothing to merge into
 			}
 		}
-		st, err := c.mergeOf(ctx, mr, e.head, e.base)
+		st, err := c.mergeOf(ctx, e.key(), mr, e.head, e.base)
 		if err != nil {
 			return err
 		}
@@ -850,36 +872,36 @@ func (c *CI) rebindPull(ctx context.Context, e pullEvent, mr domain.MergeRequest
 	ctxLog(ctx).Info().Str("repo", e.repo.String()).Int64("number", e.number).Str("action", e.action).
 		Str("target", e.targetBranch).Str("current_target", mr.Target).Str("base", base.String()).
 		Msg("ci pull request event follows the retarget: it runs against the new target")
-	e.trusted = e.trusted && c.pullBaseTrusted(ctx, e.repo, e.number, e.action, mr.Target, base)
+	e.trusted = e.trusted && c.pullBaseTrusted(ctx, e.repo, e.repoID, e.number, e.action, mr.Target, base)
 	e.base, e.targetBranch = base, mr.Target
 	return e, nil
 }
 
 // refreshPull brings the refs of a merge request to its branches as they are.
-func (c *CI) refreshPull(ctx context.Context, k pullKey) error {
+func (c *CI) refreshPull(ctx context.Context, it pullItem) error {
 	c.stage(pullStageRefresh)
-	mr, err := c.cfg.MRs.Get(ctx, k.repo, k.number)
+	mr, err := c.cfg.MRs.Get(ctx, it.repo, it.key.number)
 	if errors.Is(err, domain.ErrNotFound) || (err == nil && !mr.IsOpen()) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	head, err := c.cfg.Git.BranchHead(ctx, k.repo, mr.Source)
+	head, err := c.cfg.Git.BranchHead(ctx, it.repo, mr.Source)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	base, err := c.cfg.Git.BranchHead(ctx, k.repo, mr.Target)
+	base, err := c.cfg.Git.BranchHead(ctx, it.repo, mr.Target)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	st, err := c.mergeOf(ctx, mr, head, base)
+	st, err := c.mergeOf(ctx, it.key, mr, head, base)
 	if err != nil {
 		return err
 	}
@@ -890,9 +912,9 @@ func (c *CI) refreshPull(ctx context.Context, k pullKey) error {
 	return err
 }
 
-// mergeOf is the test merge of head into base. It computes the commit only; a
-// merge ref that is already that merge is reused.
-func (c *CI) mergeOf(ctx context.Context, mr domain.MergeRequest, head, base domain.ObjectID) (pullState, error) {
+// mergeOf is the test merge of head into base of the merge request k. It
+// computes the commit only; a merge ref that is already that merge is reused.
+func (c *CI) mergeOf(ctx context.Context, k pullKey, mr domain.MergeRequest, head, base domain.ObjectID) (pullState, error) {
 	st := pullState{head: head, base: base}
 	if head.IsZero() || base.IsZero() {
 		return st, nil
@@ -907,7 +929,6 @@ func (c *CI) mergeOf(ctx context.Context, mr domain.MergeRequest, head, base dom
 		return st, err
 	}
 	tree, clean, err := c.cfg.Pull.TestMerge(ctx, mr.Repo, base, head)
-	k := pullKey{mr.Repo, mr.Number}
 	if err != nil {
 		return st, err
 	}
@@ -1091,7 +1112,7 @@ func (c *CI) startPullRuns(ctx context.Context, e pullEvent, mr domain.MergeRequ
 			}
 		}
 	}
-	files, err := c.workflowFiles(ctx, e.repo, sha)
+	files, err := c.workflowFiles(ctx, e.repo, e.repoID, sha)
 	if err != nil || len(files) == 0 {
 		return err
 	}

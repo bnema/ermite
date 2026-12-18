@@ -48,16 +48,16 @@ func (_m *CIActivity) EXPECT() *CIActivity_Expecter {
 }
 
 // Settled provides a mock function for the type CIActivity
-func (_mock *CIActivity) Settled(ctx context.Context, repo domain.RepoName, number int64) bool {
-	ret := _mock.Called(ctx, repo, number)
+func (_mock *CIActivity) Settled(ctx context.Context, id domain.RepoID, number int64) bool {
+	ret := _mock.Called(ctx, id, number)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Settled")
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) bool); ok {
-		r0 = returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) bool); ok {
+		r0 = returnFunc(ctx, id, number)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
@@ -71,21 +71,21 @@ type CIActivity_Settled_Call struct {
 
 // Settled is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - number int64
-func (_e *CIActivity_Expecter) Settled(ctx any, repo any, number any) *CIActivity_Settled_Call {
-	return &CIActivity_Settled_Call{Call: _e.mock.On("Settled", ctx, repo, number)}
+func (_e *CIActivity_Expecter) Settled(ctx any, id any, number any) *CIActivity_Settled_Call {
+	return &CIActivity_Settled_Call{Call: _e.mock.On("Settled", ctx, id, number)}
 }
 
-func (_c *CIActivity_Settled_Call) Run(run func(ctx context.Context, repo domain.RepoName, number int64)) *CIActivity_Settled_Call {
+func (_c *CIActivity_Settled_Call) Run(run func(ctx context.Context, id domain.RepoID, number int64)) *CIActivity_Settled_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -105,7 +105,7 @@ func (_c *CIActivity_Settled_Call) Return(b bool) *CIActivity_Settled_Call {
 	return _c
 }
 
-func (_c *CIActivity_Settled_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, number int64) bool) *CIActivity_Settled_Call {
+func (_c *CIActivity_Settled_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, number int64) bool) *CIActivity_Settled_Call {
 	_c.Call.Return(run)
 	return _c
 }

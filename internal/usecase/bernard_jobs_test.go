@@ -46,7 +46,7 @@ var oneRef = []domain.DepRef{{Ecosystem: domain.EcosystemGoMod, Name: "x/y", Ver
 func endedJob(r *bernardRig, conclusion domain.CIConclusion, msg string) (domain.CIRun, domain.CIJob) {
 	run := domain.CIRun{Repo: r.repo, ID: jobsRunID, Sha: strings.Repeat("a", 40), Event: domain.CIEventDependencies, Status: domain.CICompleted, Conclusion: conclusion}
 	return run, domain.CIJob{
-		ID: domain.NewJobID(jobsRunID, 0, 0), RunID: jobsRunID, Repo: r.repo, Phase: domain.CIPhaseEnded, Conclusion: conclusion, Error: msg,
+		ID: domain.NewJobID(jobsRunID, 0, 0), RunID: jobsRunID, Repo: r.repo, RepoID: r.rec.RepoID, Phase: domain.CIPhaseEnded, Conclusion: conclusion, Error: msg,
 		Deps: &domain.CIDepsJob{Details: []domain.CIDepsUpdate{{Ref: oneRef[0]}}},
 	}
 }
@@ -116,7 +116,7 @@ func TestBernardDepsJobEndedSurvivesAStoreFailure(t *testing.T) {
 	t.Parallel()
 	r, _ := jobsRig(t)
 	r.store.ExpectedCalls = nil
-	r.store.EXPECT().Get(mock.Anything, r.repo).Return(domain.RepoDeps{}, errors.New("disk")).Once()
+	r.store.EXPECT().Get(mock.Anything, r.rec.RepoID).Return(domain.RepoDeps{}, errors.New("disk")).Once()
 	run, job := endedJob(r, domain.CIFailure, "")
 	r.b.DepsJobEnded(context.Background(), run, job, nil) // logged, no panic, no write
 }
@@ -143,7 +143,7 @@ func TestBernardStartReconcilesApplyingRecords(t *testing.T) {
 			r, runs := jobsRig(t)
 			applying(r)
 			before := r.rec
-			runs.EXPECT().GetDepsRun(mock.Anything, r.repo, int64(jobsRunID)).Return(c.run, c.getErr).Once()
+			runs.EXPECT().GetDepsRun(mock.Anything, r.rec.RepoID, int64(jobsRunID)).Return(c.run, c.getErr).Once()
 			r.store.EXPECT().List(mock.Anything).Return([]domain.RepoDeps{r.rec, {Repo: name(t, "idle")}}, nil)
 			r.bus.EXPECT().Subscribe(mock.Anything).Return(make(<-chan domain.Event)).Maybe()
 			r.b.Start()
@@ -180,7 +180,7 @@ func TestBernardStartFailsAnApplyingRecordWithoutARun(t *testing.T) {
 func TestBernardScheduledCheckHasADeadline(t *testing.T) {
 	r, _ := jobsRig(t)
 	r.store.EXPECT().List(mock.Anything).Return(nil, nil) // the pass settles the applying records first
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}}, nil)
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo, ID: testRepoID(r.repo.String())}}, nil)
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	var left time.Duration
 	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).RunAndReturn(
@@ -218,7 +218,7 @@ func TestBernardScheduleReconcilesApplyingRecords(t *testing.T) {
 			before := r.rec
 			r.meta.EXPECT().List(mock.Anything).Return(nil, nil)
 			r.store.EXPECT().List(mock.Anything).Return([]domain.RepoDeps{r.rec}, nil)
-			runs.EXPECT().GetDepsRun(mock.Anything, r.repo, int64(jobsRunID)).Return(c.run, nil).Once()
+			runs.EXPECT().GetDepsRun(mock.Anything, r.rec.RepoID, int64(jobsRunID)).Return(c.run, nil).Once()
 			r.b.ScheduleNow(context.Background())
 			if c.want == "" {
 				assert.Equal(t, before, r.rec)

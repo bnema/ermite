@@ -49,7 +49,7 @@ func (c *CI) ListPullFiles(ctx context.Context, p domain.Principal, owner, name 
 	if err != nil {
 		return nil, "", err
 	}
-	files, err := c.pullFiles(ctx, repo.Name, mr)
+	files, err := c.pullFiles(ctx, repo, mr)
 	if err != nil {
 		return nil, "", err
 	}
@@ -114,7 +114,8 @@ func (c *CI) pullFilesRepo(ctx context.Context, p domain.Principal, owner, name 
 // pullFiles lists the files a merge request changes: between the merge base of
 // the target and the head, and the head, as its review shows them (GitHub's
 // three-dot diff). A closed or merged request uses the base and head it stored.
-func (c *CI) pullFiles(ctx context.Context, repo domain.RepoName, mr domain.MergeRequest) ([]domain.FileDiff, error) {
+func (c *CI) pullFiles(ctx context.Context, r domain.Repo, mr domain.MergeRequest) ([]domain.FileDiff, error) {
+	repo := r.Name
 	head, base := mr.HeadID, mr.BaseID
 	if mr.IsOpen() {
 		var err error
@@ -150,7 +151,7 @@ func (c *CI) pullFiles(ctx context.Context, repo domain.RepoName, mr domain.Merg
 	}
 	// The diff between two commits never changes: the pages of one request (and
 	// the requests that follow while it is not pushed) share one computation.
-	key := pullFilesKey{repo: repo, base: base, head: head}
+	key := pullFilesKey{id: r.ID, base: base, head: head}
 	if files, ok := c.pullFileLists.get(key); ok {
 		return files, nil
 	}

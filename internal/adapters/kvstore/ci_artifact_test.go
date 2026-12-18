@@ -38,7 +38,7 @@ func TestCIArtifactsRoundTripAndIndexes(t *testing.T) {
 	arts := s.Artifacts()
 	rid := repoIDOf(t, s, n)
 
-	used, ver, err := arts.ArtifactUsage(ctx, n)
+	used, ver, err := arts.ArtifactUsage(ctx, arts.RepoIDForTest(t, n))
 	require.NoError(t, err)
 	assert.Zero(t, used)
 	assert.Zero(t, ver)
@@ -66,11 +66,11 @@ func TestCIArtifactsRoundTripAndIndexes(t *testing.T) {
 	assert.True(t, got.ExpiresAt.Equal(a.ExpiresAt))
 	assert.NotZero(t, got.Version)
 
-	list, err := arts.RunArtifacts(ctx, n, 7)
+	list, err := arts.RunArtifacts(ctx, arts.RepoIDForTest(t, n), 7)
 	require.NoError(t, err)
 	require.Len(t, list, 2)
 	assert.Equal(t, []int64{id1, id2}, []int64{list[0].ID, list[1].ID}, "by id")
-	other, err := arts.RunArtifacts(ctx, n, 8)
+	other, err := arts.RunArtifacts(ctx, arts.RepoIDForTest(t, n), 8)
 	require.NoError(t, err)
 	assert.Empty(t, other)
 
@@ -79,14 +79,14 @@ func TestCIArtifactsRoundTripAndIndexes(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrConflict)
 
 	// Blocks, and the usage precondition.
-	_, ver, err = arts.ArtifactUsage(ctx, n)
+	_, ver, err = arts.ArtifactUsage(ctx, arts.RepoIDForTest(t, n))
 	require.NoError(t, err)
 	got.Charged = 10
 	blk := ports.CIArtifactBlock{ArtifactID: id1, ID: []byte{0, 1, 0xff}, Size: 10, File: "0001ff.ab"}
 	require.NoError(t, arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Used: 10, UsageVersion: ver, Put: []domain.CIArtifact{got}, PutBlocks: []ports.CIArtifactBlock{blk}}))
 	err = arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Used: 99, UsageVersion: ver})
 	assert.ErrorIs(t, err, domain.ErrConflict, "the usage moved since it was read")
-	used, _, err = arts.ArtifactUsage(ctx, n)
+	used, _, err = arts.ArtifactUsage(ctx, arts.RepoIDForTest(t, n))
 	require.NoError(t, err)
 	assert.EqualValues(t, 10, used)
 	blocks, err := arts.ArtifactBlocks(ctx, id1)
@@ -97,14 +97,14 @@ func TestCIArtifactsRoundTripAndIndexes(t *testing.T) {
 	assert.Equal(t, []int64{id1}, ids)
 
 	// A stale record version is a conflict too.
-	_, ver, _ = arts.ArtifactUsage(ctx, n)
+	_, ver, _ = arts.ArtifactUsage(ctx, arts.RepoIDForTest(t, n))
 	err = arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Used: 10, UsageVersion: ver, Put: []domain.CIArtifact{got}})
 	assert.ErrorIs(t, err, domain.ErrConflict)
 
 	// Delete takes the record, its index and its blocks.
 	cur, err := arts.GetArtifact(ctx, id1)
 	require.NoError(t, err)
-	_, ver, _ = arts.ArtifactUsage(ctx, n)
+	_, ver, _ = arts.ArtifactUsage(ctx, arts.RepoIDForTest(t, n))
 	require.NoError(t, arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Used: 0, UsageVersion: ver, Delete: []domain.CIArtifact{cur}}))
 	_, err = arts.GetArtifact(ctx, id1)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -161,10 +161,8 @@ func TestCIArtifactsGoWithTheRepository(t *testing.T) {
 	ids, err := arts.BlockArtifactIDs(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, ids)
-	used, ver, err := arts.ArtifactUsage(ctx, n)
-	require.NoError(t, err)
-	assert.Zero(t, used)
-	assert.Zero(t, ver)
+	_, _, err = arts.ArtifactUsage(ctx, rid)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "the deleted ID names no usage")
 
 	// No write recreates keys under the deleted repository.
 	err = arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Put: []domain.CIArtifact{pendingArtifact(n, 3, 2, "x")}})
@@ -228,7 +226,7 @@ func TestCIArtifactWriteRefusesAReplacedRepository(t *testing.T) {
 	for what, w := range writes {
 		// The usage version is read again, as a retry does: that of the
 		// repository that took the name.
-		_, w.UsageVersion, err = arts.ArtifactUsage(ctx, n)
+		_, w.UsageVersion, err = arts.ArtifactUsage(ctx, arts.RepoIDForTest(t, n))
 		require.NoError(t, err)
 		err = arts.ApplyArtifacts(ctx, w)
 		require.ErrorIs(t, err, domain.ErrNotFound, what)
@@ -253,7 +251,7 @@ func TestCIArtifactWriteRetryRefusesAReplacedRepository(t *testing.T) {
 	require.NoError(t, arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Used: 1, Put: []domain.CIArtifact{pendingArtifact(n, 3, 1, "dist")}}))
 
 	// First attempt: the usage moved since it was read.
-	_, ver, err := arts.ArtifactUsage(ctx, n)
+	_, ver, err := arts.ArtifactUsage(ctx, arts.RepoIDForTest(t, n))
 	require.NoError(t, err)
 	require.NoError(t, arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Used: 2, UsageVersion: ver}))
 	err = arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Used: 3, UsageVersion: ver, Put: []domain.CIArtifact{pendingArtifact(n, 3, 2, "x")}})
@@ -261,7 +259,7 @@ func TestCIArtifactWriteRetryRefusesAReplacedRepository(t *testing.T) {
 
 	// The repository is replaced; the retry reads the usage again.
 	replaceArtifactRepo(t, s, n)
-	_, ver, err = arts.ArtifactUsage(ctx, n)
+	_, ver, err = arts.ArtifactUsage(ctx, arts.RepoIDForTest(t, n))
 	require.NoError(t, err)
 	err = arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, RepoID: rid, Used: 3, UsageVersion: ver, Put: []domain.CIArtifact{pendingArtifact(n, 3, 2, "x")}})
 	require.ErrorIs(t, err, domain.ErrNotFound)
