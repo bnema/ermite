@@ -41,16 +41,17 @@ func fillRepoData(t *testing.T, s *Store, repo domain.RepoName) {
 	ctx := context.Background()
 	at := rekeyCreated
 	url := "git@example.org:" + repo.String()
-	require.NoError(t, s.PutRepoConfig(ctx, domain.MirrorRepoConfig{Repo: repo, URL: url, UpdatedAt: at}))
-	require.NoError(t, s.PutStatus(ctx, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, Reason: repo.String(), UpdatedAt: at}))
-	require.NoError(t, s.PutSnapshot(ctx, repo, domain.MirrorSnapshot{URL: url, At: at}))
+	id := scopeOfRepo(t, s, repo).id()
+	require.NoError(t, s.PutRepoConfig(ctx, repo, id, domain.MirrorRepoConfig{Repo: repo, URL: url, UpdatedAt: at}))
+	require.NoError(t, s.PutStatus(ctx, repo, id, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, Reason: repo.String(), UpdatedAt: at}))
+	require.NoError(t, s.PutSnapshot(ctx, repo, id, domain.MirrorSnapshot{URL: url, At: at}))
 	d := s.Deps()
-	_, err := d.Mutate(ctx, repo, func(x *domain.RepoDeps) (bool, error) { x.Base().Branch = repo.String(); return true, nil })
+	_, err := d.MutateForRepo(ctx, repo, id, func(x *domain.RepoDeps) (bool, error) { x.Base().Branch = repo.String(); return true, nil })
 	require.NoError(t, err)
-	require.NoError(t, d.Ignore(ctx, repo, []domain.DepRef{repoDataRef}))
+	require.NoError(t, d.IgnoreForRepo(ctx, repo, id, []domain.DepRef{repoDataRef}))
 	commit, err := domain.ParseObjectID(strings.Repeat("c", 40))
 	require.NoError(t, err)
-	require.NoError(t, s.Languages().Put(ctx, domain.RepoLanguages{
+	require.NoError(t, s.Languages().Put(ctx, scopeOfRepo(t, s, repo).id(), domain.RepoLanguages{
 		Repo: repo, RepoCreatedAt: at, Commit: commit, Version: domain.LanguagesVersion, ComputedAt: at,
 		Languages: []domain.LanguageBytes{{Name: repo.String(), Bytes: 1}},
 	}))
@@ -165,7 +166,7 @@ func TestRekeyMovesRepoData(t *testing.T) {
 			before[string(key)] = true
 		}
 	}
-	require.NoError(t, s.Delete(ctx, repos[0]))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repos[0]))
 	for k := range before {
 		_, ok := s.db.Get(ctx, []byte(k))
 		switch {

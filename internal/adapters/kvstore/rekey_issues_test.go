@@ -288,7 +288,7 @@ func TestRecreatedRepositoryDoesNotSeeTheOldID(t *testing.T) {
 	require.NoError(t, err)
 	old := scoped(t, s, "mr/", n)
 	mr := mustProto(t, &storagepb.MergeRequest{Number: 7, Title: "stray", SourceBranch: "x", TargetBranch: "main", State: storagepb.MergeRequestState_MERGE_REQUEST_STATE_OPEN})
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	require.NoError(t, s.PutRawForTest(ctx, old+fmt.Sprintf("%010d", 7), mr))
 
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))

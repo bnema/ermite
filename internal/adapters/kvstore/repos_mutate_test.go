@@ -24,7 +24,7 @@ func TestRepoArchivedRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, repos, 1)
 	require.True(t, repos[0].Archived)
-	got, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+	got, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 		r.Archived = false
 		return true, nil
 	})
@@ -43,11 +43,11 @@ func TestRepoMutateInterleavedWrites(t *testing.T) {
 	require.NoError(t, s.Create(ctx, original))
 	later := created.Add(2 * time.Hour)
 	calls := 0
-	got, err := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+	got, err := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 		calls++
 		// Test-only interleaving: inject a committed write after the outer read.
 		if calls == 1 {
-			_, err := s.Mutate(ctx, n, func(current *domain.Repo) (bool, error) {
+			_, err := s.MutateNamedForTest(ctx, n, func(current *domain.Repo) (bool, error) {
 				current.Visibility = domain.VisibilityPrivate
 				current.ActiveAt = later
 				current.PushedAt = later
@@ -84,27 +84,27 @@ func TestRepoMutateContracts(t *testing.T) {
 	original, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	boom := errors.New("callback failed")
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Description = "discard"; return true, boom })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Description = "discard"; return true, boom })
 	require.ErrorIs(t, err, boom)
-	got, err := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Description = "discard"; return false, nil })
+	got, err := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Description = "discard"; return false, nil })
 	require.NoError(t, err)
 	require.Equal(t, original, got)
 	for _, changed := range []bool{false, true} {
-		_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Name = name(t, "other"); return changed, nil })
+		_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Name = name(t, "other"); return changed, nil })
 		require.ErrorIs(t, err, domain.ErrInvalidName)
 	}
 	got, err = s.Get(ctx, n)
 	require.NoError(t, err)
 	require.Equal(t, original, got)
 	calls := 0
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 		calls++
-		_, err := s.Mutate(ctx, n, func(current *domain.Repo) (bool, error) { current.Description = "concurrent"; return true, nil })
+		_, err := s.MutateNamedForTest(ctx, n, func(current *domain.Repo) (bool, error) { current.Description = "concurrent"; return true, nil })
 		require.NoError(t, err)
 		return true, nil
 	})
 	require.ErrorIs(t, err, domain.ErrConflict)
 	require.Equal(t, 8, calls)
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { require.NoError(t, s.Delete(ctx, n)); return true, nil })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { require.NoError(t, s.DeleteNamedForTest(ctx, n)); return true, nil })
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }

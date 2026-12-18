@@ -28,12 +28,13 @@ func (b *Bernard) Split(ctx context.Context, p domain.Principal, repo domain.Rep
 	if strings.TrimSpace(name.Name) == "" || name.Name != strings.TrimSpace(name.Name) || strings.ContainsFunc(name.Name, unicode.IsControl) {
 		return domain.RepoDeps{}, fmt.Errorf("%w: dependency name %q", domain.ErrInvalid, name.Name)
 	}
-	if _, err := lookupRepo(ctx, b.cfg.Meta, repo); err != nil {
+	r, err := lookupRepo(ctx, b.cfg.Meta, repo)
+	if err != nil {
 		return domain.RepoDeps{}, err
 	}
 	defer b.repoLock(repo)()
 	changed := false
-	rec, err := b.cfg.Store.Mutate(ctx, repo, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		changed = false
 		if slices.Contains(d.SplitOut, name) == split {
 			return false, nil

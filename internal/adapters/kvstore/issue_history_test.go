@@ -63,7 +63,7 @@ func TestIssueHistoryAtomicAndCapped(t *testing.T) {
 		gone = append(gone, scoped(t, s, prefix, repo))
 	}
 	require.Positive(t, countKeys(t, s, gone[3]))
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	for _, prefix := range gone {
 		assert.Zero(t, countKeys(t, s, prefix), prefix)
 	}
@@ -103,7 +103,7 @@ func TestReferenceHistoryDiff(t *testing.T) {
 	assert.Equal(t, int64(3), events[2].ID)
 	isev, mrev := scoped(t, s, "isev/", repo), scoped(t, s, "mrev/", repo)
 	require.Positive(t, countKeys(t, s, mrev))
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	assert.Zero(t, countKeys(t, s, isev))
 	assert.Zero(t, countKeys(t, s, mrev))
 }

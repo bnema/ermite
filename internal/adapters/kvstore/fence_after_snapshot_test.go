@@ -28,9 +28,9 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 		key   func(sc repoScope) []byte
 	}{
 		{
-			name: "deps Mutate",
+			name: "deps MutateForRepo",
 			write: func(t *testing.T, s *Store, repo domain.RepoName, fence func()) error {
-				_, err := s.Deps().Mutate(context.Background(), repo, func(d *domain.RepoDeps) (bool, error) {
+				_, err := s.Deps().MutateForRepo(context.Background(), repo, scopeOfRepo(t, s, repo).id(), func(d *domain.RepoDeps) (bool, error) {
 					fence() // fn runs between the read and the batch
 					d.SnoozedUntil = rekeyCreated
 					return true, nil
@@ -55,7 +55,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 		{
 			name: "mirror write",
 			write: func(t *testing.T, s *Store, repo domain.RepoName, fence func()) error {
-				return writePinnedRepo(context.Background(), s.db, repo, updateAttempts, "store mirror record", func(b *kv.Batch, sc repoScope) error {
+				return writePinnedRepoID(context.Background(), s.db, repo, scopeOfRepo(t, s, repo).id(), updateAttempts, "store mirror record", func(b *kv.Batch, sc repoScope) error {
 					fence() // the stage of PutRepoConfig, PutStatus and PutSnapshot
 					b.Put(sc.key(mirrorRepoPrefix), []byte("late"))
 					return nil
@@ -148,7 +148,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 			fence := func() {
 				if !fenced {
 					fenced = true
-					_, err := s.fenceRepo(ctx, repo)
+					_, err := s.fenceRepo(ctx, repo, scopeOfRepo(t, s, repo).id())
 					require.NoError(t, err)
 				}
 			}
@@ -221,7 +221,7 @@ func TestFenceFailsTheRepositoryGuardedWrites(t *testing.T) {
 		var b kv.Batch
 		guardRepoItem(&b, repo, sc, item)
 		b.Put(languagesKey(sc), []byte("late"))
-		_, err = s.fenceRepo(ctx, repo)
+		_, err = s.fenceRepo(ctx, repo, scopeOfRepo(t, s, repo).id())
 		require.NoError(t, err)
 		_, err = s.db.Apply(ctx, &b)
 		require.ErrorIs(t, err, kv.ErrConflict)
@@ -239,8 +239,8 @@ func TestFenceFailsTheRepositoryGuardedWrites(t *testing.T) {
 			_, _, err := s.IssueLinks().ReplaceLinks(ctx, repo, id, 1, nil, nil, ports.ReferenceEvent{Actor: "a", At: rekeyCreated})
 			return err
 		}},
-		{"Languages.Put", func(t *testing.T, s *Store, repo domain.RepoName, _ domain.RepoID) error {
-			return s.Languages().Put(ctx, domain.RepoLanguages{Repo: repo, RepoCreatedAt: rekeyCreated, Commit: testOID(t, "a"), Version: 1, ComputedAt: rekeyCreated})
+		{"Languages.Put", func(t *testing.T, s *Store, repo domain.RepoName, id domain.RepoID) error {
+			return s.Languages().Put(ctx, id, domain.RepoLanguages{Repo: repo, RepoCreatedAt: rekeyCreated, Commit: testOID(t, "a"), Version: 1, ComputedAt: rekeyCreated})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -248,7 +248,7 @@ func TestFenceFailsTheRepositoryGuardedWrites(t *testing.T) {
 			repo := mustRepoName(t, "proj")
 			id := domain.NewRepoID()
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
-			_, err := s.fenceRepo(ctx, repo)
+			_, err := s.fenceRepo(ctx, repo, scopeOfRepo(t, s, repo).id())
 			require.NoError(t, err)
 			require.ErrorIs(t, tc.write(t, s, repo, id), domain.ErrNotFound)
 		})

@@ -68,6 +68,9 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
+		if repo.ID != authorized.ID {
+			return domain.MergeRequest{}, domain.ErrNotFound // replaced since the authorization
+		}
 		settings := repo.EffectiveSettings()
 		if !settings.AllowAutoMerge {
 			return domain.MergeRequest{}, fmt.Errorf("%w: auto-merge is off in %s: turn it on with `ermite repo edit --allow-auto-merge`", domain.ErrPreconditionFailed, name)
@@ -92,7 +95,7 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 		} else if err != nil {
 			return domain.MergeRequest{}, err
 		}
-		recordActivity(ctx, m.meta, name, mr.UpdatedAt)
+		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		m.bus.Publish(ctx, domain.MergeRequestAutoMergeEnabled{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if m.autoMerge != nil {
 			m.autoMerge.OnAutoMergeEnabled(ctx, name)
@@ -166,7 +169,7 @@ func (m *MergeRequests) cancelAutoLocked(ctx context.Context, repoID domain.Repo
 		} else if err != nil {
 			return domain.MergeRequest{}, err
 		}
-		recordActivity(ctx, m.meta, mr.Repo, mr.UpdatedAt)
+		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: reason, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return mr, nil
 	}

@@ -71,9 +71,12 @@ const (
 // attempt, sees the finalized ones.
 type CIArtifact struct {
 	// ID is global, monotonic and never reused.
-	ID    int64
-	Repo  RepoName
-	RunID int64
+	ID   int64
+	Repo RepoName
+	// RepoID is the ID of the repository: a write of the artifact is bound
+	// to it, never to a repository created again under the name.
+	RepoID RepoID
+	RunID  int64
 	// Attempt is the attempt of the run of the job that uploads it.
 	Attempt int32
 	JobID   string

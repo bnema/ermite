@@ -278,7 +278,7 @@ func (l *IssueLinks) resolve(ctx context.Context, p domain.Principal, repo domai
 		if err != nil {
 			return err
 		}
-		recordActivity(ctx, l.cfg.Meta, repo.Name, issue.UpdatedAt)
+		recordActivity(ctx, l.cfg.Meta, repo, issue.UpdatedAt)
 		record(ctx, l.cfg.Journal, journalIssue(domain.JournalIssueClosed, domain.AuthorName(p), issue, issue.UpdatedAt))
 		log := zerowrap.FromCtx(ctx)
 		log.Info().Str("repo", repo.Name.String()).Int64("number", n).Int64("merge_request", mr).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue resolved by merge")

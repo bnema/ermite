@@ -66,7 +66,7 @@ func (i *Issues) Edit(ctx context.Context, p domain.Principal, name domain.RepoN
 		if err != nil {
 			return domain.Issue{}, err
 		}
-		recordActivity(ctx, i.meta, name, issue.UpdatedAt)
+		recordActivity(ctx, i.meta, repo, issue.UpdatedAt)
 		i.bus.Publish(ctx, domain.IssueEdited{Issue: issue, ChangedFields: changed, At: issue.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return issue, nil
 	}

@@ -319,7 +319,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	recordActivity(ctx, m.meta, repo.Name, now)
+	recordActivity(ctx, m.meta, repo, now)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestOpened, domain.AuthorName(p), mr, now))
 	m.bus.Publish(ctx, domain.MergeRequestOpened{MergeRequest: mr, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	if m.links != nil {
@@ -465,7 +465,7 @@ func (m *MergeRequests) MarkReady(ctx context.Context, p domain.Principal, name 
 		if err != nil {
 			return domain.MergeRequest{}, fmt.Errorf("mark !%d of %q ready: %w", number, name, err)
 		}
-		recordActivity(ctx, m.meta, repo.Name, mr.UpdatedAt)
+		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		m.bus.Publish(ctx, domain.MergeRequestReady{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if m.links != nil {
 			m.links.OnMergeRequestChanged(ctx, p, repo, number)
@@ -859,7 +859,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 	log := zerowrap.FromCtx(ctx)
 	log.Info().Str("repo", name.String()).Int64("number", number).Int64("comment", c.ID).
 		Int64("reply_to", c.ReplyTo).Str("verdict", c.Verdict.String()).Bool("on_line", !general).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("comment added")
-	recordActivity(ctx, m.meta, name, c.CreatedAt)
+	recordActivity(ctx, m.meta, repo, c.CreatedAt)
 	m.bus.Publish(ctx, domain.CommentAdded{
 		Repo: name, Number: number, Comment: c, At: c.CreatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
@@ -1001,7 +1001,7 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 		log := zerowrap.FromCtx(ctx)
 		log.Info().Str("repo", name.String()).Int64("number", number).
 			Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request closed")
-		recordActivity(ctx, m.meta, repo.Name, mr.UpdatedAt)
+		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		record(ctx, m.journal, journalMR(domain.JournalMergeRequestClosed, domain.AuthorName(p), mr, mr.UpdatedAt))
 		m.bus.Publish(ctx, domain.MergeRequestClosed{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if hadAutoMerge {
@@ -1313,7 +1313,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	m.recordPush(ctx, name) // the target moved, whatever happens next
+	m.recordPush(ctx, name, repoID) // the target moved, whatever happens next
 	mr, err = m.markMerged(ctx, name, repoID, number, mode, tip, head, merged, opts.auto != nil)
 	if err != nil {
 		return domain.MergeRequest{}, err
@@ -1354,7 +1354,7 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 		updates = append(updates, domain.RefUpdate{Old: head.String(), New: domain.ZeroOID, Ref: "refs/heads/" + mr.Source})
 	}
 	at := mr.UpdatedAt
-	recordActivity(ctx, m.meta, repo.Name, at)
+	recordActivity(ctx, m.meta, repo, at)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestMerged, domain.AuthorName(p), mr, at))
 	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	for _, child := range children {
@@ -1516,9 +1516,9 @@ func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName
 // moved a branch: it sets pushed_at and queues the maintenance of the
 // repository. The target already moved, so a failure is logged, not returned,
 // and the caller giving up does not stop it.
-func (m *MergeRequests) recordPush(ctx context.Context, name domain.RepoName) {
+func (m *MergeRequests) recordPush(ctx context.Context, name domain.RepoName, id domain.RepoID) {
 	ctx = context.WithoutCancel(ctx)
-	if _, err := touchPushedAt(ctx, m.meta, name, m.clock.Now().UTC()); err != nil {
+	if _, err := touchPushedAt(ctx, m.meta, name, id, m.clock.Now().UTC()); err != nil {
 		log := zerowrap.FromCtx(ctx)
 		log.Error().Err(err).Str("repo", name.String()).Msg("record pushed_at after a merge")
 	}

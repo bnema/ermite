@@ -50,6 +50,8 @@ type bernardRig struct {
 	// mutateErr, when set, fails every write of the record, as the store
 	// does once the repository is gone.
 	mutateErr error
+	// ids are the repository IDs the record writes were pinned to, in order.
+	ids []domain.RepoID
 
 	changedMu sync.Mutex
 	changed   []domain.DependencyUpdatesChanged // the deps.changed events published
@@ -90,8 +92,9 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 		return r.goDirs[key], r.goDirErr[key]
 	}).Maybe()
 	r.eco.EXPECT().Name().Return(domain.EcosystemGoMod).Maybe()
-	r.store.EXPECT().Mutate(mock.Anything, r.repo, mock.Anything).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+	r.store.EXPECT().MutateForRepo(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+			r.ids = append(r.ids, id)
 			if r.mutateErr != nil {
 				return domain.RepoDeps{}, r.mutateErr
 			}
@@ -101,10 +104,6 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 			}
 			r.rec = cp
 			return cp, nil
-		}).Maybe()
-	r.store.EXPECT().MutateForRepo(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
-		func(ctx context.Context, repo domain.RepoName, _ domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
-			return r.store.Mutate(ctx, repo, fn)
 		}).Maybe()
 	r.store.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (domain.RepoDeps, error) { return r.rec, nil }).Maybe()
 	b, err := usecase.NewBernard(usecase.BernardConfig{
@@ -550,7 +549,7 @@ func TestBernardIgnore(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrPreconditionFailed, "applying")
 
 	r.rec.Base().State = domain.DepsIdle
-	r.store.EXPECT().Ignore(mock.Anything, r.repo, []domain.DepRef{depRef("b", "v2.0.1"), depRef("a", "v1.0.1")}).Return(nil).Once()
+	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, mock.Anything, []domain.DepRef{depRef("b", "v2.0.1"), depRef("a", "v1.0.1")}).Return(nil).Once()
 	got, err := r.b.Ignore(ctx, domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{depRef("b", "v2.0.1"), depRef("a", "v1.0.1")})
 	require.NoError(t, err)
 	assert.Empty(t, got.Base().Updates)
@@ -670,7 +669,7 @@ func TestBernardSnoozeAndIgnorePublishTheChange(t *testing.T) {
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Maybe()
 	ref := depRef("a/mod", "v0.20.1")
 	r.rec.Base().Updates = []domain.DepUpdate{{DepRef: ref}}
-	r.store.EXPECT().Ignore(mock.Anything, r.repo, []domain.DepRef{ref}).Return(nil)
+	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, mock.Anything, []domain.DepRef{ref}).Return(nil)
 
 	_, err := r.b.Snooze(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
@@ -692,7 +691,7 @@ func TestBernardIgnoreMajorBatchByKey(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = r.b.Ignore(t.Context(), domain.Owner(), r.repo, key, nil)
 	require.ErrorIs(t, err, domain.ErrPreconditionFailed)
-	r.store.EXPECT().Ignore(mock.Anything, r.repo, []domain.DepRef{up.DepRef}).Return(nil).Once()
+	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, mock.Anything, []domain.DepRef{up.DepRef}).Return(nil).Once()
 	got, err := r.b.Ignore(t.Context(), domain.Owner(), r.repo, key, []domain.DepRef{up.DepRef})
 	require.NoError(t, err)
 	require.Equal(t, base, got.Batches[0])
@@ -856,4 +855,35 @@ func TestBernardCheckRechecksRegistrySkips(t *testing.T) {
 	got, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
 	assert.Equal(t, []domain.DepUpdate{mod("ok")}, got.Base().Updates)
+}
+
+// Every write of the record and of the ignores is pinned to the ID of the
+// repository the call read (authorized), not to whatever the name names when
+// the store writes.
+func TestBernardWritesArePinnedToTheRepositoryRead(t *testing.T) {
+	r := newBernardRig(t, "0 6 * * *")
+	id := domain.RepoID("id-read")
+	r.repoReads()
+	r.meta.ExpectedCalls = nil
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: id}, nil)
+	ref := depRef("a/mod", "v0.20.1")
+	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.20.1"))}
+	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
+	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Maybe()
+	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, id, []domain.DepRef{ref}).Return(nil).Once()
+	ctx := t.Context()
+
+	_, err := r.b.Check(ctx, domain.Owner(), r.repo)
+	require.NoError(t, err)
+	_, err = r.b.Snooze(ctx, domain.Owner(), r.repo)
+	require.NoError(t, err)
+	_, err = r.b.Split(ctx, domain.Owner(), r.repo, domain.DepName{Ecosystem: domain.EcosystemGoMod, Name: "a/mod"}, true)
+	require.NoError(t, err)
+	_, err = r.b.Ignore(ctx, domain.Owner(), r.repo, r.rec.Batches[len(r.rec.Batches)-1].Key, []domain.DepRef{ref})
+	require.NoError(t, err)
+	require.Len(t, r.ids, 4)
+	for _, got := range r.ids {
+		assert.Equal(t, id, got)
+	}
 }

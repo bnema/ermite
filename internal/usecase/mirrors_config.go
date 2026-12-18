@@ -20,15 +20,18 @@ func mirrorOwner(p domain.Principal) error {
 	}
 	return nil
 }
-func (m *Mirrors) admin(ctx context.Context, p domain.Principal, repo domain.RepoName) error {
+
+// admin authorizes p to administer repo and returns the ID of the repository
+// it authorized, which the writes that follow are pinned to.
+func (m *Mirrors) admin(ctx context.Context, p domain.Principal, repo domain.RepoName) (domain.RepoID, error) {
 	if p.IsAnonymous() {
-		return domain.ErrUnauthenticated
+		return "", domain.ErrUnauthenticated
 	}
 	r, err := m.cfg.Meta.Get(ctx, repo)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return adminAccess(p, r)
+	return r.ID, adminAccess(p, r)
 }
 func (m *Mirrors) target(ctx context.Context, repo domain.RepoName) (domain.MirrorTarget, error) {
 	g, err := m.cfg.Store.GetGlobal(ctx)
@@ -93,7 +96,7 @@ func (m *Mirrors) SetGlobalConfig(ctx context.Context, p domain.Principal, patch
 	}
 	// Resolve every effective target before and after, and persist nothing
 	// unless all of them stay valid.
-	var changed []domain.RepoName
+	var changed []domain.Repo
 	for _, r := range repos {
 		c, e := m.cfg.Store.GetRepoConfig(ctx, r.Name)
 		var cp *domain.MirrorRepoConfig
@@ -108,7 +111,7 @@ func (m *Mirrors) SetGlobalConfig(ctx context.Context, p domain.Principal, patch
 			return old, invalidCron(e)
 		}
 		if !sameMirrorTarget(before, after) {
-			changed = append(changed, r.Name)
+			changed = append(changed, r)
 		}
 	}
 	g.UpdatedAt = m.cfg.Clock.Now().UTC()
@@ -116,9 +119,11 @@ func (m *Mirrors) SetGlobalConfig(ctx context.Context, p domain.Principal, patch
 		return old, err
 	}
 	// One failing reset must not leave the others stale: the policy is saved.
+	// A repository deleted or replaced since the listing has no status of
+	// this policy to reset (the replacement keeps its own): it is skipped.
 	var errs []error
-	for _, name := range changed {
-		if err := m.reset(ctx, name); err != nil {
+	for _, r := range changed {
+		if err := m.reset(ctx, r.Name, r.ID); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			errs = append(errs, err)
 		}
 	}
@@ -138,7 +143,8 @@ func sameMirrorTarget(a, b domain.MirrorTarget) bool {
 }
 
 // reset lifts the incident of a repository whose effective target changed and marks it dirty.
-func (m *Mirrors) reset(ctx context.Context, repo domain.RepoName) error {
+// The status is written for the repository of ID id only.
+func (m *Mirrors) reset(ctx context.Context, repo domain.RepoName, id domain.RepoID) error {
 	t, err := m.target(ctx, repo)
 	if err != nil {
 		return err
@@ -158,11 +164,11 @@ func (m *Mirrors) reset(ctx context.Context, repo domain.RepoName) error {
 	g.dirty++
 	m.gens[repo] = g
 	m.mu.Unlock()
-	return m.cfg.Store.PutStatus(ctx, s)
+	return m.cfg.Store.PutStatus(ctx, repo, id, s)
 }
 
 // resetIfChanged resets repo when its effective target is no longer before. configMu is held.
-func (m *Mirrors) resetIfChanged(ctx context.Context, repo domain.RepoName, before domain.MirrorTarget, beforeErr error) (domain.MirrorTarget, error) {
+func (m *Mirrors) resetIfChanged(ctx context.Context, repo domain.RepoName, id domain.RepoID, before domain.MirrorTarget, beforeErr error) (domain.MirrorTarget, error) {
 	after, err := m.target(ctx, repo)
 	if err != nil {
 		return after, err
@@ -170,12 +176,13 @@ func (m *Mirrors) resetIfChanged(ctx context.Context, repo domain.RepoName, befo
 	if beforeErr == nil && sameMirrorTarget(before, after) {
 		return after, nil
 	}
-	return after, m.reset(ctx, repo)
+	return after, m.reset(ctx, repo, id)
 }
 
 // SetRepoMirror sets a repository override.
 func (m *Mirrors) SetRepoMirror(ctx context.Context, p domain.Principal, c domain.MirrorRepoConfig) (domain.MirrorTarget, error) {
-	if err := m.admin(ctx, p, c.Repo); err != nil {
+	id, err := m.admin(ctx, p, c.Repo)
+	if err != nil {
 		return domain.MirrorTarget{}, err
 	}
 	if err := m.validateRepo(c); err != nil {
@@ -183,11 +190,12 @@ func (m *Mirrors) SetRepoMirror(ctx context.Context, p domain.Principal, c domai
 	}
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
-	return m.setRepoLocked(ctx, c)
+	return m.setRepoLocked(ctx, id, c)
 }
 
-// setRepoLocked validates the prospective target, then persists. configMu must be held.
-func (m *Mirrors) setRepoLocked(ctx context.Context, c domain.MirrorRepoConfig) (domain.MirrorTarget, error) {
+// setRepoLocked validates the prospective target, then persists it for the
+// repository of ID id. configMu must be held.
+func (m *Mirrors) setRepoLocked(ctx context.Context, id domain.RepoID, c domain.MirrorRepoConfig) (domain.MirrorTarget, error) {
 	g, err := m.cfg.Store.GetGlobal(ctx)
 	if err != nil {
 		return domain.MirrorTarget{}, err
@@ -197,30 +205,32 @@ func (m *Mirrors) setRepoLocked(ctx context.Context, c domain.MirrorRepoConfig) 
 	}
 	before, beforeErr := m.target(ctx, c.Repo)
 	c.UpdatedAt = m.cfg.Clock.Now().UTC()
-	if err := m.cfg.Store.PutRepoConfig(ctx, c); err != nil {
+	if err := m.cfg.Store.PutRepoConfig(ctx, c.Repo, id, c); err != nil {
 		return domain.MirrorTarget{}, err
 	}
-	return m.resetIfChanged(ctx, c.Repo, before, beforeErr)
+	return m.resetIfChanged(ctx, c.Repo, id, before, beforeErr)
 }
 
 // RemoveRepoMirror restores inherited policy.
 func (m *Mirrors) RemoveRepoMirror(ctx context.Context, p domain.Principal, repo domain.RepoName) error {
-	if err := m.admin(ctx, p, repo); err != nil {
+	id, err := m.admin(ctx, p, repo)
+	if err != nil {
 		return err
 	}
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
 	before, beforeErr := m.target(ctx, repo)
-	if err := m.cfg.Store.DeleteRepoConfig(ctx, repo); err != nil {
+	if err := m.cfg.Store.DeleteRepoConfig(ctx, repo, id); err != nil {
 		return err
 	}
-	_, err := m.resetIfChanged(ctx, repo, before, beforeErr)
+	_, err = m.resetIfChanged(ctx, repo, id, before, beforeErr)
 	return err
 }
 
 // SetRepoExcluded updates exclusion without discarding an override.
 func (m *Mirrors) SetRepoExcluded(ctx context.Context, p domain.Principal, repo domain.RepoName, excluded bool) (domain.MirrorTarget, error) {
-	if err := m.admin(ctx, p, repo); err != nil {
+	id, err := m.admin(ctx, p, repo)
+	if err != nil {
 		return domain.MirrorTarget{}, err
 	}
 	m.configMu.Lock()
@@ -230,7 +240,7 @@ func (m *Mirrors) SetRepoExcluded(ctx context.Context, p domain.Principal, repo 
 		return domain.MirrorTarget{}, err
 	}
 	c.Repo, c.Excluded = repo, excluded
-	return m.setRepoLocked(ctx, c)
+	return m.setRepoLocked(ctx, id, c)
 }
 
 // GetStatus returns a read-authorized status, redacting administrative diagnostics.

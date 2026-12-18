@@ -326,7 +326,7 @@ func TestDeleteDropsTheMergeRequestsOfTheRepository(t *testing.T) {
 		require.NoError(t, mrs.SetRead(ctx, repo, mrs.RepoIDForTest(repo), mr.Number, oid('a')))
 	}
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	list, err := mrs.List(ctx, n)
 	require.NoError(t, err)
@@ -360,7 +360,7 @@ func TestWritesAfterDeleteLeaveNothing(t *testing.T) {
 	mr, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "t"))
 	require.NoError(t, err)
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	mr.CommentSeq = 1
 	assert.ErrorIs(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, newComment(t, 1, "late")), domain.ErrNotFound)
@@ -429,7 +429,7 @@ func TestDeleteRacingWithWrites(t *testing.T) {
 		// safe to call again, as a caller does.
 		var delErr error
 		for range 20 {
-			if delErr = s.Delete(ctx, n); !errors.Is(delErr, domain.ErrConflict) {
+			if delErr = s.DeleteNamedForTest(ctx, n); !errors.Is(delErr, domain.ErrConflict) {
 				break
 			}
 		}
@@ -451,7 +451,7 @@ func TestDeleteManyMergeRequests(t *testing.T) {
 		_, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "t"))
 		require.NoError(t, err)
 	}
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	list, err := mrs.List(ctx, n)
 	require.NoError(t, err)
 	assert.Empty(t, list)
@@ -471,14 +471,14 @@ func TestRepoSettings(t *testing.T) {
 	assert.Equal(t, domain.DefaultRepoSettings(), got.Settings)
 
 	got.Settings = domain.RepoSettings{AllowedMergeModes: []domain.MergeMode{domain.MergeModeSquash}, Issues: domain.IssuesOwner}
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
 	require.NoError(t, err)
 	again, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	assert.Equal(t, got.Settings, again.Settings)
 
 	got.Settings = domain.RepoSettings{AllowedMergeModes: []domain.MergeMode{"rebase"}}
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 }
 
@@ -494,7 +494,7 @@ func TestRepoSettingsKeepAllowAutoMerge(t *testing.T) {
 	settings := domain.DefaultRepoSettings()
 	settings.AllowAutoMerge = true
 	settings.CIAutoCancelDisabled = true
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = settings; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = settings; return true, nil })
 	require.NoError(t, err)
 	got, err = s.Get(ctx, n)
 	require.NoError(t, err)
@@ -657,7 +657,7 @@ func TestStoredOldDefaultModesGainMerge(t *testing.T) {
 	assert.Equal(t, []domain.MergeMode{domain.MergeModeSquash}, single.Settings.AllowedMergeModes)
 
 	// An explicit {ff, squash} written now is kept.
-	_, err = s.Mutate(ctx, old.Name, func(r *domain.Repo) (bool, error) {
+	_, err = s.MutateNamedForTest(ctx, old.Name, func(r *domain.Repo) (bool, error) {
 		r.Settings.AllowedMergeModes = []domain.MergeMode{domain.MergeModeFastForward, domain.MergeModeSquash}
 		return true, nil
 	})
@@ -738,7 +738,7 @@ func TestDeleteWipesMergeability(t *testing.T) {
 	mr, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "t"))
 	require.NoError(t, err)
 	require.NoError(t, mrs.PutMergeability(ctx, mrs.RepoIDForTest(n), mergeability(mr)))
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	_, err = mrs.GetMergeability(ctx, n, mr.Number)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }

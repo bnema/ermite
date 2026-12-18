@@ -103,7 +103,7 @@ func TestBernardAutoOpenSkips(t *testing.T) {
 
 func TestBernardSetAutoOpen(t *testing.T) {
 	r := autoOpenRig(t)
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	_, err := r.b.SetAutoOpen(t.Context(), domain.Principal{}, r.repo, false)
 	require.ErrorIs(t, err, domain.ErrNotFound, "owner only")
 
@@ -188,7 +188,7 @@ func TestBernardAutoOpenWindowPostMerge(t *testing.T) {
 	r.rec.Batches[0].MRVersions = r.rec.Base().Refs()
 	r.at = r.at.Add(time.Hour)
 	r.repoReads()
-	r.b.MergeForTest(domain.MergeRequest{Repo: r.repo, Number: 3})
+	require.NoError(t, r.b.MergeForTest(domain.MergeRequest{Repo: r.repo, Number: 3}))
 	assert.Zero(t, r.rec.Base().MR)
 	assert.Equal(t, domain.DepsIdle, r.rec.Base().State)
 	assert.Equal(t, stamp, r.rec.AutoOpenWindowAt)

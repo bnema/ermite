@@ -74,7 +74,7 @@ func TestReleaseAccessMatrix(t *testing.T) {
 			published := r.create(t, "v1", false)
 			draft := r.create(t, "draft", true)
 			if private {
-				_, err := r.store.Mutate(r.ctx, r.repo, func(repo *domain.Repo) (bool, error) { repo.Visibility = domain.VisibilityPrivate; return true, nil })
+				_, err := mutateNamed(r.ctx, r.store, r.repo, func(repo *domain.Repo) (bool, error) { repo.Visibility = domain.VisibilityPrivate; return true, nil })
 				require.NoError(t, err)
 			}
 			token := func(scopes []domain.Scope, branches ...string) domain.Principal {

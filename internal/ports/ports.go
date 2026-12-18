@@ -32,18 +32,22 @@ type RepoMetaStore interface {
 	Get(ctx context.Context, name domain.RepoName) (domain.Repo, error)
 	// List returns every repository ordered by name.
 	List(ctx context.Context) ([]domain.Repo, error)
-	// Mutate applies fn to the stored repository and writes under the version read.
-	// Concurrent writes retry fn up to a bounded number of attempts, then return
-	// domain.ErrConflict. fn must be pure and safe to call several times, and
-	// must not change Name or ID. changed=false writes nothing. It returns the stored
-	// repository, or domain.ErrNotFound when absent. Errors from fn are returned
-	// unchanged with nothing written.
-	Mutate(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)
-	// Delete removes the repository and everything keyed to it: its merge
-	// requests, their comments and read positions, and its number sequence.
-	// A repository created again under the same name starts empty, with its
-	// numbers starting at 1. Deleting a missing one is not an error.
-	Delete(ctx context.Context, name domain.RepoName) error
+	// MutateForRepo applies fn to the stored repository of ID id named name and
+	// writes under the version read. Concurrent writes retry fn up to a bounded
+	// number of attempts, then return domain.ErrConflict. fn must be pure and
+	// safe to call several times, and must not change Name or ID.
+	// changed=false writes nothing. It returns the stored repository, or
+	// domain.ErrNotFound when the name names no repository of ID id (missing,
+	// being deleted, or deleted and created again), on any attempt. Errors
+	// from fn are returned unchanged with nothing written.
+	MutateForRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)
+	// Delete removes the repository of ID id named name and everything keyed
+	// to it: its merge requests, their comments and read positions, and its
+	// number sequence. A repository created again under the same name starts
+	// empty, with its numbers starting at 1. Deleting a missing one is not an
+	// error. A name that now names a repository of another ID is
+	// domain.ErrNotFound and removes nothing.
+	Delete(ctx context.Context, name domain.RepoName, id domain.RepoID) error
 }
 
 // StagedID identifies a repository being created. It is opaque to callers.
@@ -657,11 +661,14 @@ type LanguageTrigger interface {
 type LanguageStore interface {
 	// Get returns the record; ok is false when there is none.
 	Get(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error)
-	// Put stores rec. domain.ErrNotFound: the repository is gone or was
-	// created again (its created_at is not rec.RepoCreatedAt).
-	Put(ctx context.Context, rec domain.RepoLanguages) error
-	// Delete removes the record; a missing record is not an error.
-	Delete(ctx context.Context, repo domain.RepoName) error
+	// Put stores rec for the repository of ID id named rec.Repo.
+	// domain.ErrNotFound: the name names no repository of that ID (gone,
+	// being deleted, or created again).
+	Put(ctx context.Context, id domain.RepoID, rec domain.RepoLanguages) error
+	// Delete removes the record of the repository of ID id named repo; a
+	// missing record, or a name that names no repository of that ID, is not
+	// an error and removes nothing.
+	Delete(ctx context.Context, repo domain.RepoName, id domain.RepoID) error
 }
 
 // TreeFileLister lists the regular files of a commit with their sizes.

@@ -119,7 +119,7 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 		got, err := u.issues.Create(ctx, p, u.repo.Name, ports.CreateIssueParams{Title: " Crash ", Body: "why"})
 		require.NoError(t, err)
 		assert.EqualValues(t, 7, got.Number)
-		u.meta.AssertCalled(t, "Mutate", mock.Anything, u.repo.Name, mock.Anything)
+		u.meta.AssertCalled(t, "MutateForRepo", mock.Anything, u.repo.Name, u.repo.ID, mock.Anything)
 	})
 
 	t.Run("invalid text stores nothing", func(t *testing.T) {

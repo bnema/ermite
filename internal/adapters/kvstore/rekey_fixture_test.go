@@ -150,14 +150,14 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	}
 
 	// Mirror, dependencies, languages, traffic.
-	require.NoError(t, s.PutRepoConfig(ctx, domain.MirrorRepoConfig{Repo: repo, URL: "git@example.org:x", UpdatedAt: at}))
-	require.NoError(t, s.PutStatus(ctx, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, UpdatedAt: at}))
-	require.NoError(t, s.PutSnapshot(ctx, repo, domain.MirrorSnapshot{URL: "git@example.org:x", At: at}))
+	require.NoError(t, s.PutRepoConfig(ctx, repo, repoID, domain.MirrorRepoConfig{Repo: repo, URL: "git@example.org:x", UpdatedAt: at}))
+	require.NoError(t, s.PutStatus(ctx, repo, repoID, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, UpdatedAt: at}))
+	require.NoError(t, s.PutSnapshot(ctx, repo, repoID, domain.MirrorSnapshot{URL: "git@example.org:x", At: at}))
 	d := s.Deps()
-	_, err = d.Mutate(ctx, repo, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })
+	_, err = d.MutateForRepo(ctx, repo, repoID, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })
 	require.NoError(t, err)
-	require.NoError(t, d.Ignore(ctx, repo, []domain.DepRef{{Ecosystem: domain.EcosystemGoMod, Name: "a/b", Version: "v1.0.0"}}))
-	require.NoError(t, s.Languages().Put(ctx, domain.RepoLanguages{
+	require.NoError(t, d.IgnoreForRepo(ctx, repo, repoID, []domain.DepRef{{Ecosystem: domain.EcosystemGoMod, Name: "a/b", Version: "v1.0.0"}}))
+	require.NoError(t, s.Languages().Put(ctx, repoID, domain.RepoLanguages{
 		Repo: repo, RepoCreatedAt: at, Commit: oid("c"), Version: domain.LanguagesVersion, ComputedAt: at,
 		Languages: []domain.LanguageBytes{{Name: "Go", Bytes: 1}},
 	}))
@@ -231,7 +231,7 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 		Name: "dist", MediaType: domain.CIArtifactZip, State: domain.CIArtifactPending, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
 	}
 	require.NoError(t, s.Artifacts().ApplyArtifacts(ctx, ports.CIArtifactWrite{
-		Repo: repo, Used: 1, Put: []domain.CIArtifact{art},
+		Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Used: 1, Put: []domain.CIArtifact{art},
 		PutBlocks: []ports.CIArtifactBlock{{ArtifactID: art.ID, ID: []byte("a"), Size: 1, File: "61.00"}},
 	}))
 }

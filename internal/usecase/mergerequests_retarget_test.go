@@ -308,7 +308,7 @@ func TestMergeWhenChildrenCannotBePlanned(t *testing.T) {
 				return
 			}
 			git.EXPECT().UpdateBranch(mock.Anything, repo.Name, "main", tip, head).Return(nil).Once()
-			meta.EXPECT().Mutate(mock.Anything, repo.Name, mock.Anything).Return(repo, nil)
+			meta.EXPECT().MutateForRepo(mock.Anything, repo.Name, repo.ID, mock.Anything).Return(repo, nil)
 			sched.EXPECT().Schedule(mock.Anything, repo.Name).Return().Once()
 			// The only request written is the merged one: no child is updated.
 			store.EXPECT().Update(mock.Anything, repo.ID, mock.MatchedBy(func(mr domain.MergeRequest) bool {

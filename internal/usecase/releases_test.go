@@ -36,15 +36,15 @@ func TestReleaseRepositoryDeletionHook(t *testing.T) {
 			cleaner := mocks.NewReleaseRepoCleaner(t)
 			f.repos.WithReleases(cleaner)
 			assets := []domain.ReleaseAsset{{ID: 42, Repo: n, ReleaseID: 1}}
-			f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{Name: n}, nil)
+			f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil)
 			f.git.EXPECT().Trash(ctx, n).Return(nil)
 			cleaner.EXPECT().AssetsOf(ctx, n).Return(assets, nil).Once()
 			if failed {
-				f.meta.EXPECT().Delete(ctx, n).Return(domain.ErrUnavailable).Once()
+				f.meta.EXPECT().Delete(ctx, n, testRepoID("tools")).Return(domain.ErrUnavailable).Once()
 				require.ErrorIs(t, f.repos.Delete(ctx, domain.Root(), n), domain.ErrUnavailable)
 			} else {
 				deleted := false
-				f.meta.EXPECT().Delete(ctx, n).Run(func(context.Context, domain.RepoName) { deleted = true }).Return(nil).Once()
+				f.meta.EXPECT().Delete(ctx, n, testRepoID("tools")).Run(func(context.Context, domain.RepoName, domain.RepoID) { deleted = true }).Return(nil).Once()
 				cleaner.EXPECT().OnRepoDeleted(mock.Anything, n, assets).Run(func(ctx context.Context, _ domain.RepoName, _ []domain.ReleaseAsset) {
 					require.True(t, deleted)
 					require.Nil(t, ctx.Done())
