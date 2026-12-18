@@ -59,7 +59,7 @@ func TestIssueRoundTripAndPaging(t *testing.T) {
 	s, _, n := repoWithMRs(t)
 	is := s.Issues()
 
-	first, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "one"))
+	first, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "one"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), first.Number)
 	assert.NotZero(t, first.Version)
@@ -70,13 +70,13 @@ func TestIssueRoundTripAndPaging(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	for _, title := range []string{"two", "three", "four"} {
-		_, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, title))
+		_, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, title))
 		require.NoError(t, err)
 	}
 	closed, err := is.Get(ctx, n, 2)
 	require.NoError(t, err)
 	closed.State = domain.IssueStateClosed
-	require.NoError(t, is.Update(ctx, is.RepoIDForTest(closed.Repo), closed))
+	require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, closed.Repo), closed))
 
 	page, err := is.List(ctx, n, ports.ListIssuesParams{PageSize: 3})
 	require.NoError(t, err)
@@ -97,7 +97,7 @@ func TestIssueRoundTripAndPaging(t *testing.T) {
 	_, err = is.List(ctx, n, ports.ListIssuesParams{PageToken: "x"})
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 
-	_, err = is.Create(ctx, is.RepoIDForTest(name(t, "ghost")), newIssue(t, name(t, "ghost"), "x"))
+	_, err = is.Create(ctx, s.CI().RepoIDForTest(t, name(t, "ghost")), newIssue(t, name(t, "ghost"), "x"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -105,31 +105,31 @@ func TestIssueUpdateNeedsTheVersionItWasReadAt(t *testing.T) {
 	ctx := context.Background()
 	s, _, n := repoWithMRs(t)
 	is := s.Issues()
-	first, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "t"))
+	first, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "t"))
 	require.NoError(t, err)
 	a, b := first, first
 	a.State = domain.IssueStateClosed
-	require.NoError(t, is.Update(ctx, is.RepoIDForTest(a.Repo), a))
+	require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, a.Repo), a))
 	b.State = domain.IssueStateClosed
-	assert.ErrorIs(t, is.Update(ctx, is.RepoIDForTest(b.Repo), b), domain.ErrConflict)
+	assert.ErrorIs(t, is.Update(ctx, s.CI().RepoIDForTest(t, b.Repo), b), domain.ErrConflict)
 }
 
 func TestIssueCommentsAndSaveCommentPreconditions(t *testing.T) {
 	ctx := context.Background()
 	s, _, n := repoWithMRs(t)
 	is := s.Issues()
-	issue, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "t"))
+	issue, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "t"))
 	require.NoError(t, err)
 
 	issue.CommentSeq = 1
-	require.NoError(t, is.SaveComment(ctx, is.RepoIDForTest(issue.Repo), issue, newIssueComment(t, 1, "first")))
+	require.NoError(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, newIssueComment(t, 1, "first")))
 	// The issue moved on: the same version is refused.
 	issue.CommentSeq = 2
-	assert.ErrorIs(t, is.SaveComment(ctx, is.RepoIDForTest(issue.Repo), issue, newIssueComment(t, 2, "second")), domain.ErrConflict)
+	assert.ErrorIs(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, newIssueComment(t, 2, "second")), domain.ErrConflict)
 	issue, err = is.Get(ctx, n, issue.Number)
 	require.NoError(t, err)
 	issue.CommentSeq = 2
-	require.NoError(t, is.SaveComment(ctx, is.RepoIDForTest(issue.Repo), issue, newIssueComment(t, 2, "second")))
+	require.NoError(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, newIssueComment(t, 2, "second")))
 
 	comments, err := is.ListComments(ctx, n, issue.Number)
 	require.NoError(t, err)
@@ -138,7 +138,7 @@ func TestIssueCommentsAndSaveCommentPreconditions(t *testing.T) {
 	assert.Equal(t, int64(2), comments[1].ID)
 
 	require.NoError(t, s.DeleteNamedForTest(ctx, n))
-	assert.ErrorIs(t, is.SaveComment(ctx, is.RepoIDForTest(issue.Repo), issue, newIssueComment(t, 3, "late")), domain.ErrNotFound)
+	assert.ErrorIs(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, newIssueComment(t, 3, "late")), domain.ErrNotFound)
 }
 
 func TestConcurrentMergeRequestsAndIssuesNeverShareANumber(t *testing.T) {
@@ -155,13 +155,13 @@ func TestConcurrentMergeRequestsAndIssuesNeverShareANumber(t *testing.T) {
 		wg.Go(func() {
 			var number int64
 			if w%2 == 0 {
-				got, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "t"))
+				got, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 				if !assert.NoError(t, err) {
 					return
 				}
 				number = got.Number
 			} else {
-				got, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "t"))
+				got, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "t"))
 				if !assert.NoError(t, err) {
 					return
 				}
@@ -188,10 +188,10 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 	is := s.Issues()
 
 	for _, repo := range []domain.RepoName{n, sib} {
-		issue, err := is.Create(ctx, is.RepoIDForTest(repo), newIssue(t, repo, "t"))
+		issue, err := is.Create(ctx, s.CI().RepoIDForTest(t, repo), newIssue(t, repo, "t"))
 		require.NoError(t, err)
 		issue.CommentSeq = 1
-		require.NoError(t, is.SaveComment(ctx, is.RepoIDForTest(issue.Repo), issue, newIssueComment(t, 1, "note")))
+		require.NoError(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, newIssueComment(t, 1, "note")))
 	}
 	gone := []string{scoped(t, s, "is/", n), scoped(t, s, "isc/", n), scoped(t, s, "isopen/", n)}
 	require.NoError(t, s.DeleteNamedForTest(ctx, n))
@@ -214,7 +214,7 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 	assert.Len(t, comments, 1)
 
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
-	again, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "fresh"))
+	again, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "fresh"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), again.Number)
 }
@@ -223,9 +223,9 @@ func TestOpenIssueIndexFollowsUpdates(t *testing.T) {
 	ctx := context.Background()
 	s, _, n := repoWithMRs(t)
 	is := s.Issues()
-	a, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "a"))
+	a, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "a"))
 	require.NoError(t, err)
-	b, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "b"))
+	b, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "b"))
 	require.NoError(t, err)
 
 	numbers := func() []int64 {
@@ -241,20 +241,20 @@ func TestOpenIssueIndexFollowsUpdates(t *testing.T) {
 	assert.Equal(t, 2, countKeys(t, s, isopen))
 
 	a.State = domain.IssueStateClosed
-	require.NoError(t, is.Update(ctx, is.RepoIDForTest(a.Repo), a))
+	require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, a.Repo), a))
 	assert.Equal(t, []int64{2}, numbers())
 	assert.Equal(t, 1, countKeys(t, s, isopen))
 
 	a, err = is.Get(ctx, n, a.Number)
 	require.NoError(t, err)
 	a.State = domain.IssueStateOpen
-	require.NoError(t, is.Update(ctx, is.RepoIDForTest(a.Repo), a))
+	require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, a.Repo), a))
 	assert.Equal(t, []int64{2, 1}, numbers())
 
 	// A comment keeps the index as the issue says.
 	b.State = domain.IssueStateClosed
 	b.CommentSeq = 1
-	require.NoError(t, is.SaveComment(ctx, is.RepoIDForTest(b.Repo), b, newIssueComment(t, 1, "closing")))
+	require.NoError(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, b.Repo), b, newIssueComment(t, 1, "closing")))
 	assert.Equal(t, []int64{1}, numbers())
 	assert.Equal(t, 1, countKeys(t, s, isopen))
 }
@@ -387,10 +387,10 @@ func TestDeleteVersusReopenLeavesNoIssueKeys(t *testing.T) {
 	for range 30 {
 		s, _, n := repoWithMRs(t)
 		is := s.Issues()
-		issue, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "t"))
+		issue, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "t"))
 		require.NoError(t, err)
 		issue.State = domain.IssueStateClosed
-		require.NoError(t, is.Update(ctx, is.RepoIDForTest(issue.Repo), issue))
+		require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue))
 		closed, err := is.Get(ctx, n, issue.Number)
 		require.NoError(t, err)
 		closed.State = domain.IssueStateOpen
@@ -399,7 +399,7 @@ func TestDeleteVersusReopenLeavesNoIssueKeys(t *testing.T) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		wg.Add(2)
-		go func() { defer wg.Done(); <-start; _ = is.Update(ctx, is.RepoIDForTest(closed.Repo), closed) }()
+		go func() { defer wg.Done(); <-start; _ = is.Update(ctx, s.CI().RepoIDForTest(t, closed.Repo), closed) }()
 		go func() { defer wg.Done(); <-start; _ = s.DeleteNamedForTest(ctx, n) }()
 		close(start)
 		wg.Wait()
@@ -407,7 +407,7 @@ func TestDeleteVersusReopenLeavesNoIssueKeys(t *testing.T) {
 		for _, prefix := range gone {
 			assert.Zero(t, countKeys(t, s, prefix), prefix)
 		}
-		assert.ErrorIs(t, is.Update(ctx, is.RepoIDForTest(closed.Repo), closed), domain.ErrNotFound)
+		assert.ErrorIs(t, is.Update(ctx, s.CI().RepoIDForTest(t, closed.Repo), closed), domain.ErrNotFound)
 	}
 }
 
@@ -418,22 +418,22 @@ func TestListOpenAllSpansRepositoriesThroughTheIndex(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	is := s.Issues()
 
-	i1, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "one"))
+	i1, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "one"))
 	require.NoError(t, err)
-	i2, err := is.Create(ctx, is.RepoIDForTest(other), newIssue(t, other, "two"))
+	i2, err := is.Create(ctx, s.CI().RepoIDForTest(t, other), newIssue(t, other, "two"))
 	require.NoError(t, err)
-	i3, err := is.Create(ctx, is.RepoIDForTest(other), newIssue(t, other, "three"))
+	i3, err := is.Create(ctx, s.CI().RepoIDForTest(t, other), newIssue(t, other, "three"))
 	require.NoError(t, err)
 	i3.State = domain.IssueStateClosed
-	require.NoError(t, is.Update(ctx, is.RepoIDForTest(i3.Repo), i3))
-	_, err = mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "mr1"))
+	require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, i3.Repo), i3))
+	_, err = mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "mr1"))
 	require.NoError(t, err)
-	m2, err := mrs.Create(ctx, mrs.RepoIDForTest(other), newMR(t, other, "mr2"))
+	m2, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, other), newMR(t, other, "mr2"))
 	require.NoError(t, err)
-	m3, err := mrs.Create(ctx, mrs.RepoIDForTest(other), newMR(t, other, "mr3"))
+	m3, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, other), newMR(t, other, "mr3"))
 	require.NoError(t, err)
 	m3.State = domain.MRStateClosed
-	require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(m3.Repo), m3))
+	require.NoError(t, mrs.Update(ctx, s.CI().RepoIDForTest(t, m3.Repo), m3))
 
 	issues, err := is.ListOpenAll(ctx)
 	require.NoError(t, err)
@@ -471,13 +471,13 @@ func TestListOpenAllSkipsAStaleIndexEntry(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
 	is := s.Issues()
-	keepI, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "keep"))
+	keepI, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "keep"))
 	require.NoError(t, err)
-	goneI, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "gone"))
+	goneI, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "gone"))
 	require.NoError(t, err)
-	keepM, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "keep"))
+	keepM, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "keep"))
 	require.NoError(t, err)
-	goneM, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "gone"))
+	goneM, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "gone"))
 	require.NoError(t, err)
 
 	require.NoError(t, is.DropIssueRecordForTest(ctx, n, goneI.Number))
@@ -501,14 +501,14 @@ func TestIssueListPagesThroughManyIssues(t *testing.T) {
 	is := s.Issues()
 	const total = 53
 	for i := 1; i <= total; i++ {
-		_, err := is.Create(ctx, is.RepoIDForTest(n), newIssue(t, n, "issue "+strconv.Itoa(i)))
+		_, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, "issue "+strconv.Itoa(i)))
 		require.NoError(t, err)
 	}
 	for i := 2; i <= total; i += 3 { // 2, 5, 8, ...
 		is, err := is.Get(ctx, n, int64(i))
 		require.NoError(t, err)
 		is.State = domain.IssueStateClosed
-		require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(is.Repo), is))
+		require.NoError(t, s.Issues().Update(ctx, s.CI().RepoIDForTest(t, is.Repo), is))
 	}
 
 	walk := func(state domain.IssueState, size int) []int64 {
@@ -642,16 +642,16 @@ func TestIssueCountOpen(t *testing.T) {
 		assert.Equal(t, want, n)
 	}
 	check(0)
-	issue, err := store.Create(ctx, store.RepoIDForTest(repo), newIssue(t, repo, "one"))
+	issue, err := store.Create(ctx, s.CI().RepoIDForTest(t, repo), newIssue(t, repo, "one"))
 	require.NoError(t, err)
-	_, err = store.Create(ctx, store.RepoIDForTest(repo), newIssue(t, repo, "two"))
+	_, err = store.Create(ctx, s.CI().RepoIDForTest(t, repo), newIssue(t, repo, "two"))
 	require.NoError(t, err)
 	check(2)
 	for _, state := range []domain.IssueState{domain.IssueStateClosed, domain.IssueStateResolved, domain.IssueStateOpen} {
 		issue, err = store.Get(ctx, repo, issue.Number)
 		require.NoError(t, err)
 		issue.State = state
-		require.NoError(t, store.Update(ctx, store.RepoIDForTest(issue.Repo), issue))
+		require.NoError(t, store.Update(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue))
 		want := 1
 		if state == domain.IssueStateOpen {
 			want = 2

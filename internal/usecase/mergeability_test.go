@@ -5,6 +5,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -328,7 +329,7 @@ func TestMergeabilityNoWriteForClosedRequest(t *testing.T) {
 	r.git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
 	r.git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
 	r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).Return(domain.ErrNotFound).Once() // closed meanwhile
-	r.svc.ReconcileForTest(repo)                                                                     // no event, no further write
+	r.svc.ReconcileForTest(repo)                                                                                               // no event, no further write
 }
 
 func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {
@@ -633,6 +634,33 @@ func reconcileMocks(t *testing.T, repo domain.RepoName) (*mocks.MergeRequestStor
 	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{ID: "proj-id", Name: repo, CreatedAt: now}, nil)
 	store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{mr}, nil)
 	return store, meta, git, mr
+}
+
+// A delete refused because the repository is gone or was replaced
+// (domain.ErrNotFound) leaves nothing to do: the pass is done, not retried.
+// Any other failure is transient.
+func TestMergeabilityDeleteOfAReplacedRepositoryIsDone(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		ok   bool
+	}{
+		{"replaced", fmt.Errorf("delete: %w", domain.ErrNotFound), true},
+		{"failed", errors.New("disk full"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := name(t, "proj")
+			store, meta, git, _ := reconcileMocks(t, repo)
+			git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(domain.ObjectID{}, domain.ErrNotFound)
+			git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(fakeOID(t, "b"), nil)
+			store.EXPECT().DeleteMergeability(mock.Anything, repo, domain.RepoID("proj-id"), int64(7)).Return(tc.err).Once()
+			svc := usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
+				Store: store, Meta: meta, Git: git, Clock: fixedClock{},
+			})
+			t.Cleanup(func() { svc.Close(context.Background()) })
+			assert.Equal(t, tc.ok, svc.ReconcileForTest(repo))
+		})
+	}
 }
 
 func TestMergeabilityDisappearedBranchDeletesTheRecord(t *testing.T) {

@@ -700,18 +700,33 @@ func (m *MergeRequests) stageMergeability(ctx context.Context, mg domain.Mergeab
 	}
 }
 
-// DeleteMergeability removes the stored mergeability; absent is fine. The
-// repository must still have the ID repoID (see writePinnedRepoID):
-// domain.ErrNotFound otherwise.
+// DeleteMergeability removes the stored mergeability; absent is fine, and
+// writes nothing. The repository must still have the ID repoID (see
+// writePinnedRepoID): domain.ErrNotFound otherwise.
 func (m *MergeRequests) DeleteMergeability(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64) error {
 	what := fmt.Sprintf("delete mergeability of %d", number)
-	return writePinnedRepoID(ctx, m.db, repo, repoID, createTries, what, stageDropMergeability(number))
+	err := writePinnedRepoID(ctx, m.db, repo, repoID, createTries, what, m.stageDropMergeability(ctx, number))
+	if errors.Is(err, errNoMergeability) {
+		return nil
+	}
+	return err
 }
 
-// stageDropMergeability stages the delete of DeleteMergeability.
-func stageDropMergeability(number int64) func(*kv.Batch, repoScope) error {
+// errNoMergeability stops DeleteMergeability before its batch: there is no
+// record to delete, so the repository record is not rewritten for nothing.
+var errNoMergeability = errors.New("no mergeability stored")
+
+// stageDropMergeability stages the delete of DeleteMergeability, or returns
+// errNoMergeability when the record is absent.
+func (m *MergeRequests) stageDropMergeability(ctx context.Context, number int64) func(*kv.Batch, repoScope) error {
 	return func(b *kv.Batch, sc repoScope) error {
-		b.Delete(mergeKey(sc, number))
+		key := mergeKey(sc, number)
+		item, ok := m.db.Get(ctx, key)
+		if !ok {
+			return errNoMergeability
+		}
+		b.RequireVersion(key, item.Version)
+		b.Delete(key)
 		return nil
 	}
 }

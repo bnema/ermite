@@ -422,7 +422,8 @@ func (s *Mergeability) tips(ctx context.Context, id domain.RepoID, mr domain.Mer
 	tip, terr := s.cfg.Git.BranchHead(ctx, mr.Repo, mr.Target)
 	switch {
 	case errors.Is(herr, domain.ErrNotFound) || errors.Is(terr, domain.ErrNotFound):
-		if err := s.cfg.Store.DeleteMergeability(ctx, mr.Repo, id, mr.Number); err != nil {
+		// A repository gone or replaced has no record of ours left: done.
+		if err := s.cfg.Store.DeleteMergeability(ctx, mr.Repo, id, mr.Number); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			if ctx.Err() == nil {
 				ctxLog(ctx).Error().Err(err).Str("repo", mr.Repo.String()).Int64("number", mr.Number).Msg("mergeability: delete the record of a merge request without a branch")
 			}

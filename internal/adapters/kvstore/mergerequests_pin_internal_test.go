@@ -284,9 +284,17 @@ func TestMRIssueStagesRefuseAReplacementBetweenRetries(t *testing.T) {
 				return s.MergeRequests().stageMergeability(ctx, mg, val)
 			},
 		},
-		{name: "DeleteMergeability", stage: func(t *testing.T, s *Store, n domain.RepoName, _ domain.PendingIssue) func(*kv.Batch, repoScope) error {
-			return stageDropMergeability(1)
-		}},
+		{
+			name: "DeleteMergeability",
+			seed: func(t *testing.T, s *Store, n domain.RepoName, id domain.RepoID) domain.PendingIssue {
+				createTestMR(t, s, n)
+				require.NoError(t, s.MergeRequests().PutMergeability(ctx, id, pinMergeability(t, n, 1)))
+				return domain.PendingIssue{}
+			},
+			stage: func(t *testing.T, s *Store, n domain.RepoName, _ domain.PendingIssue) func(*kv.Batch, repoScope) error {
+				return s.MergeRequests().stageDropMergeability(ctx, 1)
+			},
+		},
 		{
 			name: "PendingIssues.Delete",
 			seed: func(t *testing.T, s *Store, n domain.RepoName, id domain.RepoID) domain.PendingIssue {
@@ -316,9 +324,10 @@ func TestMRIssueStagesRefuseAReplacementBetweenRetries(t *testing.T) {
 	}
 }
 
-// The batch of ReplaceLinks and of PendingIssues.Put guards the repository
-// record it read: a repository replaced before the batch commits makes it
-// conflict (the caller tries again, and the retry finds another ID).
+// A batch guarded by guardRepoIDScope, as the one of PendingIssues.Put, holds
+// the version of the repository record it read: when the repository is
+// deleted and created again before the batch commits, the batch conflicts and
+// nothing lands under either repository.
 func TestSingleBatchWritesConflictOnAReplacement(t *testing.T) {
 	ctx := context.Background()
 	s, n := pinRepo(t)
@@ -332,4 +341,17 @@ func TestSingleBatchWritesConflictOnAReplacement(t *testing.T) {
 	require.ErrorIs(t, err, kv.ErrConflict)
 	assertNoKeysUnder(t, s, first)
 	assertNoKeysUnder(t, s, scopeOfRepo(t, s, n))
+}
+
+// DeleteMergeability with no record stored writes nothing: the repository
+// record keeps its version.
+func TestDeleteMergeabilityOfNothingWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	s, n := pinRepo(t)
+	before, ok := s.db.Get(ctx, repoKey(n))
+	require.True(t, ok)
+	require.NoError(t, s.MergeRequests().DeleteMergeability(ctx, n, scopeOfRepo(t, s, n).id(), 1))
+	after, ok := s.db.Get(ctx, repoKey(n))
+	require.True(t, ok)
+	assert.Equal(t, before.Version, after.Version)
 }

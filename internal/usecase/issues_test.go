@@ -111,7 +111,10 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 		u.store.EXPECT().Create(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool {
 			return i.Repo == u.repo.Name && i.Title.String() == "Crash" && i.Body.String() == "why" &&
 				i.State == domain.IssueStateOpen && i.Author == "agent-1" && i.CreatedAt.Equal(now)
-		})).RunAndReturn(func(_ context.Context, _ domain.RepoID, i domain.Issue) (domain.Issue, error) { i.Number = 7; return i, nil })
+		})).RunAndReturn(func(_ context.Context, _ domain.RepoID, i domain.Issue) (domain.Issue, error) {
+			i.Number = 7
+			return i, nil
+		})
 		u.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(ev domain.Event) bool {
 			o, ok := ev.(domain.IssueOpened)
 			return ok && o.Issue.Number == 7 && o.Visibility == domain.VisibilityPrivate
