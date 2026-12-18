@@ -111,9 +111,9 @@ func TestScheduleActorFollowsTheLastPusherOfTheDefaultBranch(t *testing.T) {
 	assert.True(t, run.GetTrusted())
 
 	// The record is for one commit: a tip it does not name is not trusted.
-	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
+	require.NoError(t, c.forge.store.CI().WriteRefTips(c.ctx, c.name("proj"), c.refTipRepoID(), []domain.CIRefTip{{
 		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/main", Sha: "1111111111111111111111111111111111111111", Actor: "root", Trusted: true,
-	}))
+	}}, nil))
 	run, job = c.fireAt(clk, runner, "2026-03-04 10:04:00")
 	assert.False(t, run.GetTrusted(), "the record names another commit")
 	assert.Empty(t, job.GetSecrets())

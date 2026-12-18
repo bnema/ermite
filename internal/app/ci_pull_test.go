@@ -354,15 +354,15 @@ func TestPullRequestTrustFollowsTheHeadsPusher(t *testing.T) {
 	// owner's push of it was refused), or that has none: not trusted.
 	c.mustGit(c.wt, "checkout", "-q", "-b", "other", "main")
 	c.push("other", map[string]string{"p.txt": "p\n"}, "")
-	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
+	require.NoError(t, c.forge.store.CI().WriteRefTips(c.ctx, c.name("proj"), c.refTipRepoID(), []domain.CIRefTip{{
 		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/other", Sha: "1111111111111111111111111111111111111111", Actor: "root", Trusted: true,
-	}))
+	}}, nil))
 	c.openMR(c.root, "other")
 	assert.False(t, c.finish(runner).GetTrusted(), "the record names another commit")
 
 	c.mustGit(c.wt, "checkout", "-q", "-b", "none", "main")
 	c.push("none", map[string]string{"q.txt": "q\n"}, "")
-	require.NoError(t, c.forge.store.CI().DeleteRefTip(c.ctx, c.name("proj"), c.refTipRepoID(), "refs/heads/none"))
+	require.NoError(t, c.forge.store.CI().WriteRefTips(c.ctx, c.name("proj"), c.refTipRepoID(), nil, []string{"refs/heads/none"}))
 	c.openMR(c.root, "none")
 	assert.False(t, c.finish(runner).GetTrusted(), "no record")
 }

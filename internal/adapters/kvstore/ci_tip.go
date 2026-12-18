@@ -34,33 +34,70 @@ func refTipKey(sc repoScope, ref string) []byte {
 // write of the repository.
 const updateAttemptsTip = 8
 
-// PutRefTip records who moves the ref to its object. A repository that does not
-// exist is domain.ErrNotFound.
-func (c *CI) PutRefTip(ctx context.Context, t domain.CIRefTip) error {
-	val, err := proto.Marshal(&storagepb.CIRefTip{
-		Sha: t.Sha, Actor: t.Actor, Trusted: t.Trusted,
-		PusherKind: string(t.Pusher.Kind), PusherTokenId: t.Pusher.TokenID,
-	})
-	if err != nil {
-		return fmt.Errorf("encode ref tip: %w", err)
+// WriteRefTips records who moves the refs of tips and removes the records of
+// the refs of deleted, all in one batch pinned to the repository id: either
+// every record changes or none does. A conflict retries the whole batch. A
+// repository that does not exist, or that no longer has the ID id, is
+// domain.ErrNotFound; a tip of another repository, or a ref named twice, is
+// domain.ErrInvalid; a batch over the limit of the database is
+// ports.ErrRefTipsTooLarge.
+func (c *CI) WriteRefTips(ctx context.Context, repo domain.RepoName, id domain.RepoID, tips []domain.CIRefTip, deleted []string) error {
+	return c.writeRefTipsWithApply(ctx, repo, id, tips, deleted, c.db.Apply)
+}
+
+func (c *CI) writeRefTipsWithApply(ctx context.Context, repo domain.RepoName, id domain.RepoID, tips []domain.CIRefTip, deleted []string, apply func(context.Context, *kv.Batch) (uint64, error)) error {
+	if len(tips) == 0 && len(deleted) == 0 {
+		return nil
+	}
+	vals := make([][]byte, len(tips))
+	seen := make(map[string]bool, len(tips)+len(deleted))
+	for _, ref := range deleted {
+		if seen[ref] {
+			return fmt.Errorf("delete ref tip %s: named twice: %w", ref, domain.ErrInvalid)
+		}
+		seen[ref] = true
+	}
+	for i, t := range tips {
+		if t.Repo != repo || t.RepoID != id {
+			return fmt.Errorf("store ref tip %s: not of repository %q: %w", t.Ref, repo, domain.ErrInvalid)
+		}
+		if seen[t.Ref] {
+			return fmt.Errorf("store ref tip %s: named twice: %w", t.Ref, domain.ErrInvalid)
+		}
+		seen[t.Ref] = true
+		val, err := proto.Marshal(&storagepb.CIRefTip{
+			Sha: t.Sha, Actor: t.Actor, Trusted: t.Trusted,
+			PusherKind: string(t.Pusher.Kind), PusherTokenId: t.Pusher.TokenID,
+		})
+		if err != nil {
+			return fmt.Errorf("encode ref tip: %w", err)
+		}
+		vals[i] = val
 	}
 	for range updateAttemptsTip {
 		var b kv.Batch
-		sc, err := c.guardAuthorizedRepo(ctx, &b, t.Repo, t.RepoID)
+		sc, err := c.guardAuthorizedRepo(ctx, &b, repo, id)
 		if err != nil {
 			return err
 		}
-		b.Put(refTipKey(sc, t.Ref), val)
-		_, err = c.db.Apply(ctx, &b)
-		if errors.Is(err, kv.ErrConflict) {
-			continue
+		for i, t := range tips {
+			b.Put(refTipKey(sc, t.Ref), vals[i])
 		}
-		if err != nil {
-			return fmt.Errorf("store ref tip: %w", err)
+		for _, ref := range deleted {
+			b.Delete(refTipKey(sc, ref))
+		}
+		_, err = apply(ctx, &b)
+		switch {
+		case errors.Is(err, kv.ErrConflict):
+			continue
+		case errors.Is(err, kv.ErrBatchTooLarge):
+			return fmt.Errorf("store %d ref tips and delete %d: %w", len(tips), len(deleted), ports.ErrRefTipsTooLarge)
+		case err != nil:
+			return fmt.Errorf("store ref tips: %w", err)
 		}
 		return nil
 	}
-	return fmt.Errorf("store ref tip: %w", domain.ErrConflict)
+	return fmt.Errorf("store ref tips: %w", domain.ErrConflict)
 }
 
 // GetRefTip reads the record of a ref, or domain.ErrNotFound.
@@ -84,21 +121,12 @@ func (c *CI) GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (d
 	}, nil
 }
 
-// DeleteRefTip removes the record of a ref (the ref is deleted).
-func (c *CI) DeleteRefTip(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string) error {
-	return c.deleteRefTip(ctx, repo, id, ref, nil)
-}
-
 // DeleteRefTipIf removes the record of a ref only when it still names sha.
 func (c *CI) DeleteRefTipIf(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref, sha string) error {
-	return c.deleteRefTip(ctx, repo, id, ref, &sha)
-}
-
-func (c *CI) deleteRefTip(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string, sha *string) error {
 	return c.deleteRefTipWithApply(ctx, repo, id, ref, sha, c.db.Apply)
 }
 
-func (c *CI) deleteRefTipWithApply(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string, sha *string, apply func(context.Context, *kv.Batch) (uint64, error)) error {
+func (c *CI) deleteRefTipWithApply(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref, sha string, apply func(context.Context, *kv.Batch) (uint64, error)) error {
 	for range updateAttemptsTip {
 		var b kv.Batch
 		sc, err := c.guardAuthorizedRepo(ctx, &b, repo, id)
@@ -106,20 +134,18 @@ func (c *CI) deleteRefTipWithApply(ctx context.Context, repo domain.RepoName, id
 			return err
 		}
 		key := refTipKey(sc, ref)
-		if sha != nil {
-			it, ok := c.db.Get(ctx, key)
-			if !ok {
-				return nil
-			}
-			var pb storagepb.CIRefTip
-			if err := proto.Unmarshal(it.Value, &pb); err != nil {
-				return fmt.Errorf("decode ref tip: %w", err)
-			}
-			if pb.GetSha() != *sha {
-				return nil
-			}
-			b.RequireVersion(key, it.Version)
+		it, ok := c.db.Get(ctx, key)
+		if !ok {
+			return nil
 		}
+		var pb storagepb.CIRefTip
+		if err := proto.Unmarshal(it.Value, &pb); err != nil {
+			return fmt.Errorf("decode ref tip: %w", err)
+		}
+		if pb.GetSha() != sha {
+			return nil
+		}
+		b.RequireVersion(key, it.Version)
 		b.Delete(key)
 		if _, err := apply(ctx, &b); errors.Is(err, kv.ErrConflict) {
 			continue

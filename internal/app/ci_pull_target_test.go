@@ -196,9 +196,9 @@ func TestPullRequestTargetTrustFollowsTheDefaultTip(t *testing.T) {
 	c.push("f1", map[string]string{"1.txt": "1\n"}, "")
 
 	// main's record says an untrusted principal set it there.
-	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
+	require.NoError(t, c.forge.store.CI().WriteRefTips(c.ctx, c.name("proj"), c.refTipRepoID(), []domain.CIRefTip{{
 		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/main", Sha: main, Actor: "claude", Trusted: false,
-	}))
+	}}, nil))
 	c.openMR(c.root, "f1")
 	job := c.finish(runner)
 	assert.Equal(t, main, job.GetSha())
@@ -223,9 +223,9 @@ func TestPullRequestTargetTrustFollowsTheDefaultTip(t *testing.T) {
 	await(t, reached, "the opening event")
 	c.mustGit(c.wt, "checkout", "-q", "main")
 	main3 := c.push("main", targetWF("", "moved"), "")
-	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
+	require.NoError(t, c.forge.store.CI().WriteRefTips(c.ctx, c.name("proj"), c.refTipRepoID(), []domain.CIRefTip{{
 		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/main", Sha: main3, Actor: "claude", Trusted: false,
-	}))
+	}}, nil))
 	release()
 	job = c.finish(runner)
 	assert.Equal(t, main2, job.GetSha())
@@ -321,9 +321,9 @@ func TestJobCacheOfUntrustedRuns(t *testing.T) {
 	assert.Equal(t, []string{"refs/heads/main"}, job.GetCache().GetReadRefs())
 
 	// A dispatch on main whose tip an untrusted principal set: read-only.
-	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
+	require.NoError(t, c.forge.store.CI().WriteRefTips(c.ctx, c.name("proj"), c.refTipRepoID(), []domain.CIRefTip{{
 		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/main", Sha: main, Actor: "claude", Trusted: false,
-	}))
+	}}, nil))
 	_, err := c.dispatch(c.root, "push.yml", "main", nil)
 	require.NoError(t, err)
 	job = c.finish(runner)

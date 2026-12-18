@@ -214,11 +214,13 @@ func (r *openRig) happyGit(oldBranch domain.ObjectID, changes map[domain.TreePat
 		r.op("commit")
 		return head, nil
 	})
-	r.tips.EXPECT().PutRefTip(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, tp domain.CIRefTip) error {
-		r.tip = tp
-		r.op("tip")
-		return nil
-	})
+	r.tips.EXPECT().WriteRefTips(mock.Anything, r.repo, mock.Anything, mock.Anything, []string(nil)).RunAndReturn(
+		func(_ context.Context, _ domain.RepoName, _ domain.RepoID, tps []domain.CIRefTip, _ []string) error {
+			require.Len(r.t, tps, 1)
+			r.tip = tps[0]
+			r.op("tip")
+			return nil
+		})
 	r.git.EXPECT().UpdateBranch(mock.Anything, r.repo, "bernard/deps", oldBranch, head).RunAndReturn(func(context.Context, domain.RepoName, string, domain.ObjectID, domain.ObjectID) error {
 		r.op("branch")
 		return nil
@@ -573,7 +575,7 @@ func TestBernardDoesNotPublishToAReplacementRepository(t *testing.T) {
 	_, err = r.b.OpenNow(t.Context(), domain.Owner(), r.repo, "", []domain.DepRef{up.DepRef})
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Equal(t, replacement, r.snapshot())
-	r.tips.AssertNotCalled(t, "PutRefTip", mock.Anything, mock.Anything)
+	r.tips.AssertNotCalled(t, "WriteRefTips", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	r.git.AssertNotCalled(t, "UpdateBranch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
