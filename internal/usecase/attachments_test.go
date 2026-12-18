@@ -3,6 +3,7 @@
 package usecase_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"bnema.dev/ermite/internal/ports"
 	"bnema.dev/ermite/internal/ports/mocks"
 	"bnema.dev/ermite/internal/usecase"
+	"bnema.dev/zerowrap"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -198,4 +200,28 @@ func TestAttachmentGetVisibility(t *testing.T) {
 			assert.Equal(t, a, got)
 		})
 	}
+}
+
+// Cleanup failures after a rejected image are logged, never returned: the
+// client keeps the primary error and sees no storage detail.
+func TestAttachmentUploadCleanupFailure(t *testing.T) {
+	var logs bytes.Buffer
+	ctx := zerowrap.WithCtx(t.Context(), zerowrap.New(zerowrap.Config{Level: "info", Format: "json", Output: &logs}))
+	repo := domain.Repo{ID: "id-tools", Name: name(t, "tools"), Visibility: domain.VisibilityPrivate}
+	repos, store, clock, blobs := mocks.NewRepoMetaStore(t), mocks.NewAttachmentStore(t), mocks.NewClock(t), mocks.NewBlobStore(t)
+	repos.EXPECT().Get(ctx, repo.Name).Return(repo, nil).Once()
+	clock.EXPECT().Now().Return(now).Once()
+	var reserved domain.Attachment
+	store.EXPECT().ReserveAttachment(ctx, mock.Anything, domain.DefaultAttachmentQuota).Run(func(_ context.Context, a domain.Attachment, _ int64) { reserved = a }).Return(nil).Once()
+	blobs.EXPECT().Delete(mock.Anything, mock.Anything).Return(errors.New("remove /srv/ermite/blobs/secret: permission denied")).Once()
+	store.EXPECT().RefundAttachment(mock.Anything, repo.ID, mock.Anything).Return(errors.New("refund /srv/ermite/db: locked")).Once()
+
+	_, err := usecase.NewAttachments(store, blobs, repos, clock, 0, 0).Upload(ctx, domain.Root(), repo.Name, "shot.gif", 6, strings.NewReader("<svg/>"))
+	require.ErrorIs(t, err, domain.ErrInvalid)
+	assert.NotContains(t, err.Error(), "/srv/ermite")
+	out := logs.String()
+	assert.Contains(t, out, "remove /srv/ermite/blobs/secret")
+	assert.Contains(t, out, "refund /srv/ermite/db")
+	assert.Contains(t, out, `"attachment_id":"`+reserved.ID+`"`)
+	assert.Contains(t, out, `"repo_id":"id-tools"`)
 }

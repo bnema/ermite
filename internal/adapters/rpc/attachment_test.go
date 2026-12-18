@@ -4,6 +4,7 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"testing"
@@ -175,4 +176,23 @@ func TestAttachmentRPCProtoJSONChunkLimit(t *testing.T) {
 			assert.Equal(t, a.Size, res.GetAttachment().GetSize())
 		})
 	}
+}
+
+// A failing cleanup after a rejected image keeps the primary error's code and
+// leaks no storage detail to the client.
+func TestAttachmentRPCCleanupFailure(t *testing.T) {
+	auth := mocks.NewAuthService(t)
+	auth.EXPECT().Authenticate(mock.Anything, "key").Return(domain.Root(), nil).Once()
+	repos, store, clock, blobs := mocks.NewRepoMetaStore(t), mocks.NewAttachmentStore(t), mocks.NewClock(t), mocks.NewBlobStore(t)
+	repo := domain.Repo{ID: "id-demo", Name: mustRepoName(t, "demo"), Visibility: domain.VisibilityPublic}
+	repos.EXPECT().Get(mock.Anything, repo.Name).Return(repo, nil).Once()
+	clock.EXPECT().Now().Return(time.Unix(42, 0).UTC()).Once()
+	store.EXPECT().ReserveAttachment(mock.Anything, mock.Anything, domain.DefaultAttachmentQuota).Return(nil).Once()
+	blobs.EXPECT().Delete(mock.Anything, mock.Anything).Return(errors.New("remove /srv/ermite/blobs/secret: permission denied")).Once()
+	store.EXPECT().RefundAttachment(mock.Anything, repo.ID, mock.Anything).Return(nil).Once()
+	svc := usecase.NewAttachments(store, blobs, repos, clock, 0, 0)
+	_, err := callAttachment(t, Config{Auth: auth, Attachments: svc}, "key", attachmentMetadata("shot.gif", 6), attachmentData([]byte("<svg/>")))
+	requireCode(t, connect.CodeInvalidArgument, err)
+	assert.NotContains(t, err.Error(), "/srv/ermite")
+	assert.NotContains(t, err.Error(), "permission denied")
 }
