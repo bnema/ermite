@@ -36,7 +36,7 @@ func TestCIAnnotationsAreReplacedPerStep(t *testing.T) {
 		Level: domain.AnnotationFailure, Title: "t", Message: "boom", File: "a/b.go",
 		StartLine: 3, EndLine: 5, StartColumn: 2, EndColumn: 9, Step: 2,
 	}
-	_, err = ci.Apply(ctx, ports.CIWrite{Annotations: []ports.CIStepAnnotations{
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Annotations: []ports.CIStepAnnotations{
 		replace(n, d.Run.ID, 1, a, 2, full, note(domain.AnnotationNotice, 2, "second")),
 		replace(n, d.Run.ID, 1, a, 10, note(domain.AnnotationWarning, 10, "late step")),
 		replace(n, d.Run.ID, 1, b, 2, note(domain.AnnotationNotice, 2, "other job")),
@@ -51,7 +51,7 @@ func TestCIAnnotationsAreReplacedPerStep(t *testing.T) {
 	assert.EqualValues(t, 10, got[2].Step, "steps sort numerically, not as text")
 
 	// Replace step 2 only: step 10 and the other job keep theirs.
-	_, err = ci.Apply(ctx, ports.CIWrite{Annotations: []ports.CIStepAnnotations{
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Annotations: []ports.CIStepAnnotations{
 		replace(n, d.Run.ID, 1, a, 2, note(domain.AnnotationWarning, 2, "only one now")),
 	}})
 	require.NoError(t, err)
@@ -63,7 +63,7 @@ func TestCIAnnotationsAreReplacedPerStep(t *testing.T) {
 	require.Len(t, other, 1)
 
 	// An empty list removes the step's annotations.
-	_, err = ci.Apply(ctx, ports.CIWrite{Annotations: []ports.CIStepAnnotations{replace(n, d.Run.ID, 1, a, 2)}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Annotations: []ports.CIStepAnnotations{replace(n, d.Run.ID, 1, a, 2)}})
 	require.NoError(t, err)
 	got, _ = ci.JobAnnotations(ctx, d.Run.ID, 1, a)
 	require.Len(t, got, 1)
@@ -87,7 +87,7 @@ func TestCIAnnotationsAreAtomicWithTheJob(t *testing.T) {
 
 	stale := job
 	stale.Version--
-	_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{stale}, Annotations: []ports.CIStepAnnotations{
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Jobs: []domain.CIJob{stale}, Annotations: []ports.CIStepAnnotations{
 		replace(n, d.Run.ID, 1, job.ID, 1, note(domain.AnnotationNotice, 1, "lost")),
 	}})
 	assert.ErrorIs(t, err, domain.ErrConflict)
@@ -95,7 +95,7 @@ func TestCIAnnotationsAreAtomicWithTheJob(t *testing.T) {
 	assert.Empty(t, got)
 
 	ghost := name(t, "ghost")
-	_, err = ci.Apply(ctx, ports.CIWrite{Annotations: []ports.CIStepAnnotations{
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Annotations: []ports.CIStepAnnotations{
 		replace(ghost, d.Run.ID, 1, job.ID, 1, note(domain.AnnotationNotice, 1, "no repository")),
 	}})
 	assert.ErrorIs(t, err, domain.ErrNotFound, "no key is created under a repository that is gone")
@@ -109,7 +109,7 @@ func TestCIAnnotationsAreDeleted(t *testing.T) {
 	mk := func() ports.CIRunDraft {
 		d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 		require.NoError(t, err)
-		_, err = ci.Apply(ctx, ports.CIWrite{Annotations: []ports.CIStepAnnotations{
+		_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Annotations: []ports.CIStepAnnotations{
 			replace(n, d.Run.ID, 1, d.Jobs[0].ID, 1, note(domain.AnnotationNotice, 1, "x")),
 			replace(n, d.Run.ID, 1, d.Jobs[0].ID, 2, note(domain.AnnotationNotice, 2, "y")),
 		}})
@@ -124,7 +124,7 @@ func TestCIAnnotationsAreDeleted(t *testing.T) {
 
 	// clear
 	d := mk()
-	_, err := ci.Apply(ctx, ports.CIWrite{ClearAnnotations: []ports.CILogRef{{RunID: d.Run.ID, JobID: d.Jobs[0].ID, Attempt: 1}}})
+	_, err := ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), ClearAnnotations: []ports.CILogRef{{RunID: d.Run.ID, JobID: d.Jobs[0].ID, Attempt: 1}}})
 	require.NoError(t, err)
 	assert.Zero(t, count(d))
 
@@ -138,7 +138,7 @@ func TestCIAnnotationsAreDeleted(t *testing.T) {
 		run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, tc.at
 		job, _ := ci.GetJob(ctx, run.ID, 1, tc.d.Jobs[0].ID)
 		job.Phase, job.Conclusion = domain.CIPhaseEnded, domain.CISuccess
-		_, err := ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}})
+		_, err := ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}})
 		require.NoError(t, err)
 	}
 	ids, err := ci.Sweep(ctx, created.Add(90*24*time.Hour))
@@ -148,7 +148,7 @@ func TestCIAnnotationsAreDeleted(t *testing.T) {
 	assert.Equal(t, 2, count(recent))
 
 	// repository deletion
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	assert.Zero(t, count(recent))
 }
 
@@ -162,7 +162,7 @@ func TestCIStepOutcomeRoundTrips(t *testing.T) {
 		{Number: 1, State: domain.CIStepCompleted, Conclusion: domain.CISuccess, Outcome: domain.CIFailure, StartedAt: created, CompletedAt: created},
 		{Number: 2, State: domain.CIStepCompleted, Conclusion: domain.CISuccess, StartedAt: created, CompletedAt: created},
 	}
-	_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{job}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Jobs: []domain.CIJob{job}})
 	require.NoError(t, err)
 	got, err := ci.GetJob(ctx, d.Run.ID, 1, job.ID)
 	require.NoError(t, err)

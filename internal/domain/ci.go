@@ -292,6 +292,9 @@ type CIJob struct {
 	Attempt    int32
 	RunAttempt int32
 	Repo       RepoName
+	// RepoID is the ID of the repository the stored job belongs to, set when
+	// it is read; empty for a job not stored yet.
+	RepoID     RepoID
 	Key        string
 	Name       string
 	Phase      CIJobPhase

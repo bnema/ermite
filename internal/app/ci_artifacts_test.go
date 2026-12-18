@@ -868,7 +868,7 @@ func TestCIArtifactBlobAndLegacyDownload(t *testing.T) {
 	used, version, err := store.ArtifactUsage(c.ctx, a.Repo)
 	require.NoError(t, err)
 	a.Store = domain.CIArtifactStoreLegacy
-	require.NoError(t, store.ApplyArtifacts(c.ctx, ports.CIArtifactWrite{Repo: a.Repo, Used: used, UsageVersion: version, Put: []domain.CIArtifact{a}}))
+	require.NoError(t, store.ApplyArtifacts(c.ctx, ports.CIArtifactWrite{Repo: a.Repo, RepoID: a.RepoID, Used: used, UsageVersion: version, Put: []domain.CIArtifact{a}}))
 	_, got, err = up.download(a.ID, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "old disk", string(got))

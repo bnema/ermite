@@ -155,7 +155,7 @@ func (l *IssueLinks) reindex(ctx context.Context, p domain.Principal, repo domai
 		}
 	}
 	for range maxWriteRetries {
-		added, removed, err := l.cfg.Links.ReplaceLinks(ctx, repo.Name, number, mentions, closes, ports.ReferenceEvent{Actor: domain.AuthorName(p), At: l.cfg.Clock.Now().UTC()})
+		added, removed, err := l.cfg.Links.ReplaceLinks(ctx, repo.Name, repo.ID, number, mentions, closes, ports.ReferenceEvent{Actor: domain.AuthorName(p), At: l.cfg.Clock.Now().UTC()})
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -271,14 +271,14 @@ func (l *IssueLinks) resolve(ctx context.Context, p domain.Principal, repo domai
 		issue.State = domain.IssueStateResolved
 		issue.ClosedByMergeRequest = mr
 		issue.UpdatedAt = l.cfg.Clock.Now().UTC()
-		err = l.cfg.Issues.Update(ctx, issue, domain.IssueEvent{Kind: domain.IssueEventResolved, MergeRequest: mr, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
+		err = l.cfg.Issues.Update(ctx, repo.ID, issue, domain.IssueEvent{Kind: domain.IssueEventResolved, MergeRequest: mr, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		recordActivity(ctx, l.cfg.Meta, repo.Name, issue.UpdatedAt)
+		recordActivity(ctx, l.cfg.Meta, repo, issue.UpdatedAt)
 		record(ctx, l.cfg.Journal, journalIssue(domain.JournalIssueClosed, domain.AuthorName(p), issue, issue.UpdatedAt))
 		log := zerowrap.FromCtx(ctx)
 		log.Info().Str("repo", repo.Name.String()).Int64("number", n).Int64("merge_request", mr).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue resolved by merge")

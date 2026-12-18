@@ -392,7 +392,7 @@ func (c *CI) RerunRun(ctx context.Context, p domain.Principal, name domain.RepoN
 		}
 		next := rs.run.Attempt + 1
 		now := c.now()
-		w := ports.CIWrite{}
+		w := ports.CIWrite{RepoID: repo.ID} // the repository the rerun was authorized on
 		var fresh []domain.CIJob
 		for _, j := range rs.jobs {
 			if !redo[rootKey(j.Key)] {

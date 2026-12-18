@@ -22,13 +22,13 @@ import (
 func (c *CI) Sweep(ctx context.Context) { c.sweep(ctx) }
 
 // TouchPushedAt exposes touchPushedAt to the tests.
-func TouchPushedAt(ctx context.Context, meta ports.RepoMetaStore, name domain.RepoName, now time.Time) (domain.Repo, error) {
-	return touchPushedAt(ctx, meta, name, now)
+func TouchPushedAt(ctx context.Context, meta ports.RepoMetaStore, name domain.RepoName, id domain.RepoID, now time.Time) (domain.Repo, error) {
+	return touchPushedAt(ctx, meta, name, id, now)
 }
 
 // TouchActiveAt exposes touchActiveAt to the tests.
-func TouchActiveAt(ctx context.Context, meta ports.RepoMetaStore, name domain.RepoName, now time.Time) (domain.Repo, error) {
-	return touchActiveAt(ctx, meta, name, now)
+func TouchActiveAt(ctx context.Context, meta ports.RepoMetaStore, repo domain.Repo, now time.Time) (domain.Repo, error) {
+	return touchActiveAt(ctx, meta, repo, now)
 }
 
 // RunTitle gives the title of a run as startRun sets it: the evaluated

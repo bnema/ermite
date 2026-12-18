@@ -57,27 +57,27 @@ func TestMergeRequestNumbersAreSequentialPerRepository(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 
 	for want := int64(1); want <= 3; want++ {
-		got, err := mrs.Create(ctx, newMR(t, n, "t"))
+		got, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 		require.NoError(t, err)
 		assert.Equal(t, want, got.Number)
 	}
-	got, err := mrs.Create(ctx, newMR(t, other, "t"))
+	got, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, other), newMR(t, other, "t"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), got.Number, "each repository counts on its own")
 
-	_, err = mrs.Create(ctx, newMR(t, name(t, "ghost"), "t"))
+	_, err = mrs.Create(ctx, s.CI().RepoIDForTest(t, name(t, "ghost")), newMR(t, name(t, "ghost"), "t"))
 	assert.ErrorIs(t, err, domain.ErrNotFound, "no merge request for a missing repository")
 }
 
 func TestMergeRequestRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	_, mrs, n := repoWithMRs(t)
+	s, mrs, n := repoWithMRs(t)
 	in := newMR(t, n, "Ajoute « ça »")
 	in.HeadID, in.BaseID, in.MergedCommitID = oid('a'), oid('b'), oid('c')
 	in.MergeMode = domain.MergeModeSquash
 	in.State = domain.MRStateMerged
 	in.CommentSeq = 4
-	created1, err := mrs.Create(ctx, in)
+	created1, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, in.Repo), in)
 	require.NoError(t, err)
 
 	got, err := mrs.Get(ctx, n, created1.Number)
@@ -96,7 +96,7 @@ func TestMergeRequestRoundTrip(t *testing.T) {
 
 func TestMergeRequestAutoMergeRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	_, mrs, n := repoWithMRs(t)
+	s, mrs, n := repoWithMRs(t)
 
 	set := newMR(t, n, "Auto")
 	set.AutoMerge = &domain.AutoMerge{
@@ -104,7 +104,7 @@ func TestMergeRequestAutoMergeRoundTrip(t *testing.T) {
 		EnabledBy:    domain.CIPusher{Kind: domain.CIPusherToken, TokenID: "tok1"},
 		EnablerLabel: "ci-bot", EnabledAt: created,
 	}
-	created1, err := mrs.Create(ctx, set)
+	created1, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, set.Repo), set)
 	require.NoError(t, err)
 	got, err := mrs.Get(ctx, n, created1.Number)
 	require.NoError(t, err)
@@ -115,7 +115,7 @@ func TestMergeRequestAutoMergeRoundTrip(t *testing.T) {
 	unset := newMR(t, n, "Merged by auto")
 	unset.State = domain.MRStateMerged
 	unset.AutoMerged = true
-	created2, err := mrs.Create(ctx, unset)
+	created2, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, unset.Repo), unset)
 	require.NoError(t, err)
 	got, err = mrs.Get(ctx, n, created2.Number)
 	require.NoError(t, err)
@@ -130,10 +130,10 @@ func TestMergeRequestListIsNewestFirstAndPerRepository(t *testing.T) {
 	sib := name(t, "proj-2")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: sib, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	for range 12 { // beyond 10: numbers sort numerically, not as text
-		_, err := mrs.Create(ctx, newMR(t, n, "t"))
+		_, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 		require.NoError(t, err)
 	}
-	_, err := mrs.Create(ctx, newMR(t, sib, "sibling"))
+	_, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, sib), newMR(t, sib, "sibling"))
 	require.NoError(t, err)
 
 	list, err := mrs.List(ctx, n)
@@ -150,7 +150,7 @@ func TestMergeRequestListIsNewestFirstAndPerRepository(t *testing.T) {
 
 func TestConcurrentCreateNeverSharesANumber(t *testing.T) {
 	ctx := context.Background()
-	_, mrs, n := repoWithMRs(t)
+	s, mrs, n := repoWithMRs(t)
 	const workers = 8
 	var (
 		wg      sync.WaitGroup
@@ -159,7 +159,7 @@ func TestConcurrentCreateNeverSharesANumber(t *testing.T) {
 	)
 	for range workers {
 		wg.Go(func() {
-			got, err := mrs.Create(ctx, newMR(t, n, "t"))
+			got, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 			if assert.NoError(t, err) {
 				mu.Lock()
 				numbers = append(numbers, got.Number)
@@ -173,18 +173,18 @@ func TestConcurrentCreateNeverSharesANumber(t *testing.T) {
 
 func TestMergeRequestUpdateNeedsTheVersionItWasReadAt(t *testing.T) {
 	ctx := context.Background()
-	_, mrs, n := repoWithMRs(t)
-	first, err := mrs.Create(ctx, newMR(t, n, "t"))
+	s, mrs, n := repoWithMRs(t)
+	first, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 	require.NoError(t, err)
 
 	a, err := mrs.Get(ctx, n, first.Number)
 	require.NoError(t, err)
 	b := a
 	a.State = domain.MRStateClosed
-	require.NoError(t, mrs.Update(ctx, a))
+	require.NoError(t, mrs.Update(ctx, s.CI().RepoIDForTest(t, a.Repo), a))
 
 	b.State = domain.MRStateMerged
-	assert.ErrorIs(t, mrs.Update(ctx, b), domain.ErrConflict, "b was read before a wrote")
+	assert.ErrorIs(t, mrs.Update(ctx, s.CI().RepoIDForTest(t, b.Repo), b), domain.ErrConflict, "b was read before a wrote")
 
 	got, err := mrs.Get(ctx, n, first.Number)
 	require.NoError(t, err)
@@ -192,10 +192,10 @@ func TestMergeRequestUpdateNeedsTheVersionItWasReadAt(t *testing.T) {
 
 	gone := got
 	gone.Number = 99
-	assert.ErrorIs(t, mrs.Update(ctx, gone), domain.ErrNotFound)
+	assert.ErrorIs(t, mrs.Update(ctx, s.CI().RepoIDForTest(t, gone.Repo), gone), domain.ErrNotFound)
 	fresh := newMR(t, n, "never read")
 	fresh.Number = first.Number
-	assert.ErrorIs(t, mrs.Update(ctx, fresh), domain.ErrConflict, "an unread request has no version")
+	assert.ErrorIs(t, mrs.Update(ctx, s.CI().RepoIDForTest(t, fresh.Repo), fresh), domain.ErrConflict, "an unread request has no version")
 }
 
 func newComment(t *testing.T, id int64, text string) domain.Comment {
@@ -210,8 +210,8 @@ func newComment(t *testing.T, id int64, text string) domain.Comment {
 
 func TestComments(t *testing.T) {
 	ctx := context.Background()
-	_, mrs, n := repoWithMRs(t)
-	first, err := mrs.Create(ctx, newMR(t, n, "t"))
+	s, mrs, n := repoWithMRs(t)
+	first, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 	require.NoError(t, err)
 
 	// Twelve comments: ids sort numerically too.
@@ -223,7 +223,7 @@ func TestComments(t *testing.T) {
 		if id == 2 {
 			c.Path, c.Line, c.Side = "", 0, domain.SideNone
 		}
-		require.NoError(t, mrs.SaveComment(ctx, mr, c))
+		require.NoError(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, c))
 	}
 	list, err := mrs.ListComments(ctx, n, first.Number)
 	require.NoError(t, err)
@@ -250,7 +250,7 @@ func TestComments(t *testing.T) {
 	}
 
 	// Another merge request's comments are not listed.
-	second, err := mrs.Create(ctx, newMR(t, n, "t2"))
+	second, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t2"))
 	require.NoError(t, err)
 	list, err = mrs.ListComments(ctx, n, second.Number)
 	require.NoError(t, err)
@@ -259,54 +259,54 @@ func TestComments(t *testing.T) {
 
 func TestSaveCommentPreconditions(t *testing.T) {
 	ctx := context.Background()
-	_, mrs, n := repoWithMRs(t)
-	first, err := mrs.Create(ctx, newMR(t, n, "t"))
+	s, mrs, n := repoWithMRs(t)
+	first, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 	require.NoError(t, err)
 	mr, err := mrs.Get(ctx, n, first.Number)
 	require.NoError(t, err)
 
 	mr.CommentSeq = 1
-	require.NoError(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "one")))
+	require.NoError(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, newComment(t, 1, "one")))
 
 	// The same id again, from the same stale read: the request moved on.
-	assert.ErrorIs(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "dup")), domain.ErrConflict)
+	assert.ErrorIs(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, newComment(t, 1, "dup")), domain.ErrConflict)
 
 	// A fresh read of the request but a new comment with an existing id.
 	mr, err = mrs.Get(ctx, n, first.Number)
 	require.NoError(t, err)
-	assert.ErrorIs(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "dup")), domain.ErrConflict, "a new comment must not overwrite")
+	assert.ErrorIs(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, newComment(t, 1, "dup")), domain.ErrConflict, "a new comment must not overwrite")
 
 	// Resolving needs the comment version.
 	c, err := mrs.GetComment(ctx, n, first.Number, 1)
 	require.NoError(t, err)
 	stale := c
 	c.Resolved = true
-	require.NoError(t, mrs.SaveComment(ctx, mr, c))
+	require.NoError(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, c))
 	mr, err = mrs.Get(ctx, n, first.Number)
 	require.NoError(t, err)
 	stale.Resolved = false
-	assert.ErrorIs(t, mrs.SaveComment(ctx, mr, stale), domain.ErrConflict)
+	assert.ErrorIs(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, stale), domain.ErrConflict)
 
 	// An unread request cannot be saved with.
-	assert.ErrorIs(t, mrs.SaveComment(ctx, newMR(t, n, "x"), newComment(t, 2, "n")), domain.ErrConflict)
+	assert.ErrorIs(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, newMR(t, n, "x").Repo), newMR(t, n, "x"), newComment(t, 2, "n")), domain.ErrConflict)
 }
 
 func TestReadPosition(t *testing.T) {
 	ctx := context.Background()
-	_, mrs, n := repoWithMRs(t)
+	s, mrs, n := repoWithMRs(t)
 	got, err := mrs.GetRead(ctx, n, 1)
 	require.NoError(t, err)
 	assert.True(t, got.IsZero())
 
-	require.NoError(t, mrs.SetRead(ctx, n, 1, oid('a')))
-	require.NoError(t, mrs.SetRead(ctx, n, 1, oid('b')))
+	require.NoError(t, mrs.SetRead(ctx, n, s.CI().RepoIDForTest(t, n), 1, oid('a')))
+	require.NoError(t, mrs.SetRead(ctx, n, s.CI().RepoIDForTest(t, n), 1, oid('b')))
 	got, err = mrs.GetRead(ctx, n, 1)
 	require.NoError(t, err)
 	assert.Equal(t, oid('b'), got)
 	got, err = mrs.GetRead(ctx, n, 2)
 	require.NoError(t, err)
 	assert.True(t, got.IsZero())
-	assert.Error(t, mrs.SetRead(ctx, n, 1, domain.ObjectID{}))
+	assert.Error(t, mrs.SetRead(ctx, n, s.CI().RepoIDForTest(t, n), 1, domain.ObjectID{}))
 }
 
 // TestDeleteDropsTheMergeRequestsOfTheRepository: deleting a repository drops
@@ -319,14 +319,14 @@ func TestDeleteDropsTheMergeRequestsOfTheRepository(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: sib, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 
 	for _, repo := range []domain.RepoName{n, sib} {
-		mr, err := mrs.Create(ctx, newMR(t, repo, "t"))
+		mr, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, repo), newMR(t, repo, "t"))
 		require.NoError(t, err)
 		mr.CommentSeq = 1
-		require.NoError(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "note")))
-		require.NoError(t, mrs.SetRead(ctx, repo, mr.Number, oid('a')))
+		require.NoError(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, newComment(t, 1, "note")))
+		require.NoError(t, mrs.SetRead(ctx, repo, s.CI().RepoIDForTest(t, repo), mr.Number, oid('a')))
 	}
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	list, err := mrs.List(ctx, n)
 	require.NoError(t, err)
@@ -346,7 +346,7 @@ func TestDeleteDropsTheMergeRequestsOfTheRepository(t *testing.T) {
 	assert.Len(t, comments, 1)
 
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPrivate}))
-	again, err := mrs.Create(ctx, newMR(t, n, "fresh"))
+	again, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "fresh"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), again.Number)
 }
@@ -357,15 +357,15 @@ func TestDeleteDropsTheMergeRequestsOfTheRepository(t *testing.T) {
 func TestWritesAfterDeleteLeaveNothing(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
-	mr, err := mrs.Create(ctx, newMR(t, n, "t"))
+	mr, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 	require.NoError(t, err)
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	mr.CommentSeq = 1
-	assert.ErrorIs(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "late")), domain.ErrNotFound)
-	assert.ErrorIs(t, mrs.SetRead(ctx, n, mr.Number, oid('a')), domain.ErrNotFound)
-	_, err = mrs.Create(ctx, newMR(t, n, "late"))
+	assert.ErrorIs(t, mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, newComment(t, 1, "late")), domain.ErrNotFound)
+	assert.ErrorIs(t, mrs.SetRead(ctx, n, s.CI().RepoIDForTest(t, n), mr.Number, oid('a')), domain.ErrNotFound)
+	_, err = mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "late"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPublic}))
@@ -395,7 +395,7 @@ func TestDeleteRacingWithWrites(t *testing.T) {
 	ctx := context.Background()
 	for round := range 20 {
 		s, mrs, n := repoWithMRs(t)
-		mr, err := mrs.Create(ctx, newMR(t, n, "t"))
+		mr, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 		require.NoError(t, err)
 
 		var wg sync.WaitGroup
@@ -405,7 +405,7 @@ func TestDeleteRacingWithWrites(t *testing.T) {
 				defer wg.Done()
 				for i := range 30 {
 					if w%2 == 0 {
-						err := mrs.SetRead(ctx, n, mr.Number, oid('a'))
+						err := mrs.SetRead(ctx, n, s.CI().RepoIDForTest(t, n), mr.Number, oid('a'))
 						if err != nil {
 							assert.True(t, errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrNotFound), "round %d: %v", round, err)
 							return
@@ -417,7 +417,7 @@ func TestDeleteRacingWithWrites(t *testing.T) {
 						return
 					}
 					cur.CommentSeq = int64(w*1000 + i + 1)
-					err = mrs.SaveComment(ctx, cur, newComment(t, cur.CommentSeq, "note"))
+					err = mrs.SaveComment(ctx, s.CI().RepoIDForTest(t, cur.Repo), cur, newComment(t, cur.CommentSeq, "note"))
 					if err != nil && !assert.True(t, errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrNotFound), "round %d: %v", round, err) {
 						return
 					}
@@ -429,7 +429,7 @@ func TestDeleteRacingWithWrites(t *testing.T) {
 		// safe to call again, as a caller does.
 		var delErr error
 		for range 20 {
-			if delErr = s.Delete(ctx, n); !errors.Is(delErr, domain.ErrConflict) {
+			if delErr = s.DeleteNamedForTest(ctx, n); !errors.Is(delErr, domain.ErrConflict) {
 				break
 			}
 		}
@@ -438,7 +438,7 @@ func TestDeleteRacingWithWrites(t *testing.T) {
 
 		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 		assertNoMergeRequestKeys(t, mrs, n)
-		again, err := mrs.Create(ctx, newMR(t, n, "fresh"))
+		again, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "fresh"))
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), again.Number)
 	}
@@ -448,10 +448,10 @@ func TestDeleteManyMergeRequests(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
 	for range 1100 {
-		_, err := mrs.Create(ctx, newMR(t, n, "t"))
+		_, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 		require.NoError(t, err)
 	}
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	list, err := mrs.List(ctx, n)
 	require.NoError(t, err)
 	assert.Empty(t, list)
@@ -471,14 +471,14 @@ func TestRepoSettings(t *testing.T) {
 	assert.Equal(t, domain.DefaultRepoSettings(), got.Settings)
 
 	got.Settings = domain.RepoSettings{AllowedMergeModes: []domain.MergeMode{domain.MergeModeSquash}, Issues: domain.IssuesOwner}
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
 	require.NoError(t, err)
 	again, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	assert.Equal(t, got.Settings, again.Settings)
 
 	got.Settings = domain.RepoSettings{AllowedMergeModes: []domain.MergeMode{"rebase"}}
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = got.Settings; return true, nil })
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 }
 
@@ -494,7 +494,7 @@ func TestRepoSettingsKeepAllowAutoMerge(t *testing.T) {
 	settings := domain.DefaultRepoSettings()
 	settings.AllowAutoMerge = true
 	settings.CIAutoCancelDisabled = true
-	_, err = s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = settings; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) { r.Settings = settings; return true, nil })
 	require.NoError(t, err)
 	got, err = s.Get(ctx, n)
 	require.NoError(t, err)
@@ -600,8 +600,8 @@ func TestSigningSeedRejectsBadGenerators(t *testing.T) {
 
 func TestNoteFieldsRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	_, store, name := repoWithMRs(t)
-	mr, err := store.Create(ctx, newMR(t, name, "notes"))
+	s, store, name := repoWithMRs(t)
+	mr, err := store.Create(ctx, s.CI().RepoIDForTest(t, name), newMR(t, name, "notes"))
 	require.NoError(t, err)
 	for id := int64(1); id <= 2; id++ {
 		mr, err = store.Get(ctx, name, mr.Number)
@@ -615,7 +615,7 @@ func TestNoteFieldsRoundTrip(t *testing.T) {
 			c.Deleted = true
 		}
 		mr.CommentSeq = id
-		require.NoError(t, store.SaveComment(ctx, mr, c))
+		require.NoError(t, store.SaveComment(ctx, s.CI().RepoIDForTest(t, mr.Repo), mr, c))
 		got, err := store.GetComment(ctx, name, mr.Number, id)
 		require.NoError(t, err)
 		c.Version = got.Version
@@ -657,7 +657,7 @@ func TestStoredOldDefaultModesGainMerge(t *testing.T) {
 	assert.Equal(t, []domain.MergeMode{domain.MergeModeSquash}, single.Settings.AllowedMergeModes)
 
 	// An explicit {ff, squash} written now is kept.
-	_, err = s.Mutate(ctx, old.Name, func(r *domain.Repo) (bool, error) {
+	_, err = s.MutateNamedForTest(ctx, old.Name, func(r *domain.Repo) (bool, error) {
 		r.Settings.AllowedMergeModes = []domain.MergeMode{domain.MergeModeFastForward, domain.MergeModeSquash}
 		return true, nil
 	})
@@ -677,16 +677,16 @@ func mergeability(mr domain.MergeRequest) domain.Mergeability {
 
 func TestPutMergeabilityCAS(t *testing.T) {
 	ctx := context.Background()
-	_, mrs, n := repoWithMRs(t)
-	mr, err := mrs.Create(ctx, newMR(t, n, "t"))
+	s, mrs, n := repoWithMRs(t)
+	mr, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 	require.NoError(t, err)
 
 	_, err = mrs.GetMergeability(ctx, n, mr.Number)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	m := mergeability(mr)
-	require.NoError(t, mrs.PutMergeability(ctx, m))
-	assert.ErrorIs(t, mrs.PutMergeability(ctx, m), domain.ErrConflict, "version 0 needs it absent")
+	require.NoError(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), m))
+	assert.ErrorIs(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), m), domain.ErrConflict, "version 0 needs it absent")
 
 	got, err := mrs.GetMergeability(ctx, n, mr.Number)
 	require.NoError(t, err)
@@ -696,49 +696,49 @@ func TestPutMergeabilityCAS(t *testing.T) {
 
 	next := got
 	next.State = domain.MergeabilityUpToDate
-	require.NoError(t, mrs.PutMergeability(ctx, next))
-	assert.ErrorIs(t, mrs.PutMergeability(ctx, next), domain.ErrConflict, "stale version")
+	require.NoError(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), next))
+	assert.ErrorIs(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), next), domain.ErrConflict, "stale version")
 
-	require.NoError(t, mrs.DeleteMergeability(ctx, n, mr.Number))
-	require.NoError(t, mrs.DeleteMergeability(ctx, n, mr.Number), "absent is fine")
+	require.NoError(t, mrs.DeleteMergeability(ctx, n, s.CI().RepoIDForTest(t, n), mr.Number))
+	require.NoError(t, mrs.DeleteMergeability(ctx, n, s.CI().RepoIDForTest(t, n), mr.Number), "absent is fine")
 	_, err = mrs.GetMergeability(ctx, n, mr.Number)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	missing := mergeability(mr)
 	missing.Number = 99
-	assert.ErrorIs(t, mrs.PutMergeability(ctx, missing), domain.ErrNotFound)
+	assert.ErrorIs(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), missing), domain.ErrNotFound)
 
 	checking := mergeability(mr)
 	checking.State = domain.MergeabilityChecking
-	assert.ErrorIs(t, mrs.PutMergeability(ctx, checking), domain.ErrInvalid)
+	assert.ErrorIs(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), checking), domain.ErrInvalid)
 }
 
 func TestMergeabilityRefusedAndDroppedWhenNotOpen(t *testing.T) {
 	for _, state := range []domain.MRState{domain.MRStateMerged, domain.MRStateClosed} {
 		ctx := context.Background()
-		_, mrs, n := repoWithMRs(t)
-		mr, err := mrs.Create(ctx, newMR(t, n, "t"))
+		s, mrs, n := repoWithMRs(t)
+		mr, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 		require.NoError(t, err)
-		require.NoError(t, mrs.PutMergeability(ctx, mergeability(mr)))
+		require.NoError(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), mergeability(mr)))
 
 		cur, err := mrs.Get(ctx, n, mr.Number)
 		require.NoError(t, err)
 		cur.State = state
-		require.NoError(t, mrs.Update(ctx, cur))
+		require.NoError(t, mrs.Update(ctx, s.CI().RepoIDForTest(t, cur.Repo), cur))
 		_, err = mrs.GetMergeability(ctx, n, mr.Number)
 		assert.ErrorIs(t, err, domain.ErrNotFound, state)
 
-		assert.ErrorIs(t, mrs.PutMergeability(ctx, mergeability(mr)), domain.ErrNotFound, "a late worker never resurrects it: %s", state)
+		assert.ErrorIs(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), mergeability(mr)), domain.ErrNotFound, "a late worker never resurrects it: %s", state)
 	}
 }
 
 func TestDeleteWipesMergeability(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
-	mr, err := mrs.Create(ctx, newMR(t, n, "t"))
+	mr, err := mrs.Create(ctx, s.CI().RepoIDForTest(t, n), newMR(t, n, "t"))
 	require.NoError(t, err)
-	require.NoError(t, mrs.PutMergeability(ctx, mergeability(mr)))
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, mrs.PutMergeability(ctx, s.CI().RepoIDForTest(t, n), mergeability(mr)))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	_, err = mrs.GetMergeability(ctx, n, mr.Number)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }

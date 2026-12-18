@@ -251,19 +251,21 @@ func (c *CI) prune(ctx context.Context, repo domain.RepoName, group string, st *
 // updateGroup is Store.UpdateConcurrency over the pruned group. It returns the
 // entry that holds the group after the change and did not before (the waiting
 // entry that was given the turn), or nil: its run is to be planned again.
-func (c *CI) updateGroup(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit ...bool) (*domain.CIConcurrencyEntry, error) {
-	promoted, _, err := c.updateGroupMore(ctx, repo, group, fn, implicit...)
+func (c *CI) updateGroup(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit ...bool) (*domain.CIConcurrencyEntry, error) {
+	promoted, _, err := c.updateGroupMore(ctx, repo, repoID, group, fn, implicit...)
 	return promoted, err
 }
 
 // updateGroupMore is updateGroup that also says whether the pruning stopped at
-// its bound, with stale marks left for another transaction.
-func (c *CI) updateGroupMore(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit ...bool) (promoted *domain.CIConcurrencyEntry, more bool, err error) {
+// its bound, with stale marks left for another transaction. The group is that
+// of the repository of ID repoID: one replaced under its name is
+// domain.ErrNotFound (Store.UpdateConcurrency).
+func (c *CI) updateGroupMore(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit ...bool) (promoted *domain.CIConcurrencyEntry, more bool, err error) {
 	update := c.cfg.Store.UpdateConcurrency
 	if len(implicit) > 0 && implicit[0] {
 		update = c.cfg.Store.UpdateImplicitConcurrency
 	}
-	err = update(ctx, repo, group, func(st *domain.CIConcurrencyGroupState) error {
+	err = update(ctx, repo, repoID, group, func(st *domain.CIConcurrencyGroupState) error {
 		promoted = nil
 		var was *domain.CIConcurrencyEntry
 		if r := st.Record.Running; r != nil {
@@ -321,12 +323,12 @@ func (c *CI) retry(ctx context.Context, fn func() error) error {
 // run lock, and again if that failed. A run that is gone passes the group on.
 // What the retries do not reach, the reconciliation (startup, and every
 // minute) does: it advances every holder whose own record still says pending.
-func (c *CI) wake(repo domain.RepoName, group string, e domain.CIConcurrencyEntry) {
+func (c *CI) wake(repo domain.RepoName, repoID domain.RepoID, group string, e domain.CIConcurrencyEntry) {
 	c.later("concurrency promote", func(ctx context.Context) error {
 		return c.retry(ctx, func() error {
 			err := c.advanceRun(ctx, e.RunID)
 			if errors.Is(err, domain.ErrNotFound) {
-				return c.releaseEntry(ctx, repo, group, e)
+				return c.releaseEntry(ctx, repo, repoID, group, e)
 			}
 			return err
 		})
@@ -375,6 +377,10 @@ func (c *CI) entryNeeds(ctx context.Context, repo domain.RepoName, group string,
 }
 
 // ReconcileConcurrency repairs the groups. It runs at startup and every minute.
+// Each group is updated under the ID of the repository it is stored under
+// (ports.CIConcurrencyGroup.RepoID), not the one its name resolves to now: the
+// repair of a repository replaced since the listing is domain.ErrNotFound and
+// never writes into the groups of the new one.
 // For each stored group it prunes the entries that are gone or over, asks again
 // the running entry a cancel-in-progress entry replaced, cancels every entry
 // marked replaced or rejected (their cancellation is owed), and plans the
@@ -399,7 +405,7 @@ func (c *CI) ReconcileConcurrency(ctx context.Context) {
 		// One transaction prunes a bounded number of marks: go on until none is
 		// left to prune (each pass removes some, so this ends).
 		for more := true; more && err == nil && ctx.Err() == nil; {
-			_, more, err = c.updateGroupMore(ctx, g.Repo, g.Group, func(cur *domain.CIConcurrencyGroupState) error {
+			_, more, err = c.updateGroupMore(ctx, g.Repo, g.RepoID, g.Group, func(cur *domain.CIConcurrencyGroupState) error {
 				st = domain.CIConcurrencyGroupState{Record: cur.Record.Clone(), Marks: maps.Clone(cur.Marks)}
 				return nil
 			}, g.Implicit)
@@ -415,12 +421,12 @@ func (c *CI) ReconcileConcurrency(ctx context.Context) {
 				c.cancelLater(st.Marks[r.Key()].Group, *r, domain.CIConcurrencyReplaced)
 			}
 			if c.entryNeeds(ctx, g.Repo, g.Group, *r, domain.CIConcurrencyHolding) {
-				c.wake(g.Repo, g.Group, *r)
+				c.wake(g.Repo, g.RepoID, g.Group, *r)
 			}
 		}
 		for _, p := range st.Record.Pending {
 			if c.entryNeeds(ctx, g.Repo, g.Group, p, domain.CIConcurrencyPending) {
-				c.wake(g.Repo, g.Group, p)
+				c.wake(g.Repo, g.RepoID, g.Group, p)
 			}
 		}
 		for _, m := range st.Marks {
@@ -452,7 +458,7 @@ func (rs *runState) acquire(ctx context.Context, group string, e domain.CIConcur
 	}
 	var state domain.CIConcurrencyState
 	var victims []victim
-	promoted, err := rs.c.updateGroup(ctx, rs.run.Repo, group, func(st *domain.CIConcurrencyGroupState) error {
+	promoted, err := rs.c.updateGroup(ctx, rs.run.Repo, rs.repoID(), group, func(st *domain.CIConcurrencyGroupState) error {
 		victims = nil
 		rec := &st.Record
 		if m, ok := st.Marks[e.Key()]; ok && m.State.Owed() {
@@ -498,7 +504,7 @@ func (rs *runState) acquire(ctx context.Context, group string, e domain.CIConcur
 		return "", err
 	}
 	if promoted != nil && !promoted.Same(e) {
-		rs.c.wake(rs.run.Repo, group, *promoted)
+		rs.c.wake(rs.run.Repo, rs.repoID(), group, *promoted)
 	}
 	for _, v := range victims {
 		rs.c.cancelLater(group, v.e, v.why)
@@ -513,8 +519,8 @@ func (rs *runState) acquire(ctx context.Context, group string, e domain.CIConcur
 // ended, and gives the turn to the head of the line, which is planned again; a
 // waiting entry that leaves keeps the order of the others. The mark of the
 // entry goes in the same batch.
-func (c *CI) releaseEntry(ctx context.Context, repo domain.RepoName, group string, e domain.CIConcurrencyEntry) error {
-	promoted, err := c.updateGroup(ctx, repo, group, func(st *domain.CIConcurrencyGroupState) error {
+func (c *CI) releaseEntry(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, e domain.CIConcurrencyEntry) error {
+	promoted, err := c.updateGroup(ctx, repo, repoID, group, func(st *domain.CIConcurrencyGroupState) error {
 		switch {
 		case st.Record.Running != nil && st.Record.Running.Same(e):
 			st.Record.Running = nil
@@ -528,7 +534,7 @@ func (c *CI) releaseEntry(ctx context.Context, repo domain.RepoName, group strin
 	if err != nil || promoted == nil {
 		return err
 	}
-	c.wake(repo, group, *promoted)
+	c.wake(repo, repoID, group, *promoted)
 	return nil
 }
 
@@ -566,7 +572,7 @@ func (c *CI) cancelEntry(ctx context.Context, e domain.CIConcurrencyEntry, group
 			// writes of its group were lost names none: free the group that
 			// decided the cancel, and the mark with it.
 			if rs.run.Status == domain.CICompleted && domain.ConcurrencyKey(rs.run.Concurrency.Group) != domain.ConcurrencyKey(group) {
-				if err := c.releaseEntry(ctx, rs.run.Repo, group, e); err != nil && !errors.Is(err, domain.ErrNotFound) {
+				if err := c.releaseEntry(ctx, rs.run.Repo, rs.repoID(), group, e); err != nil && !errors.Is(err, domain.ErrNotFound) {
 					return err
 				}
 			}
@@ -707,14 +713,14 @@ func (rs *runState) releaseEnded(ctx context.Context, changed []int, runDone boo
 			groups = append(groups, j.Call.Concurrency.Group) // a call ends holding both
 		}
 		for _, g := range groups {
-			if err := c.releaseEntry(ctx, rs.run.Repo, g, e); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			if err := c.releaseEntry(ctx, rs.run.Repo, rs.repoID(), g, e); err != nil && !errors.Is(err, domain.ErrNotFound) {
 				ctxLog(ctx).Error().Err(err).Str("job_id", j.ID).Msg("ci: free a concurrency group")
 			}
 		}
 	}
 	if runDone && rs.run.Concurrency.Group != "" {
 		e := domain.CIConcurrencyEntry{RunID: rs.run.ID, Attempt: rs.run.Attempt, Implicit: rs.run.Concurrency.Implicit}
-		if err := c.releaseEntry(ctx, rs.run.Repo, rs.run.Concurrency.Group, e); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		if err := c.releaseEntry(ctx, rs.run.Repo, rs.repoID(), rs.run.Concurrency.Group, e); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			ctxLog(ctx).Error().Err(err).Int64("run_id", rs.run.ID).Msg("ci: free a concurrency group")
 		}
 	}

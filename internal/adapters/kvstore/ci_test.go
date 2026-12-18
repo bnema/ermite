@@ -119,7 +119,7 @@ func TestCIJobIndexesFollowThePhase(t *testing.T) {
 	hash := domain.HashTokenSecret("ermitejob_x")
 	j.Phase, j.TokenHash, j.AssignedAt = domain.CIPhaseAssigned, hash, created.Add(time.Minute)
 	j.TokenValidUntil = created.Add(48 * time.Hour)
-	_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Jobs: []domain.CIJob{j}})
 	require.NoError(t, err)
 
 	ready, _ = ci.ListReadyJobs(ctx, 10)
@@ -138,7 +138,7 @@ func TestCIJobIndexesFollowThePhase(t *testing.T) {
 	j2, err := ci.GetJob(ctx, j.RunID, j.RunAttempt, j.ID)
 	require.NoError(t, err)
 	j2.TokenHash = domain.HashTokenSecret("ermitejob_y")
-	_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j2}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Jobs: []domain.CIJob{j2}})
 	require.NoError(t, err)
 	_, err = ci.FindJobByToken(ctx, hash, created.Add(2*time.Minute))
 	assert.ErrorIs(t, err, domain.ErrNotFound, "the replaced token is gone")
@@ -146,7 +146,7 @@ func TestCIJobIndexesFollowThePhase(t *testing.T) {
 	// End it.
 	j3, _ := ci.GetJob(ctx, j.RunID, j.RunAttempt, j.ID)
 	j3.Phase, j3.Conclusion = domain.CIPhaseEnded, domain.CISuccess
-	_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j3}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Jobs: []domain.CIJob{j3}})
 	require.NoError(t, err)
 	active, _ = ci.ListActiveJobs(ctx)
 	assert.Empty(t, active)
@@ -162,10 +162,10 @@ func TestCIApplyChecksVersions(t *testing.T) {
 	require.NoError(t, err)
 	b := a
 	a.Status = domain.CIInProgress
-	_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{a}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{a}})
 	require.NoError(t, err)
 	b.Status = domain.CICompleted
-	_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{b}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{b}})
 	assert.ErrorIs(t, err, domain.ErrConflict, "a write on a stale copy loses")
 }
 
@@ -295,7 +295,7 @@ func TestCISweepRemovesOldCompletedRunsOnly(t *testing.T) {
 		run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, tc.at
 		job, _ := ci.GetJob(ctx, run.ID, 1, tc.d.Jobs[0].ID)
 		job.Phase, job.Conclusion = domain.CIPhaseEnded, domain.CISuccess
-		_, err := ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}})
+		_, err := ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{run}, Jobs: []domain.CIJob{job}})
 		require.NoError(t, err)
 	}
 
@@ -328,7 +328,7 @@ func TestCIRepositoryDeletionRemovesEverythingAndRestartsNumbers(t *testing.T) {
 	_, err = ci.CreateRunner(ctx, domain.CIRunner{ID: "r1", Name: "a", TokenHash: domain.HashTokenSecret("x")}, false)
 	require.NoError(t, err)
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	_, err = ci.GetRun(ctx, n, d.Run.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -369,7 +369,7 @@ func TestCIStateSurvivesARestart(t *testing.T) {
 	j.Phase, j.TokenHash, j.RunnerID, j.RunnerName = domain.CIPhaseRunning, hash, "r1", "alpha"
 	j.Steps = []domain.CIStep{{Number: 1, Name: "Set up job", State: domain.CIStepCompleted, Conclusion: domain.CISuccess, HasLines: true, LogStart: 0}}
 	j.Outputs = map[string]string{"a": "b"}
-	_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Jobs: []domain.CIJob{j}})
 	require.NoError(t, err)
 	require.NoError(t, s.Close(ctx))
 
@@ -397,7 +397,7 @@ func TestCICancelReasonsRoundTrip(t *testing.T) {
 		j, err := ci.GetJob(ctx, d.Run.ID, 1, d.Jobs[0].ID)
 		require.NoError(t, err)
 		j.CancelReason, j.CancelMessage, j.CancelRequestedAt = reason, "why", created
-		_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j}})
+		_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Jobs: []domain.CIJob{j}})
 		require.NoError(t, err)
 		got, err := ci.GetJob(ctx, d.Run.ID, 1, d.Jobs[0].ID)
 		require.NoError(t, err)

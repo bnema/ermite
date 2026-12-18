@@ -47,7 +47,7 @@ func TestBernardBatchFailureAndMRCloseAreIsolated(t *testing.T) {
 			clock := mocks.NewClock(t)
 			clock.EXPECT().Now().Return(time.Time{}).Maybe()
 			bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Once()
-			store.EXPECT().Mutate(mock.Anything, repo, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+			store.EXPECT().MutateForRepo(mock.Anything, repo, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 				changed, err := fn(&rec)
 				require.True(t, changed)
 				return rec, err
@@ -109,7 +109,7 @@ func TestBernardDropsEmptyMajorOnMRDone(t *testing.T) {
 			clock.EXPECT().Now().Return(time.Time{}).Maybe()
 			bus.EXPECT().Publish(mock.Anything, mock.Anything).Once()
 			store.EXPECT().Get(mock.Anything, repo).Return(rec, nil).Once()
-			store.EXPECT().Mutate(mock.Anything, repo, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+			store.EXPECT().MutateForRepo(mock.Anything, repo, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 				_, err := fn(&rec)
 				return rec, err
 			}).Once()

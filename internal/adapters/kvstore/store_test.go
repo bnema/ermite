@@ -67,24 +67,24 @@ func TestCreateGetListUpdateDelete(t *testing.T) {
 	b.Description = "changed"
 	b.Topics = []string{"forge"}
 	b.Visibility = domain.VisibilityPrivate
-	_, err = s.Mutate(ctx, b.Name, func(r *domain.Repo) (bool, error) { *r = b; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, b.Name, func(r *domain.Repo) (bool, error) { *r = b; return true, nil })
 	require.NoError(t, err)
 	got, err = s.Get(ctx, b.Name)
 	require.NoError(t, err)
 	assert.Equal(t, b, got)
 
 	b.Topics = nil
-	_, err = s.Mutate(ctx, b.Name, func(r *domain.Repo) (bool, error) { *r = b; return true, nil })
+	_, err = s.MutateNamedForTest(ctx, b.Name, func(r *domain.Repo) (bool, error) { *r = b; return true, nil })
 	require.NoError(t, err)
 	got, err = s.Get(ctx, b.Name)
 	require.NoError(t, err)
 	assert.Nil(t, got.Topics, "cleared topics read back as nil")
 
-	require.NoError(t, s.Delete(ctx, b.Name))
+	require.NoError(t, s.DeleteNamedForTest(ctx, b.Name))
 	_, err = s.Get(ctx, b.Name)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	require.NoError(t, s.Delete(ctx, b.Name), "deleting a missing repository is not an error")
-	_, err = s.Mutate(ctx, b.Name, func(r *domain.Repo) (bool, error) { return true, nil })
+	require.NoError(t, s.DeleteNamedForTest(ctx, b.Name), "deleting a missing repository is not an error")
+	_, err = s.MutateNamedForTest(ctx, b.Name, func(r *domain.Repo) (bool, error) { return true, nil })
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	_, err = s.Get(ctx, name(t, "never"))
@@ -98,7 +98,7 @@ func TestMutateRejectsRepoIDChange(t *testing.T) {
 	require.NoError(t, s.Create(ctx, r))
 
 	for _, changed := range []bool{true, false} {
-		_, err := s.Mutate(ctx, r.Name, func(repo *domain.Repo) (bool, error) {
+		_, err := s.MutateNamedForTest(ctx, r.Name, func(repo *domain.Repo) (bool, error) {
 			repo.ID = ""
 			return changed, nil
 		})

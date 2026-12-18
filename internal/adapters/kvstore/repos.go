@@ -163,8 +163,12 @@ func (s *Store) List(ctx context.Context) ([]domain.Repo, error) {
 
 const repoMutationTries = 8
 
-// Mutate applies a retry-safe mutation under the version it read.
-func (s *Store) Mutate(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+// MutateForRepo applies a retry-safe mutation, under the version it read, to
+// the repository of ID id named name. Every attempt checks that ID and the
+// deletion fence (repoFenceKey) and its batch requires both: a repository
+// missing, being deleted, or deleted and created again under the name is
+// domain.ErrNotFound, on the first attempt as on a retry.
+func (s *Store) MutateForRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
 	key := repoKey(name)
 	for range repoMutationTries {
 		if err := ctx.Err(); err != nil {
@@ -178,7 +182,9 @@ func (s *Store) Mutate(ctx context.Context, name domain.RepoName, fn func(*domai
 		if err != nil {
 			return domain.Repo{}, err
 		}
-		id := repo.ID
+		if id == "" || repo.ID != id || repoFenced(ctx, s.db, scopeOf(id)) {
+			return domain.Repo{}, domain.ErrNotFound
+		}
 		changed, err := fn(&repo)
 		if err != nil {
 			return domain.Repo{}, err
@@ -198,6 +204,7 @@ func (s *Store) Mutate(ctx context.Context, name domain.RepoName, fn func(*domai
 		}
 		var b kv.Batch
 		b.RequireVersion(key, item.Version)
+		b.RequireAbsent(repoFenceKey(scopeOf(id)))
 		b.Put(key, val)
 		if _, err := s.db.Apply(ctx, &b); err != nil {
 			if errors.Is(err, kv.ErrConflict) {
@@ -243,6 +250,20 @@ func guardRepoScope(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.Rep
 	return sc, nil
 }
 
+// guardRepoIDScope is guardRepoScope for a write authorized on the repository
+// of ID id: a repository that no longer has that ID (deleted and created again
+// under the name) is domain.ErrNotFound, like a missing one.
+func guardRepoIDScope(ctx context.Context, db *kv.DB, b *kv.Batch, repo domain.RepoName, id domain.RepoID) (repoScope, error) {
+	sc, err := guardRepoScope(ctx, db, b, repo)
+	if err != nil {
+		return "", err
+	}
+	if id == "" || sc.id() != id {
+		return "", domain.ErrNotFound
+	}
+	return sc, nil
+}
+
 // guardRepoItem is guardRepoScope for a repository record item of scope sc
 // read already: the batch requires item at its version, rewrites it, and
 // requires the repository not to be fenced for deletion.
@@ -262,12 +283,15 @@ const deleteChunk = 1000
 // in after it, or the name names another repository than the one fenced.
 const deleteTries = 32
 
-// Delete removes the repository and everything keyed to it: its merge
-// requests, issues, CI records, releases, settings and the other families of
-// repoDataFamilies. The Git data is moved to the trash by the caller; the
-// metadata is not kept anywhere, so a repository created again under the same
-// name starts clean, with its numbers starting at 1. A missing repository is
-// not an error.
+// Delete removes the repository of ID id named name and everything keyed to
+// it: its merge requests, issues, CI records, releases, settings and the other
+// families of repoDataFamilies. The Git data is moved to the trash by the
+// caller; the metadata is not kept anywhere, so a repository created again
+// under the same name starts clean, with its numbers starting at 1. A missing
+// repository is not an error. A name that names another repository (deleted
+// and created again) is domain.ErrNotFound and deletes nothing: Delete never
+// removes a repository other than the one of ID id. An empty id is
+// domain.ErrInvalid.
 //
 // Delete first fences the repository (fenceRepo): from then on every write
 // of the repository fails with domain.ErrNotFound. The keys are then deleted
@@ -278,11 +302,17 @@ const deleteTries = 32
 // can delete again. The last batch requires the repository key at the version
 // the keys were listed at: a metadata write that got in after the listing
 // makes it fail and the keys are listed again.
-func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
+func (s *Store) Delete(ctx context.Context, name domain.RepoName, id domain.RepoID) error {
+	if id == "" {
+		return fmt.Errorf("delete repository data of %q: %w: no repository ID", name, domain.ErrInvalid)
+	}
 	for range deleteTries {
-		sc, err := s.fenceRepo(ctx, name)
+		sc, err := s.fenceRepo(ctx, name, id)
 		if err != nil {
 			return fmt.Errorf("delete repository data of %q: %w", name, err)
+		}
+		if sc == "" {
+			return nil // gone already
 		}
 		err = s.deleteFenced(ctx, name, sc)
 		if errors.Is(err, kv.ErrConflict) {
@@ -296,12 +326,12 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName) error {
 	return fmt.Errorf("delete repository data of %q: %w", name, domain.ErrConflict)
 }
 
-// fenceRepo writes the deletion fence of the repository (repoFenceKey), unless
-// it is there already, and returns its scope. The batch requires the record
-// it read the scope from, so that the fence never names a repository created
-// again under the name meanwhile. A missing repository has no scope and no
-// fence: "".
-func (s *Store) fenceRepo(ctx context.Context, name domain.RepoName) (repoScope, error) {
+// fenceRepo writes the deletion fence of the repository of ID id named name
+// (repoFenceKey), unless it is there already, and returns its scope. The batch
+// requires the record it read the ID from, so that the fence never names a
+// repository created again under the name meanwhile. A missing repository is
+// not fenced: "". One with another ID is not fenced either: domain.ErrNotFound.
+func (s *Store) fenceRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (repoScope, error) {
 	for range deleteTries {
 		item, ok := s.db.Get(ctx, repoKey(name))
 		if !ok {
@@ -310,6 +340,9 @@ func (s *Store) fenceRepo(ctx context.Context, name domain.RepoName) (repoScope,
 		sc, err := scopeOfItem(name, item)
 		if err != nil {
 			return "", err
+		}
+		if sc.id() != id {
+			return "", domain.ErrNotFound
 		}
 		if repoFenced(ctx, s.db, sc) {
 			return sc, nil
@@ -764,18 +797,6 @@ func (r *repoScopes) guard(ctx context.Context, b *kv.Batch, repo domain.RepoNam
 	return nil
 }
 
-// sameIDs tells whether every repository read so far that first also read
-// has the ID first read: first is the repoScopes of an earlier attempt, kept
-// as it is rather than copied.
-func (r *repoScopes) sameIDs(first *repoScopes) bool {
-	for repo, s := range r.got {
-		if was, ok := first.got[repo]; ok && was.id != s.id {
-			return false
-		}
-	}
-	return true
-}
-
 // onlyRecordsMoved tells, after a batch guarded on repos failed, whether the
 // guarded records explain it: every one of them is still there with the ID
 // read, and at least one has another version (a metadata write). It is false
@@ -836,6 +857,33 @@ func writePinnedRepo(ctx context.Context, db *kv.DB, repo domain.RepoName, tries
 		}
 		if !pin.hold(sc) {
 			return fmt.Errorf("%s of %q: %w", what, repo, domain.ErrConflict)
+		}
+		if err := stage(&b, sc); err != nil {
+			return err
+		}
+		_, err = db.Apply(ctx, &b)
+		if errors.Is(err, kv.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("%s of %q: %w", what, repo, err)
+		}
+		return nil
+	}
+	return fmt.Errorf("%s of %q: %w", what, repo, domain.ErrConflict)
+}
+
+// writePinnedRepoID is writePinnedRepo for a write authorized on the
+// repository of ID id: every attempt guards that ID (guardRepoIDScope), so the
+// write is domain.ErrNotFound once the name names another repository, on the
+// first attempt as on a retry. A conflict is retried up to tries attempts,
+// then domain.ErrConflict; what prefixes the errors.
+func writePinnedRepoID(ctx context.Context, db *kv.DB, repo domain.RepoName, id domain.RepoID, tries int, what string, stage func(b *kv.Batch, sc repoScope) error) error {
+	for range tries {
+		var b kv.Batch
+		sc, err := guardRepoIDScope(ctx, db, &b, repo, id)
+		if err != nil {
+			return err
 		}
 		if err := stage(&b, sc); err != nil {
 			return err

@@ -115,8 +115,8 @@ func (_c *IssueStore_CountOpen_Call) RunAndReturn(run func(ctx context.Context, 
 }
 
 // Create provides a mock function for the type IssueStore
-func (_mock *IssueStore) Create(ctx context.Context, issue domain.Issue) (domain.Issue, error) {
-	ret := _mock.Called(ctx, issue)
+func (_mock *IssueStore) Create(ctx context.Context, repoID domain.RepoID, issue domain.Issue) (domain.Issue, error) {
+	ret := _mock.Called(ctx, repoID, issue)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Create")
@@ -124,16 +124,16 @@ func (_mock *IssueStore) Create(ctx context.Context, issue domain.Issue) (domain
 
 	var r0 domain.Issue
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Issue) (domain.Issue, error)); ok {
-		return returnFunc(ctx, issue)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Issue) (domain.Issue, error)); ok {
+		return returnFunc(ctx, repoID, issue)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Issue) domain.Issue); ok {
-		r0 = returnFunc(ctx, issue)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Issue) domain.Issue); ok {
+		r0 = returnFunc(ctx, repoID, issue)
 	} else {
 		r0 = ret.Get(0).(domain.Issue)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.Issue) error); ok {
-		r1 = returnFunc(ctx, issue)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.Issue) error); ok {
+		r1 = returnFunc(ctx, repoID, issue)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -147,24 +147,30 @@ type IssueStore_Create_Call struct {
 
 // Create is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repoID domain.RepoID
 //   - issue domain.Issue
-func (_e *IssueStore_Expecter) Create(ctx any, issue any) *IssueStore_Create_Call {
-	return &IssueStore_Create_Call{Call: _e.mock.On("Create", ctx, issue)}
+func (_e *IssueStore_Expecter) Create(ctx any, repoID any, issue any) *IssueStore_Create_Call {
+	return &IssueStore_Create_Call{Call: _e.mock.On("Create", ctx, repoID, issue)}
 }
 
-func (_c *IssueStore_Create_Call) Run(run func(ctx context.Context, issue domain.Issue)) *IssueStore_Create_Call {
+func (_c *IssueStore_Create_Call) Run(run func(ctx context.Context, repoID domain.RepoID, issue domain.Issue)) *IssueStore_Create_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.Issue
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.Issue)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.Issue
+		if args[2] != nil {
+			arg2 = args[2].(domain.Issue)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -175,7 +181,7 @@ func (_c *IssueStore_Create_Call) Return(issue1 domain.Issue, err error) *IssueS
 	return _c
 }
 
-func (_c *IssueStore_Create_Call) RunAndReturn(run func(ctx context.Context, issue domain.Issue) (domain.Issue, error)) *IssueStore_Create_Call {
+func (_c *IssueStore_Create_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, issue domain.Issue) (domain.Issue, error)) *IssueStore_Create_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -535,16 +541,16 @@ func (_c *IssueStore_ListOpenAll_Call) RunAndReturn(run func(ctx context.Context
 }
 
 // SaveComment provides a mock function for the type IssueStore
-func (_mock *IssueStore) SaveComment(ctx context.Context, issue domain.Issue, c domain.IssueComment) error {
-	ret := _mock.Called(ctx, issue, c)
+func (_mock *IssueStore) SaveComment(ctx context.Context, repoID domain.RepoID, issue domain.Issue, c domain.IssueComment) error {
+	ret := _mock.Called(ctx, repoID, issue, c)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SaveComment")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Issue, domain.IssueComment) error); ok {
-		r0 = returnFunc(ctx, issue, c)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Issue, domain.IssueComment) error); ok {
+		r0 = returnFunc(ctx, repoID, issue, c)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -558,30 +564,36 @@ type IssueStore_SaveComment_Call struct {
 
 // SaveComment is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repoID domain.RepoID
 //   - issue domain.Issue
 //   - c domain.IssueComment
-func (_e *IssueStore_Expecter) SaveComment(ctx any, issue any, c any) *IssueStore_SaveComment_Call {
-	return &IssueStore_SaveComment_Call{Call: _e.mock.On("SaveComment", ctx, issue, c)}
+func (_e *IssueStore_Expecter) SaveComment(ctx any, repoID any, issue any, c any) *IssueStore_SaveComment_Call {
+	return &IssueStore_SaveComment_Call{Call: _e.mock.On("SaveComment", ctx, repoID, issue, c)}
 }
 
-func (_c *IssueStore_SaveComment_Call) Run(run func(ctx context.Context, issue domain.Issue, c domain.IssueComment)) *IssueStore_SaveComment_Call {
+func (_c *IssueStore_SaveComment_Call) Run(run func(ctx context.Context, repoID domain.RepoID, issue domain.Issue, c domain.IssueComment)) *IssueStore_SaveComment_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.Issue
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.Issue)
+			arg1 = args[1].(domain.RepoID)
 		}
-		var arg2 domain.IssueComment
+		var arg2 domain.Issue
 		if args[2] != nil {
-			arg2 = args[2].(domain.IssueComment)
+			arg2 = args[2].(domain.Issue)
+		}
+		var arg3 domain.IssueComment
+		if args[3] != nil {
+			arg3 = args[3].(domain.IssueComment)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -592,18 +604,18 @@ func (_c *IssueStore_SaveComment_Call) Return(err error) *IssueStore_SaveComment
 	return _c
 }
 
-func (_c *IssueStore_SaveComment_Call) RunAndReturn(run func(ctx context.Context, issue domain.Issue, c domain.IssueComment) error) *IssueStore_SaveComment_Call {
+func (_c *IssueStore_SaveComment_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, issue domain.Issue, c domain.IssueComment) error) *IssueStore_SaveComment_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Update provides a mock function for the type IssueStore
-func (_mock *IssueStore) Update(ctx context.Context, issue domain.Issue, events ...domain.IssueEvent) error {
+func (_mock *IssueStore) Update(ctx context.Context, repoID domain.RepoID, issue domain.Issue, events ...domain.IssueEvent) error {
 	var tmpRet mock.Arguments
 	if len(events) > 0 {
-		tmpRet = _mock.Called(ctx, issue, events)
+		tmpRet = _mock.Called(ctx, repoID, issue, events)
 	} else {
-		tmpRet = _mock.Called(ctx, issue)
+		tmpRet = _mock.Called(ctx, repoID, issue)
 	}
 	ret := tmpRet
 
@@ -612,8 +624,8 @@ func (_mock *IssueStore) Update(ctx context.Context, issue domain.Issue, events 
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Issue, ...domain.IssueEvent) error); ok {
-		r0 = returnFunc(ctx, issue, events...)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Issue, ...domain.IssueEvent) error); ok {
+		r0 = returnFunc(ctx, repoID, issue, events...)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -627,33 +639,39 @@ type IssueStore_Update_Call struct {
 
 // Update is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repoID domain.RepoID
 //   - issue domain.Issue
 //   - events ...domain.IssueEvent
-func (_e *IssueStore_Expecter) Update(ctx any, issue any, events ...any) *IssueStore_Update_Call {
+func (_e *IssueStore_Expecter) Update(ctx any, repoID any, issue any, events ...any) *IssueStore_Update_Call {
 	return &IssueStore_Update_Call{Call: _e.mock.On("Update",
-		append([]any{ctx, issue}, events...)...)}
+		append([]any{ctx, repoID, issue}, events...)...)}
 }
 
-func (_c *IssueStore_Update_Call) Run(run func(ctx context.Context, issue domain.Issue, events ...domain.IssueEvent)) *IssueStore_Update_Call {
+func (_c *IssueStore_Update_Call) Run(run func(ctx context.Context, repoID domain.RepoID, issue domain.Issue, events ...domain.IssueEvent)) *IssueStore_Update_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.Issue
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.Issue)
+			arg1 = args[1].(domain.RepoID)
 		}
-		var arg2 []domain.IssueEvent
+		var arg2 domain.Issue
+		if args[2] != nil {
+			arg2 = args[2].(domain.Issue)
+		}
+		var arg3 []domain.IssueEvent
 		var variadicArgs []domain.IssueEvent
-		if len(args) > 2 {
-			variadicArgs = args[2].([]domain.IssueEvent)
+		if len(args) > 3 {
+			variadicArgs = args[3].([]domain.IssueEvent)
 		}
-		arg2 = variadicArgs
+		arg3 = variadicArgs
 		run(
 			arg0,
 			arg1,
-			arg2...,
+			arg2,
+			arg3...,
 		)
 	})
 	return _c
@@ -664,7 +682,7 @@ func (_c *IssueStore_Update_Call) Return(err error) *IssueStore_Update_Call {
 	return _c
 }
 
-func (_c *IssueStore_Update_Call) RunAndReturn(run func(ctx context.Context, issue domain.Issue, events ...domain.IssueEvent) error) *IssueStore_Update_Call {
+func (_c *IssueStore_Update_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, issue domain.Issue, events ...domain.IssueEvent) error) *IssueStore_Update_Call {
 	_c.Call.Return(run)
 	return _c
 }

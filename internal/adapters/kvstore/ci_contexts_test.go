@@ -28,7 +28,7 @@ func TestCIJobContextsStorage(t *testing.T) {
 	payload := `{"event":"` + strings.Repeat("payload", 3500) + `"}`
 	j := domain.CIJob{ID: "build", Repo: repo, RunID: 1, RunAttempt: 1, Attempt: 1, Phase: domain.CIPhaseReady, ContextsJSON: payload}
 	save := func() {
-		v, err := ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j}})
+		v, err := ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, repo), Jobs: []domain.CIJob{j}})
 		require.NoError(t, err)
 		j.Version = v
 	}
@@ -71,7 +71,7 @@ func TestCIJobContextsStorage(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, got.ContextsJSON)
 	// Sweep must remove contexts from every attempt as well as job records.
-	_, err = ci.Apply(ctx, ports.CIWrite{Runs: []domain.CIRun{{Repo: repo, ID: 1, Status: domain.CICompleted, CompletedAt: time.Now().Add(-time.Hour)}}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, repo), Runs: []domain.CIRun{{Repo: repo, ID: 1, Status: domain.CICompleted, CompletedAt: time.Now().Add(-time.Hour)}}})
 	require.NoError(t, err)
 	ids, err := ci.Sweep(ctx, time.Now())
 	require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestCIJobLegacyContexts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, j.ContextsJSON, jobs[0].ContextsJSON)
 	// Updating the legacy job moves its contexts out of the protobuf.
-	_, err = ci.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{j}})
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: repoID, Jobs: []domain.CIJob{j}})
 	require.NoError(t, err)
 	got, err := ci.GetJob(ctx, 1, 1, "build")
 	require.NoError(t, err)

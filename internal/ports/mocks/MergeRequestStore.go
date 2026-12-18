@@ -114,8 +114,8 @@ func (_c *MergeRequestStore_CountOpen_Call) RunAndReturn(run func(ctx context.Co
 }
 
 // Create provides a mock function for the type MergeRequestStore
-func (_mock *MergeRequestStore) Create(ctx context.Context, mr domain.MergeRequest) (domain.MergeRequest, error) {
-	ret := _mock.Called(ctx, mr)
+func (_mock *MergeRequestStore) Create(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) (domain.MergeRequest, error) {
+	ret := _mock.Called(ctx, repoID, mr)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Create")
@@ -123,16 +123,16 @@ func (_mock *MergeRequestStore) Create(ctx context.Context, mr domain.MergeReque
 
 	var r0 domain.MergeRequest
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MergeRequest) (domain.MergeRequest, error)); ok {
-		return returnFunc(ctx, mr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.MergeRequest) (domain.MergeRequest, error)); ok {
+		return returnFunc(ctx, repoID, mr)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MergeRequest) domain.MergeRequest); ok {
-		r0 = returnFunc(ctx, mr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.MergeRequest) domain.MergeRequest); ok {
+		r0 = returnFunc(ctx, repoID, mr)
 	} else {
 		r0 = ret.Get(0).(domain.MergeRequest)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.MergeRequest) error); ok {
-		r1 = returnFunc(ctx, mr)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.MergeRequest) error); ok {
+		r1 = returnFunc(ctx, repoID, mr)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -146,24 +146,30 @@ type MergeRequestStore_Create_Call struct {
 
 // Create is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repoID domain.RepoID
 //   - mr domain.MergeRequest
-func (_e *MergeRequestStore_Expecter) Create(ctx any, mr any) *MergeRequestStore_Create_Call {
-	return &MergeRequestStore_Create_Call{Call: _e.mock.On("Create", ctx, mr)}
+func (_e *MergeRequestStore_Expecter) Create(ctx any, repoID any, mr any) *MergeRequestStore_Create_Call {
+	return &MergeRequestStore_Create_Call{Call: _e.mock.On("Create", ctx, repoID, mr)}
 }
 
-func (_c *MergeRequestStore_Create_Call) Run(run func(ctx context.Context, mr domain.MergeRequest)) *MergeRequestStore_Create_Call {
+func (_c *MergeRequestStore_Create_Call) Run(run func(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest)) *MergeRequestStore_Create_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.MergeRequest
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.MergeRequest)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.MergeRequest
+		if args[2] != nil {
+			arg2 = args[2].(domain.MergeRequest)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -174,22 +180,22 @@ func (_c *MergeRequestStore_Create_Call) Return(mergeRequest domain.MergeRequest
 	return _c
 }
 
-func (_c *MergeRequestStore_Create_Call) RunAndReturn(run func(ctx context.Context, mr domain.MergeRequest) (domain.MergeRequest, error)) *MergeRequestStore_Create_Call {
+func (_c *MergeRequestStore_Create_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) (domain.MergeRequest, error)) *MergeRequestStore_Create_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // DeleteMergeability provides a mock function for the type MergeRequestStore
-func (_mock *MergeRequestStore) DeleteMergeability(ctx context.Context, repo domain.RepoName, number int64) error {
-	ret := _mock.Called(ctx, repo, number)
+func (_mock *MergeRequestStore) DeleteMergeability(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64) error {
+	ret := _mock.Called(ctx, repo, repoID, number)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteMergeability")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) error); ok {
-		r0 = returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, int64) error); ok {
+		r0 = returnFunc(ctx, repo, repoID, number)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -204,12 +210,13 @@ type MergeRequestStore_DeleteMergeability_Call struct {
 // DeleteMergeability is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - number int64
-func (_e *MergeRequestStore_Expecter) DeleteMergeability(ctx any, repo any, number any) *MergeRequestStore_DeleteMergeability_Call {
-	return &MergeRequestStore_DeleteMergeability_Call{Call: _e.mock.On("DeleteMergeability", ctx, repo, number)}
+func (_e *MergeRequestStore_Expecter) DeleteMergeability(ctx any, repo any, repoID any, number any) *MergeRequestStore_DeleteMergeability_Call {
+	return &MergeRequestStore_DeleteMergeability_Call{Call: _e.mock.On("DeleteMergeability", ctx, repo, repoID, number)}
 }
 
-func (_c *MergeRequestStore_DeleteMergeability_Call) Run(run func(ctx context.Context, repo domain.RepoName, number int64)) *MergeRequestStore_DeleteMergeability_Call {
+func (_c *MergeRequestStore_DeleteMergeability_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64)) *MergeRequestStore_DeleteMergeability_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -219,14 +226,19 @@ func (_c *MergeRequestStore_DeleteMergeability_Call) Run(run func(ctx context.Co
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 int64
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(int64)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -237,7 +249,7 @@ func (_c *MergeRequestStore_DeleteMergeability_Call) Return(err error) *MergeReq
 	return _c
 }
 
-func (_c *MergeRequestStore_DeleteMergeability_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, number int64) error) *MergeRequestStore_DeleteMergeability_Call {
+func (_c *MergeRequestStore_DeleteMergeability_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64) error) *MergeRequestStore_DeleteMergeability_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -981,16 +993,16 @@ func (_c *MergeRequestStore_OpenByTarget_Call) RunAndReturn(run func(ctx context
 }
 
 // PutMergeability provides a mock function for the type MergeRequestStore
-func (_mock *MergeRequestStore) PutMergeability(ctx context.Context, m domain.Mergeability) error {
-	ret := _mock.Called(ctx, m)
+func (_mock *MergeRequestStore) PutMergeability(ctx context.Context, repoID domain.RepoID, m domain.Mergeability) error {
+	ret := _mock.Called(ctx, repoID, m)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PutMergeability")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Mergeability) error); ok {
-		r0 = returnFunc(ctx, m)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Mergeability) error); ok {
+		r0 = returnFunc(ctx, repoID, m)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1004,24 +1016,30 @@ type MergeRequestStore_PutMergeability_Call struct {
 
 // PutMergeability is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repoID domain.RepoID
 //   - m domain.Mergeability
-func (_e *MergeRequestStore_Expecter) PutMergeability(ctx any, m any) *MergeRequestStore_PutMergeability_Call {
-	return &MergeRequestStore_PutMergeability_Call{Call: _e.mock.On("PutMergeability", ctx, m)}
+func (_e *MergeRequestStore_Expecter) PutMergeability(ctx any, repoID any, m any) *MergeRequestStore_PutMergeability_Call {
+	return &MergeRequestStore_PutMergeability_Call{Call: _e.mock.On("PutMergeability", ctx, repoID, m)}
 }
 
-func (_c *MergeRequestStore_PutMergeability_Call) Run(run func(ctx context.Context, m domain.Mergeability)) *MergeRequestStore_PutMergeability_Call {
+func (_c *MergeRequestStore_PutMergeability_Call) Run(run func(ctx context.Context, repoID domain.RepoID, m domain.Mergeability)) *MergeRequestStore_PutMergeability_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.Mergeability
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.Mergeability)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.Mergeability
+		if args[2] != nil {
+			arg2 = args[2].(domain.Mergeability)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -1032,22 +1050,22 @@ func (_c *MergeRequestStore_PutMergeability_Call) Return(err error) *MergeReques
 	return _c
 }
 
-func (_c *MergeRequestStore_PutMergeability_Call) RunAndReturn(run func(ctx context.Context, m domain.Mergeability) error) *MergeRequestStore_PutMergeability_Call {
+func (_c *MergeRequestStore_PutMergeability_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, m domain.Mergeability) error) *MergeRequestStore_PutMergeability_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // SaveComment provides a mock function for the type MergeRequestStore
-func (_mock *MergeRequestStore) SaveComment(ctx context.Context, mr domain.MergeRequest, c domain.Comment) error {
-	ret := _mock.Called(ctx, mr, c)
+func (_mock *MergeRequestStore) SaveComment(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest, c domain.Comment) error {
+	ret := _mock.Called(ctx, repoID, mr, c)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SaveComment")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MergeRequest, domain.Comment) error); ok {
-		r0 = returnFunc(ctx, mr, c)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.MergeRequest, domain.Comment) error); ok {
+		r0 = returnFunc(ctx, repoID, mr, c)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1061,30 +1079,36 @@ type MergeRequestStore_SaveComment_Call struct {
 
 // SaveComment is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repoID domain.RepoID
 //   - mr domain.MergeRequest
 //   - c domain.Comment
-func (_e *MergeRequestStore_Expecter) SaveComment(ctx any, mr any, c any) *MergeRequestStore_SaveComment_Call {
-	return &MergeRequestStore_SaveComment_Call{Call: _e.mock.On("SaveComment", ctx, mr, c)}
+func (_e *MergeRequestStore_Expecter) SaveComment(ctx any, repoID any, mr any, c any) *MergeRequestStore_SaveComment_Call {
+	return &MergeRequestStore_SaveComment_Call{Call: _e.mock.On("SaveComment", ctx, repoID, mr, c)}
 }
 
-func (_c *MergeRequestStore_SaveComment_Call) Run(run func(ctx context.Context, mr domain.MergeRequest, c domain.Comment)) *MergeRequestStore_SaveComment_Call {
+func (_c *MergeRequestStore_SaveComment_Call) Run(run func(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest, c domain.Comment)) *MergeRequestStore_SaveComment_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.MergeRequest
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.MergeRequest)
+			arg1 = args[1].(domain.RepoID)
 		}
-		var arg2 domain.Comment
+		var arg2 domain.MergeRequest
 		if args[2] != nil {
-			arg2 = args[2].(domain.Comment)
+			arg2 = args[2].(domain.MergeRequest)
+		}
+		var arg3 domain.Comment
+		if args[3] != nil {
+			arg3 = args[3].(domain.Comment)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -1095,22 +1119,22 @@ func (_c *MergeRequestStore_SaveComment_Call) Return(err error) *MergeRequestSto
 	return _c
 }
 
-func (_c *MergeRequestStore_SaveComment_Call) RunAndReturn(run func(ctx context.Context, mr domain.MergeRequest, c domain.Comment) error) *MergeRequestStore_SaveComment_Call {
+func (_c *MergeRequestStore_SaveComment_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest, c domain.Comment) error) *MergeRequestStore_SaveComment_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // SetRead provides a mock function for the type MergeRequestStore
-func (_mock *MergeRequestStore) SetRead(ctx context.Context, repo domain.RepoName, number int64, head domain.ObjectID) error {
-	ret := _mock.Called(ctx, repo, number, head)
+func (_mock *MergeRequestStore) SetRead(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64, head domain.ObjectID) error {
+	ret := _mock.Called(ctx, repo, repoID, number, head)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SetRead")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, domain.ObjectID) error); ok {
-		r0 = returnFunc(ctx, repo, number, head)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, int64, domain.ObjectID) error); ok {
+		r0 = returnFunc(ctx, repo, repoID, number, head)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1125,13 +1149,14 @@ type MergeRequestStore_SetRead_Call struct {
 // SetRead is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - number int64
 //   - head domain.ObjectID
-func (_e *MergeRequestStore_Expecter) SetRead(ctx any, repo any, number any, head any) *MergeRequestStore_SetRead_Call {
-	return &MergeRequestStore_SetRead_Call{Call: _e.mock.On("SetRead", ctx, repo, number, head)}
+func (_e *MergeRequestStore_Expecter) SetRead(ctx any, repo any, repoID any, number any, head any) *MergeRequestStore_SetRead_Call {
+	return &MergeRequestStore_SetRead_Call{Call: _e.mock.On("SetRead", ctx, repo, repoID, number, head)}
 }
 
-func (_c *MergeRequestStore_SetRead_Call) Run(run func(ctx context.Context, repo domain.RepoName, number int64, head domain.ObjectID)) *MergeRequestStore_SetRead_Call {
+func (_c *MergeRequestStore_SetRead_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64, head domain.ObjectID)) *MergeRequestStore_SetRead_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -1141,19 +1166,24 @@ func (_c *MergeRequestStore_SetRead_Call) Run(run func(ctx context.Context, repo
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 int64
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(int64)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 domain.ObjectID
+		var arg3 int64
 		if args[3] != nil {
-			arg3 = args[3].(domain.ObjectID)
+			arg3 = args[3].(int64)
+		}
+		var arg4 domain.ObjectID
+		if args[4] != nil {
+			arg4 = args[4].(domain.ObjectID)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -1164,22 +1194,22 @@ func (_c *MergeRequestStore_SetRead_Call) Return(err error) *MergeRequestStore_S
 	return _c
 }
 
-func (_c *MergeRequestStore_SetRead_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, number int64, head domain.ObjectID) error) *MergeRequestStore_SetRead_Call {
+func (_c *MergeRequestStore_SetRead_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64, head domain.ObjectID) error) *MergeRequestStore_SetRead_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Update provides a mock function for the type MergeRequestStore
-func (_mock *MergeRequestStore) Update(ctx context.Context, mr domain.MergeRequest) error {
-	ret := _mock.Called(ctx, mr)
+func (_mock *MergeRequestStore) Update(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) error {
+	ret := _mock.Called(ctx, repoID, mr)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Update")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MergeRequest) error); ok {
-		r0 = returnFunc(ctx, mr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.MergeRequest) error); ok {
+		r0 = returnFunc(ctx, repoID, mr)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1193,24 +1223,30 @@ type MergeRequestStore_Update_Call struct {
 
 // Update is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repoID domain.RepoID
 //   - mr domain.MergeRequest
-func (_e *MergeRequestStore_Expecter) Update(ctx any, mr any) *MergeRequestStore_Update_Call {
-	return &MergeRequestStore_Update_Call{Call: _e.mock.On("Update", ctx, mr)}
+func (_e *MergeRequestStore_Expecter) Update(ctx any, repoID any, mr any) *MergeRequestStore_Update_Call {
+	return &MergeRequestStore_Update_Call{Call: _e.mock.On("Update", ctx, repoID, mr)}
 }
 
-func (_c *MergeRequestStore_Update_Call) Run(run func(ctx context.Context, mr domain.MergeRequest)) *MergeRequestStore_Update_Call {
+func (_c *MergeRequestStore_Update_Call) Run(run func(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest)) *MergeRequestStore_Update_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.MergeRequest
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.MergeRequest)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.MergeRequest
+		if args[2] != nil {
+			arg2 = args[2].(domain.MergeRequest)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -1221,7 +1257,7 @@ func (_c *MergeRequestStore_Update_Call) Return(err error) *MergeRequestStore_Up
 	return _c
 }
 
-func (_c *MergeRequestStore_Update_Call) RunAndReturn(run func(ctx context.Context, mr domain.MergeRequest) error) *MergeRequestStore_Update_Call {
+func (_c *MergeRequestStore_Update_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) error) *MergeRequestStore_Update_Call {
 	_c.Call.Return(run)
 	return _c
 }

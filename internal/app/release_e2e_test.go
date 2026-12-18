@@ -150,7 +150,7 @@ func TestArtifactLegacyProductionWiring(t *testing.T) {
 	a.Store = domain.CIArtifactStoreLegacy
 	used, version, err := store.ArtifactUsage(h.ctx, a.Repo)
 	require.NoError(t, err)
-	require.NoError(t, store.ApplyArtifacts(h.ctx, ports.CIArtifactWrite{Repo: a.Repo, Used: used, UsageVersion: version, Put: []domain.CIArtifact{a}}))
+	require.NoError(t, store.ApplyArtifacts(h.ctx, ports.CIArtifactWrite{Repo: a.Repo, RepoID: a.RepoID, Used: used, UsageVersion: version, Put: []domain.CIArtifact{a}}))
 	_, body, err := up.download(a.ID, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "legacy bytes", string(body))

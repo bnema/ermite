@@ -123,7 +123,7 @@ func TestRekeyMovesReleases(t *testing.T) {
 	// Delete removes every release key of proj by its scope, with its
 	// relasset/ keys, and leaves proj-2's.
 	gone, kept := scopeOfRepo(t, s, repos[0]), scopeOfRepo(t, s, repos[1])
-	require.NoError(t, s.Delete(ctx, repos[0]))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repos[0]))
 	for _, p := range releasePrefixes(t) {
 		for key := range s.db.Snapshot(ctx).Prefix(ctx, []byte(p)) {
 			assert.NotContains(t, string(key), string(gone), "proj keeps %q", key)

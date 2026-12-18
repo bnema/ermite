@@ -199,7 +199,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(domain.ErrAlreadyExists)
-		f.meta.EXPECT().Delete(mock.Anything, n).Return(nil)
+		f.meta.EXPECT().Delete(mock.Anything, n, mock.Anything).Return(nil)
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).Return(nil)
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
 		assert.ErrorIs(t, err, domain.ErrAlreadyExists)
@@ -212,7 +212,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(errBoom)
-		f.meta.EXPECT().Delete(mock.Anything, n).Return(nil)
+		f.meta.EXPECT().Delete(mock.Anything, n, mock.Anything).Return(nil)
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).Return(nil)
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
 		assert.ErrorIs(t, err, errBoom)
@@ -230,7 +230,7 @@ func TestCreate(t *testing.T) {
 				cancel()
 				return errBoom
 			})
-		f.meta.EXPECT().Delete(mock.Anything, n).RunAndReturn(func(c context.Context, _ domain.RepoName) error {
+		f.meta.EXPECT().Delete(mock.Anything, n, mock.Anything).RunAndReturn(func(c context.Context, _ domain.RepoName, _ domain.RepoID) error {
 			return c.Err()
 		})
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).RunAndReturn(func(c context.Context, _ ports.StagedID) error {

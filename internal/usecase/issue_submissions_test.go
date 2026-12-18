@@ -55,7 +55,7 @@ func newSubFixture(t *testing.T) *subFixture {
 		bans: mocks.NewIssueBanStore(t), limiter: mocks.NewSubmissionLimiter(t), bus: mocks.NewEventBus(t),
 		addr: "ip:203.0.113.7", now: time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC),
 	}
-	f.repo = domain.Repo{Name: name(t, "proj"), Visibility: domain.VisibilityPublic, CreatedAt: f.now, Settings: withIssues(domain.IssuesPublic)}
+	f.repo = domain.Repo{ID: "proj-id", Name: name(t, "proj"), Visibility: domain.VisibilityPublic, CreatedAt: f.now, Settings: withIssues(domain.IssuesPublic)}
 	f.meta.EXPECT().Get(mock.Anything, f.repo.Name).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) { return f.repo, nil }).Maybe()
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().RunAndReturn(func() time.Time {
@@ -186,7 +186,7 @@ func TestIssueSubmitSuccess(t *testing.T) {
 	sub := f.valid(ch)
 	f.advance(usecase.MinFillTime)
 	var put domain.PendingIssue
-	f.pending.EXPECT().Put(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p domain.PendingIssue) error {
+	f.pending.EXPECT().Put(mock.Anything, f.repo.ID, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoID, p domain.PendingIssue) error {
 		put = p
 		return nil
 	}).Once()
@@ -349,7 +349,7 @@ func TestIssueSubmitReplayAfterSuccess(t *testing.T) {
 	ch := f.challenge(f.addr)
 	sub := f.valid(ch)
 	f.advance(usecase.MinFillTime)
-	f.pending.EXPECT().Put(mock.Anything, mock.Anything).Return(nil).Once()
+	f.pending.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	f.bus.EXPECT().Publish(mock.Anything, mock.Anything).Once()
 	require.NoError(t, f.uc.Submit(context.Background(), f.repo.Name, f.addr, sub))
 	assert.ErrorIs(t, f.uc.Submit(context.Background(), f.repo.Name, f.addr, sub), domain.ErrSubmissionInvalid)
@@ -394,7 +394,7 @@ func TestIssueSubmitSpentSetExpiry(t *testing.T) {
 	t.Parallel()
 	f := newSubFixture(t)
 	f.open(0)
-	f.pending.EXPECT().Put(mock.Anything, mock.Anything).Return(nil).Maybe()
+	f.pending.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	f.bus.EXPECT().Publish(mock.Anything, mock.Anything).Maybe()
 	ch := f.challenge(f.addr)
 	sub := f.valid(ch)
@@ -531,7 +531,7 @@ func TestIssueSubmitConcurrentSameAddrRespectsQuota(t *testing.T) {
 		return true, 0, func() {}
 	}).Maybe()
 	var puts atomic.Int32
-	f.pending.EXPECT().Put(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.PendingIssue) error {
+	f.pending.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID, domain.PendingIssue) error {
 		puts.Add(1)
 		return nil
 	}).Maybe()
@@ -567,7 +567,7 @@ func TestIssueSubmitConcurrentRespectsPendingCap(t *testing.T) {
 		return int(count.Load()), nil
 	}).Maybe()
 	var puts atomic.Int32
-	f.pending.EXPECT().Put(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.PendingIssue) error {
+	f.pending.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID, domain.PendingIssue) error {
 		puts.Add(1)
 		count.Add(1)
 		return nil
@@ -600,14 +600,14 @@ func TestIssueSubmitReleasesTheReservationWhenStoreFails(t *testing.T) {
 	f := newSubFixture(t)
 	released := f.open(0)
 	boom := errors.New("disk full")
-	f.pending.EXPECT().Put(mock.Anything, mock.Anything).Return(boom).Once()
+	f.pending.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Return(boom).Once()
 	ch := f.challenge(f.addr)
 	sub := f.valid(ch)
 	f.advance(usecase.MinFillTime)
 	require.ErrorIs(t, f.uc.Submit(context.Background(), f.repo.Name, f.addr, sub), boom)
 	assert.Equal(t, int32(1), released.Load())
 
-	f.pending.EXPECT().Put(mock.Anything, mock.Anything).Return(nil).Once()
+	f.pending.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	f.bus.EXPECT().Publish(mock.Anything, mock.Anything).Once()
 	ch = f.challenge(f.addr)
 	sub = f.valid(ch)

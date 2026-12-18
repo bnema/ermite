@@ -563,9 +563,10 @@ func sameAssignment(was, cur domain.CIJob) error {
 
 // saveJob writes one job (its steps changed) with the annotations that change
 // with it, and publishes JobUpdated. The status of the run does not depend on
-// steps.
+// steps. The write is pinned to the repository the stored job belongs to
+// (j.RepoID, as read under the lock).
 func (c *CI) saveJob(ctx context.Context, j *domain.CIJob, anns ...ports.CIStepAnnotations) error {
-	v, err := c.cfg.Store.Apply(ctx, ports.CIWrite{Jobs: []domain.CIJob{*j}, Annotations: anns})
+	v, err := c.cfg.Store.Apply(ctx, ports.CIWrite{RepoID: j.RepoID, Jobs: []domain.CIJob{*j}, Annotations: anns})
 	if err != nil {
 		return fmt.Errorf("write job %s: %w", j.ID, err)
 	}

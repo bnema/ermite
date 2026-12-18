@@ -14,7 +14,7 @@ import (
 
 func TestBernardSplit(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	otel := domain.DepUpdate{DepRef: depRef("go.opentelemetry.io/otel", "v2.0.0"), Current: "v1.0.0", New: true}
 	sdk := domain.DepUpdate{DepRef: depRef("go.opentelemetry.io/otel/sdk", "v2.0.0"), Current: "v1.0.0"}
 	family := domain.FamilyBatchKey(otel, nil)
@@ -59,7 +59,7 @@ func TestBernardSplit(t *testing.T) {
 
 func TestBernardSplitRefusesBusyAndInvalid(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Maybe()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Maybe()
 	sdk := domain.DepUpdate{DepRef: depRef("go.opentelemetry.io/otel/sdk", "v2.0.0"), Current: "v1.0.0"}
 	name := domain.DepName{Ecosystem: domain.EcosystemGoMod, Name: sdk.Name}
 	ctx := t.Context()

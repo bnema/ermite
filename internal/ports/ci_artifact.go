@@ -27,6 +27,12 @@ type CIArtifactBlock struct {
 // succeed on the same state, and a write fails with domain.ErrConflict when
 // anything of the repository's artifacts changed since UsageVersion was read.
 //
+// RepoID is the ID of the repository the caller authorized the write on, read
+// with the authorization or from a stored record, never resolved again from
+// Repo: the batch requires Repo to still be that repository, and is
+// domain.ErrNotFound once the name names another one (or none, or RepoID is
+// empty).
+//
 // Put stores records: one with Version 0 must not exist yet (the batch then
 // also requires the repository, domain.ErrNotFound once it is deleted), any
 // other must be at its Version. Delete removes records at their Version with
@@ -34,6 +40,7 @@ type CIArtifactBlock struct {
 // DropBlocks removes all the blocks of the artifacts named.
 type CIArtifactWrite struct {
 	Repo         domain.RepoName
+	RepoID       domain.RepoID
 	Used         int64
 	UsageVersion uint64
 	Put          []domain.CIArtifact
@@ -62,7 +69,8 @@ type CIArtifactStore interface {
 	// BlockArtifactIDs returns the artifacts that have staged blocks, for the
 	// sweep of blocks left by a deleted artifact.
 	BlockArtifactIDs(ctx context.Context) ([]int64, error)
-	// ApplyArtifacts writes w in one batch.
+	// ApplyArtifacts writes w in one batch, on the repository of w.RepoID
+	// only.
 	ApplyArtifacts(ctx context.Context, w CIArtifactWrite) error
 	// DeleteBlocks removes the staged blocks of an artifact that no longer
 	// exists (left by a repository deleted during an upload).

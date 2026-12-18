@@ -265,7 +265,7 @@ func TestReleaseAssetDraftAccessAndRenameCollision(t *testing.T) {
 	assets, err := r.svc.AssetsOf(r.ctx, r.repo)
 	require.NoError(t, err)
 	require.Len(t, assets, 2)
-	require.NoError(t, r.store.Delete(r.ctx, r.repo))
+	require.NoError(t, deleteNamed(r.ctx, r.store, r.repo))
 	r.svc.OnRepoDeleted(r.ctx, r.repo, assets)
 	_, err = r.blobs.Stat(r.ctx, a.BlobKey())
 	require.ErrorIs(t, err, domain.ErrNotFound)
@@ -311,7 +311,7 @@ func TestPrivateReleaseAssetReadScopes(t *testing.T) {
 	r := newReleaseRig(t, ports.ReleaseLimits{})
 	rel := r.create(t, "v1", false)
 	a := r.upload(t, rel, "binary", []byte("data"))
-	_, err := r.store.Mutate(r.ctx, r.repo, func(repo *domain.Repo) (bool, error) { repo.Visibility = domain.VisibilityPrivate; return true, nil })
+	_, err := mutateNamed(r.ctx, r.store, r.repo, func(repo *domain.Repo) (bool, error) { repo.Visibility = domain.VisibilityPrivate; return true, nil })
 	require.NoError(t, err)
 	other := name(t, "other")
 	for _, tc := range []struct {

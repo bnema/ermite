@@ -63,7 +63,7 @@ func (c *ciHarness) toOldTrustPolicy(runID int64) {
 	require.True(c.t, stored.Trusted)
 	require.Equal(c.t, domain.CITrustPolicy, stored.TrustPolicy, "a new run stores the policy")
 	stored.TrustPolicy = 0
-	_, err = store.Apply(c.ctx, ports.CIWrite{Runs: []domain.CIRun{stored}})
+	_, err = store.Apply(c.ctx, ports.CIWrite{RepoID: c.repoIDOf("proj"), Runs: []domain.CIRun{stored}})
 	require.NoError(c.t, err)
 }
 

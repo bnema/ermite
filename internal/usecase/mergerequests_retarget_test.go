@@ -277,7 +277,7 @@ func TestMergeWhenChildrenCannotBePlanned(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			repo := domain.Repo{Name: name(t, "proj"), Visibility: domain.VisibilityPrivate, Settings: domain.DefaultRepoSettings()}
+			repo := domain.Repo{ID: "proj-id", Name: name(t, "proj"), Visibility: domain.VisibilityPrivate, Settings: domain.DefaultRepoSettings()}
 			meta, store, git, bus := mocks.NewRepoMetaStore(t), mocks.NewMergeRequestStore(t), mocks.NewMergeGit(t), mocks.NewEventBus(t)
 			clock := mocks.NewClock(t)
 			clock.EXPECT().Now().Return(now).Maybe()
@@ -308,10 +308,10 @@ func TestMergeWhenChildrenCannotBePlanned(t *testing.T) {
 				return
 			}
 			git.EXPECT().UpdateBranch(mock.Anything, repo.Name, "main", tip, head).Return(nil).Once()
-			meta.EXPECT().Mutate(mock.Anything, repo.Name, mock.Anything).Return(repo, nil)
+			meta.EXPECT().MutateForRepo(mock.Anything, repo.Name, repo.ID, mock.Anything).Return(repo, nil)
 			sched.EXPECT().Schedule(mock.Anything, repo.Name).Return().Once()
 			// The only request written is the merged one: no child is updated.
-			store.EXPECT().Update(mock.Anything, mock.MatchedBy(func(mr domain.MergeRequest) bool {
+			store.EXPECT().Update(mock.Anything, repo.ID, mock.MatchedBy(func(mr domain.MergeRequest) bool {
 				return mr.Number == 1 && mr.State == domain.MRStateMerged && mr.Target == "main"
 			})).Return(nil).Once()
 			var events []domain.Event

@@ -51,7 +51,15 @@ type CIRunDraft struct {
 // annotations stored for it (none deletes them); ClearAnnotations deletes all
 // the annotations of the executions of jobs they name, steps included. Both
 // are written with the batch, so a call is applied whole or not at all.
+//
+// RepoID is the ID of the repository the write was authorized on: that of the
+// run the records belong to. Every repository the runs, jobs, checks,
+// annotations, resolutions and the repository tokens without an ID of their
+// own name must still have that ID, on every attempt of the write: one deleted
+// and created again under its name (or missing) is domain.ErrNotFound, so that
+// the write never lands on the new one. An empty RepoID is domain.ErrInvalid.
 type CIWrite struct {
+	RepoID           domain.RepoID
 	Runs             []domain.CIRun
 	Jobs             []domain.CIJob
 	Checks           []domain.CICheck
@@ -62,11 +70,13 @@ type CIWrite struct {
 	ClearAnnotations []CILogRef
 }
 
-// CIConcurrencyGroup is a stored concurrency group: its repository, its key (the
-// group, canonical: ConcurrencyKey), its record and its marks.
+// CIConcurrencyGroup is a stored concurrency group: its repository (by its
+// current name and the ID the group is stored under), its key (the group,
+// canonical: ConcurrencyKey), its record and its marks.
 type CIConcurrencyGroup struct {
 	Implicit bool
 	Repo     domain.RepoName
+	RepoID   domain.RepoID
 	Group    string
 	State    domain.CIConcurrencyGroupState
 }
@@ -155,7 +165,7 @@ type CIStore interface {
 	// come back with their versions.
 	CreateRun(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, workflowPath string, build func(id, number int64) CIRunDraft) (CIRunDraft, error)
 	// Apply writes the records in one batch and returns the version they all
-	// have afterwards.
+	// have afterwards. The batch is pinned to w.RepoID (see CIWrite).
 	Apply(ctx context.Context, w CIWrite) (version uint64, err error)
 	// GetRun returns the run, or domain.ErrNotFound.
 	GetRun(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error)
@@ -201,10 +211,13 @@ type CIStore interface {
 	// the group whatever fn does, and every change of the marks rewrites the
 	// record, so no two transactions of a group both succeed on the same state:
 	// on a conflict fn is called again on the new state and must be repeatable.
-	// A deleted repository is domain.ErrNotFound.
-	UpdateConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error
+	// A deleted repository is domain.ErrNotFound. Every attempt requires repo
+	// to still have the ID repoID: a repository replaced under its name, before
+	// the first attempt or between two, is domain.ErrNotFound and fn is not
+	// called on its groups. An empty repoID is domain.ErrInvalid.
+	UpdateConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error
 	// UpdateImplicitConcurrency uses the disjoint server-owned namespace.
-	UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName, group string, fn func(*domain.CIConcurrencyGroupState) error) error
+	UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error
 	// ListConcurrency returns every concurrency group that has an entry, for
 	// the reconciliation at startup.
 	ListConcurrency(ctx context.Context) ([]CIConcurrencyGroup, error)
@@ -410,7 +423,7 @@ type PullGate interface {
 
 // MergeGate serializes a change with the merges of a repository.
 // *usecase.MergeRequests implements it.
-// Lock order is merge lock → store (meta.Mutate / kv). Nothing holding a
+// Lock order is merge lock → store (meta.MutateForRepo / kv). Nothing holding a
 // store transaction or a CI lock may take the merge lock. MergeRequests never
 // calls Repos.Update.
 type MergeGate interface {

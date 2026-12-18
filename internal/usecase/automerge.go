@@ -236,7 +236,7 @@ func (s *AutoMerge) evaluateRepo(repo domain.RepoName) error {
 func (s *AutoMerge) evaluateMR(ctx context.Context, repo domain.Repo, mr domain.MergeRequest) error {
 	intent := mr.AutoMerge
 	settings := repo.EffectiveSettings()
-	cancel := func(reason string) error { return s.cfg.MRs.cancelAuto(ctx, mr, reason) }
+	cancel := func(reason string) error { return s.cfg.MRs.cancelAuto(ctx, repo.ID, mr, reason) }
 	if !settings.AllowAutoMerge {
 		return cancel("auto-merge was turned off in the repository settings")
 	}

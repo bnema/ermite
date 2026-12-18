@@ -21,7 +21,7 @@ func TestMirrorsPushRecordNotification(t *testing.T) {
 	n := name(t, "tools")
 	trigger := mocks.NewMirrorTrigger(t)
 	updates := []domain.RefUpdate{}
-	f.meta.On("Mutate", mock.Anything, n, mock.Anything).Return(domain.Repo{Name: n}, nil)
+	f.meta.EXPECT().MutateForRepo(mock.Anything, n, testRepoID("tools"), mock.Anything).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil)
 	f.git.On("DefaultBranch", mock.Anything, n).Return("main", true, nil)
 	f.bus.On("Publish", mock.Anything, mock.Anything).Return()
 	f.sched.On("Schedule", mock.Anything, n).Return()
