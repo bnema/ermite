@@ -133,7 +133,7 @@ func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, key domai
 	}
 	switch batch.State {
 	case domain.DepsQueued:
-		err = b.serverStep(ctx, repo, batch)
+		err = b.serverStep(ctx, repo, batch, d.Generate)
 	case domain.DepsDrafted:
 		err = b.runStep(ctx, d, batch)
 	default:
@@ -153,7 +153,7 @@ func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, key domai
 // fails when its versions changed; an automatic one takes the current ones),
 // then writes the draft of a batch with runner-side updates (it goes Drafted)
 // or publishes a batch of server-side updates (it goes Idle).
-func (b *Bernard) serverStep(ctx context.Context, repo domain.RepoName, batch domain.DepBatch) error {
+func (b *Bernard) serverStep(ctx context.Context, repo domain.RepoName, batch domain.DepBatch, generate *domain.DependencyGenerate) error {
 	if batch.Adopted {
 		return errBranchAdopted
 	}
@@ -173,7 +173,7 @@ func (b *Bernard) serverStep(ctx context.Context, repo domain.RepoName, batch do
 	}
 	expected := batch.Refs()
 	if runnerSide {
-		_, err := b.writeDraft(ctx, repo, batch, expected)
+		_, err := b.writeDraft(ctx, repo, batch, expected, generate)
 		return err
 	}
 	_, err := b.apply(ctx, repo, batch, func(r domain.RepoDeps) error { return movedPrecondition(r, batch.Key, expected) })

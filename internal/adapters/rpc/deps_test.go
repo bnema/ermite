@@ -219,5 +219,5 @@ func TestDepsSetGenerate(t *testing.T) {
 	}
 	_, err = s.SetDependencyGenerate(ctx, &pb.SetDependencyGenerateRequest{Repo: "../app"})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	assert.NotContains(t, Features, "deps.generate")
+	assert.Contains(t, Features, "deps.generate")
 }

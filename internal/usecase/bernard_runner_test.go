@@ -1188,3 +1188,13 @@ func TestBernardLegacyApplyingFinalHeadNotHeld(t *testing.T) {
 	assert.Equal(t, []domain.DepsState{domain.DepsApplying}, stateAtPush, "CI plans before the Idle write")
 	assert.Equal(t, []bool{false}, heldAtPush, "the final head is never held")
 }
+
+func TestBernardStartsGeneratedJobWithoutKnownRunner(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.runners = nil
+	rr.rec.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}}
+	rr.open(goUpdate())
+	require.Equal(t, 1, rr.starts)
+	assert.Equal(t, rr.rec.Generate, rr.started.Job.Generate)
+	assert.Equal(t, domain.DepsApplying, rr.rec.Base().State)
+}

@@ -266,6 +266,7 @@ message CIDepsJob {
   repeated CIDepsUpdate details = 3;
   string node_version = 4;
   repeated string requires = 5;
+  DependencyGenerate generate = 6;
 }
 
 // CICall is the call a reusable-workflow job makes, set when the calling job is

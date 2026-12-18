@@ -224,7 +224,7 @@ func (c *CI) pruneRunnerPolls(now time.Time) {
 
 func matchesRunner(job domain.CIJob, labels, kinds []string) bool {
 	if job.Deps != nil {
-		return wantsKind(kinds, "deps") && supportsDeps(kinds, job.Deps.Requires) && domain.LabelsMatch(job.Labels, labels)
+		return wantsKind(kinds, "deps") && (job.Deps.Generate == nil || wantsKind(kinds, "deps.generate")) && supportsDeps(kinds, job.Deps.Requires) && domain.LabelsMatch(job.Labels, labels)
 	}
 	return wantsKind(kinds, "workflow") && domain.LabelsMatch(job.Labels, labels)
 }
