@@ -234,7 +234,7 @@ func (c *CI) handleRunEvent(ctx context.Context, e runEvent) error {
 	// The actor, the pusher and the trust of the triggering run, never more: the
 	// workflow is the default branch tip's, so it is trusted only when a trusted
 	// principal set that tip too.
-	t := ciTrigger{repo: repo.Name, actor: e.run.Actor, pusher: src.Pusher, trusted: e.run.TrustedNow() && dt.trusted, at: c.now(), log: e.log}
+	t := ciTrigger{repo: repo.Name, repoID: src.RepoID, actor: e.run.Actor, pusher: src.Pusher, trusted: e.run.TrustedNow() && dt.trusted, at: c.now(), log: e.log}
 	if e.run.TrustedNow() && !dt.trusted {
 		e.log.Info().Int64("run_id", e.run.ID).Str("tip", tip.String()).
 			Msg("ci workflow_run runs are not trusted: no trusted push record matches the default branch tip")

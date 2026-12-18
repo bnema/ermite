@@ -127,7 +127,7 @@ func TestListOpenRunsSkipsAnEntryOfARecreatedRepository(t *testing.T) {
 	draft := func(id, number int64) ports.CIRunDraft {
 		return ports.CIRunDraft{Run: domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
 	}
-	stale, err := ci.CreateRun(ctx, repo, "w.yml", draft)
+	stale, err := ci.CreateRun(ctx, repo, ci.RepoIDForTest(t, repo), "w.yml", draft)
 	require.NoError(t, err)
 	staleRun, ok := s.db.Get(ctx, runKey(scopeOf(old), stale.Run.ID))
 	require.True(t, ok)
@@ -141,7 +141,7 @@ func TestListOpenRunsSkipsAnEntryOfARecreatedRepository(t *testing.T) {
 	b.Put(runKey(scopeOf(old), stale.Run.ID), staleRun.Value)
 	_, err = s.db.Apply(ctx, &b)
 	require.NoError(t, err)
-	fresh, err := ci.CreateRun(ctx, repo, "w.yml", draft)
+	fresh, err := ci.CreateRun(ctx, repo, ci.RepoIDForTest(t, repo), "w.yml", draft)
 	require.NoError(t, err)
 
 	open, err := ci.ListOpenRuns(ctx)
@@ -154,7 +154,7 @@ func TestListOpenRunsSkipsAnEntryOfARecreatedRepository(t *testing.T) {
 }
 
 // A repository replaced under its name while CreateRun builds the draft of
-// its first attempt fails the run with domain.ErrConflict: the retry does not
+// its first attempt fails the run with domain.ErrNotFound: the retry does not
 // move it to the new repository, no run id is taken, and the run numbers of
 // the new repository's workflow do not start.
 func TestCreateRunDoesNotMoveToAReplacedRepository(t *testing.T) {
@@ -165,7 +165,7 @@ func TestCreateRunDoesNotMoveToAReplacedRepository(t *testing.T) {
 	ci := s.CI()
 	seq, seqOK := s.db.Get(ctx, []byte(runSeqKey))
 	calls := 0
-	_, err := ci.CreateRun(ctx, repo, "w.yml", func(id, number int64) ports.CIRunDraft {
+	_, err := ci.CreateRun(ctx, repo, ci.RepoIDForTest(t, repo), "w.yml", func(id, number int64) ports.CIRunDraft {
 		calls++
 		if calls == 1 {
 			require.NoError(t, s.Delete(ctx, repo))
@@ -173,7 +173,7 @@ func TestCreateRunDoesNotMoveToAReplacedRepository(t *testing.T) {
 		}
 		return ports.CIRunDraft{Run: domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
 	})
-	require.ErrorIs(t, err, domain.ErrConflict)
+	require.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Equal(t, 1, calls, "no draft for the new repository")
 
 	after, afterOK := s.db.Get(ctx, []byte(runSeqKey))
@@ -190,4 +190,28 @@ func TestCreateRunDoesNotMoveToAReplacedRepository(t *testing.T) {
 		n++
 	}
 	assert.Zero(t, n)
+}
+
+// A repository replaced under its name before CreateRun is called is
+// domain.ErrNotFound: the run of the old one is not stored in the new one,
+// and build is never called.
+func TestCreateRunRefusesARepositoryReplacedBeforeTheCall(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	repo := mustRepoName(t, "proj")
+	old := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: old, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+	ci := s.CI()
+	_, err := ci.CreateRun(ctx, repo, old, "w.yml", func(id, number int64) ports.CIRunDraft {
+		t.Fatal("build called for a replaced repository")
+		return ports.CIRunDraft{}
+	})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	ids, err := ci.RunIDs(ctx, repo)
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+	_, ok := s.db.Get(ctx, []byte(runSeqKey))
+	assert.False(t, ok, "no run id taken")
 }

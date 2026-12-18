@@ -48,6 +48,7 @@ type depsRig struct {
 	bus    *eventbus.Bus
 	logs   *cilogs.Store
 	repo   domain.RepoName
+	repoID domain.RepoID
 	runner string // the runner token
 	ended  chan endedCall
 	events atomic.Int32 // run events handled (workflow_run)
@@ -69,7 +70,8 @@ func newDepsRig(t *testing.T, labels []string, tweak func(*usecase.CIConfig)) *d
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close(ctx) })
 	r := &depsRig{t: t, ctx: ctx, store: store, bus: eventbus.New(), logs: cilogs.New(t.TempDir()), repo: name(t, "proj"), ended: make(chan endedCall, 16)}
-	require.NoError(t, store.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: time.Now()}))
+	r.repoID = domain.NewRepoID()
+	require.NoError(t, store.Create(ctx, domain.Repo{ID: r.repoID, Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: time.Now()}))
 
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().RunAndReturn(time.Now).Maybe()
@@ -113,7 +115,7 @@ func advance(d time.Duration) {
 
 func (r *depsRig) params(timeout time.Duration) ports.DepsRunParams {
 	return ports.DepsRunParams{
-		Repo: r.repo, Ref: "refs/heads/main", Sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Title: "build(deps): update 1 dependency",
+		Repo: r.repo, RepoID: r.repoID, Ref: "refs/heads/main", Sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Title: "build(deps): update 1 dependency",
 		Job:   domain.CIDepsJob{GoVersion: "1.26.1", Details: []domain.CIDepsUpdate{{Ref: domain.DepRef{Ecosystem: domain.EcosystemGoMod, Name: "golang.org/x/text", Version: "v0.21.0"}}}},
 		Label: "Ubuntu-Latest", Timeout: timeout,
 	}
@@ -431,7 +433,7 @@ func TestFetchJobRefusesInvalidKinds(t *testing.T) {
 func TestFetchJobKeepsKindsApart(t *testing.T) {
 	t.Parallel()
 	inBubble(t, []string{depsLabel}, nil, func(t *testing.T, r *depsRig) {
-		wf, err := r.store.CI().CreateRun(r.ctx, r.repo, ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
+		wf, err := r.store.CI().CreateRun(r.ctx, r.repo, r.repoID, ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
 			return ports.CIRunDraft{
 				Run: domain.CIRun{
 					Repo: r.repo, ID: id, Number: number, Attempt: 1, WorkflowPath: ".github/workflows/ci.yml", WorkflowName: "ci", Name: "ci",

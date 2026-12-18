@@ -26,7 +26,7 @@ func TestMirrorsPushRecordNotification(t *testing.T) {
 	f.bus.On("Publish", mock.Anything, mock.Anything).Return()
 	f.sched.On("Schedule", mock.Anything, n).Return()
 	trigger.EXPECT().OnPush(mock.Anything, n, updates).Return().Once() // synchronous: verified when Record returns
-	require.NoError(t, f.pushes.WithMirror(trigger).Record(context.Background(), domain.Root(), n, updates))
+	require.NoError(t, f.pushes.WithMirror(trigger).Record(context.Background(), domain.Root(), n, testRepoID("tools"), updates))
 }
 
 func TestMirrorsMergeNotifiesMirror(t *testing.T) {

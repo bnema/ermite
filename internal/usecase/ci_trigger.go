@@ -33,8 +33,12 @@ const (
 
 // ciTrigger is a push waiting to be planned.
 type ciTrigger struct {
-	done    func()
-	repo    domain.RepoName
+	done func()
+	repo domain.RepoName
+	// repoID is the repository the trigger is for, as its cause saw it: a
+	// repository created again under the name since gets no run (planning
+	// drops the trigger, and the store refuses the run).
+	repoID  domain.RepoID
 	updates []domain.RefUpdate
 	actor   string
 	pusher  domain.CIPusher
@@ -57,7 +61,7 @@ type ciTrigger struct {
 // A push made with a job token starts nothing, as on GitHub (events created
 // with GITHUB_TOKEN start no run): that is what stops a workflow that pushes
 // from running itself again.
-func (c *CI) OnPush(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, pusher domain.Principal) {
+func (c *CI) OnPush(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, pusher domain.Principal) {
 	done := c.pushLifecycle(ctx, repo, 2)
 	defer done()
 
@@ -66,14 +70,14 @@ func (c *CI) OnPush(ctx context.Context, repo domain.RepoName, updates []domain.
 	c.markSchedulesDirty(repo, updates)
 	// The merge requests follow the push whoever made it (their refs); only a
 	// push that is not a job's starts pull_request runs.
-	defer c.onBranchesMoved(ctx, repo, updates, domain.AuthorName(pusher), domain.PusherOf(pusher), domain.TrustedActor(pusher), !pusher.ViaJobToken(), false)
+	defer c.onBranchesMoved(ctx, repo, id, updates, domain.AuthorName(pusher), domain.PusherOf(pusher), domain.TrustedActor(pusher), !pusher.ViaJobToken(), false)
 	if pusher.ViaJobToken() {
 		log := zerowrap.FromCtx(ctx)
 		log.Debug().Str("repo", repo.String()).Int("refs", len(updates)).Msg("push by a job token starts no run")
 		done()
 		return
 	}
-	c.enqueuePush(ctx, repo, updates, domain.AuthorName(pusher), domain.PusherOf(pusher), domain.TrustedActor(pusher), done, false)
+	c.enqueuePush(ctx, repo, id, updates, domain.AuthorName(pusher), domain.PusherOf(pusher), domain.TrustedActor(pusher), done, false)
 }
 
 // OnMerge queues the move of a target branch by a merge. The actor of the run is
@@ -82,7 +86,7 @@ func (c *CI) OnPush(ctx context.Context, repo domain.RepoName, updates []domain.
 // a token limited to some repositories does not gain the owner's reach by
 // merging. For the same reason the run is trusted (gets secrets) only when the
 // merger is: the displayed actor is not the one that decides.
-func (c *CI) OnMerge(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, merger domain.Principal) {
+func (c *CI) OnMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, merger domain.Principal) {
 	done := c.pushLifecycle(ctx, repo, 2)
 	defer done()
 
@@ -90,18 +94,18 @@ func (c *CI) OnMerge(ctx context.Context, repo domain.RepoName, updates []domain
 	// The merge moved a target branch: the test merges of the other requests
 	// into it are computed again (a merge starts no synchronize run), after the
 	// push workflows are queued.
-	defer c.onBranchesMoved(ctx, repo, updates, domain.AuthorName(domain.Owner()), domain.PusherOf(merger), domain.TrustedActor(merger), false, false)
+	defer c.onBranchesMoved(ctx, repo, id, updates, domain.AuthorName(domain.Owner()), domain.PusherOf(merger), domain.TrustedActor(merger), false, false)
 	if merger.ViaJobToken() {
 		log := zerowrap.FromCtx(ctx)
 		log.Debug().Str("repo", repo.String()).Int("refs", len(updates)).Msg("merge by a job token starts no run")
 		done()
 		return
 	}
-	c.enqueuePush(ctx, repo, updates, domain.AuthorName(domain.Owner()), domain.PusherOf(merger), domain.TrustedActor(merger), done, false)
+	c.enqueuePush(ctx, repo, id, updates, domain.AuthorName(domain.Owner()), domain.PusherOf(merger), domain.TrustedActor(merger), done, false)
 }
 
-func (c *CI) enqueue(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted bool) {
-	c.enqueuePush(ctx, repo, updates, actor, pusher, trusted, c.pushLifecycle(ctx, repo, 1), false)
+func (c *CI) enqueue(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted bool) {
+	c.enqueuePush(ctx, repo, id, updates, actor, pusher, trusted, c.pushLifecycle(ctx, repo, 1), false)
 }
 
 // pushLifecycle holds one repository activity count until all parts finish.
@@ -119,7 +123,7 @@ func (c *CI) pushLifecycle(ctx context.Context, repo domain.RepoName, parts int3
 	}
 }
 
-func (c *CI) enqueuePush(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted bool, done func(), release bool) {
+func (c *CI) enqueuePush(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted bool, done func(), release bool) {
 	var kept []domain.RefUpdate
 	for _, u := range updates {
 		if strings.HasPrefix(u.Ref, "refs/heads/") || strings.HasPrefix(u.Ref, "refs/tags/") {
@@ -130,7 +134,7 @@ func (c *CI) enqueuePush(ctx context.Context, repo domain.RepoName, updates []do
 		done()
 		return
 	}
-	t := ciTrigger{done: done, repo: repo, updates: kept, actor: actor, pusher: pusher, trusted: trusted, at: c.now(), log: zerowrap.FromCtx(ctx), release: release}
+	t := ciTrigger{done: done, repo: repo, repoID: id, updates: kept, actor: actor, pusher: pusher, trusted: trusted, at: c.now(), log: zerowrap.FromCtx(ctx), release: release}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -296,9 +300,9 @@ func (c *CI) handleRef(ctx context.Context, t ciTrigger, u domain.RefUpdate, tag
 	if !push && !create {
 		return nil
 	}
-	repo, err := c.cfg.Meta.Get(ctx, t.repo)
-	if err != nil {
-		return nil // deleted meanwhile
+	repo, ok := c.triggerRepo(ctx, t)
+	if !ok {
+		return nil
 	}
 	facts, err := c.collect(ctx, t.repo, u, isTag, tagCount)
 	if err != nil {
@@ -344,6 +348,21 @@ func (c *CI) handleRef(ctx context.Context, t ciTrigger, u domain.RefUpdate, tag
 		errs = append(errs, c.startCreateRuns(ctx, repo, t, facts, files))
 	}
 	return errors.Join(errs...)
+}
+
+// triggerRepo reads the repository of a trigger: ok is false when it was
+// deleted meanwhile, or replaced by another repository under its name (a
+// trigger of the one it replaced plans nothing).
+func (c *CI) triggerRepo(ctx context.Context, t ciTrigger) (domain.Repo, bool) {
+	repo, err := c.cfg.Meta.Get(ctx, t.repo)
+	if err != nil {
+		return domain.Repo{}, false
+	}
+	if repo.ID != t.repoID {
+		ctxLog(ctx).Info().Str("repo", t.repo.String()).Msg("ci trigger of a repository replaced under its name: no run")
+		return domain.Repo{}, false
+	}
+	return repo, true
 }
 
 // collect reads what the payload and the filters need from Git.
@@ -550,7 +569,7 @@ func firstLine(s string) string {
 // parses but whose strategy GitHub refuses (recorded: matrix-over-256).
 func (c *CI) startInvalid(ctx context.Context, repo domain.Repo, t ciTrigger, f pushFacts, wfPath, name, problem string) error {
 	now := c.now()
-	draft, err := c.createRun(ctx, f, repo.Name, wfPath, func(id, number int64) ports.CIRunDraft {
+	draft, err := c.createRun(ctx, f, repo.Name, t.repoID, wfPath, func(id, number int64) ports.CIRunDraft {
 		run := domain.CIRun{
 			Repo: repo.Name, ID: id, Number: number, Attempt: 1, WorkflowPath: wfPath, WorkflowName: name, Name: name,
 			Title: f.runTitle(), Event: f.eventName(), Ref: f.update.Ref, Sha: f.commit.String(), HeadSha: f.headSha(), PullNumber: f.pullNumber(), Actor: t.actor,
@@ -617,7 +636,7 @@ func (c *CI) launchRun(ctx context.Context, repo domain.Repo, t ciTrigger, f pus
 	if err != nil {
 		return domain.CIRun{}, err
 	}
-	draft, err := c.createRun(ctx, f, repo.Name, wfPath, func(id, number int64) ports.CIRunDraft {
+	draft, err := c.createRun(ctx, f, repo.Name, t.repoID, wfPath, func(id, number int64) ports.CIRunDraft {
 		run := domain.CIRun{
 			Repo: repo.Name, ID: id, Number: number, Attempt: 1, WorkflowPath: wfPath, WorkflowName: name, Name: name,
 			Title: title, Event: f.eventName(), Ref: f.update.Ref, Sha: f.commit.String(), HeadSha: f.headSha(), PullNumber: f.pullNumber(), Actor: t.actor,

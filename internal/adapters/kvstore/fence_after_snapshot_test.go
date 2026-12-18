@@ -123,7 +123,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 			name: "CI Apply",
 			write: func(t *testing.T, s *Store, repo domain.RepoName, fence func()) error {
 				ctx := context.Background()
-				d, err := s.CI().CreateRun(ctx, repo, "w.yml", func(id, number int64) ports.CIRunDraft {
+				d, err := s.CI().CreateRun(ctx, repo, s.CI().RepoIDForTest(t, repo), "w.yml", func(id, number int64) ports.CIRunDraft {
 					return ports.CIRunDraft{Run: domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
 				})
 				require.NoError(t, err)

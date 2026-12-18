@@ -352,8 +352,9 @@ type PushHookService interface {
 	// domain.ErrRejected refuses it, any other error refuses it as a failure.
 	// objects are the objects of the push in progress (the quarantine of git).
 	Check(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects PushObjects) error
-	// Record handles an accepted push.
-	Record(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate) error
+	// Record handles an accepted push to the repository id, the one the push
+	// was checked against.
+	Record(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) error
 }
 
 // ReleaseTagPushes is what releases ask of the push use cases when they create
@@ -364,8 +365,9 @@ type ReleaseTagPushes interface {
 	// prefixes, the job-token workflow rule) and records who moves the refs,
 	// before Git moves them; an error matching domain.ErrRejected refuses it.
 	CheckRefRules(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects PushObjects) error
-	// Record handles an accepted push.
-	Record(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate) error
+	// Record handles an accepted push to the repository id, the one the push
+	// was checked against.
+	Record(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) error
 }
 
 // MaintenanceScheduler queues repository maintenance. *usecase.Maintainer

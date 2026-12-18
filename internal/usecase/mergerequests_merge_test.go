@@ -43,15 +43,16 @@ func (g *gateHooks) ran() []string {
 	return append([]string(nil), g.calls...)
 }
 
-func (g *gateHooks) OnPush(context.Context, domain.RepoName, []domain.RefUpdate, domain.Principal) {}
+func (g *gateHooks) OnPush(context.Context, domain.RepoName, domain.RepoID, []domain.RefUpdate, domain.Principal) {
+}
 
-func (g *gateHooks) OnMerge(context.Context, domain.RepoName, []domain.RefUpdate, domain.Principal) {
+func (g *gateHooks) OnMerge(context.Context, domain.RepoName, domain.RepoID, []domain.RefUpdate, domain.Principal) {
 	g.note("ci")
 }
 
 // OnPullRequest blocks for the closing of a request only: Create reports the
 // opening on the request path.
-func (g *gateHooks) OnPullRequest(_ context.Context, _ domain.RepoName, ev ports.PullRequestEvent, _ domain.Principal) {
+func (g *gateHooks) OnPullRequest(_ context.Context, _ domain.RepoName, _ domain.RepoID, ev ports.PullRequestEvent, _ domain.Principal) {
 	if ev.Action == domain.PullClosed {
 		g.note("pulls")
 	}

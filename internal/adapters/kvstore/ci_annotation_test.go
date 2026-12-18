@@ -28,7 +28,7 @@ func replace(n domain.RepoName, run int64, attempt int32, job string, step int32
 func TestCIAnnotationsAreReplacedPerStep(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 2))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 2))
 	require.NoError(t, err)
 	a, b := d.Jobs[0].ID, d.Jobs[1].ID
 
@@ -80,7 +80,7 @@ func TestCIAnnotationsAreReplacedPerStep(t *testing.T) {
 func TestCIAnnotationsAreAtomicWithTheJob(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	job, err := ci.GetJob(ctx, d.Run.ID, 1, d.Jobs[0].ID)
 	require.NoError(t, err)
@@ -107,7 +107,7 @@ func TestCIAnnotationsAreDeleted(t *testing.T) {
 	ctx := context.Background()
 	s, ci, n := ciRepo(t)
 	mk := func() ports.CIRunDraft {
-		d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+		d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 		require.NoError(t, err)
 		_, err = ci.Apply(ctx, ports.CIWrite{Annotations: []ports.CIStepAnnotations{
 			replace(n, d.Run.ID, 1, d.Jobs[0].ID, 1, note(domain.AnnotationNotice, 1, "x")),
@@ -155,7 +155,7 @@ func TestCIAnnotationsAreDeleted(t *testing.T) {
 func TestCIStepOutcomeRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	job, _ := ci.GetJob(ctx, d.Run.ID, 1, d.Jobs[0].ID)
 	job.Steps = []domain.CIStep{

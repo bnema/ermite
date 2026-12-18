@@ -56,11 +56,11 @@ func TestCICreateRunTakesIncreasingIdsAndPerWorkflowNumbers(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
 
-	a, err := ci.CreateRun(ctx, n, ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 1))
+	a, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 1))
 	require.NoError(t, err)
-	b, err := ci.CreateRun(ctx, n, ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 1))
+	b, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 1))
 	require.NoError(t, err)
-	c, err := ci.CreateRun(ctx, n, ".github/workflows/lint.yml", draftOf(n, ".github/workflows/lint.yml", 0))
+	c, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/lint.yml", draftOf(n, ".github/workflows/lint.yml", 0))
 	require.NoError(t, err)
 
 	assert.Equal(t, []int64{1, 2, 3}, []int64{a.Run.ID, b.Run.ID, c.Run.ID})
@@ -78,7 +78,7 @@ func TestCIConcurrentCreateRunNeverSharesAnId(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+			d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 			if assert.NoError(t, err) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -94,14 +94,14 @@ func TestCIConcurrentCreateRunNeverSharesAnId(t *testing.T) {
 func TestCICreateRunFailsOnAMissingRepository(t *testing.T) {
 	_, ci, _ := ciRepo(t)
 	ghost := name(t, "ghost")
-	_, err := ci.CreateRun(context.Background(), ghost, "w.yml", draftOf(ghost, "w.yml", 1))
+	_, err := ci.CreateRun(context.Background(), ghost, ci.RepoIDForTest(t, ghost), "w.yml", draftOf(ghost, "w.yml", 1))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
 func TestCIJobIndexesFollowThePhase(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 2))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 2))
 	require.NoError(t, err)
 
 	ready, err := ci.ListReadyJobs(ctx, 10)
@@ -155,7 +155,7 @@ func TestCIJobIndexesFollowThePhase(t *testing.T) {
 func TestCIApplyChecksVersions(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 
 	a, err := ci.GetRun(ctx, n, d.Run.ID)
@@ -172,7 +172,7 @@ func TestCIApplyChecksVersions(t *testing.T) {
 func TestCIChecksAreOrderedAndLimited(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 3))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 3))
 	require.NoError(t, err)
 
 	checks, more, err := ci.ListChecks(ctx, n, d.Run.Sha, 10)
@@ -193,10 +193,10 @@ func TestCIListRunsNewestFirstAndBounded(t *testing.T) {
 	s, ci, n := ciRepo(t)
 	other := name(t, "other")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPublic, CreatedAt: created}))
-	_, err := ci.CreateRun(ctx, other, "w.yml", draftOf(other, "w.yml", 0))
+	_, err := ci.CreateRun(ctx, other, ci.RepoIDForTest(t, other), "w.yml", draftOf(other, "w.yml", 0))
 	require.NoError(t, err)
 	for range 5 {
-		_, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 0))
+		_, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 0))
 		require.NoError(t, err)
 	}
 	runs, err := ci.ListRuns(ctx, n, 0, 3)
@@ -280,11 +280,11 @@ func TestCISetRunnerVersion(t *testing.T) {
 func TestCISweepRemovesOldCompletedRunsOnly(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	oldRun, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	oldRun, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
-	newRun, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	newRun, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
-	openRun, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	openRun, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -315,7 +315,7 @@ func TestCISweepRemovesOldCompletedRunsOnly(t *testing.T) {
 	assert.NoError(t, err, "an open run is never swept")
 
 	// Numbers are never reused.
-	next, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 0))
+	next, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 0))
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), next.Run.Number)
 }
@@ -323,7 +323,7 @@ func TestCISweepRemovesOldCompletedRunsOnly(t *testing.T) {
 func TestCIRepositoryDeletionRemovesEverythingAndRestartsNumbers(t *testing.T) {
 	ctx := context.Background()
 	s, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 2))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 2))
 	require.NoError(t, err)
 	_, err = ci.CreateRunner(ctx, domain.CIRunner{ID: "r1", Name: "a", TokenHash: domain.HashTokenSecret("x")}, false)
 	require.NoError(t, err)
@@ -348,7 +348,7 @@ func TestCIRepositoryDeletionRemovesEverythingAndRestartsNumbers(t *testing.T) {
 	// A repository created again under the name starts its run numbers at 1,
 	// while ids are never reused.
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-	again, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 0))
+	again, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 0))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), again.Run.Number)
 	assert.Equal(t, int64(2), again.Run.ID)
@@ -362,7 +362,7 @@ func TestCIStateSurvivesARestart(t *testing.T) {
 	n := name(t, "proj")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	ci := s.CI()
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	j := d.Jobs[0]
 	hash := domain.HashTokenSecret("ermitejob_z")
@@ -391,7 +391,7 @@ func TestCIStateSurvivesARestart(t *testing.T) {
 func TestCICancelReasonsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	for _, reason := range []domain.CICancelReason{domain.CICancelUser, domain.CICancelFailFast, domain.CICancelTimeout, domain.CICancelNone} {
 		j, err := ci.GetJob(ctx, d.Run.ID, 1, d.Jobs[0].ID)
@@ -411,14 +411,14 @@ func TestCIRunNameRoundTripsAndDefaultsToTheWorkflowName(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
 
-	old, err := ci.CreateRun(ctx, n, ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 0))
+	old, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 0))
 	require.NoError(t, err)
 	got, err := ci.GetRun(ctx, n, old.Run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "ci", got.WorkflowName)
 	assert.Equal(t, "ci", got.Name, "no stored name: the workflow name")
 
-	named, err := ci.CreateRun(ctx, n, ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
+	named, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
 		d := draftOf(n, ".github/workflows/ci.yml", 0)(id, number)
 		d.Run.Name = "run push on branch by someone"
 		return d
@@ -434,13 +434,13 @@ func TestCIRunTrustedRoundTripsAndDefaultsToFalse(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
 
-	old, err := ci.CreateRun(ctx, n, ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 0))
+	old, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/ci.yml", draftOf(n, ".github/workflows/ci.yml", 0))
 	require.NoError(t, err)
 	got, err := ci.GetRun(ctx, n, old.Run.ID)
 	require.NoError(t, err)
 	assert.False(t, got.Trusted, "a run without the flag is not trusted")
 
-	trusted, err := ci.CreateRun(ctx, n, ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
+	trusted, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
 		d := draftOf(n, ".github/workflows/ci.yml", 0)(id, number)
 		d.Run.Trusted = true
 		return d
@@ -462,7 +462,7 @@ func TestCIDepsJobRoundTripsAndIsListedReady(t *testing.T) {
 			{Ref: domain.DepRef{Ecosystem: domain.EcosystemGoMod, Directory: "tools", Name: "golang.org/x/text", Version: "v0.3.0"}},
 		},
 	}
-	d, err := ci.CreateRun(ctx, n, domain.DepsWorkflowPath, func(id, number int64) ports.CIRunDraft {
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), domain.DepsWorkflowPath, func(id, number int64) ports.CIRunDraft {
 		d := draftOf(n, domain.DepsWorkflowPath, 1)(id, number)
 		d.Run.Event, d.Run.WorkflowName = domain.CIEventDependencies, domain.DepsWorkflowName
 		d.Jobs[0].Deps = want
@@ -484,7 +484,7 @@ func TestCIDepsJobRoundTripsAndIsListedReady(t *testing.T) {
 	require.Len(t, jobs, 1)
 	assert.Equal(t, want, jobs[0].Deps)
 
-	plain, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	plain, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	jobs, err = ci.ListJobs(ctx, plain.Run.ID, plain.Run.Attempt)
 	require.NoError(t, err)

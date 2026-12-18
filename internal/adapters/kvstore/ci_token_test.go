@@ -26,7 +26,7 @@ func repoToken(id, secret string, run jobRefT, repo domain.RepoName, archive boo
 func TestCIRepoTokensLifecycle(t *testing.T) {
 	ctx := context.Background()
 	s, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 2))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 2))
 	require.NoError(t, err)
 	a, b := d.Jobs[0], d.Jobs[1]
 	refA := jobRefT{RunID: d.Run.ID, JobID: a.ID}
@@ -101,7 +101,7 @@ func TestCIRepoTokensLifecycle(t *testing.T) {
 func TestCIActionResolutionsAreKeptPerAttemptAndSwept(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	r := domain.CIActionResolution{
 		RunID: d.Run.ID, RunAttempt: 1, Key: "actions/checkout@v4", NameWithOwner: "actions/checkout",
@@ -150,7 +150,7 @@ func TestCIArchiveTokensGoWithTheRepositoryTheyRead(t *testing.T) {
 	s, ci, run := ciRepo(t)
 	target := name(t, "action")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: target, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-	d, err := ci.CreateRun(ctx, run, "w.yml", draftOf(run, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, run, ci.RepoIDForTest(t, run), "w.yml", draftOf(run, "w.yml", 1))
 	require.NoError(t, err)
 	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
 
@@ -184,7 +184,7 @@ func TestCIRunSourceKeepsThePusher(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
 	for i, p := range []domain.CIPusher{{Kind: domain.CIPusherRoot}, {Kind: domain.CIPusherOwner}, {Kind: domain.CIPusherToken, TokenID: "abc123"}, {}} {
-		d, err := ci.CreateRun(ctx, n, "w.yml", func(id, number int64) ports.CIRunDraft {
+		d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", func(id, number int64) ports.CIRunDraft {
 			dr := draftOf(n, "w.yml", 0)(id, number)
 			dr.Source.Pusher = p
 			return dr
@@ -199,7 +199,7 @@ func TestCIRunSourceKeepsThePusher(t *testing.T) {
 func TestCIRepoTokenKeepsItsPermissions(t *testing.T) {
 	ctx := context.Background()
 	_, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
 	with := repoToken("p1", "ermitegh_with", ref, n, false)
@@ -228,7 +228,7 @@ func TestCIRepoTokenBindsToTheRepositoryID(t *testing.T) {
 	n := name(t, "proj")
 	id := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
 
@@ -267,7 +267,7 @@ func TestCIRepoTokenBindsToTheRepositoryID(t *testing.T) {
 func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
 	ctx := context.Background()
 	s, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
 	restore := kvstore.SetAfterRepoTokenSnapshot(func() {
@@ -347,7 +347,7 @@ func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, ci, n := ciRepo(t)
-			d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+			d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 			require.NoError(t, err)
 			ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
 			calls, inside := 0, false
@@ -390,7 +390,7 @@ func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 func TestCIApplyGivesUpWhenTheRepositoryKeepsMoving(t *testing.T) {
 	ctx := context.Background()
 	s, ci, n := ciRepo(t)
-	d, err := ci.CreateRun(ctx, n, "w.yml", draftOf(n, "w.yml", 1))
+	d, err := ci.CreateRun(ctx, n, ci.RepoIDForTest(t, n), "w.yml", draftOf(n, "w.yml", 1))
 	require.NoError(t, err)
 	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
 	calls := 0

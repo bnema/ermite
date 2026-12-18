@@ -45,13 +45,13 @@ func TestHoldSkipsPushRunsOfTheHeldHeadOnly(t *testing.T) {
 	u.store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil)
 
 	// Held: nothing past the hold (an unexpected Meta.Get fails the mock).
-	u.ci.OnPush(ctx, repo, []domain.RefUpdate{{Ref: "refs/heads/deps", Old: parentSH.String(), New: heldSHA.String()}}, domain.Root())
+	u.ci.OnPush(ctx, repo, "", []domain.RefUpdate{{Ref: "refs/heads/deps", Old: parentSH.String(), New: heldSHA.String()}}, domain.Root())
 	u.ci.PlanQueuedPush()
 	assert.Equal(t, 1, hold.calls)
 
 	// Another head of the same branch is not held: planning goes on.
 	u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{}, domain.ErrNotFound).Once()
-	u.ci.OnPush(ctx, repo, []domain.RefUpdate{{Ref: "refs/heads/deps", Old: heldSHA.String(), New: otherSHA.String()}}, domain.Root())
+	u.ci.OnPush(ctx, repo, "", []domain.RefUpdate{{Ref: "refs/heads/deps", Old: heldSHA.String(), New: otherSHA.String()}}, domain.Root())
 	u.ci.PlanQueuedPush()
 	assert.Equal(t, 2, hold.calls)
 }
@@ -65,7 +65,7 @@ func TestHoldSkipsCreateRunsOfTheHeldHead(t *testing.T) {
 	u.ci.SetHold(hold)
 	u.store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil)
 	// An unexpected Meta.Get (planning of the on: create workflows) fails the mock.
-	u.ci.OnPush(context.Background(), repo, []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: domain.ZeroOID, New: heldSHA.String()}}, domain.Root())
+	u.ci.OnPush(context.Background(), repo, "", []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: domain.ZeroOID, New: heldSHA.String()}}, domain.Root())
 	u.ci.PlanQueuedPush()
 	assert.Equal(t, 1, hold.calls)
 }
@@ -88,7 +88,7 @@ func TestReleaseHoldReplaysTheCreation(t *testing.T) {
 	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(parentSH, nil).Maybe()
 	mrs.EXPECT().OpenByTarget(mock.Anything, repo, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
 	mrs.EXPECT().OpenBySource(mock.Anything, repo, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
-	require.NoError(t, u.ci.ReleaseHold(context.Background(), repo, "deps", heldSHA, true))
+	require.NoError(t, u.ci.ReleaseHold(context.Background(), repo, "", "deps", heldSHA, true))
 	u.store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil).Once()
 	u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{}, domain.ErrNotFound).Once()
 	seen := u.ci.PlanQueuedPushUpdates()
@@ -132,7 +132,7 @@ func TestReleaseHoldStartsPushAndSynchronizeRuns(t *testing.T) {
 	mrs.EXPECT().OpenByTarget(mock.Anything, repo, []string{"deps"}, mock.Anything).Return(nil, false, nil)
 	mrs.EXPECT().OpenBySource(mock.Anything, repo, []string{"deps"}, mock.Anything).Return([]int64{1}, false, nil)
 	mrs.EXPECT().Get(mock.Anything, repo, int64(1)).Return(mr, nil)
-	require.NoError(t, u.ci.ReleaseHold(ctx, repo, "deps", heldSHA, false))
+	require.NoError(t, u.ci.ReleaseHold(ctx, repo, "", "deps", heldSHA, false))
 
 	// The push runs: planning reaches the repository despite the hold.
 	u.store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil).Once()
@@ -152,6 +152,6 @@ func TestReleaseHoldOfAMovedBranchStartsNothing(t *testing.T) {
 	u := newCIUnit(t, func(cfg *usecase.CIConfig) { cfg.Git = git })
 	repo := name(t, "proj")
 	git.EXPECT().BranchHead(mock.Anything, repo, "deps").Return(otherSHA, nil)
-	require.NoError(t, u.ci.ReleaseHold(context.Background(), repo, "deps", heldSHA, false))
+	require.NoError(t, u.ci.ReleaseHold(context.Background(), repo, "", "deps", heldSHA, false))
 	assert.True(t, u.ci.Settled(context.Background(), repo, 1))
 }

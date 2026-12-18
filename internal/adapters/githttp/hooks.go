@@ -252,7 +252,7 @@ func (s *HookServer) handle(ctx context.Context, conn net.Conn) {
 		// dropped because the server is shutting down.
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 		defer cancel()
-		if err := s.hooks.Record(rctx, entry.principal, entry.repo, updates); err != nil {
+		if err := s.hooks.Record(rctx, entry.principal, entry.repo, entry.repoID, updates); err != nil {
 			rlog.Error().Err(err).Msg("post-receive recording failed")
 			s.reply(ctx, conn, HookReply{OK: true, Message: "ermite: the push succeeded but recording it failed"})
 			return

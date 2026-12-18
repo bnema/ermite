@@ -135,7 +135,7 @@ func TestAutoMergeWaitsWhileCINotSettledOrChecksPending(t *testing.T) {
 func TestAutoMergeMergesAsEnablerWhenAChecksPassed(t *testing.T) {
 	r, mr, checks := autoRig(t)
 	trigger := mocks.NewWorkflowTrigger(t)
-	trigger.EXPECT().OnMerge(mock.Anything, r.repo, mock.Anything, root).Return().Once()
+	trigger.EXPECT().OnMerge(mock.Anything, r.repo, mock.Anything, mock.Anything, root).Return().Once()
 	r.mrs.SetWorkflowTrigger(trigger)
 	enableAuto(t, r, mr)
 	// One pre-lock fast-path read and exactly one under-lock snapshot.

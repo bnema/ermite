@@ -45,7 +45,9 @@ func TestWebInboxEndToEnd(t *testing.T) {
 
 	// A queued run is on the activity page; its run-level events refresh the
 	// activity stream.
-	draft, err := r.forge.store.CI().CreateRun(r.ctx, r.name("proj"), ".github/workflows/build.yml", func(id, number int64) ports.CIRunDraft {
+	proj, err := r.forge.store.Get(r.ctx, r.name("proj"))
+	require.NoError(t, err)
+	draft, err := r.forge.store.CI().CreateRun(r.ctx, r.name("proj"), proj.ID, ".github/workflows/build.yml", func(id, number int64) ports.CIRunDraft {
 		return ports.CIRunDraft{Run: domain.CIRun{Repo: r.name("proj"), ID: id, Number: number, Attempt: 1, WorkflowName: "Inbox build", Status: domain.CIQueued, Ref: "refs/heads/main", Event: "push", CreatedAt: time.Now()}}
 	})
 	require.NoError(t, err)

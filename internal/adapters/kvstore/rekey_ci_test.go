@@ -55,7 +55,7 @@ func fillRepoCI(t *testing.T, s *Store, repo domain.RepoName) ciFixture {
 	ci := s.CI()
 	sha := strings.Repeat("a", 40)
 	const wf = ".github/workflows/ci.yml"
-	d, err := ci.CreateRun(ctx, repo, wf, func(id, number int64) ports.CIRunDraft {
+	d, err := ci.CreateRun(ctx, repo, ci.RepoIDForTest(t, repo), wf, func(id, number int64) ports.CIRunDraft {
 		j := domain.CIJob{
 			ID: domain.NewJobID(id, 0, 0), RunID: id, Attempt: 1, RunAttempt: 1, Repo: repo, Key: "build", Name: "build",
 			Phase: domain.CIPhaseReady, ReadyAt: at, CreatedAt: at, Labels: []string{"self-hosted"}, TimeoutMinutes: 60, Planned: true,
@@ -249,13 +249,13 @@ func TestRekeyMovesCIData(t *testing.T) {
 			assert.Equal(t, r.String(), va.Value)
 		}
 		// The run numbers of the workflow go on.
-		next, err := ci.CreateRun(ctx, r, ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
+		next, err := ci.CreateRun(ctx, r, ci.RepoIDForTest(t, r), ".github/workflows/ci.yml", func(id, number int64) ports.CIRunDraft {
 			return ports.CIRunDraft{Run: domain.CIRun{Repo: r, ID: id, Number: number, Attempt: 1, WorkflowPath: ".github/workflows/ci.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
 		})
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), next.Run.Number)
 		// The disabled workflow still stops a run.
-		_, err = ci.CreateRun(ctx, r, ".github/workflows/off.yml", func(id, number int64) ports.CIRunDraft {
+		_, err = ci.CreateRun(ctx, r, ci.RepoIDForTest(t, r), ".github/workflows/off.yml", func(id, number int64) ports.CIRunDraft {
 			return ports.CIRunDraft{Run: domain.CIRun{Repo: r, ID: id, Number: number, Attempt: 1, WorkflowPath: ".github/workflows/off.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
 		})
 		assert.ErrorIs(t, err, domain.ErrWorkflowDisabled)

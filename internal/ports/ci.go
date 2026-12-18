@@ -138,13 +138,14 @@ type CIStore interface {
 	// CreateRun takes the next run id and the next number of the workflow in
 	// the repository (both never reused), calls build with them and stores
 	// the draft it returns, in one batch that fails with domain.ErrNotFound
-	// once the repository is deleted, and with domain.ErrWorkflowDisabled when
+	// once the repository is deleted or is no longer repoID (replaced under its
+	// name), and with domain.ErrWorkflowDisabled when
 	// the repository disabled workflowPath (CIWorkflowStore) when the batch
 	// applies: the state is checked in that transaction, not before it, so a
 	// disable can never be overtaken, whatever event started the run and
 	// whether the run is a failed one for an invalid file or not. The records
 	// come back with their versions.
-	CreateRun(ctx context.Context, repo domain.RepoName, workflowPath string, build func(id, number int64) CIRunDraft) (CIRunDraft, error)
+	CreateRun(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, workflowPath string, build func(id, number int64) CIRunDraft) (CIRunDraft, error)
 	// Apply writes the records in one batch and returns the version they all
 	// have afterwards.
 	Apply(ctx context.Context, w CIWrite) (version uint64, err error)
@@ -346,12 +347,14 @@ type WorkflowInfo struct {
 // queues the work and returns: planning happens in the background and its
 // errors never reach the push.
 type WorkflowTrigger interface {
-	OnPush(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, pusher domain.Principal)
+	// id is the repository the push went to: a repository created again under
+	// the name before the push is planned gets no run.
+	OnPush(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, pusher domain.Principal)
 	// OnMerge is OnPush for the move of a target branch by a merge. GitHub shows
 	// the owner as the actor of the push of a merge, whoever merged; but the
 	// rights the run's actions are resolved with are those of merger, the
 	// principal that merged, never the owner's.
-	OnMerge(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, merger domain.Principal)
+	OnMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, merger domain.Principal)
 }
 
 // PullRequestTrigger starts the pull_request workflows of the merge requests
@@ -361,8 +364,9 @@ type WorkflowTrigger interface {
 type PullRequestTrigger interface {
 	// OnPullRequest queues the activity ev of a merge request. p is who caused
 	// it: its trust is the run's, whatever happens to the branches before the
-	// event is handled. A job token starts no run.
-	OnPullRequest(ctx context.Context, repo domain.RepoName, ev PullRequestEvent, p domain.Principal)
+	// event is handled. A job token starts no run. id is the repository of
+	// the merge request: one created again under the name gets no run.
+	OnPullRequest(ctx context.Context, repo domain.RepoName, id domain.RepoID, ev PullRequestEvent, p domain.Principal)
 }
 
 // PullRequestEvent is one activity of a merge request, with the commits it is

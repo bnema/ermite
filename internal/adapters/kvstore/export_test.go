@@ -4,6 +4,7 @@ package kvstore
 
 import (
 	"context"
+	"testing"
 
 	kv "bnema.dev/ermite-kv"
 
@@ -130,4 +131,19 @@ func (s *Store) PutRawForTest(ctx context.Context, key string, value []byte) err
 	b.Put([]byte(key), value)
 	_, err := s.db.Apply(ctx, &b)
 	return err
+}
+
+// RepoIDForTest returns the ID of the repository named repo, for the calls
+// that are pinned to it (CreateRun).
+func (c *CI) RepoIDForTest(t testing.TB, repo domain.RepoName) domain.RepoID {
+	t.Helper()
+	item, ok := c.db.Get(context.Background(), repoKey(repo))
+	if !ok {
+		return ""
+	}
+	rec, err := decodeRepo(item.Value)
+	if err != nil {
+		t.Fatalf("decode repository %s: %v", repo, err)
+	}
+	return rec.ID
 }

@@ -68,7 +68,7 @@ func (c *CI) heldPull(ctx context.Context, e pullEvent, mr domain.MergeRequest, 
 // its own runs. created replays the push as the creation of the branch (its
 // create workflows run too). Asynchronous, as a push: it returns once the work
 // is queued.
-func (c *CI) ReleaseHold(ctx context.Context, repo domain.RepoName, branch string, sha domain.ObjectID, created bool) error {
+func (c *CI) ReleaseHold(ctx context.Context, repo domain.RepoName, id domain.RepoID, branch string, sha domain.ObjectID, created bool) error {
 	head, err := c.cfg.Git.BranchHead(ctx, repo, branch)
 	if err != nil {
 		return fmt.Errorf("read the head of %s: %w", branch, err)
@@ -86,7 +86,7 @@ func (c *CI) ReleaseHold(ctx context.Context, repo domain.RepoName, branch strin
 	actor, pusher, trusted := c.scheduleActor(ctx, repo, branch, sha)
 	done := c.pushLifecycle(ctx, repo, 2)
 	defer done()
-	defer c.onBranchesMoved(ctx, repo, updates, actor, pusher, trusted, true, true)
-	c.enqueuePush(ctx, repo, updates, actor, pusher, trusted, done, true)
+	defer c.onBranchesMoved(ctx, repo, id, updates, actor, pusher, trusted, true, true)
+	c.enqueuePush(ctx, repo, id, updates, actor, pusher, trusted, done, true)
 	return nil
 }

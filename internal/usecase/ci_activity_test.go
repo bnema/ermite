@@ -50,7 +50,7 @@ func TestSettledWaitsForPushDiscoveryAndReleasesOnError(t *testing.T) {
 	u.store.EXPECT().ListRunners(mock.Anything).Return(nil, nil).Once()
 	done := make(chan struct{})
 	go func() {
-		u.ci.OnPush(context.Background(), repo, []domain.RefUpdate{{Ref: "refs/heads/feat", New: "1111111111111111111111111111111111111111"}}, domain.Root())
+		u.ci.OnPush(context.Background(), repo, "", []domain.RefUpdate{{Ref: "refs/heads/feat", New: "1111111111111111111111111111111111111111"}}, domain.Root())
 		close(done)
 	}()
 	<-entered

@@ -49,8 +49,8 @@ func (_m *PullRequestTrigger) EXPECT() *PullRequestTrigger_Expecter {
 }
 
 // OnPullRequest provides a mock function for the type PullRequestTrigger
-func (_mock *PullRequestTrigger) OnPullRequest(ctx context.Context, repo domain.RepoName, ev ports.PullRequestEvent, p domain.Principal) {
-	_mock.Called(ctx, repo, ev, p)
+func (_mock *PullRequestTrigger) OnPullRequest(ctx context.Context, repo domain.RepoName, id domain.RepoID, ev ports.PullRequestEvent, p domain.Principal) {
+	_mock.Called(ctx, repo, id, ev, p)
 	return
 }
 
@@ -62,13 +62,14 @@ type PullRequestTrigger_OnPullRequest_Call struct {
 // OnPullRequest is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - id domain.RepoID
 //   - ev ports.PullRequestEvent
 //   - p domain.Principal
-func (_e *PullRequestTrigger_Expecter) OnPullRequest(ctx any, repo any, ev any, p any) *PullRequestTrigger_OnPullRequest_Call {
-	return &PullRequestTrigger_OnPullRequest_Call{Call: _e.mock.On("OnPullRequest", ctx, repo, ev, p)}
+func (_e *PullRequestTrigger_Expecter) OnPullRequest(ctx any, repo any, id any, ev any, p any) *PullRequestTrigger_OnPullRequest_Call {
+	return &PullRequestTrigger_OnPullRequest_Call{Call: _e.mock.On("OnPullRequest", ctx, repo, id, ev, p)}
 }
 
-func (_c *PullRequestTrigger_OnPullRequest_Call) Run(run func(ctx context.Context, repo domain.RepoName, ev ports.PullRequestEvent, p domain.Principal)) *PullRequestTrigger_OnPullRequest_Call {
+func (_c *PullRequestTrigger_OnPullRequest_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, ev ports.PullRequestEvent, p domain.Principal)) *PullRequestTrigger_OnPullRequest_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -78,19 +79,24 @@ func (_c *PullRequestTrigger_OnPullRequest_Call) Run(run func(ctx context.Contex
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 ports.PullRequestEvent
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(ports.PullRequestEvent)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 domain.Principal
+		var arg3 ports.PullRequestEvent
 		if args[3] != nil {
-			arg3 = args[3].(domain.Principal)
+			arg3 = args[3].(ports.PullRequestEvent)
+		}
+		var arg4 domain.Principal
+		if args[4] != nil {
+			arg4 = args[4].(domain.Principal)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -101,7 +107,7 @@ func (_c *PullRequestTrigger_OnPullRequest_Call) Return() *PullRequestTrigger_On
 	return _c
 }
 
-func (_c *PullRequestTrigger_OnPullRequest_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, ev ports.PullRequestEvent, p domain.Principal)) *PullRequestTrigger_OnPullRequest_Call {
+func (_c *PullRequestTrigger_OnPullRequest_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, ev ports.PullRequestEvent, p domain.Principal)) *PullRequestTrigger_OnPullRequest_Call {
 	_c.Run(run)
 	return _c
 }

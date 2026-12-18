@@ -111,7 +111,7 @@ func TestTagDeletionSparesAReplacedRepository(t *testing.T) {
 		require.NoError(t, err)
 		return "main", true, nil
 	}).Once()
-	require.NoError(t, pushes.Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}}))
+	require.NoError(t, pushes.Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}}))
 	got, err := r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: published.ID})
 	require.NoError(t, err)
 	require.False(t, got.Draft)
@@ -174,7 +174,7 @@ func TestTagDeletionUnpublishesWhenThePushRecordFails(t *testing.T) {
 	sched.EXPECT().Schedule(mock.Anything, r.repo).Return().Once()
 	repos := usecase.NewRepos(meta, git, bus, r.clock)
 	pushes := usecase.NewPushes(meta, repos, git, bus, r.clock, sched, mocks.NewRevalidator(t)).WithReleases(r.svc)
-	err := pushes.Record(r.ctx, domain.Root(), r.repo, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
+	err := pushes.Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
 	require.ErrorIs(t, err, domain.ErrConflict)
 	got, err := r.svc.GetRelease(r.ctx, domain.Root(), r.repo, ports.ReleaseRef{ID: published.ID})
 	require.NoError(t, err)

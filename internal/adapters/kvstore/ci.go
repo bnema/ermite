@@ -777,22 +777,22 @@ const createRunTries = 20
 // CreateRun takes the next run id and number and stores the draft. The batch
 // requires the workflow's disabled key absent, so a disable that races the
 // caller's check fails the batch and is reported as domain.ErrWorkflowDisabled.
+// Every attempt reads the repository again and requires it to be repoID, on
+// the record the batch guards: a repository replaced under its name, before
+// the first attempt or between two, is domain.ErrNotFound.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter atomic precondition only: maps a conflict on the disabled-workflow key to its domain error; the usecase decides
-func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
-	var first domain.RepoID
+func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, workflowPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
 	for range createRunTries {
 		scopes := newRepoScopes(c.db)
 		sc, err := scopes.scope(ctx, repo)
 		if err != nil {
 			return ports.CIRunDraft{}, err
 		}
-		// A retry never moves the run to a repository created again under
-		// the name: the caller read the workflow of the first one.
-		if id := scopes.got[repo].id; first == "" {
-			first = id
-		} else if id != first {
-			return ports.CIRunDraft{}, fmt.Errorf("create run of %q: %w", repo, domain.ErrConflict)
+		// The caller read the workflow of repoID: the run never goes to a
+		// repository created again under the name.
+		if repoID == "" || scopes.got[repo].id != repoID {
+			return ports.CIRunDraft{}, domain.ErrNotFound
 		}
 		offKey := workflowOffKey(sc, workflowPath)
 		lastID, idItem, idOK, err := c.readSeq(ctx, []byte(runSeqKey))
@@ -814,7 +814,7 @@ func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath s
 			return ports.CIRunDraft{}, err
 		}
 		src := mustMarshal(&storagepb.CIRunSource{
-			RunId: draft.Run.ID, Repo: repo.String(), RepoId: string(first), WorkflowYaml: draft.Source.WorkflowYAML, GithubJson: draft.Source.GithubJSON,
+			RunId: draft.Run.ID, Repo: repo.String(), RepoId: string(repoID), WorkflowYaml: draft.Source.WorkflowYAML, GithubJson: draft.Source.GithubJSON,
 			PusherKind: string(draft.Source.Pusher.Kind), PusherTokenId: draft.Source.Pusher.TokenID,
 		})
 		b.RequireAbsent(runSrcKey(draft.Run.ID))
@@ -840,16 +840,21 @@ func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, workflowPath s
 		if err != nil {
 			return ports.CIRunDraft{}, fmt.Errorf("create run of %q: %w", repo, err)
 		}
-		draft.Run.Version = v
-		for i := range draft.Jobs {
-			draft.Jobs[i].Version = v
-		}
-		for i := range draft.Checks {
-			draft.Checks[i].Version = v
-		}
-		return draft, nil
+		return draftAt(draft, v), nil
 	}
 	return ports.CIRunDraft{}, fmt.Errorf("create run of %q: %w", repo, domain.ErrConflict)
+}
+
+// draftAt gives every record of the stored draft the version of its batch.
+func draftAt(draft ports.CIRunDraft, v uint64) ports.CIRunDraft {
+	draft.Run.Version = v
+	for i := range draft.Jobs {
+		draft.Jobs[i].Version = v
+	}
+	for i := range draft.Checks {
+		draft.Checks[i].Version = v
+	}
+	return draft
 }
 
 // --- reads ---

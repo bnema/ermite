@@ -117,6 +117,9 @@ type DepsStore interface {
 // DepsRunParams describes the CI run of one dependency job.
 type DepsRunParams struct {
 	Repo domain.RepoName
+	// RepoID is the repository Bernard read the batch from: the run is not
+	// created in another one created under the name since (domain.ErrNotFound).
+	RepoID domain.RepoID
 	// Ref and Sha are the default branch and its tip, the commit the runner
 	// applies the updates to.
 	Ref, Sha string

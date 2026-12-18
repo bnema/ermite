@@ -12,6 +12,8 @@ import (
 	"bnema.dev/ermite-actions/expr"
 	"bnema.dev/ermite-actions/template"
 	"bnema.dev/ermite-actions/workflow"
+	"bnema.dev/zerowrap"
+
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 )
@@ -229,7 +231,7 @@ func (s *AutoMerge) Evaluate(repo domain.RepoName) bool { return s.evaluate(repo
 
 // QueuePush exposes the normal trigger queue for activity accounting tests.
 func (c *CI) QueuePush(ctx context.Context, repo domain.RepoName) {
-	c.enqueue(ctx, repo, []domain.RefUpdate{{Ref: "refs/heads/main"}}, "owner", domain.PusherOf(domain.Root()), true)
+	c.enqueue(ctx, repo, "", []domain.RefUpdate{{Ref: "refs/heads/main"}}, "owner", domain.PusherOf(domain.Root()), true)
 }
 
 // PlanQueuedPush handles the next queued trigger without starting workers.
@@ -302,4 +304,16 @@ func (e *Events) AnonymousWatchClients() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return len(e.anonClients)
+}
+
+// ScheduleRepoForTest starts the scheduled workflows of repo due at minute, as
+// a pass of the scheduler does.
+func (c *CI) ScheduleRepoForTest(ctx context.Context, repo domain.RepoName, minute time.Time) error {
+	return c.scheduleRepo(ctx, repo, minute)
+}
+
+// HandleRunEventForTest handles the workflow_run event of run, as the run
+// event worker does.
+func (c *CI) HandleRunEventForTest(ctx context.Context, run domain.CIRun, action string) error {
+	return c.handleRunEvent(ctx, runEvent{run: run, action: action, log: zerowrap.FromCtx(ctx)})
 }

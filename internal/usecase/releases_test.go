@@ -24,7 +24,7 @@ func TestReleaseTagDeletionHook(t *testing.T) {
 	trigger.EXPECT().OnRefsMoved(ctx, n, testRepoID("tools"), updates).Return().Once()
 	f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 	f.sched.EXPECT().Schedule(ctx, n).Return().Once()
-	require.NoError(t, f.pushes.Record(ctx, domain.Root(), n, updates))
+	require.NoError(t, f.pushes.Record(ctx, domain.Root(), n, testRepoID("tools"), updates))
 }
 
 func TestReleaseRepositoryDeletionHook(t *testing.T) {
