@@ -346,3 +346,27 @@ func TestThousands(t *testing.T) {
 		assert.Equal(t, want, thousands(n))
 	}
 }
+
+// With --attach, a text that is not valid UTF-8 is refused before any call.
+func TestAttachRefusesInvalidUTF8(t *testing.T) {
+	f := versionFake(client.FeatureIssues, client.FeatureMergeRequests, client.FeatureAttachments)
+	url := f.serve(t)
+	img, _ := writePNG(t, t.TempDir(), "a.png", 1, 1)
+	bad := "caf\xe9\n"
+	for _, tc := range []struct {
+		field string
+		args  []string
+	}{
+		{"body", []string{"issue", "create", "proj", "--title", "T", "--body-file", "-"}},
+		{"comment", []string{"issue", "comment", "proj", "2", "-m", "-"}},
+		{"description", []string{"mr", "create", "proj", "--source", "feat", "--title", "T", "--description-file", "-"}},
+		{"comment", []string{"mr", "comment", "proj", "1", "-m", "-"}},
+	} {
+		res := runCLI(t, envFor(url), bad, append(tc.args, "--attach", img)...)
+		require.Error(t, res.err, tc.args)
+		assert.Equal(t, "the "+tc.field+" is not valid UTF-8", res.err.Error(), tc.args)
+		assert.Nil(t, reusedLinks(res.stderr))
+	}
+	calls, _ := f.snapshot()
+	assert.Empty(t, calls, "nothing reaches the server")
+}

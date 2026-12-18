@@ -146,6 +146,11 @@ func (r *attachRun) check(text string) error {
 	if err := checkAttachments(r.files); err != nil {
 		return err
 	}
+	// The server refuses such text; refusing it here keeps images from
+	// being uploaded for a text that cannot be sent.
+	if !utf8.ValidString(text) {
+		return fmt.Errorf("the %s is not valid UTF-8", r.limit.field)
+	}
 	n := r.limit.count(text)
 	if n >= r.limit.max {
 		return fmt.Errorf("the %s is %s characters, the limit is %s: no room for attachment links", r.limit.field, thousands(n), thousands(r.limit.max))
