@@ -128,7 +128,7 @@ func TestUploadAttachmentRefusesAFileThatGrew(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, w.Close())
 	})
-	_, err := c.UploadAttachmentFrom(t.Context(), "proj", "shot.png", f, size)
+	_, err := client.UploadAttachmentFrom(t.Context(), c, "proj", "shot.png", f, size)
 	require.ErrorIs(t, err, client.ErrChangedWhileRead)
 	assert.Contains(t, err.Error(), "more than 2097162 bytes")
 }
@@ -137,7 +137,7 @@ func TestUploadAttachmentRefusesAFileThatShrank(t *testing.T) {
 	var got received
 	c := start(t, &fake{upload: recordUpload(&got)}, client.Config{})
 	f, size := changedFile(t, func(path string) { require.NoError(t, os.Truncate(path, 1<<20+5)) })
-	_, err := c.UploadAttachmentFrom(t.Context(), "proj", "shot.png", f, size)
+	_, err := client.UploadAttachmentFrom(t.Context(), c, "proj", "shot.png", f, size)
 	require.ErrorIs(t, err, client.ErrChangedWhileRead)
 	assert.Contains(t, err.Error(), "1048581 bytes instead of 2097162")
 }
