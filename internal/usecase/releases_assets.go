@@ -329,7 +329,9 @@ func (r *Releases) GetAsset(ctx context.Context, p domain.Principal, repo domain
 		if ref.Name == "" {
 			return a, domain.ErrInvalid
 		}
-		meta, rel, err := r.visibleRelease(ctx, p, repo, ports.ReleaseRef{Tag: ref.Tag, Latest: ref.Latest})
+		var meta domain.Repo
+		var rel domain.Release
+		meta, rel, err = r.visibleRelease(ctx, p, repo, ports.ReleaseRef{Tag: ref.Tag, Latest: ref.Latest})
 		if err != nil {
 			return a, err
 		}
