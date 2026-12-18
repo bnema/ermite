@@ -346,7 +346,7 @@ func newMRCreateCmd(env *cliEnv) *cobra.Command {
 			"override characters. --description-file PATH reads the optional description from a file; - reads\n" +
 			"standard input (1 MiB limit). Fails if an open merge request already has the same source and target.\n" +
 			"Prints a confirmation, then the full web URL on its own line.\n" +
-			"Needs the mr:write scope." + "\nJSON: a merge request (see `ermite mr --help`).",
+			"Needs the mr:write scope." + attachHelp + "\nJSON: a merge request (see `ermite mr --help`).",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeRepoNames(env),
 	}
@@ -357,6 +357,7 @@ func newMRCreateCmd(env *cliEnv) *cobra.Command {
 	cmd.Flags().StringVar(&target, "target", "", "branch to merge into (default: the default branch)")
 	_ = cmd.MarkFlagRequired("title")
 	_ = cmd.MarkFlagRequired("source")
+	attach := addAttachFlag(cmd)
 	asJSON := addJSONFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		var desc string
@@ -367,6 +368,10 @@ func newMRCreateCmd(env *cliEnv) *cobra.Command {
 			}
 			desc = value
 		}
+		att := newAttachRun(cmd, *attach, mrDescriptionLimit)
+		if err := att.check(desc); err != nil {
+			return err
+		}
 		req := &ermite.CreateMergeRequestRequest{
 			Repo: args[0], Title: title, Description: desc,
 			SourceBranch: trimBranch(source), TargetBranch: trimBranch(target),
@@ -375,9 +380,12 @@ func newMRCreateCmd(env *cliEnv) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if req.Description, err = att.apply(env.ctx(cmd), c, args[0], desc); err != nil {
+			return err
+		}
 		res, err := c.MergeRequests().CreateMergeRequest(env.ctx(cmd), req)
 		if err != nil {
-			return c.Describe(err)
+			return att.fail(c.Describe(err))
 		}
 		return outputMR(cmd, res.GetMergeRequest(), *asJSON, "opened", c.URL())
 	}
@@ -888,7 +896,7 @@ func newMRCommentCmd(env *cliEnv) *cobra.Command {
 			"-m - reads it from standard input. Without --path it is a general comment. With --path, --line and\n" +
 			"--side (default new) it is attached to a line of the current diff: the path as in `mr show --diff`\n" +
 			"(the new path, the old one for a deleted file), the line number on the old or new side; a line\n" +
-			"that is not in the diff is refused. Needs the mr:write scope." + "\nJSON: a comment (see `ermite mr --help`).",
+			"that is not in the diff is refused. Needs the mr:write scope." + attachHelp + "\nJSON: a comment (see `ermite mr --help`).",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completeMRRepoThenNumber(env),
 	}
@@ -907,6 +915,7 @@ func newMRCommentCmd(env *cliEnv) *cobra.Command {
 	_ = cmd.RegisterFlagCompletionFunc("side", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return []string{sideOld, sideNew}, cobra.ShellCompDirectiveNoFileComp
 	})
+	attach := addAttachFlag(cmd)
 	asJSON := addJSONFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		n, err := parseNumber(args[1])
@@ -915,6 +924,10 @@ func newMRCommentCmd(env *cliEnv) *cobra.Command {
 		}
 		text, err := readText(cmd, message)
 		if err != nil {
+			return err
+		}
+		att := newAttachRun(cmd, *attach, mrCommentLimit)
+		if err := att.check(text); err != nil {
 			return err
 		}
 		if !cmd.Flags().Changed("message") && !approve && !requestChanges {
@@ -953,9 +966,12 @@ func newMRCommentCmd(env *cliEnv) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if req.Text, err = att.apply(env.ctx(cmd), c, args[0], req.GetText()); err != nil {
+			return err
+		}
 		res, err := c.MergeRequests().AddComment(env.ctx(cmd), req)
 		if err != nil {
-			return c.Describe(err)
+			return att.fail(c.Describe(err))
 		}
 		if *asJSON {
 			return writeJSON(cmd.OutOrStdout(), toJSONComment(res.GetComment()))

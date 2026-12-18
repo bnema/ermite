@@ -82,11 +82,13 @@ const (
 	// FeatureJournal is JournalService, ReleaseService.ListUnreleased and the
 	// journal:read scope (`ermite journal`, `ermite release pending`).
 	FeatureJournal = "journal"
+	// FeatureAttachments is AttachmentService (`ermite attach`, `--attach`).
+	FeatureAttachments = "attachments"
 )
 
 // UsedFeatures lists the features the CLI uses, in the order they are reported.
 func UsedFeatures() []string {
-	return []string{FeatureIssueEdit, FeatureMREdit, FeatureMRRetarget, FeatureReleases, FeatureRepoUpdate, FeatureEventsResume, FeatureMergeRequests, FeatureMergeDeleteBranch, FeatureIssues, FeatureMergeability, FeatureSigningKey, FeatureSession, FeatureTokenBranchPrefixes, FeatureTokenReleaseDraft, FeatureCIRuns, FeatureCIRunners, FeatureCIRunnersPriority, FeatureCISecrets, FeatureCIDispatch, FeatureCIWorkflows, FeatureCIArtifacts, FeaturePasskeys, FeatureCommitSignatures, FeatureAutoMerge, FeatureJournal}
+	return []string{FeatureIssueEdit, FeatureMREdit, FeatureMRRetarget, FeatureReleases, FeatureRepoUpdate, FeatureEventsResume, FeatureMergeRequests, FeatureMergeDeleteBranch, FeatureIssues, FeatureMergeability, FeatureSigningKey, FeatureSession, FeatureTokenBranchPrefixes, FeatureTokenReleaseDraft, FeatureCIRuns, FeatureCIRunners, FeatureCIRunnersPriority, FeatureCISecrets, FeatureCIDispatch, FeatureCIWorkflows, FeatureCIArtifacts, FeaturePasskeys, FeatureCommitSignatures, FeatureAutoMerge, FeatureJournal, FeatureAttachments}
 }
 
 // MissingFeatures returns the features the CLI uses that have is lacking.

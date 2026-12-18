@@ -21,11 +21,13 @@ import (
 type fake struct {
 	ermiteconnect.UnimplementedServerServiceHandler
 	ermiteconnect.UnimplementedEventServiceHandler
+	ermiteconnect.UnimplementedAttachmentServiceHandler
 
 	mu      sync.Mutex
 	headers []http.Header
 	version func(context.Context, *ermite.GetVersionRequest) (*ermite.GetVersionResponse, error)
 	watch   func(context.Context, *ermite.WatchRequest, ermiteconnect.EventServiceWatchServerStream) error
+	upload  func(context.Context, ermiteconnect.AttachmentServiceUploadAttachmentServerStream) (*ermite.UploadAttachmentResponse, error)
 }
 
 func (f *fake) record(header *connect.Header) {
@@ -50,6 +52,12 @@ func (f *fake) Watch(ctx context.Context, req *ermite.WatchRequest, st ermitecon
 	return f.watch(ctx, req, st)
 }
 
+func (f *fake) UploadAttachment(ctx context.Context, st ermiteconnect.AttachmentServiceUploadAttachmentServerStream) (*ermite.UploadAttachmentResponse, error) {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	f.record(info.RequestHeader())
+	return f.upload(ctx, st)
+}
+
 // start serves f under /-/api/ and returns a client for it.
 func start(t *testing.T, f *fake, cfg client.Config) *client.Client {
 	t.Helper()
@@ -67,6 +75,13 @@ func start(t *testing.T, f *fake, cfg client.Config) *client.Client {
 		sub := http.NewServeMux()
 		connecthttp.Mount(sub, server, connecthttp.WithReadMaxBytes(0))
 		mux.Handle("/-/api/ermite.EventService/", http.StripPrefix("/-/api", sub))
+	}
+	{
+		server := connect.NewServer()
+		ermiteconnect.RegisterAttachmentServiceHandler(server, f)
+		sub := http.NewServeMux()
+		connecthttp.Mount(sub, server, connecthttp.WithReadMaxBytes(0))
+		mux.Handle("/-/api/ermite.AttachmentService/", http.StripPrefix("/-/api", sub))
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
