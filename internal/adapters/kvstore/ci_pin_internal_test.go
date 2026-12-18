@@ -5,6 +5,7 @@ package kvstore
 import (
 	"context"
 	"testing"
+	"time"
 
 	kv "bnema.dev/ermite-kv"
 	"github.com/stretchr/testify/assert"
@@ -143,32 +144,34 @@ func TestCIApplyRefusesAReplacementBetweenRetries(t *testing.T) {
 // domain.ErrNotFound: fn never sees the group of the new repository.
 func TestUpdateConcurrencyRefusesAReplacementBeforeTheFirstAttempt(t *testing.T) {
 	for _, implicit := range []bool{false, true} {
-		ctx := context.Background()
-		s, n := pinRepo(t)
-		ci := s.CI()
-		id := scopeOfRepo(t, s, n).id()
-		replaceRepo(t, s, n)
-		newID := scopeOfRepo(t, s, n).id()
-		hold := func(st *domain.CIConcurrencyGroupState) error {
-			st.Record.Running = &domain.CIConcurrencyEntry{RunID: 1, Attempt: 1}
-			return nil
-		}
-		require.NoError(t, ci.updateConcurrency(ctx, n, newID, "g", hold, implicit))
-		err := ci.updateConcurrency(ctx, n, id, "g", func(*domain.CIConcurrencyGroupState) error {
-			t.Error("called on the group of the new repository")
-			return nil
-		}, implicit)
-		require.ErrorIs(t, err, domain.ErrNotFound)
-		err = ci.updateConcurrency(ctx, n, "", "g", func(*domain.CIConcurrencyGroupState) error {
-			t.Error("called without an ID")
-			return nil
-		}, implicit)
-		require.ErrorIs(t, err, domain.ErrNotFound)
-		groups, err := ci.ListConcurrency(ctx)
-		require.NoError(t, err)
-		require.Len(t, groups, 1)
-		assert.Equal(t, newID, groups[0].RepoID, "a group is listed with the ID it is stored under")
-		assert.EqualValues(t, 1, groups[0].State.Record.Running.RunID, "the group of the new repository is untouched")
+		t.Run(map[bool]string{false: "explicit", true: "implicit"}[implicit], func(t *testing.T) {
+			ctx := context.Background()
+			s, n := pinRepo(t)
+			ci := s.CI()
+			id := scopeOfRepo(t, s, n).id()
+			replaceRepo(t, s, n)
+			newID := scopeOfRepo(t, s, n).id()
+			hold := func(st *domain.CIConcurrencyGroupState) error {
+				st.Record.Running = &domain.CIConcurrencyEntry{RunID: 1, Attempt: 1}
+				return nil
+			}
+			require.NoError(t, ci.updateConcurrency(ctx, n, newID, "g", hold, implicit))
+			err := ci.updateConcurrency(ctx, n, id, "g", func(*domain.CIConcurrencyGroupState) error {
+				t.Error("called on the group of the new repository")
+				return nil
+			}, implicit)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			err = ci.updateConcurrency(ctx, n, "", "g", func(*domain.CIConcurrencyGroupState) error {
+				t.Error("called without an ID")
+				return nil
+			}, implicit)
+			require.ErrorIs(t, err, domain.ErrInvalid)
+			groups, err := ci.ListConcurrency(ctx)
+			require.NoError(t, err)
+			require.Len(t, groups, 1)
+			assert.Equal(t, newID, groups[0].RepoID, "a group is listed with the ID it is stored under")
+			assert.EqualValues(t, 1, groups[0].State.Record.Running.RunID, "the group of the new repository is untouched")
+		})
 	}
 }
 
@@ -176,23 +179,116 @@ func TestUpdateConcurrencyRefusesAReplacementBeforeTheFirstAttempt(t *testing.T)
 // fn is called once, and the decision lands in neither repository.
 func TestUpdateConcurrencyRefusesAReplacementBetweenRetries(t *testing.T) {
 	for _, implicit := range []bool{false, true} {
+		t.Run(map[bool]string{false: "explicit", true: "implicit"}[implicit], func(t *testing.T) {
+			ctx := context.Background()
+			s, n := pinRepo(t)
+			ci := s.CI()
+			id := scopeOfRepo(t, s, n).id()
+			calls := 0
+			err := ci.updateConcurrency(ctx, n, id, "g", func(st *domain.CIConcurrencyGroupState) error {
+				calls++
+				if calls == 1 {
+					replaceRepo(t, s, n)
+				}
+				st.Record.Running = &domain.CIConcurrencyEntry{RunID: 7, Attempt: 1}
+				return nil
+			}, implicit)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			assert.Equal(t, 1, calls)
+			groups, err := ci.ListConcurrency(ctx)
+			require.NoError(t, err)
+			assert.Empty(t, groups)
+		})
+	}
+}
+
+// A batch of resolutions alone names its repository only through the run of
+// each resolution: replaced between two attempts, the retry is
+// domain.ErrNotFound (not domain.ErrConflict), and no resolution lands.
+func TestCIApplyResolutionsOnlyRefusesAReplacementBetweenRetries(t *testing.T) {
+	ctx := context.Background()
+	s, n := pinRepo(t)
+	run, _, id := pinRun(t, s, n)
+	w := ports.CIWrite{RepoID: id, Resolutions: []domain.CIActionResolution{{
+		RunID: run.ID, RunAttempt: 1, Key: "a/b@v1", NameWithOwner: "a/b", ResolvedSHA: "1", Source: domain.CIActionGitHub,
+	}}}
+	attempts := 0
+	_, err := s.CI().applyWith(ctx, w, func(ctx context.Context, b *kv.Batch) (uint64, error) {
+		attempts++
+		if attempts == 1 {
+			replaceRepo(t, s, n)
+		}
+		return s.db.Apply(ctx, b)
+	})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, 1, attempts)
+	assert.Zero(t, s.CountKeysForTest(ctx, resolutionPrefix))
+}
+
+// foreignFlush is the flush of a job of the run's repository n that also
+// issues the archive token of a commit of another repository, foreign: the
+// token is bound to the ID of foreign, not to the run's.
+func foreignFlush(t *testing.T, s *Store, n domain.RepoName) (ports.CIWrite, domain.RepoName) {
+	t.Helper()
+	ctx := context.Background()
+	foreign := mustRepoName(t, "action")
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: foreign, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
+	run, job, id := pinRun(t, s, n)
+	job.Phase, job.RunnerID = domain.CIPhaseRunning, "r1"
+	arch := domain.CIRepoToken{
+		ID: "arch", Hash: domain.HashTokenSecret("ermitegh_arch"), Repo: foreign, RepoID: scopeOfRepo(t, s, foreign).id(),
+		RunID: run.ID, RunAttempt: 1, JobID: job.ID, Archive: true, Sha: "1111111111111111111111111111111111111111",
+		ExpiresAt: rekeyCreated.Add(time.Hour), CreatedAt: rekeyCreated,
+	}
+	own := domain.CIRepoToken{
+		ID: "own", Hash: domain.HashTokenSecret("ermitegh_own"), Repo: n, RunID: run.ID, RunAttempt: 1, JobID: job.ID,
+		ExpiresAt: rekeyCreated.Add(time.Hour), CreatedAt: rekeyCreated,
+	}
+	return ports.CIWrite{RepoID: id, Jobs: []domain.CIJob{job}, RepoTokens: []domain.CIRepoToken{own, arch}}, foreign
+}
+
+// A flush with a foreign archive token: the foreign repository is held to the
+// token's own ID (a replaced one refuses the token, domain.ErrConflict as
+// before, and the flush is not written); the run's repository is held to the
+// pin (replaced between two attempts: domain.ErrNotFound, nothing lands).
+func TestCIApplyWithAForeignArchiveToken(t *testing.T) {
+	t.Run("current", func(t *testing.T) {
 		ctx := context.Background()
 		s, n := pinRepo(t)
-		ci := s.CI()
-		id := scopeOfRepo(t, s, n).id()
-		calls := 0
-		err := ci.updateConcurrency(ctx, n, id, "g", func(st *domain.CIConcurrencyGroupState) error {
-			calls++
-			if calls == 1 {
+		w, _ := foreignFlush(t, s, n)
+		_, err := s.CI().Apply(ctx, w)
+		require.NoError(t, err)
+		assert.Equal(t, 2, s.CountKeysForTest(ctx, repoTokenPrefix))
+	})
+	t.Run("foreign replaced", func(t *testing.T) {
+		ctx := context.Background()
+		s, n := pinRepo(t)
+		w, foreign := foreignFlush(t, s, n)
+		replaceRepo(t, s, foreign)
+		_, err := s.CI().Apply(ctx, w)
+		require.ErrorIs(t, err, domain.ErrConflict, "the token is of another repository than the one now under the name")
+		assert.Zero(t, s.CountKeysForTest(ctx, repoTokenPrefix))
+		job, err := s.CI().GetJob(ctx, w.Jobs[0].RunID, 1, w.Jobs[0].ID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.CIPhaseWaiting, job.Phase, "the flush is not written")
+	})
+	t.Run("run repository replaced between attempts", func(t *testing.T) {
+		ctx := context.Background()
+		s, n := pinRepo(t)
+		w, _ := foreignFlush(t, s, n)
+		first := scopeOfRepo(t, s, n)
+		attempts := 0
+		_, err := s.CI().applyWith(ctx, w, func(ctx context.Context, b *kv.Batch) (uint64, error) {
+			attempts++
+			if attempts == 1 {
 				replaceRepo(t, s, n)
 			}
-			st.Record.Running = &domain.CIConcurrencyEntry{RunID: 7, Attempt: 1}
-			return nil
-		}, implicit)
+			return s.db.Apply(ctx, b)
+		})
 		require.ErrorIs(t, err, domain.ErrNotFound)
-		assert.Equal(t, 1, calls)
-		groups, err := ci.ListConcurrency(ctx)
-		require.NoError(t, err)
-		assert.Empty(t, groups)
-	}
+		assert.Equal(t, 1, attempts)
+		assert.Zero(t, s.CountKeysForTest(ctx, repoTokenPrefix))
+		assert.Zero(t, ciKeysOf(ctx, s, first))
+		assert.Zero(t, ciKeysOf(ctx, s, scopeOfRepo(t, s, n)))
+	})
 }

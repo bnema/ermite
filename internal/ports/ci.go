@@ -214,7 +214,7 @@ type CIStore interface {
 	// A deleted repository is domain.ErrNotFound. Every attempt requires repo
 	// to still have the ID repoID: a repository replaced under its name, before
 	// the first attempt or between two, is domain.ErrNotFound and fn is not
-	// called on its groups; so is an empty repoID.
+	// called on its groups. An empty repoID is domain.ErrInvalid.
 	UpdateConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error
 	// UpdateImplicitConcurrency uses the disjoint server-owned namespace.
 	UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error

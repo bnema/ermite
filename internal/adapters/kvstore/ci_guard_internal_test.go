@@ -42,7 +42,8 @@ func TestCICheckOnlyBatchGuardsItsRepository(t *testing.T) {
 
 			var b kv.Batch
 			scopes := newRepoScopes(s.db)
-			guarded, err := ci.stageRecords(ctx, &b, scopes, ports.CIWrite{RepoID: old, Checks: []domain.CICheck{ck}})
+			w := ports.CIWrite{RepoID: old, Checks: []domain.CICheck{ck}}
+			guarded, err := ci.stageRecords(ctx, &b, scopes, w, newRepoPin(w))
 			require.NoError(t, err)
 			assert.Equal(t, !stored, guarded[repo], "a new check guards the repository record")
 			for r := range guarded {

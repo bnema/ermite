@@ -204,7 +204,8 @@ func encodeConcurrencyState(s domain.CIConcurrencyGroupState) []byte {
 // Every attempt reads the repository again and requires it to have the ID
 // repoID: a repository deleted and created again under its name, before the
 // first attempt or between two, is domain.ErrNotFound, and fn never sees the
-// groups of the new one (nor is called for it).
+// groups of the new one (nor is called for it). An empty repoID is
+// domain.ErrInvalid.
 func (c *CI) UpdateConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
 	return c.updateConcurrency(ctx, repo, repoID, group, fn, false)
 }
@@ -217,7 +218,7 @@ func (c *CI) UpdateImplicitConcurrency(ctx context.Context, repo domain.RepoName
 //hexcheck:ignore suspicious-business-logic-in-adapter compare-and-swap loop over a record and its marks in one batch: the rule is fn, decided by the caller
 func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit bool) error {
 	if repoID == "" {
-		return domain.ErrNotFound
+		return fmt.Errorf("%w: concurrency group update bound to no repository ID", domain.ErrInvalid)
 	}
 	for range updateConcurrencyTries {
 		scopes := newRepoScopes(c.db)

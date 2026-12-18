@@ -188,9 +188,11 @@ func TestRerunIsPinnedToTheAuthorizedRepository(t *testing.T) {
 			if replaced {
 				require.ErrorIs(t, err, domain.ErrNotFound)
 				r.noRunsInReplacement()
-			} else if err != nil {
-				// No runner serves the job: the re-run is stored, then waits.
-				require.NotErrorIs(t, err, domain.ErrNotFound)
+			} else {
+				require.NoError(t, err)
+				got, err := r.store.CI().GetRun(r.ctx, r.repo, run.ID)
+				require.NoError(t, err)
+				assert.EqualValues(t, 2, got.Attempt, "the re-run is stored in the authorized repository")
 			}
 			r.pinnedTo(r.old)
 		})
