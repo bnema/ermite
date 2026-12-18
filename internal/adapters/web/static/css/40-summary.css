@@ -76,6 +76,8 @@
     & hr { margin: var(--s5) 0; }
     & .alt { color: var(--ink-mute); }
     & img { display: none; }
+    /* same-repository attachments, the only images the renderer emits */
+    & img.attachment { display: block; max-width: 100%; height: auto; margin-block: var(--s3); border-radius: var(--r-s); }
     & video { display: block; max-width: 100%; margin-inline: auto; }
   }
 }

@@ -44,7 +44,7 @@ func TestDiscussionAttachmentImages(t *testing.T) {
 	}
 	got := render("repo")
 	assert.Equal(t, 2, strings.Count(got, "<img "))
-	assert.Contains(t, got, `<img src="/-/attachments/own/shot.gif" alt="own &quot;alt&quot;">`)
+	assert.Contains(t, got, `<img class="attachment" src="/-/attachments/own/shot.gif" alt="own &quot;alt&quot;">`)
 	for _, attr := range []string{"title=", "style=", "width=", "height="} {
 		assert.NotContains(t, got, attr)
 	}
@@ -73,7 +73,7 @@ func TestAttachmentImagesInDiscussionViews(t *testing.T) {
 	reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), "own").Return(domain.Attachment{RepoID: "repo", Name: "shot.gif"}, domain.VisibilityPublic, nil).Twice()
 	d := &repoData{repo: ports.RepoView{Repo: domain.Repo{ID: "repo", Name: repoName(t, "demo")}}}
 	const src = "![x](/-/attachments/own/shot.gif)"
-	const img = `<img src="/-/attachments/own/shot.gif" alt="x">`
+	const img = `<img class="attachment" src="/-/attachments/own/shot.gif" alt="x">`
 	ctx := s.withDiscussionImages(t.Context(), d.repo.ID)
 	text, err := domain.ParsePlainText(src)
 	require.NoError(t, err)

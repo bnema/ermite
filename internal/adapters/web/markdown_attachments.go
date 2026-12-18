@@ -76,7 +76,7 @@ func (n *attachmentImage) Dump(source []byte, level int) { ast.DumpHelper(n, sou
 func renderAttachmentImage(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 	if entering {
 		img := n.(*attachmentImage)
-		_, _ = w.WriteString(`<img src="`)
+		_, _ = w.WriteString(`<img class="attachment" src="`)
 		_, _ = w.Write(util.EscapeHTML([]byte(img.src)))
 		_, _ = w.WriteString(`" alt="`)
 		_, _ = w.Write(util.EscapeHTML([]byte(img.alt)))
