@@ -226,7 +226,7 @@ func (b *Bernard) onPush(e domain.PushEvent) {
 					ctxLog(ctx).Error().Err(err).Str("repo", e.Repo.String()).Msg("bernard: settle the pending head")
 				}
 			case sha != batch.Head:
-				b.markAdopted(ctx, e.Repo, d.RepoID, batch.Key, false)
+				_, _ = b.markAdopted(ctx, e.Repo, d.RepoID, batch.Key, false)
 			}
 		}
 	}

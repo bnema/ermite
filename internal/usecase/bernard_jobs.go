@@ -328,7 +328,7 @@ func (b *Bernard) applyRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 	final := domain.DepBatch{Key: started.Key, Updates: started.RunUpdates, MR: current.MR, Branch: current.Branch, Head: current.Head}
 	_, err = b.publish(ctx, run.Repo, rec.RepoID, target, base, parent, old, changes, final, jobGuard, effects)
 	if errors.Is(err, errBranchAdopted) {
-		b.markAdopted(ctx, run.Repo, rec.RepoID, started.Key, false)
+		_, _ = b.markAdopted(ctx, run.Repo, rec.RepoID, started.Key, false)
 		b.adoptedRunEnded(ctx, run.Repo, rec.RepoID, run.ID)
 		return nil
 	}
