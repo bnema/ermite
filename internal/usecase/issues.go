@@ -132,7 +132,7 @@ func (i *Issues) Create(ctx context.Context, p domain.Principal, name domain.Rep
 		return domain.Issue{}, err
 	}
 	now := i.clock.Now().UTC()
-	issue, err := i.store.Create(ctx, domain.Issue{
+	issue, err := i.store.Create(ctx, repo.ID, domain.Issue{
 		Repo: name, Title: title, Body: body, State: domain.IssueStateOpen,
 		Author: domain.AuthorName(p), CreatedAt: now, UpdatedAt: now,
 	})

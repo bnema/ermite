@@ -201,10 +201,10 @@ func TestRekeyMovesMergeRequestsAndIssues(t *testing.T) {
 	assert.Equal(t, 2, pcnt)
 
 	// The sequence moved with the rest: the numbering goes on.
-	next, err := mrs.Create(ctx, newMR(t, name(t, "proj"), "next"))
+	next, err := mrs.Create(ctx, mrs.RepoIDForTest(name(t, "proj")), newMR(t, name(t, "proj"), "next"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), next.Number)
-	approved, err := ps.Approve(ctx, name(t, "proj-2"), pendings["proj-2"], created)
+	approved, err := ps.Approve(ctx, name(t, "proj-2"), ps.RepoIDForTest(name(t, "proj-2")), pendings["proj-2"], created)
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), approved.Number)
 	require.NoError(t, s.Close(ctx))
@@ -244,11 +244,11 @@ func keysOf(m map[string][]byte) []string {
 func TestScansSkipKeysOfAnUnknownID(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
-	_, err := mrs.Create(ctx, newMR(t, n, "kept"))
+	_, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "kept"))
 	require.NoError(t, err)
-	issue, err := s.Issues().Create(ctx, newIssue(t, n, "kept"))
+	issue, err := s.Issues().Create(ctx, s.Issues().RepoIDForTest(n), newIssue(t, n, "kept"))
 	require.NoError(t, err)
-	require.NoError(t, s.PendingIssues().Put(ctx, newPending(t, n, "kept", "", created)))
+	require.NoError(t, s.PendingIssues().Put(ctx, s.PendingIssues().RepoIDForTest(n), newPending(t, n, "kept", "", created)))
 
 	ghost := domain.NewRepoID()
 	num := fmt.Sprintf("%010d", 1)
@@ -284,7 +284,7 @@ func TestScansSkipKeysOfAnUnknownID(t *testing.T) {
 func TestRecreatedRepositoryDoesNotSeeTheOldID(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
-	_, err := mrs.Create(ctx, newMR(t, n, "old"))
+	_, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "old"))
 	require.NoError(t, err)
 	old := scoped(t, s, "mr/", n)
 	mr := mustProto(t, &storagepb.MergeRequest{Number: 7, Title: "stray", SourceBranch: "x", TargetBranch: "main", State: storagepb.MergeRequestState_MERGE_REQUEST_STATE_OPEN})

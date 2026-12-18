@@ -154,21 +154,21 @@ func NewIssueSubmissions(cfg IssueSubmissionsConfig) *IssueSubmissions {
 
 // openRepo returns the repository if anyone may submit to it, else
 // domain.ErrNotFound.
-func (s *IssueSubmissions) openRepo(ctx context.Context, repo domain.RepoName) error {
+func (s *IssueSubmissions) openRepo(ctx context.Context, repo domain.RepoName) (domain.Repo, error) {
 	r, err := lookupRepo(ctx, s.meta, repo)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalidName) {
-			return domain.ErrNotFound
+			return domain.Repo{}, domain.ErrNotFound
 		}
-		return err
+		return domain.Repo{}, err
 	}
 	if !canRead(domain.Anonymous(), r) || !r.Settings.AcceptsAnonymousIssues() {
-		return domain.ErrNotFound
+		return domain.Repo{}, domain.ErrNotFound
 	}
 	if r.Archived {
-		return domain.ErrArchived
+		return domain.Repo{}, domain.ErrArchived
 	}
-	return nil
+	return r, nil
 }
 
 func (s *IssueSubmissions) sign(key, msg []byte) []byte {
@@ -182,7 +182,7 @@ func (s *IssueSubmissions) Challenge(ctx context.Context, repo domain.RepoName, 
 	if err := ctx.Err(); err != nil {
 		return ports.IssueChallenge{}, err
 	}
-	if err := s.openRepo(ctx, repo); err != nil {
+	if _, err := s.openRepo(ctx, repo); err != nil {
 		return ports.IssueChallenge{}, err
 	}
 	nonce := make([]byte, nonceLen)
@@ -284,7 +284,8 @@ func (s *IssueSubmissions) Submit(ctx context.Context, repo domain.RepoName, add
 		log.Info().Str("repo", repo.String()).Str("reason", reason).Msg("issue submission refused")
 		return err
 	}
-	if err := s.openRepo(ctx, repo); err != nil {
+	target, err := s.openRepo(ctx, repo)
+	if err != nil {
 		return err
 	}
 	ipHash := s.keys.IPHash(addr)
@@ -346,7 +347,7 @@ func (s *IssueSubmissions) Submit(ctx context.Context, repo domain.RepoName, add
 	if err != nil {
 		return fmt.Errorf("new pending issue id: %w", err)
 	}
-	if err := s.admit(ctx, addr, refuse, domain.PendingIssue{
+	if err := s.admit(ctx, addr, refuse, target.ID, domain.PendingIssue{
 		ID: id, Repo: repo, Title: title, Body: body, Author: author, CreatedAt: now, IPHash: ipHash,
 	}); err != nil {
 		return err
@@ -360,7 +361,7 @@ func (s *IssueSubmissions) Submit(ctx context.Context, repo domain.RepoName, add
 // the issue. Ermite is a single process (ADR 0001), so admitMu serializes the
 // Count -> Put section: concurrent submissions cannot exceed
 // domain.MaxPendingIssues. It would not hold with several processes.
-func (s *IssueSubmissions) admit(ctx context.Context, addr string, refuse func(string, error) error, p domain.PendingIssue) error {
+func (s *IssueSubmissions) admit(ctx context.Context, addr string, refuse func(string, error) error, repoID domain.RepoID, p domain.PendingIssue) error {
 	s.admitMu.Lock()
 	defer s.admitMu.Unlock()
 	ok, after, release := s.limiter.Reserve(ctx, addr)
@@ -376,7 +377,7 @@ func (s *IssueSubmissions) admit(ctx context.Context, addr string, refuse func(s
 		release()
 		return refuse("pending_full", domain.ErrSubmissionsPaused)
 	}
-	if err := s.pending.Put(ctx, p); err != nil {
+	if err := s.pending.Put(ctx, repoID, p); err != nil {
 		release()
 		return fmt.Errorf("store pending issue of %q: %w", p.Repo, err)
 	}

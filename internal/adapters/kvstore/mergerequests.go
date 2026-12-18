@@ -209,10 +209,10 @@ func (m *MergeRequests) guardRepo(ctx context.Context, b *kv.Batch, repo domain.
 // unchanged since it was read: two concurrent creations never share a number.
 // The batch also requires the repository to be unchanged since it was read and
 // rewrites it (see guardRepo), so that a repository deleted meanwhile is not
-// left with a stray merge request (a push recording pushed_at makes it retry). A missing repository gives
-// domain.ErrNotFound.
-func (m *MergeRequests) Create(ctx context.Context, mr domain.MergeRequest) (domain.MergeRequest, error) {
-	err := createNumbered(ctx, m.db, m.locks, mr.Repo, func(b *kv.Batch, sc repoScope, n int64) error {
+// left with a stray merge request (a push recording pushed_at makes it retry). A missing repository, or one
+// that no longer has the ID repoID, gives domain.ErrNotFound.
+func (m *MergeRequests) Create(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) (domain.MergeRequest, error) {
+	err := createNumbered(ctx, m.db, m.locks, mr.Repo, repoID, func(b *kv.Batch, sc repoScope, n int64) error {
 		mr.Number = n
 		val, err := encodeMergeRequest(mr)
 		if err != nil {
@@ -234,26 +234,21 @@ func (m *MergeRequests) Create(ctx context.Context, mr domain.MergeRequest) (dom
 // under it, in the scope of the repository it read, into a batch that requires the sequence to be unchanged since it was
 // read (absent for the first number) and the repository to be unchanged (see
 // guardRepoScope): two concurrent creations, of either kind, never share a
-// number. It retries when the batch conflicts; a missing repository gives
-// domain.ErrNotFound.
+// number. It retries when the batch conflicts. Every attempt guards the ID
+// the write was authorized on (guardRepoIDScope): a missing repository, or one
+// deleted and created again under the name, gives domain.ErrNotFound.
 //
 // Creations in one repository are serialized in the process (numberLocks), so
 // a burst of merge requests and issues never exhausts the retries; the version
 // checks still guard against any other writer.
-func createNumbered(ctx context.Context, db *kv.DB, locks *numberLocks, repo domain.RepoName, add func(b *kv.Batch, sc repoScope, number int64) error) error {
+func createNumbered(ctx context.Context, db *kv.DB, locks *numberLocks, repo domain.RepoName, id domain.RepoID, add func(b *kv.Batch, sc repoScope, number int64) error) error {
 	unlock := locks.lock(repo)
 	defer unlock()
 	for range createTries {
-		repoItem, repoOK := db.Get(ctx, repoKey(repo))
-		if !repoOK {
-			return domain.ErrNotFound
-		}
-		sc, err := scopeOfItem(repo, repoItem)
+		var b kv.Batch
+		sc, err := guardRepoIDScope(ctx, db, &b, repo, id)
 		if err != nil {
 			return err
-		}
-		if repoFenced(ctx, db, sc) {
-			return domain.ErrNotFound // being deleted
 		}
 		var last int64
 		item, ok := db.Get(ctx, seqKey(sc))
@@ -265,8 +260,6 @@ func createNumbered(ctx context.Context, db *kv.DB, locks *numberLocks, repo dom
 			last = seq.GetLast()
 		}
 		number := last + 1
-		var b kv.Batch
-		guardRepoItem(&b, repo, sc, repoItem)
 		if ok {
 			b.RequireVersion(seqKey(sc), item.Version)
 		} else {
@@ -624,29 +617,23 @@ func (m *MergeRequests) GetRead(ctx context.Context, repo domain.RepoName, numbe
 	return id, nil
 }
 
-// SetRead writes mrread/<scope>/<number>. The repository must exist (see
-// guardRepo): domain.ErrNotFound otherwise.
-func (m *MergeRequests) SetRead(ctx context.Context, repo domain.RepoName, number int64, head domain.ObjectID) error {
+// SetRead writes mrread/<scope>/<number>. The repository must still have the
+// ID repoID on every attempt (see writePinnedRepoID): domain.ErrNotFound
+// otherwise.
+func (m *MergeRequests) SetRead(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64, head domain.ObjectID) error {
 	if head.IsZero() {
 		return fmt.Errorf("%w: empty read position", domain.ErrInvalidObjectID)
 	}
-	for range createTries {
-		var b kv.Batch
-		sc, err := m.guardRepo(ctx, &b, repo)
-		if err != nil {
-			return err
-		}
+	what := fmt.Sprintf("record read position of %d", number)
+	return writePinnedRepoID(ctx, m.db, repo, repoID, createTries, what, stageReadPosition(number, head))
+}
+
+// stageReadPosition stages the read position of SetRead.
+func stageReadPosition(number int64, head domain.ObjectID) func(*kv.Batch, repoScope) error {
+	return func(b *kv.Batch, sc repoScope) error {
 		b.Put(readKey(sc, number), []byte(head.String()))
-		_, err = m.db.Apply(ctx, &b)
-		if errors.Is(err, kv.ErrConflict) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("record read position of %d in %q: %w", number, repo, err)
-		}
 		return nil
 	}
-	return fmt.Errorf("record read position of %d in %q: %w", number, repo, domain.ErrConflict)
 }
 
 // GetMergeability returns the stored mergeability, or domain.ErrNotFound.
@@ -663,23 +650,31 @@ func (m *MergeRequests) GetMergeability(ctx context.Context, repo domain.RepoNam
 	return decodeMergeability(repo, number, item)
 }
 
-// PutMergeability stores the mergeability in a batch that requires the merge
+// PutMergeability stores the mergeability in a batch that requires the
+// repository to still have the ID repoID (see writePinnedRepoID), the merge
 // request to be unchanged since it was read here and open, and the record to
-// be absent (Version 0) or unchanged.
-//
-//hexcheck:ignore suspicious-business-logic-in-adapter version preconditions of a derived record: a storage concern, no policy
-func (m *MergeRequests) PutMergeability(ctx context.Context, mg domain.Mergeability) error {
+// be absent (Version 0) or unchanged. A record that moved is the caller's
+// conflict (domain.ErrConflict); a batch that conflicts on the repository or
+// the merge request is staged again, and a repository replaced meanwhile is
+// domain.ErrNotFound.
+func (m *MergeRequests) PutMergeability(ctx context.Context, repoID domain.RepoID, mg domain.Mergeability) error {
 	val, err := encodeMergeability(mg)
 	if err != nil {
 		return err
 	}
-	for range createTries {
-		snap := m.db.Snapshot(ctx)
-		sc, _, err := repoScopeOf(ctx, snap, mg.Repo)
-		if err != nil {
-			return err
-		}
-		mrItem, ok := snap.Get(ctx, mrKey(sc, mg.Number))
+	what := fmt.Sprintf("store mergeability of %d", mg.Number)
+	return writePinnedRepoID(ctx, m.db, mg.Repo, repoID, createTries, what, m.stageMergeability(ctx, mg, val))
+}
+
+// stageMergeability stages the write of PutMergeability under the scope the
+// attempt guards: domain.ErrNotFound when the merge request is missing or not
+// open, domain.ErrConflict when the stored record is not the one of
+// mg.Version.
+//
+//hexcheck:ignore suspicious-business-logic-in-adapter version preconditions of a derived record: a storage concern, no policy
+func (m *MergeRequests) stageMergeability(ctx context.Context, mg domain.Mergeability, val []byte) func(*kv.Batch, repoScope) error {
+	return func(b *kv.Batch, sc repoScope) error {
+		mrItem, ok := m.db.Get(ctx, mrKey(sc, mg.Number))
 		if !ok {
 			return domain.ErrNotFound
 		}
@@ -691,47 +686,35 @@ func (m *MergeRequests) PutMergeability(ctx context.Context, mg domain.Mergeabil
 			return domain.ErrNotFound
 		}
 		key := mergeKey(sc, mg.Number)
-		var b kv.Batch
+		cur, exists := m.db.Get(ctx, key)
+		if exists != (mg.Version != 0) || exists && cur.Version != mg.Version {
+			return domain.ErrConflict
+		}
 		b.RequireVersion(mrKey(sc, mg.Number), mrItem.Version)
-		b.RequireAbsent(repoFenceKey(sc)) // no write while Delete removes the keys
 		if mg.Version == 0 {
 			b.RequireAbsent(key)
 		} else {
 			b.RequireVersion(key, mg.Version)
 		}
 		b.Put(key, val)
-		_, err = m.db.Apply(ctx, &b)
-		if errors.Is(err, kv.ErrConflict) {
-			if repoFenced(ctx, m.db, sc) {
-				return domain.ErrNotFound // being deleted
-			}
-			// Either the record changed (the caller's conflict) or the merge
-			// request did (retry against it).
-			if cur, ok := m.db.Get(ctx, mrKey(sc, mg.Number)); ok && cur.Version != mrItem.Version {
-				continue
-			}
-			return domain.ErrConflict
-		}
-		if err != nil {
-			return fmt.Errorf("store mergeability of %d in %q: %w", mg.Number, mg.Repo, err)
-		}
 		return nil
 	}
-	return fmt.Errorf("store mergeability of %d in %q: %w", mg.Number, mg.Repo, domain.ErrConflict)
 }
 
-// DeleteMergeability removes the stored mergeability; absent is fine.
-func (m *MergeRequests) DeleteMergeability(ctx context.Context, repo domain.RepoName, number int64) error {
-	sc, found, err := lookupScope(ctx, m.db.Snapshot(ctx), repo)
-	if !found {
-		return err
+// DeleteMergeability removes the stored mergeability; absent is fine. The
+// repository must still have the ID repoID (see writePinnedRepoID):
+// domain.ErrNotFound otherwise.
+func (m *MergeRequests) DeleteMergeability(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64) error {
+	what := fmt.Sprintf("delete mergeability of %d", number)
+	return writePinnedRepoID(ctx, m.db, repo, repoID, createTries, what, stageDropMergeability(number))
+}
+
+// stageDropMergeability stages the delete of DeleteMergeability.
+func stageDropMergeability(number int64) func(*kv.Batch, repoScope) error {
+	return func(b *kv.Batch, sc repoScope) error {
+		b.Delete(mergeKey(sc, number))
+		return nil
 	}
-	var b kv.Batch
-	b.Delete(mergeKey(sc, number))
-	if _, err := m.db.Apply(ctx, &b); err != nil {
-		return fmt.Errorf("delete mergeability of %d in %q: %w", number, repo, err)
-	}
-	return nil
 }
 
 func encodeMergeability(m domain.Mergeability) ([]byte, error) {

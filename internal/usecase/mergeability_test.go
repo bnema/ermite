@@ -286,7 +286,7 @@ func newMockRig(t *testing.T) *mockRig {
 	r.store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{r.mr}, nil).Maybe()
 	r.store.EXPECT().GetMergeability(mock.Anything, repo, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound).Maybe()
 	r.meta.EXPECT().List(mock.Anything).Return(nil, nil).Maybe()
-	r.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, CreatedAt: now}, nil).Maybe()
+	r.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{ID: "proj-id", Name: repo, CreatedAt: now}, nil).Maybe()
 	r.svc = usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
 		Store: r.store, Meta: r.meta, Git: r.git, Bus: r.bus, Clock: fixedClock{},
 	})
@@ -308,7 +308,7 @@ func TestMergeabilityDedupsTriggers(t *testing.T) {
 			computed <- struct{}{}
 			return true, nil
 		})
-	r.store.EXPECT().PutMergeability(mock.Anything, mock.Anything).Return(nil)
+	r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).Return(nil)
 	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Return()
 
 	for range 50 {
@@ -327,7 +327,7 @@ func TestMergeabilityNoWriteForClosedRequest(t *testing.T) {
 	r.git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
 	r.git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
-	r.store.EXPECT().PutMergeability(mock.Anything, mock.Anything).Return(domain.ErrNotFound).Once() // closed meanwhile
+	r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).Return(domain.ErrNotFound).Once() // closed meanwhile
 	r.svc.ReconcileForTest(repo)                                                                     // no event, no further write
 }
 
@@ -345,8 +345,8 @@ func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {
 		}
 		r.git.EXPECT().MergeTree(mock.Anything, repo, tip, head).Return(domain.MergeTreeResult{ConflictPaths: paths}, nil)
 		var put domain.Mergeability
-		r.store.EXPECT().PutMergeability(mock.Anything, mock.Anything).RunAndReturn(
-			func(_ context.Context, m domain.Mergeability) error { put = m; return nil })
+		r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).RunAndReturn(
+			func(_ context.Context, _ domain.RepoID, m domain.Mergeability) error { put = m; return nil })
 		r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Return()
 		r.svc.ReconcileForTest(repo)
 		assert.Equal(t, domain.MergeabilityConflict, put.State)
@@ -363,8 +363,8 @@ func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {
 		r.git.EXPECT().MergeTree(mock.Anything, repo, tip, head).Return(domain.MergeTreeResult{Clean: true}, nil)
 		r.git.EXPECT().CountBehind(mock.Anything, repo, head, tip, domain.MaxBehindCount+1).Return(domain.MaxBehindCount+1, nil)
 		var put domain.Mergeability
-		r.store.EXPECT().PutMergeability(mock.Anything, mock.Anything).RunAndReturn(
-			func(_ context.Context, m domain.Mergeability) error { put = m; return nil })
+		r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).RunAndReturn(
+			func(_ context.Context, _ domain.RepoID, m domain.Mergeability) error { put = m; return nil })
 		r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Return()
 		r.svc.ReconcileForTest(repo)
 		assert.Equal(t, domain.MaxBehindCount, put.Behind)
@@ -381,7 +381,7 @@ func TestMergeabilityRetriesATransientFailureWithBackoff(t *testing.T) {
 	store, meta, git, bus := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t), mocks.NewMergeGit(t), mocks.NewEventBus(t)
 	store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{mr}, nil)
 	store.EXPECT().GetMergeability(mock.Anything, repo, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
-	store.EXPECT().PutMergeability(mock.Anything, mock.Anything).Return(nil)
+	store.EXPECT().PutMergeability(mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
 	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, CreatedAt: now}, nil)
 	var fails atomic.Int32
@@ -447,7 +447,7 @@ func TestMergeabilityWorkersOutliveTheParentContext(t *testing.T) {
 	store, meta, git, bus := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t), mocks.NewMergeGit(t), mocks.NewEventBus(t)
 	store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{mr}, nil)
 	store.EXPECT().GetMergeability(mock.Anything, repo, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
-	store.EXPECT().PutMergeability(mock.Anything, mock.Anything).Return(nil)
+	store.EXPECT().PutMergeability(mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
 	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, CreatedAt: now}, nil)
 	git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
@@ -630,7 +630,7 @@ func reconcileMocks(t *testing.T, repo domain.RepoName) (*mocks.MergeRequestStor
 	t.Helper()
 	mr := domain.MergeRequest{Repo: repo, Number: 7, Source: "feat", Target: "main", State: domain.MRStateOpen}
 	store, meta, git := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t), mocks.NewMergeGit(t)
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, CreatedAt: now}, nil)
+	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{ID: "proj-id", Name: repo, CreatedAt: now}, nil)
 	store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{mr}, nil)
 	return store, meta, git, mr
 }
@@ -640,7 +640,7 @@ func TestMergeabilityDisappearedBranchDeletesTheRecord(t *testing.T) {
 	store, meta, git, _ := reconcileMocks(t, repo)
 	git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(domain.ObjectID{}, domain.ErrNotFound)
 	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(fakeOID(t, "b"), nil)
-	store.EXPECT().DeleteMergeability(mock.Anything, repo, int64(7)).Return(nil).Once()
+	store.EXPECT().DeleteMergeability(mock.Anything, repo, domain.RepoID("proj-id"), int64(7)).Return(nil).Once()
 	svc := usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
 		Store: store, Meta: meta, Git: git, Clock: fixedClock{},
 	})
@@ -657,7 +657,7 @@ func TestMergeabilityConflictMakesThePassFailAndRetries(t *testing.T) {
 	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
 	git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
 	store.EXPECT().GetMergeability(mock.Anything, repo, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
-	store.EXPECT().PutMergeability(mock.Anything, mock.Anything).Return(domain.ErrConflict)
+	store.EXPECT().PutMergeability(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
 
 	asked := make(chan time.Duration, 4)
 	svc := usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{

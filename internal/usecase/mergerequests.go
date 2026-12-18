@@ -304,7 +304,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	}
 
 	now := m.clock.Now().UTC()
-	mr, err := m.store.Create(ctx, domain.MergeRequest{
+	mr, err := m.store.Create(ctx, repo.ID, domain.MergeRequest{
 		Repo: name, Title: title, Description: desc, Source: source, Target: target,
 		State: domain.MRStateOpen, Author: domain.AuthorName(p), CreatedAt: now, UpdatedAt: now,
 	})
@@ -1024,7 +1024,8 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 // is not a commit of the repository gives domain.ErrInvalid. It returns the
 // head recorded.
 func (m *MergeRequests) MarkRead(ctx context.Context, p domain.Principal, name domain.RepoName, number int64, head domain.ObjectID) (domain.ObjectID, error) {
-	if _, err := m.writeAccess(ctx, p, name, domain.ScopeMRWrite); err != nil {
+	repo, err := m.writeAccess(ctx, p, name, domain.ScopeMRWrite)
+	if err != nil {
 		return domain.ObjectID{}, err
 	}
 	mr, err := m.store.Get(ctx, name, number)
@@ -1048,7 +1049,7 @@ func (m *MergeRequests) MarkRead(ctx context.Context, p domain.Principal, name d
 			return domain.ObjectID{}, v.Err()
 		}
 	}
-	if err := m.store.SetRead(ctx, name, number, head); err != nil {
+	if err := m.store.SetRead(ctx, name, repo.ID, number, head); err != nil {
 		return domain.ObjectID{}, err
 	}
 	return head, nil

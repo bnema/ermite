@@ -241,7 +241,7 @@ func (s *Mergeability) reconcile(repo domain.RepoName) bool {
 		if ctx.Err() != nil {
 			return true
 		}
-		head, tip, found, transient := s.tips(ctx, mr)
+		head, tip, found, transient := s.tips(ctx, meta.ID, mr)
 		if !found {
 			ok = ok && !transient
 			continue
@@ -262,7 +262,7 @@ func (s *Mergeability) reconcile(repo domain.RepoName) bool {
 			continue
 		}
 		res.Version = prev.Version
-		err = s.cfg.Store.PutMergeability(ctx, res)
+		err = s.cfg.Store.PutMergeability(ctx, meta.ID, res)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -417,12 +417,12 @@ func (s *Mergeability) retryDone(key domain.RepoName) {
 // tips reads the heads of the source and the target of mr. ok is false when
 // the check is over: a branch is gone (the record is deleted) or Git failed,
 // which is transient.
-func (s *Mergeability) tips(ctx context.Context, mr domain.MergeRequest) (head, tip domain.ObjectID, ok, transient bool) {
+func (s *Mergeability) tips(ctx context.Context, id domain.RepoID, mr domain.MergeRequest) (head, tip domain.ObjectID, ok, transient bool) {
 	head, herr := s.cfg.Git.BranchHead(ctx, mr.Repo, mr.Source)
 	tip, terr := s.cfg.Git.BranchHead(ctx, mr.Repo, mr.Target)
 	switch {
 	case errors.Is(herr, domain.ErrNotFound) || errors.Is(terr, domain.ErrNotFound):
-		if err := s.cfg.Store.DeleteMergeability(ctx, mr.Repo, mr.Number); err != nil {
+		if err := s.cfg.Store.DeleteMergeability(ctx, mr.Repo, id, mr.Number); err != nil {
 			if ctx.Err() == nil {
 				ctxLog(ctx).Error().Err(err).Str("repo", mr.Repo.String()).Int64("number", mr.Number).Msg("mergeability: delete the record of a merge request without a branch")
 			}

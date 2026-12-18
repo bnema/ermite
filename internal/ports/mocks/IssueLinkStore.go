@@ -277,8 +277,8 @@ func (_c *IssueLinkStore_LinksOfMergeRequest_Call) RunAndReturn(run func(ctx con
 }
 
 // ReplaceLinks provides a mock function for the type IssueLinkStore
-func (_mock *IssueLinkStore) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr int64, issues []int64, closes []int64, ref ports.ReferenceEvent) ([]domain.IssueLink, []domain.IssueLink, error) {
-	ret := _mock.Called(ctx, repo, mr, issues, closes, ref)
+func (_mock *IssueLinkStore) ReplaceLinks(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, mr int64, issues []int64, closes []int64, ref ports.ReferenceEvent) ([]domain.IssueLink, []domain.IssueLink, error) {
+	ret := _mock.Called(ctx, repo, repoID, mr, issues, closes, ref)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ReplaceLinks")
@@ -287,25 +287,25 @@ func (_mock *IssueLinkStore) ReplaceLinks(ctx context.Context, repo domain.RepoN
 	var r0 []domain.IssueLink
 	var r1 []domain.IssueLink
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, []int64, []int64, ports.ReferenceEvent) ([]domain.IssueLink, []domain.IssueLink, error)); ok {
-		return returnFunc(ctx, repo, mr, issues, closes, ref)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, int64, []int64, []int64, ports.ReferenceEvent) ([]domain.IssueLink, []domain.IssueLink, error)); ok {
+		return returnFunc(ctx, repo, repoID, mr, issues, closes, ref)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, []int64, []int64, ports.ReferenceEvent) []domain.IssueLink); ok {
-		r0 = returnFunc(ctx, repo, mr, issues, closes, ref)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, int64, []int64, []int64, ports.ReferenceEvent) []domain.IssueLink); ok {
+		r0 = returnFunc(ctx, repo, repoID, mr, issues, closes, ref)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.IssueLink)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64, []int64, []int64, ports.ReferenceEvent) []domain.IssueLink); ok {
-		r1 = returnFunc(ctx, repo, mr, issues, closes, ref)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.RepoID, int64, []int64, []int64, ports.ReferenceEvent) []domain.IssueLink); ok {
+		r1 = returnFunc(ctx, repo, repoID, mr, issues, closes, ref)
 	} else {
 		if ret.Get(1) != nil {
 			r1 = ret.Get(1).([]domain.IssueLink)
 		}
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, int64, []int64, []int64, ports.ReferenceEvent) error); ok {
-		r2 = returnFunc(ctx, repo, mr, issues, closes, ref)
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.RepoID, int64, []int64, []int64, ports.ReferenceEvent) error); ok {
+		r2 = returnFunc(ctx, repo, repoID, mr, issues, closes, ref)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -320,15 +320,16 @@ type IssueLinkStore_ReplaceLinks_Call struct {
 // ReplaceLinks is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - mr int64
 //   - issues []int64
 //   - closes []int64
 //   - ref ports.ReferenceEvent
-func (_e *IssueLinkStore_Expecter) ReplaceLinks(ctx any, repo any, mr any, issues any, closes any, ref any) *IssueLinkStore_ReplaceLinks_Call {
-	return &IssueLinkStore_ReplaceLinks_Call{Call: _e.mock.On("ReplaceLinks", ctx, repo, mr, issues, closes, ref)}
+func (_e *IssueLinkStore_Expecter) ReplaceLinks(ctx any, repo any, repoID any, mr any, issues any, closes any, ref any) *IssueLinkStore_ReplaceLinks_Call {
+	return &IssueLinkStore_ReplaceLinks_Call{Call: _e.mock.On("ReplaceLinks", ctx, repo, repoID, mr, issues, closes, ref)}
 }
 
-func (_c *IssueLinkStore_ReplaceLinks_Call) Run(run func(ctx context.Context, repo domain.RepoName, mr int64, issues []int64, closes []int64, ref ports.ReferenceEvent)) *IssueLinkStore_ReplaceLinks_Call {
+func (_c *IssueLinkStore_ReplaceLinks_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, mr int64, issues []int64, closes []int64, ref ports.ReferenceEvent)) *IssueLinkStore_ReplaceLinks_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -338,21 +339,25 @@ func (_c *IssueLinkStore_ReplaceLinks_Call) Run(run func(ctx context.Context, re
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 int64
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(int64)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 []int64
+		var arg3 int64
 		if args[3] != nil {
-			arg3 = args[3].([]int64)
+			arg3 = args[3].(int64)
 		}
 		var arg4 []int64
 		if args[4] != nil {
 			arg4 = args[4].([]int64)
 		}
-		var arg5 ports.ReferenceEvent
+		var arg5 []int64
 		if args[5] != nil {
-			arg5 = args[5].(ports.ReferenceEvent)
+			arg5 = args[5].([]int64)
+		}
+		var arg6 ports.ReferenceEvent
+		if args[6] != nil {
+			arg6 = args[6].(ports.ReferenceEvent)
 		}
 		run(
 			arg0,
@@ -361,6 +366,7 @@ func (_c *IssueLinkStore_ReplaceLinks_Call) Run(run func(ctx context.Context, re
 			arg3,
 			arg4,
 			arg5,
+			arg6,
 		)
 	})
 	return _c
@@ -371,7 +377,7 @@ func (_c *IssueLinkStore_ReplaceLinks_Call) Return(added []domain.IssueLink, rem
 	return _c
 }
 
-func (_c *IssueLinkStore_ReplaceLinks_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, mr int64, issues []int64, closes []int64, ref ports.ReferenceEvent) ([]domain.IssueLink, []domain.IssueLink, error)) *IssueLinkStore_ReplaceLinks_Call {
+func (_c *IssueLinkStore_ReplaceLinks_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, mr int64, issues []int64, closes []int64, ref ports.ReferenceEvent) ([]domain.IssueLink, []domain.IssueLink, error)) *IssueLinkStore_ReplaceLinks_Call {
 	_c.Call.Return(run)
 	return _c
 }

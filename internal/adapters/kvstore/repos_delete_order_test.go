@@ -267,7 +267,7 @@ func TestFencedRepositoryTakesNoWrite(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound, "CreateRun")
 	title, err := domain.ParseMRTitle("t")
 	require.NoError(t, err)
-	_, err = s.MergeRequests().Create(ctx, domain.MergeRequest{Repo: repo, Title: title, Source: "a", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: rekeyCreated, UpdatedAt: rekeyCreated})
+	_, err = s.MergeRequests().Create(ctx, scopeOfRepo(t, s, repo).id(), domain.MergeRequest{Repo: repo, Title: title, Source: "a", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: rekeyCreated, UpdatedAt: rekeyCreated})
 	assert.ErrorIs(t, err, domain.ErrNotFound, "MergeRequests.Create")
 	assert.ErrorIs(t, s.CI().WriteRefTips(ctx, repo, scopeOfRepo(t, s, repo).id(), []domain.CIRefTip{{Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Ref: "refs/heads/main", Sha: strings.Repeat("a", 40)}}, nil), domain.ErrNotFound, "WriteRefTips")
 

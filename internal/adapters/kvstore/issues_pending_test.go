@@ -43,10 +43,10 @@ func TestPendingIssuePutGetListCount(t *testing.T) {
 	b := newPending(t, other, "b", "", created.Add(2*time.Minute))
 	c := newPending(t, n, "c", "", created.Add(3*time.Minute))
 	for _, p := range []domain.PendingIssue{c, a, b} {
-		require.NoError(t, ps.Put(ctx, p))
+		require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(p.Repo), p))
 	}
-	require.ErrorIs(t, ps.Put(ctx, a), domain.ErrConflict, "an id is used once")
-	require.ErrorIs(t, ps.Put(ctx, newPending(t, name(t, "ghost"), "g", "", created)), domain.ErrNotFound)
+	require.ErrorIs(t, ps.Put(ctx, ps.RepoIDForTest(a.Repo), a), domain.ErrConflict, "an id is used once")
+	require.ErrorIs(t, ps.Put(ctx, ps.RepoIDForTest(name(t, "ghost")), newPending(t, name(t, "ghost"), "g", "", created)), domain.ErrNotFound)
 
 	got, err := ps.Get(ctx, n, a.ID)
 	require.NoError(t, err)
@@ -83,8 +83,8 @@ func TestPendingIssuePutGetListCount(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 3, cnt)
 
-	require.NoError(t, ps.Delete(ctx, n, a.ID))
-	assert.ErrorIs(t, ps.Delete(ctx, n, a.ID), domain.ErrNotFound)
+	require.NoError(t, ps.Delete(ctx, n, ps.RepoIDForTest(n), a.ID))
+	assert.ErrorIs(t, ps.Delete(ctx, n, ps.RepoIDForTest(n), a.ID), domain.ErrNotFound)
 	cnt, err = ps.Count(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 2, cnt)
@@ -95,7 +95,7 @@ func TestPendingIssueCountIsCapped(t *testing.T) {
 	s, _, n := repoWithMRs(t)
 	ps := s.PendingIssues()
 	for i := range domain.MaxPendingIssues + 5 {
-		require.NoError(t, ps.Put(ctx, newPending(t, n, "t", "", created.Add(time.Duration(i)*time.Second))))
+		require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(n), newPending(t, n, "t", "", created.Add(time.Duration(i)*time.Second))))
 	}
 	cnt, err := ps.Count(ctx)
 	require.NoError(t, err)
@@ -107,16 +107,16 @@ func TestPendingIssueApproveSharesNumbers(t *testing.T) {
 	s, mrs, n := repoWithMRs(t)
 	ps := s.PendingIssues()
 
-	mr, err := mrs.Create(ctx, newMR(t, n, "mr"))
+	mr, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "mr"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), mr.Number)
 
 	named := newPending(t, n, "named", "Alex", created)
 	anon := newPending(t, n, "anon", "", created.Add(time.Second))
-	require.NoError(t, ps.Put(ctx, named))
-	require.NoError(t, ps.Put(ctx, anon))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(named.Repo), named))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(anon.Repo), anon))
 
-	issue, err := ps.Approve(ctx, n, named.ID, created.Add(time.Hour))
+	issue, err := ps.Approve(ctx, n, ps.RepoIDForTest(n), named.ID, created.Add(time.Hour))
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), issue.Number)
 	assert.Equal(t, domain.IssueStateOpen, issue.State)
@@ -126,7 +126,7 @@ func TestPendingIssueApproveSharesNumbers(t *testing.T) {
 
 	_, err = ps.Get(ctx, n, named.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "the pending record is gone")
-	_, err = ps.Approve(ctx, n, named.ID, created.Add(time.Hour))
+	_, err = ps.Approve(ctx, n, ps.RepoIDForTest(n), named.ID, created.Add(time.Hour))
 	assert.ErrorIs(t, err, domain.ErrNotFound, "approved once")
 
 	got, err := s.Issues().Get(ctx, n, 2)
@@ -137,12 +137,12 @@ func TestPendingIssueApproveSharesNumbers(t *testing.T) {
 	require.Len(t, open, 1)
 	assert.Equal(t, int64(2), open[0].Number)
 
-	second, err := ps.Approve(ctx, n, anon.ID, created.Add(time.Hour))
+	second, err := ps.Approve(ctx, n, ps.RepoIDForTest(n), anon.ID, created.Add(time.Hour))
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), second.Number)
 	assert.Equal(t, "anonymous", second.Author)
 
-	next, err := s.Issues().Create(ctx, newIssue(t, n, "owner"))
+	next, err := s.Issues().Create(ctx, s.Issues().RepoIDForTest(n), newIssue(t, n, "owner"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), next.Number, "issues and merge requests share the counter")
 	assert.False(t, next.External, "an issue of the owner is not external")
@@ -157,7 +157,7 @@ func TestPendingIssueApproveConcurrent(t *testing.T) {
 	for i := range k {
 		p := newPending(t, n, "t", "", created.Add(time.Duration(i)*time.Second))
 		ids[i] = p.ID
-		require.NoError(t, ps.Put(ctx, p))
+		require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(p.Repo), p))
 	}
 	var mu sync.Mutex
 	seen := map[int64]bool{}
@@ -166,7 +166,7 @@ func TestPendingIssueApproveConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			is, err := ps.Approve(ctx, n, id, created.Add(time.Hour))
+			is, err := ps.Approve(ctx, n, ps.RepoIDForTest(n), id, created.Add(time.Hour))
 			if assert.NoError(t, err) {
 				mu.Lock()
 				seen[is.Number] = true
@@ -177,7 +177,7 @@ func TestPendingIssueApproveConcurrent(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		mr, err := mrs.Create(ctx, newMR(t, n, "mr"))
+		mr, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "mr"))
 		if assert.NoError(t, err) {
 			mu.Lock()
 			seen[mr.Number] = true
@@ -193,12 +193,12 @@ func TestPendingIssueApproveOnDeletedRepoFails(t *testing.T) {
 	s, _, n := repoWithMRs(t)
 	ps := s.PendingIssues()
 	p := newPending(t, n, "t", "", created)
-	require.NoError(t, ps.Put(ctx, p))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(p.Repo), p))
 	require.NoError(t, s.Delete(ctx, n))
 
-	_, err := ps.Approve(ctx, n, p.ID, created.Add(time.Hour))
+	_, err := ps.Approve(ctx, n, ps.RepoIDForTest(n), p.ID, created.Add(time.Hour))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	assert.ErrorIs(t, ps.Put(ctx, newPending(t, n, "t", "", created)), domain.ErrNotFound)
+	assert.ErrorIs(t, ps.Put(ctx, ps.RepoIDForTest(n), newPending(t, n, "t", "", created)), domain.ErrNotFound)
 	assert.Zero(t, countKeys(t, s, "is/"))
 	assert.Zero(t, countKeys(t, s, "isopen/"))
 }
@@ -209,10 +209,10 @@ func TestRepoDeleteRemovesPendingIssues(t *testing.T) {
 	other := name(t, "other")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	ps := s.PendingIssues()
-	require.NoError(t, ps.Put(ctx, newPending(t, n, "t", "", created)))
-	require.NoError(t, ps.Put(ctx, newPending(t, n, "u", "", created)))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(n), newPending(t, n, "t", "", created)))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(n), newPending(t, n, "u", "", created)))
 	keep := newPending(t, other, "k", "", created)
-	require.NoError(t, ps.Put(ctx, keep))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(keep.Repo), keep))
 	ispend := scoped(t, s, "ispend/", n)
 	require.Equal(t, 2, countKeys(t, s, ispend))
 
@@ -282,7 +282,7 @@ func TestPendingIssueCountSkipsOrphans(t *testing.T) {
 	s, _, n := repoWithMRs(t)
 	ps := s.PendingIssues()
 	kept := newPending(t, n, "kept", "", created)
-	require.NoError(t, ps.Put(ctx, kept))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(kept.Repo), kept))
 	orphan := newPending(t, n, "orphan", "", created).ID.String()
 	broken := domain.NewRepoID()
 	require.NoError(t, s.PutRawForTest(ctx, "ispend/"+n.String()+"/"+orphan, []byte{1}))
@@ -309,9 +309,9 @@ func TestPendingIssueCountOfAFencedRepositoryAndOrphans(t *testing.T) {
 	fencedID := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: fencedID, Name: fenced, CreatedAt: created, Visibility: domain.VisibilityPublic}))
 	ps := s.PendingIssues()
-	require.NoError(t, ps.Put(ctx, newPending(t, n, "a", "", created)))
-	require.NoError(t, ps.Put(ctx, newPending(t, n, "b", "", created)))
-	require.NoError(t, ps.Put(ctx, newPending(t, fenced, "c", "", created)))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(n), newPending(t, n, "a", "", created)))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(n), newPending(t, n, "b", "", created)))
+	require.NoError(t, ps.Put(ctx, ps.RepoIDForTest(fenced), newPending(t, fenced, "c", "", created)))
 	require.NoError(t, s.PutRawForTest(ctx, strings.TrimSuffix(kvstore.ScopePrefixForTest("repodel/", fencedID), "/"), nil)) // Delete's fence, its keys not yet removed
 	orphan := newPending(t, n, "orphan", "", created).ID.String()
 	require.NoError(t, s.PutRawForTest(ctx, "ispend/"+n.String()+"/"+orphan, []byte{1}))

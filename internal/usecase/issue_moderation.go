@@ -81,7 +81,7 @@ func (m *IssueModeration) Approve(ctx context.Context, p domain.Principal, repo 
 		return domain.Issue{}, domain.ErrArchived
 	}
 	now := m.clock.Now().UTC()
-	issue, err := m.pending.Approve(ctx, repo, id, now)
+	issue, err := m.pending.Approve(ctx, repo, r.ID, id, now)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.Issue{}, err
@@ -103,6 +103,10 @@ func (m *IssueModeration) Reject(ctx context.Context, p domain.Principal, repo d
 	if !p.HasOwnerRights() {
 		return domain.ErrNotFound
 	}
+	r, err := lookupRepo(ctx, m.meta, repo)
+	if err != nil {
+		return err
+	}
 	pending, err := m.pending.Get(ctx, repo, id)
 	if err != nil {
 		return err
@@ -113,7 +117,7 @@ func (m *IssueModeration) Reject(ctx context.Context, p domain.Principal, repo d
 			return fmt.Errorf("ban submitter of pending issue of %q: %w", repo, err)
 		}
 	}
-	if err := m.pending.Delete(ctx, repo, id); err != nil {
+	if err := m.pending.Delete(ctx, repo, r.ID, id); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return err
 		}

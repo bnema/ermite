@@ -50,8 +50,8 @@ func (_m *PendingIssueStore) EXPECT() *PendingIssueStore_Expecter {
 }
 
 // Approve provides a mock function for the type PendingIssueStore
-func (_mock *PendingIssueStore) Approve(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID, now time.Time) (domain.Issue, error) {
-	ret := _mock.Called(ctx, repo, id, now)
+func (_mock *PendingIssueStore) Approve(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID, now time.Time) (domain.Issue, error) {
+	ret := _mock.Called(ctx, repo, repoID, id, now)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Approve")
@@ -59,16 +59,16 @@ func (_mock *PendingIssueStore) Approve(ctx context.Context, repo domain.RepoNam
 
 	var r0 domain.Issue
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.PendingIssueID, time.Time) (domain.Issue, error)); ok {
-		return returnFunc(ctx, repo, id, now)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, domain.PendingIssueID, time.Time) (domain.Issue, error)); ok {
+		return returnFunc(ctx, repo, repoID, id, now)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.PendingIssueID, time.Time) domain.Issue); ok {
-		r0 = returnFunc(ctx, repo, id, now)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, domain.PendingIssueID, time.Time) domain.Issue); ok {
+		r0 = returnFunc(ctx, repo, repoID, id, now)
 	} else {
 		r0 = ret.Get(0).(domain.Issue)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.PendingIssueID, time.Time) error); ok {
-		r1 = returnFunc(ctx, repo, id, now)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.RepoID, domain.PendingIssueID, time.Time) error); ok {
+		r1 = returnFunc(ctx, repo, repoID, id, now)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -83,13 +83,14 @@ type PendingIssueStore_Approve_Call struct {
 // Approve is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - id domain.PendingIssueID
 //   - now time.Time
-func (_e *PendingIssueStore_Expecter) Approve(ctx any, repo any, id any, now any) *PendingIssueStore_Approve_Call {
-	return &PendingIssueStore_Approve_Call{Call: _e.mock.On("Approve", ctx, repo, id, now)}
+func (_e *PendingIssueStore_Expecter) Approve(ctx any, repo any, repoID any, id any, now any) *PendingIssueStore_Approve_Call {
+	return &PendingIssueStore_Approve_Call{Call: _e.mock.On("Approve", ctx, repo, repoID, id, now)}
 }
 
-func (_c *PendingIssueStore_Approve_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID, now time.Time)) *PendingIssueStore_Approve_Call {
+func (_c *PendingIssueStore_Approve_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID, now time.Time)) *PendingIssueStore_Approve_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -99,19 +100,24 @@ func (_c *PendingIssueStore_Approve_Call) Run(run func(ctx context.Context, repo
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 domain.PendingIssueID
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(domain.PendingIssueID)
+			arg2 = args[2].(domain.RepoID)
 		}
-		var arg3 time.Time
+		var arg3 domain.PendingIssueID
 		if args[3] != nil {
-			arg3 = args[3].(time.Time)
+			arg3 = args[3].(domain.PendingIssueID)
+		}
+		var arg4 time.Time
+		if args[4] != nil {
+			arg4 = args[4].(time.Time)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -122,7 +128,7 @@ func (_c *PendingIssueStore_Approve_Call) Return(issue domain.Issue, err error) 
 	return _c
 }
 
-func (_c *PendingIssueStore_Approve_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID, now time.Time) (domain.Issue, error)) *PendingIssueStore_Approve_Call {
+func (_c *PendingIssueStore_Approve_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID, now time.Time) (domain.Issue, error)) *PendingIssueStore_Approve_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -188,16 +194,16 @@ func (_c *PendingIssueStore_Count_Call) RunAndReturn(run func(ctx context.Contex
 }
 
 // Delete provides a mock function for the type PendingIssueStore
-func (_mock *PendingIssueStore) Delete(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) error {
-	ret := _mock.Called(ctx, repo, id)
+func (_mock *PendingIssueStore) Delete(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID) error {
+	ret := _mock.Called(ctx, repo, repoID, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Delete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.PendingIssueID) error); ok {
-		r0 = returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, domain.PendingIssueID) error); ok {
+		r0 = returnFunc(ctx, repo, repoID, id)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -212,12 +218,13 @@ type PendingIssueStore_Delete_Call struct {
 // Delete is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - id domain.PendingIssueID
-func (_e *PendingIssueStore_Expecter) Delete(ctx any, repo any, id any) *PendingIssueStore_Delete_Call {
-	return &PendingIssueStore_Delete_Call{Call: _e.mock.On("Delete", ctx, repo, id)}
+func (_e *PendingIssueStore_Expecter) Delete(ctx any, repo any, repoID any, id any) *PendingIssueStore_Delete_Call {
+	return &PendingIssueStore_Delete_Call{Call: _e.mock.On("Delete", ctx, repo, repoID, id)}
 }
 
-func (_c *PendingIssueStore_Delete_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID)) *PendingIssueStore_Delete_Call {
+func (_c *PendingIssueStore_Delete_Call) Run(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID)) *PendingIssueStore_Delete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -227,14 +234,19 @@ func (_c *PendingIssueStore_Delete_Call) Run(run func(ctx context.Context, repo 
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 domain.PendingIssueID
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(domain.PendingIssueID)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 domain.PendingIssueID
+		if args[3] != nil {
+			arg3 = args[3].(domain.PendingIssueID)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -245,7 +257,7 @@ func (_c *PendingIssueStore_Delete_Call) Return(err error) *PendingIssueStore_De
 	return _c
 }
 
-func (_c *PendingIssueStore_Delete_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) error) *PendingIssueStore_Delete_Call {
+func (_c *PendingIssueStore_Delete_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID) error) *PendingIssueStore_Delete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -395,16 +407,16 @@ func (_c *PendingIssueStore_List_Call) RunAndReturn(run func(ctx context.Context
 }
 
 // Put provides a mock function for the type PendingIssueStore
-func (_mock *PendingIssueStore) Put(ctx context.Context, p domain.PendingIssue) error {
-	ret := _mock.Called(ctx, p)
+func (_mock *PendingIssueStore) Put(ctx context.Context, repoID domain.RepoID, p domain.PendingIssue) error {
+	ret := _mock.Called(ctx, repoID, p)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Put")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.PendingIssue) error); ok {
-		r0 = returnFunc(ctx, p)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.PendingIssue) error); ok {
+		r0 = returnFunc(ctx, repoID, p)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -418,24 +430,30 @@ type PendingIssueStore_Put_Call struct {
 
 // Put is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repoID domain.RepoID
 //   - p domain.PendingIssue
-func (_e *PendingIssueStore_Expecter) Put(ctx any, p any) *PendingIssueStore_Put_Call {
-	return &PendingIssueStore_Put_Call{Call: _e.mock.On("Put", ctx, p)}
+func (_e *PendingIssueStore_Expecter) Put(ctx any, repoID any, p any) *PendingIssueStore_Put_Call {
+	return &PendingIssueStore_Put_Call{Call: _e.mock.On("Put", ctx, repoID, p)}
 }
 
-func (_c *PendingIssueStore_Put_Call) Run(run func(ctx context.Context, p domain.PendingIssue)) *PendingIssueStore_Put_Call {
+func (_c *PendingIssueStore_Put_Call) Run(run func(ctx context.Context, repoID domain.RepoID, p domain.PendingIssue)) *PendingIssueStore_Put_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.PendingIssue
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.PendingIssue)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.PendingIssue
+		if args[2] != nil {
+			arg2 = args[2].(domain.PendingIssue)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -446,7 +464,7 @@ func (_c *PendingIssueStore_Put_Call) Return(err error) *PendingIssueStore_Put_C
 	return _c
 }
 
-func (_c *PendingIssueStore_Put_Call) RunAndReturn(run func(ctx context.Context, p domain.PendingIssue) error) *PendingIssueStore_Put_Call {
+func (_c *PendingIssueStore_Put_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, p domain.PendingIssue) error) *PendingIssueStore_Put_Call {
 	_c.Call.Return(run)
 	return _c
 }

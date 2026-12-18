@@ -71,9 +71,10 @@ func indexOpenIssue(b *kv.Batch, sc repoScope, issue domain.Issue) {
 
 // Create takes the next number of the repository from mrseq/<scope>, the
 // sequence of the merge requests, and stores the issue under it; see
-// createNumbered. A missing repository gives domain.ErrNotFound.
-func (i *Issues) Create(ctx context.Context, issue domain.Issue) (domain.Issue, error) {
-	err := createNumbered(ctx, i.db, i.locks, issue.Repo, func(b *kv.Batch, sc repoScope, n int64) error {
+// createNumbered. A missing repository, or one that no longer has the ID
+// repoID, gives domain.ErrNotFound.
+func (i *Issues) Create(ctx context.Context, repoID domain.RepoID, issue domain.Issue) (domain.Issue, error) {
+	err := createNumbered(ctx, i.db, i.locks, issue.Repo, repoID, func(b *kv.Batch, sc repoScope, n int64) error {
 		issue.Number = n
 		val, err := encodeIssue(issue)
 		if err != nil {

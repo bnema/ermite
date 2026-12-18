@@ -103,7 +103,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 			write: func(t *testing.T, s *Store, repo domain.RepoName, fence func()) error {
 				mr := createTestMR(t, s, repo)
 				fence()
-				return s.MergeRequests().PutMergeability(context.Background(), domain.Mergeability{Repo: repo, Number: mr.Number, State: domain.MergeabilityUpToDate, TargetID: testOID(t, "a"), HeadID: testOID(t, "b"), CheckedAt: rekeyCreated})
+				return s.MergeRequests().PutMergeability(context.Background(), scopeOfRepo(t, s, repo).id(), domain.Mergeability{Repo: repo, Number: mr.Number, State: domain.MergeabilityUpToDate, TargetID: testOID(t, "a"), HeadID: testOID(t, "b"), CheckedAt: rekeyCreated})
 			},
 			key: func(sc repoScope) []byte { return mergeKey(sc, 1) },
 		},
@@ -193,7 +193,7 @@ func mustMRTitle(t *testing.T, s string) domain.MRTitle {
 
 func createTestMR(t *testing.T, s *Store, repo domain.RepoName) domain.MergeRequest {
 	t.Helper()
-	mr, err := s.MergeRequests().Create(context.Background(), domain.MergeRequest{Repo: repo, Title: mustMRTitle(t, "t"), Source: "a", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: rekeyCreated, UpdatedAt: rekeyCreated})
+	mr, err := s.MergeRequests().Create(context.Background(), scopeOfRepo(t, s, repo).id(), domain.MergeRequest{Repo: repo, Title: mustMRTitle(t, "t"), Source: "a", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: rekeyCreated, UpdatedAt: rekeyCreated})
 	require.NoError(t, err)
 	return mr
 }
@@ -235,8 +235,8 @@ func TestFenceFailsTheRepositoryGuardedWrites(t *testing.T) {
 		{"ApplyReleases", func(t *testing.T, s *Store, repo domain.RepoName, id domain.RepoID) error {
 			return s.Releases().ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: id, Used: 0, PutReleases: []domain.Release{{ID: 1, Repo: repo, Tag: "v1", Draft: true, Author: "a", CreatedAt: rekeyCreated, UpdatedAt: rekeyCreated}}})
 		}},
-		{"ReplaceLinks", func(t *testing.T, s *Store, repo domain.RepoName, _ domain.RepoID) error {
-			_, _, err := s.IssueLinks().ReplaceLinks(ctx, repo, 1, nil, nil, ports.ReferenceEvent{Actor: "a", At: rekeyCreated})
+		{"ReplaceLinks", func(t *testing.T, s *Store, repo domain.RepoName, id domain.RepoID) error {
+			_, _, err := s.IssueLinks().ReplaceLinks(ctx, repo, id, 1, nil, nil, ports.ReferenceEvent{Actor: "a", At: rekeyCreated})
 			return err
 		}},
 		{"Languages.Put", func(t *testing.T, s *Store, repo domain.RepoName, _ domain.RepoID) error {

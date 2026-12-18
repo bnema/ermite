@@ -59,11 +59,11 @@ func TestOpenMergeRequestIndexFollowsTheWrites(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
 
-	a, err := mrs.Create(ctx, mrOn(t, n, "feat/a"))
+	a, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "feat/a"))
 	require.NoError(t, err)
-	b, err := mrs.Create(ctx, mrOn(t, n, "feat/b"))
+	b, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "feat/b"))
 	require.NoError(t, err)
-	c, err := mrs.Create(ctx, mrOn(t, n, "feat/a")) // a second open request on the same source
+	c, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "feat/a")) // a second open request on the same source
 	require.NoError(t, err)
 	assert.Equal(t, []int64{a.Number, c.Number}, bySource(t, mrs, n, "feat/a"))
 	assert.Equal(t, []int64{b.Number}, bySource(t, mrs, n, "feat/b"))
@@ -106,7 +106,7 @@ func TestOpenMergeRequestIndexFollowsTheWrites(t *testing.T) {
 	// Another repository has its own.
 	other := name(t, "other")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, CreatedAt: created, Visibility: domain.VisibilityPublic}))
-	_, err = mrs.Create(ctx, mrOn(t, other, "feat/moved"))
+	_, err = mrs.Create(ctx, mrs.RepoIDForTest(other), mrOn(t, other, "feat/moved"))
 	require.NoError(t, err)
 	assert.Equal(t, []int64{b.Number}, bySource(t, mrs, n, "feat/moved"))
 }
@@ -117,11 +117,11 @@ func TestOpenMergeRequestTargetIndexFollowsTheWrites(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
 
-	a, err := mrs.Create(ctx, mrFromTo(t, n, "feat/a", "main"))
+	a, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrFromTo(t, n, "feat/a", "main"))
 	require.NoError(t, err)
-	b, err := mrs.Create(ctx, mrFromTo(t, n, "feat/b", "release/1"))
+	b, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrFromTo(t, n, "feat/b", "release/1"))
 	require.NoError(t, err)
-	c, err := mrs.Create(ctx, mrFromTo(t, n, "feat/c", "main"))
+	c, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrFromTo(t, n, "feat/c", "main"))
 	require.NoError(t, err)
 	assert.Equal(t, []int64{a.Number, c.Number}, byTarget(t, mrs, n, "main"))
 	assert.Equal(t, []int64{b.Number}, byTarget(t, mrs, n, "release/1"))
@@ -164,10 +164,10 @@ func TestOpenLookupStopsAtTheLimit(t *testing.T) {
 	ctx := context.Background()
 	_, mrs, n := repoWithMRs(t)
 	for range 40 {
-		_, err := mrs.Create(ctx, mrFromTo(t, n, "busy", "main"))
+		_, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrFromTo(t, n, "busy", "main"))
 		require.NoError(t, err)
 	}
-	_, err := mrs.Create(ctx, mrFromTo(t, n, "calm", "main"))
+	_, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrFromTo(t, n, "calm", "main"))
 	require.NoError(t, err)
 
 	got, truncated, err := mrs.OpenBySource(ctx, n, []string{"busy"}, 5)
@@ -202,7 +202,7 @@ func TestOpenLookupStopsAtTheLimit(t *testing.T) {
 func TestOpenLookupStopsOnCancel(t *testing.T) {
 	_, mrs, n := repoWithMRs(t)
 	for range 10 {
-		_, err := mrs.Create(context.Background(), mrFromTo(t, n, "busy", "main"))
+		_, err := mrs.Create(context.Background(), mrs.RepoIDForTest(n), mrFromTo(t, n, "busy", "main"))
 		require.NoError(t, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -220,9 +220,9 @@ func TestOpenLookupStopsOnCancel(t *testing.T) {
 func TestOpenMergeRequestIndexEscapesBranchNames(t *testing.T) {
 	ctx := context.Background()
 	_, mrs, n := repoWithMRs(t)
-	x, err := mrs.Create(ctx, mrOn(t, n, "a/b"))
+	x, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "a/b"))
 	require.NoError(t, err)
-	y, err := mrs.Create(ctx, mrOn(t, n, "a%2Fb"))
+	y, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "a%2Fb"))
 	require.NoError(t, err)
 	assert.Equal(t, []int64{x.Number}, bySource(t, mrs, n, "a/b"))
 	assert.Equal(t, []int64{y.Number}, bySource(t, mrs, n, "a%2Fb"))
@@ -234,12 +234,12 @@ func TestOpenBySourceDoesNotReadHistoricalMergeRequests(t *testing.T) {
 	ctx := context.Background()
 	_, mrs, n := repoWithMRs(t)
 	for range 200 {
-		mr, err := mrs.Create(ctx, mrOn(t, n, "old/closed"))
+		mr, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "old/closed"))
 		require.NoError(t, err)
 		mr.State = domain.MRStateClosed
 		require.NoError(t, mrs.Update(ctx, mr))
 	}
-	open, err := mrs.Create(ctx, mrOn(t, n, "feat/live"))
+	open, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "feat/live"))
 	require.NoError(t, err)
 	assert.Empty(t, bySource(t, mrs, n, "old/closed"), "none of the 200 closed ones is indexed")
 	assert.Equal(t, []int64{open.Number}, bySource(t, mrs, n, "feat/live"))
@@ -279,7 +279,7 @@ func TestOpenIndexIsBackfilledOnce(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s2.Close(ctx) })
 	m2 := s2.MergeRequests()
-	five, err := m2.Create(ctx, mrOn(t, old, "feat/one"))
+	five, err := m2.Create(ctx, m2.RepoIDForTest(old), mrOn(t, old, "feat/one"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), five.Number)
 	assert.Equal(t, []int64{1, 5}, bySource(t, m2, old, "feat/one"))
@@ -290,9 +290,9 @@ func TestOpenIndexIsBackfilledOnce(t *testing.T) {
 func TestMergeabilityIndexesExcludeIssueNumbers(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, repo := repoWithMRs(t)
-	issue, err := s.Issues().Create(ctx, newIssue(t, repo, "issue"))
+	issue, err := s.Issues().Create(ctx, s.Issues().RepoIDForTest(repo), newIssue(t, repo, "issue"))
 	require.NoError(t, err)
-	mr, err := mrs.Create(ctx, newMR(t, repo, "request"))
+	mr, err := mrs.Create(ctx, mrs.RepoIDForTest(repo), newMR(t, repo, "request"))
 	require.NoError(t, err)
 	require.Equal(t, issue.Number+1, mr.Number)
 

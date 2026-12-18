@@ -234,11 +234,11 @@ func TestOpenIndexIsNotMarkedWithAnUndecodableRepository(t *testing.T) {
 func TestScansReportAnUndecodableRepository(t *testing.T) {
 	ctx := context.Background()
 	s, mrs, n := repoWithMRs(t)
-	_, err := mrs.Create(ctx, newMR(t, n, "kept"))
+	_, err := mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "kept"))
 	require.NoError(t, err)
-	_, err = s.Issues().Create(ctx, newIssue(t, n, "kept"))
+	_, err = s.Issues().Create(ctx, s.Issues().RepoIDForTest(n), newIssue(t, n, "kept"))
 	require.NoError(t, err)
-	require.NoError(t, s.PendingIssues().Put(ctx, newPending(t, n, "kept", "", created)))
+	require.NoError(t, s.PendingIssues().Put(ctx, s.PendingIssues().RepoIDForTest(n), newPending(t, n, "kept", "", created)))
 	require.NoError(t, s.PutRawForTest(ctx, kvstore.ScopePrefixForTest("mropen/", domain.NewRepoID())+"x/0000000001", []byte{1}))
 
 	w := captureWarnings(t)

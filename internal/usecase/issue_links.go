@@ -155,7 +155,7 @@ func (l *IssueLinks) reindex(ctx context.Context, p domain.Principal, repo domai
 		}
 	}
 	for range maxWriteRetries {
-		added, removed, err := l.cfg.Links.ReplaceLinks(ctx, repo.Name, number, mentions, closes, ports.ReferenceEvent{Actor: domain.AuthorName(p), At: l.cfg.Clock.Now().UTC()})
+		added, removed, err := l.cfg.Links.ReplaceLinks(ctx, repo.Name, repo.ID, number, mentions, closes, ports.ReferenceEvent{Actor: domain.AuthorName(p), At: l.cfg.Clock.Now().UTC()})
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}

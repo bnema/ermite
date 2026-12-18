@@ -34,7 +34,7 @@ func newIssueUnit(t *testing.T, vis domain.Visibility, mode domain.IssuesMode) *
 		store: mocks.NewIssueStore(t),
 		mrs:   mocks.NewMergeRequestStore(t),
 		bus:   mocks.NewEventBus(t),
-		repo:  domain.Repo{Name: name(t, "proj"), Visibility: vis, Settings: settings},
+		repo:  domain.Repo{ID: "proj-id", Name: name(t, "proj"), Visibility: vis, Settings: settings},
 	}
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(now).Maybe()
@@ -108,10 +108,10 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 	t.Run("create", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPrivate, domain.IssuesOwner)
-		u.store.EXPECT().Create(mock.Anything, mock.MatchedBy(func(i domain.Issue) bool {
+		u.store.EXPECT().Create(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool {
 			return i.Repo == u.repo.Name && i.Title.String() == "Crash" && i.Body.String() == "why" &&
 				i.State == domain.IssueStateOpen && i.Author == "agent-1" && i.CreatedAt.Equal(now)
-		})).RunAndReturn(func(_ context.Context, i domain.Issue) (domain.Issue, error) { i.Number = 7; return i, nil })
+		})).RunAndReturn(func(_ context.Context, _ domain.RepoID, i domain.Issue) (domain.Issue, error) { i.Number = 7; return i, nil })
 		u.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(ev domain.Event) bool {
 			o, ok := ev.(domain.IssueOpened)
 			return ok && o.Issue.Number == 7 && o.Visibility == domain.VisibilityPrivate
