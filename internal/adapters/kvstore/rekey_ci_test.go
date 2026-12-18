@@ -99,7 +99,7 @@ func fillRepoCI(t *testing.T, s *Store, repo domain.RepoName) ciFixture {
 		ID: aid, Repo: repo, RunID: d.Run.ID, Attempt: 1, JobID: d.Jobs[0].ID, Name: repo.String(), MediaType: domain.CIArtifactZip,
 		State: domain.CIArtifactPending, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
 	}
-	require.NoError(t, arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: repo, Used: 7, Put: []domain.CIArtifact{art}}))
+	require.NoError(t, arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Used: 7, Put: []domain.CIArtifact{art}}))
 
 	rec, err := s.Get(ctx, repo)
 	require.NoError(t, err)

@@ -231,7 +231,7 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 		Name: "dist", MediaType: domain.CIArtifactZip, State: domain.CIArtifactPending, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
 	}
 	require.NoError(t, s.Artifacts().ApplyArtifacts(ctx, ports.CIArtifactWrite{
-		Repo: repo, Used: 1, Put: []domain.CIArtifact{art},
+		Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Used: 1, Put: []domain.CIArtifact{art},
 		PutBlocks: []ports.CIArtifactBlock{{ArtifactID: art.ID, ID: []byte("a"), Size: 1, File: "61.00"}},
 	}))
 }

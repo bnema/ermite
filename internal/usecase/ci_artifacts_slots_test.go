@@ -70,11 +70,12 @@ func newSlotFixture(t *testing.T, slots int) *slotFixture {
 	secret := domain.JobTokenPrefix + strings.Repeat("a", domain.CITokenRandomLen)
 	hash := domain.HashTokenSecret(secret)
 	j := domain.CIJob{ID: "1-0-0", RunID: 1, RunAttempt: 1, Repo: repo, TokenHash: hash, Phase: domain.CIPhaseRunning}
-	a := domain.CIArtifact{ID: 7, Repo: repo, RunID: 1, Attempt: 1, JobID: j.ID, Assignment: hash, State: domain.CIArtifactPending}
+	a := domain.CIArtifact{ID: 7, Repo: repo, RepoID: "rid", RunID: 1, Attempt: 1, JobID: j.ID, Assignment: hash, State: domain.CIArtifactPending}
 
 	store := mocks.NewCIStore(t)
 	store.EXPECT().FindJobByToken(mock.Anything, hash, mock.Anything).Return(j, nil).Maybe()
 	store.EXPECT().GetJob(mock.Anything, j.RunID, j.RunAttempt, j.ID).Return(j, nil).Maybe()
+	store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: repo, RepoID: "rid"}, nil).Maybe()
 	arts := mocks.NewCIArtifactStore(t)
 	arts.EXPECT().ArtifactUsage(mock.Anything, repo).Return(0, 1, nil).Maybe()
 	arts.EXPECT().GetArtifact(mock.Anything, a.ID).Return(a, nil).Maybe()
