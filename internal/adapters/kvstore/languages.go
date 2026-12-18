@@ -64,9 +64,6 @@ func (l *Languages) Put(ctx context.Context, id domain.RepoID, rec domain.RepoLa
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	return writePinnedRepoID(ctx, l.db, rec.Repo, id, repoMutationTries, "store languages", stagePutLanguages(val))
 }
 
@@ -83,9 +80,6 @@ func stagePutLanguages(val []byte) func(b *kv.Batch, sc repoScope) error {
 // record is not an error, nor is a name that names no repository of that ID:
 // the record of another repository created under the name is never removed.
 func (l *Languages) Delete(ctx context.Context, repo domain.RepoName, id domain.RepoID) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	err := writePinnedRepoID(ctx, l.db, repo, id, repoMutationTries, "delete languages", stageDeleteLanguages)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil

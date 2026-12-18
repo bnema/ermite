@@ -44,9 +44,9 @@ type RepoMetaStore interface {
 	// Delete removes the repository of ID id named name and everything keyed
 	// to it: its merge requests, their comments and read positions, and its
 	// number sequence. A repository created again under the same name starts
-	// empty, with its numbers starting at 1. Deleting a missing one, or a name
-	// that now names a repository of another ID, is not an error and removes
-	// nothing.
+	// empty, with its numbers starting at 1. Deleting a missing one is not an
+	// error. A name that now names a repository of another ID is
+	// domain.ErrNotFound and removes nothing.
 	Delete(ctx context.Context, name domain.RepoName, id domain.RepoID) error
 }
 

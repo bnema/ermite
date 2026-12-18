@@ -93,8 +93,9 @@ func TestMutateForRepoRefusesAFencedRepository(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
-// Delete of a repository replaced before it starts deletes nothing: the
-// replacement keeps its record and its data.
+// Delete of a repository replaced before it starts is domain.ErrNotFound and
+// deletes nothing: the replacement keeps its record and its data. A missing
+// repository is not an error.
 func TestDeleteLeavesAReplacementBeforeTheFirstAttempt(t *testing.T) {
 	ctx := context.Background()
 	s, n := pinRepo(t)
@@ -103,11 +104,12 @@ func TestDeleteLeavesAReplacementBeforeTheFirstAttempt(t *testing.T) {
 	cur := scopeOfRepo(t, s, n)
 	require.NoError(t, s.Languages().Put(ctx, cur.id(), pinLanguages(t, n)))
 
-	require.NoError(t, s.Delete(ctx, n, old))
+	require.ErrorIs(t, s.Delete(ctx, n, old), domain.ErrNotFound)
 	got, err := s.Get(ctx, n)
 	require.NoError(t, err)
 	assert.Equal(t, cur.id(), got.ID)
 	assert.False(t, repoFenced(ctx, s.db, cur), "the replacement is not fenced")
+	require.NoError(t, s.Delete(ctx, mustRepoName(t, "missing"), old))
 	_, ok, err := s.Languages().Get(ctx, n)
 	require.NoError(t, err)
 	assert.True(t, ok, "the data of the replacement is kept")
@@ -117,7 +119,8 @@ func TestDeleteLeavesAReplacementBeforeTheFirstAttempt(t *testing.T) {
 
 // A repository replaced after Delete fenced it, before its listing, makes
 // the listing conflict (deleteFenced); the next attempt of Delete (fenceRepo)
-// finds the replacement and stops there: it never fences or deletes it.
+// finds the replacement and stops there with domain.ErrNotFound: it never
+// fences or deletes it.
 func TestDeleteLeavesAReplacementBetweenRetries(t *testing.T) {
 	ctx := context.Background()
 	s, n := pinRepo(t)
@@ -131,9 +134,9 @@ func TestDeleteLeavesAReplacementBetweenRetries(t *testing.T) {
 
 	require.ErrorIs(t, s.deleteFenced(ctx, n, sc), kv.ErrConflict)
 	sc, err = s.fenceRepo(ctx, n, old.id())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Empty(t, sc, "the replacement is not fenced")
-	require.NoError(t, s.Delete(ctx, n, old.id()))
+	require.ErrorIs(t, s.Delete(ctx, n, old.id()), domain.ErrNotFound)
 
 	got, err := s.Get(ctx, n)
 	require.NoError(t, err)

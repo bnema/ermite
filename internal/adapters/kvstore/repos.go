@@ -288,9 +288,10 @@ const deleteTries = 32
 // families of repoDataFamilies. The Git data is moved to the trash by the
 // caller; the metadata is not kept anywhere, so a repository created again
 // under the same name starts clean, with its numbers starting at 1. A missing
-// repository, or a name that names another repository (deleted and created
-// again), is not an error and deletes nothing: Delete never removes a
-// repository other than the one of ID id. An empty id is domain.ErrInvalid.
+// repository is not an error. A name that names another repository (deleted
+// and created again) is domain.ErrNotFound and deletes nothing: Delete never
+// removes a repository other than the one of ID id. An empty id is
+// domain.ErrInvalid.
 //
 // Delete first fences the repository (fenceRepo): from then on every write
 // of the repository fails with domain.ErrNotFound. The keys are then deleted
@@ -311,7 +312,7 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName, id domain.Repo
 			return fmt.Errorf("delete repository data of %q: %w", name, err)
 		}
 		if sc == "" {
-			return nil // gone, or replaced: nothing of id is left under the name
+			return nil // gone already
 		}
 		err = s.deleteFenced(ctx, name, sc)
 		if errors.Is(err, kv.ErrConflict) {
@@ -328,8 +329,8 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName, id domain.Repo
 // fenceRepo writes the deletion fence of the repository of ID id named name
 // (repoFenceKey), unless it is there already, and returns its scope. The batch
 // requires the record it read the ID from, so that the fence never names a
-// repository created again under the name meanwhile. A missing repository, or
-// one with another ID, is not fenced: "".
+// repository created again under the name meanwhile. A missing repository is
+// not fenced: "". One with another ID is not fenced either: domain.ErrNotFound.
 func (s *Store) fenceRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (repoScope, error) {
 	for range deleteTries {
 		item, ok := s.db.Get(ctx, repoKey(name))
@@ -341,7 +342,7 @@ func (s *Store) fenceRepo(ctx context.Context, name domain.RepoName, id domain.R
 			return "", err
 		}
 		if sc.id() != id {
-			return "", nil
+			return "", domain.ErrNotFound
 		}
 		if repoFenced(ctx, s.db, sc) {
 			return sc, nil
