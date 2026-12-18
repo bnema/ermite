@@ -99,6 +99,8 @@ func TestDescribe(t *testing.T) {
 			[]string{"connection to http://srv.test broke", "incomplete envelope"}},
 		{"precondition", authed, connect.NewError(connect.CodeFailedPrecondition, "no such branch"),
 			[]string{"precondition failed: no such branch"}},
+		{"aborted", authed, connect.NewError(connect.CodeAborted, "conflict"),
+			[]string{"conflict with a concurrent change; try again: conflict"}},
 		{"unavailable", authed, connect.NewError(connect.CodeUnavailable, "connection refused"),
 			[]string{"cannot reach the server at http://srv.test", "connection refused"}},
 		{"unimplemented", authed, connect.NewError(connect.CodeUnimplemented, "x"),

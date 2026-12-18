@@ -189,6 +189,8 @@ On upgrade, the server needs `ERMITE_SECRETS_KEY` to re-bind stored repository a
 | `environment list -R R` | |
 | `environment delete NAME -R R` | deletes its secrets and variables too |
 
+Dispatch skips jobs whose repository was deleted, replaced, or fenced for deletion. Jobs never receive settings from a replacement repository.
+
 ## Runners and OIDC
 
 | Command | Notes |
@@ -237,10 +239,13 @@ Updates come in batches, one MR each: the base batch (patch and minor, branch `b
 | `deps snooze <repo>` | hide the whole repo for `ERMITE_DEPS_SNOOZE` |
 | `deps auto <repo> on\|off` | Enable/disable automatic base MRs at the first check after an opening window (`ERMITE_DEPS_AUTO_OPEN_AT`, default `0 6 * * 1`, UTC); `on` queues at once when due |
 | `deps split <repo> <ecosystem> <name> [--join]` | a dependency's majors in their own batch; `--join` puts them back in the family; refused while a batch it changes is applying or queued |
+| `deps generate <repo> --cmd COMMAND --paths GLOB [--paths GLOB ...] [--json]` or `deps generate <repo> --clear` | set or clear the generator for runner-side dependency jobs only (not GitHub Actions-only batches); requires a runner with `deps.generate`. Read `generate` (`command`, `paths`) with `deps list --repo <repo> --json` |
 
-All `deps` subcommands take `--json`. A write to a repository that is gone returns not found; one replaced under its name during the write returns a conflict.
+Generator globs and runner reports exclude `.git`, `.github`, `.gitmodules`, and `.gitattributes` at any depth, regardless of case.
 
-`--batch` takes the BATCH column of `deps list`; it defaults to `base`. In the table STATE reads `queued #N` (1 = next) and `adopted`; REPO reads `<repo> (auto off)`. JSON: `batches` (`key`, empty = base; `updates`; `state`: idle, queued, drafted, applying or failed; `error`; `run_id`; `merge_request_number`; `outdated`; `adopted`; `queue_position`; `branch`; `repro`), `auto_open`, `split_out` (`ecosystem`, `name`); updates have `new_name` for Go path majors. Top-level `updates`, `state`, `run_id`, `merge_request_number` describe the base batch.
+All `deps` subcommands take `--json`. A write to a repository that is gone returns not found; if it was replaced under the same name, the CLI reports the conflict and tells you to try again.
+
+`--batch` takes the BATCH column of `deps list`; it defaults to `base`. `open` and `ignore` require pending updates in the selected batch. In the table STATE reads `queued #N` (1 = next) and `adopted`; REPO reads `<repo> (auto off)`. JSON: `batches` (`key`, empty = base; `updates`; `state`: idle, queued, drafted, applying or failed; `error`; `run_id`; `merge_request_number`; `outdated`; `adopted`; `queue_position`; `branch`; `repro`), `auto_open`, `split_out` (`ecosystem`, `name`); updates have `new_name` for Go path majors. Top-level `updates`, `state`, `run_id`, `merge_request_number` describe the base batch.
 
 `open` queues the batch and returns: by-hand batches go first, at most `ERMITE_DEPS_CONCURRENCY` runs at once; automatic ones also wait for waiting workflow jobs. For Go/npm the queue pushes a draft MR (`WIP:`, manifest bump only, no CI on it), then the runner's commit on top marks it ready and CI runs. A failed run keeps the draft with the failure and local repro commands (`repro`); no CI runs. Automatic MRs (`ERMITE_DEPS_AUTO_OPEN`, `deps auto`) cover the base batch only, never majors, and a failed batch needs changed versions and the next window for an automatic retry. Each repository uses a window once, even if nothing is due; this survives restarts. Between windows, outdated MRs stay unchanged and merged MRs are not replaced. Manual `open` works anytime.
 

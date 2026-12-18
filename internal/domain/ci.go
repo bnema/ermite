@@ -380,6 +380,7 @@ type CIDepsJob struct {
 	Details                []CIDepsUpdate
 	GoVersion, NodeVersion string
 	Requires               []string
+	Generate               *DependencyGenerate
 }
 
 // CIDepsUpdate holds the identity and application details of one update.

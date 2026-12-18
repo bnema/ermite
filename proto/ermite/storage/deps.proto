@@ -51,6 +51,10 @@ message DepDraft {
   string sha = 1;
   bool created = 2;
 }
+message DependencyGenerate {
+  string command = 1;
+  repeated string paths = 2;
+}
 // RepoDeps is the whole record under dpend/<scope> (<scope>: "@" and the
 // repository ID).
 message RepoDeps {
@@ -81,6 +85,7 @@ message RepoDeps {
   bool auto_open_disabled = 13;
   repeated DepName split_out = 14;
   google.protobuf.Timestamp auto_open_window_at = 15;
+  DependencyGenerate generate = 16;
 }
 // DepFirstSeen is global, under dseen/<ecosystem>/<name>@<version>@<sha>.
 message DepFirstSeen {

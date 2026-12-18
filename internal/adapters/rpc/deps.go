@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"connectrpc.com/connect/v2"
-
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/domain"
@@ -61,6 +59,10 @@ func repoDepsToPBQueue(d domain.RepoDeps, order []domain.DepsQueueEntry) *pb.Rep
 		Repo: d.Repo.String(), CheckedAt: timestamp(d.CheckedAt), SnoozedUntil: timestamp(d.SnoozedUntil),
 		MergeRequestNumber: base.MR, State: depsStateToPB(base.State), Error: base.Error, RunId: base.RunID,
 		Updates: repoDepsToPBUpdates(base.Updates), AutoOpen: !d.AutoOpenDisabled,
+	}
+
+	if g := d.Generate; g != nil {
+		out.Generate = &pb.DependencyGenerate{Command: g.Command, Paths: g.Paths}
 	}
 
 	for _, n := range d.SplitOut {
@@ -172,10 +174,16 @@ func (s *depsService) SetDependencyAutoOpen(ctx context.Context, req *pb.SetDepe
 	return &pb.SetDependencyAutoOpenResponse{Updates: repoDepsToPB(d)}, nil
 }
 
-// SetDependencyGenerate is not served yet: this server does not list
-// "deps.generate".
-func (s *depsService) SetDependencyGenerate(context.Context, *pb.SetDependencyGenerateRequest) (*pb.SetDependencyGenerateResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "this server does not support deps.generate")
+func (s *depsService) SetDependencyGenerate(ctx context.Context, req *pb.SetDependencyGenerateRequest) (*pb.SetDependencyGenerateResponse, error) {
+	repo, err := domain.ParseRepoName(req.GetRepo())
+	if err != nil {
+		return nil, connectError(ctx, err)
+	}
+	g := req.GetGenerate()
+	if err := s.deps.SetGenerate(ctx, caller(ctx), repo, domain.DependencyGenerate{Command: g.GetCommand(), Paths: g.GetPaths()}); err != nil {
+		return nil, connectError(ctx, err)
+	}
+	return &pb.SetDependencyGenerateResponse{}, nil
 }
 
 func (s *depsService) SplitDependency(ctx context.Context, req *pb.SplitDependencyRequest) (*pb.SplitDependencyResponse, error) {

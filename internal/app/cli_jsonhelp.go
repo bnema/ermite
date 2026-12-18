@@ -29,6 +29,9 @@ var jsonInstantType = reflect.TypeOf(jsonInstant(nil))
 func jsonFieldsHelp(title string, v any) string {
 	times := false
 	list := jsonFieldList(indirectType(reflect.TypeOf(v)), &times)
+	if len(list) == 0 {
+		return "JSON output (--json): an empty object."
+	}
 	s := "JSON fields of " + title + " (--json): " + strings.Join(list, ", ") + "."
 	if times {
 		s += " Times are RFC 3339 UTC or null."

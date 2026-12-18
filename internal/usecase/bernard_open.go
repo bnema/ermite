@@ -271,7 +271,7 @@ func missingRunnerKind(runners []domain.CIRunner, label string, requires []strin
 
 // runParams checks that a runner can take the runner-side updates of batch and
 // returns the parameters of their run at the tip of the default branch.
-func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch domain.DepBatch) (ports.DepsRunParams, error) {
+func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch domain.DepBatch, generate *domain.DependencyGenerate) (ports.DepsRunParams, error) {
 	cfg := b.cfg
 	var err error
 	var runnerUps []domain.DepUpdate
@@ -291,15 +291,11 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch dom
 			requires = append(requires, "deps.gomod-path-majors")
 		}
 	}
-	if cfg.Runners == nil {
-		return ports.DepsRunParams{}, fmt.Errorf("%w: dependency jobs are not available", domain.ErrPreconditionFailed)
-	}
-	runners, err := cfg.Runners.ListRunners(ctx)
-	if err != nil {
-		return ports.DepsRunParams{}, err
-	}
-	if missing := missingRunnerKind(runners, cfg.RunnerLabel, requires); missing != "" {
-		return ports.DepsRunParams{}, fmt.Errorf("%w: no runner supports %s updates", domain.ErrPreconditionFailed, missing)
+	// Generated jobs wait for an eligible poll under the CI queue timeout.
+	if generate == nil {
+		if err := b.checkDepsRunners(ctx, requires); err != nil {
+			return ports.DepsRunParams{}, err
+		}
 	}
 	target, exists, err := cfg.Repos.DefaultBranch(ctx, name)
 	if err != nil {
@@ -319,8 +315,20 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch dom
 	if cfg.Runs == nil {
 		return ports.DepsRunParams{}, fmt.Errorf("%w: dependency jobs are not available", domain.ErrPreconditionFailed)
 	}
+	nodeVersion, err := b.prepareDepsDetails(ctx, name, tip, runnerUps, details)
+	if err != nil {
+		return ports.DepsRunParams{}, err
+	}
+	return ports.DepsRunParams{
+		Repo: name, Ref: "refs/heads/" + target, Sha: tip.String(), Title: domain.BotSubject(batch),
+		Job: domain.CIDepsJob{Details: details, GoVersion: goVersion, NodeVersion: nodeVersion, Requires: requires, Generate: generate}, Label: cfg.RunnerLabel, Timeout: cfg.JobTimeout,
+	}, nil
+}
+
+// prepareDepsDetails fills ecosystem-specific runner inputs and returns the Node version.
+func (b *Bernard) prepareDepsDetails(ctx context.Context, name domain.RepoName, tip domain.ObjectID, runnerUps []domain.DepUpdate, details []domain.CIDepsUpdate) (string, error) {
 	nodeVersion := ""
-	for _, eco := range cfg.Ecosystems {
+	for _, eco := range b.cfg.Ecosystems {
 		preparer, ok := eco.(ports.DepsJobPreparer)
 		if !ok {
 			continue
@@ -336,14 +344,14 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch dom
 		}
 		files, _, err := b.readInputs(ctx, name, domain.RevisionOf(tip), eco.Inputs(own, nil), nil)
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errDepsOversize) {
-			return ports.DepsRunParams{}, fmt.Errorf("%w: read the %s files: %v", domain.ErrPreconditionFailed, eco.Name(), err)
+			return "", fmt.Errorf("%w: read the %s files: %v", domain.ErrPreconditionFailed, eco.Name(), err)
 		}
 		if err != nil {
-			return ports.DepsRunParams{}, err
+			return "", err
 		}
 		more, node, err := preparer.RunnerDetails(files, own)
 		if err != nil {
-			return ports.DepsRunParams{}, err
+			return "", err
 		}
 		for i, d := range details {
 			for _, m := range more {
@@ -354,10 +362,22 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch dom
 		}
 		nodeVersion = node
 	}
-	return ports.DepsRunParams{
-		Repo: name, Ref: "refs/heads/" + target, Sha: tip.String(), Title: domain.BotSubject(batch),
-		Job: domain.CIDepsJob{Details: details, GoVersion: goVersion, NodeVersion: nodeVersion, Requires: requires}, Label: cfg.RunnerLabel, Timeout: cfg.JobTimeout,
-	}, nil
+	return nodeVersion, nil
+}
+
+func (b *Bernard) checkDepsRunners(ctx context.Context, requires []string) error {
+	cfg := b.cfg
+	if cfg.Runners == nil {
+		return fmt.Errorf("%w: dependency jobs are not available", domain.ErrPreconditionFailed)
+	}
+	runners, err := cfg.Runners.ListRunners(ctx)
+	if err != nil {
+		return err
+	}
+	if missing := missingRunnerKind(runners, cfg.RunnerLabel, requires); missing != "" {
+		return fmt.Errorf("%w: no runner supports %s updates", domain.ErrPreconditionFailed, missing)
+	}
+	return nil
 }
 
 // startRun starts the runner job of the batch key of rec, which holds its
@@ -368,7 +388,7 @@ func (b *Bernard) startRun(ctx context.Context, rec domain.RepoDeps, key domain.
 	if !ok {
 		return domain.RepoDeps{}, errRecordMoved
 	}
-	params, err := b.runParams(ctx, rec.Repo, batch)
+	params, err := b.runParams(ctx, rec.Repo, batch, rec.Generate)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -409,8 +429,8 @@ func (b *Bernard) startRunWith(ctx context.Context, name domain.RepoName, batch 
 // default branch and opens or refreshes its merge request as a draft: the
 // batch is Drafted, waiting for a run slot (runStep). The caller holds the
 // repository lock.
-func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, batch domain.DepBatch, expected []domain.DepRef) (domain.RepoDeps, error) {
-	params, err := b.runParams(ctx, name, batch)
+func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, batch domain.DepBatch, expected []domain.DepRef, generate *domain.DependencyGenerate) (domain.RepoDeps, error) {
+	params, err := b.runParams(ctx, name, batch, generate)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}

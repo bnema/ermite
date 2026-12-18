@@ -69,6 +69,8 @@ func (c *Client) Describe(err error) error {
 		text = with("invalid request")
 	case connect.CodeFailedPrecondition:
 		text = with("precondition failed")
+	case connect.CodeAborted:
+		text = with("conflict with a concurrent change; try again")
 	case connect.CodeUnavailable:
 		text = "cannot reach the server at " + c.cfg.URL
 		if msg != "" {

@@ -154,6 +154,8 @@ Schema 11 fails the records that were applying (their job lived in memory) with
 failed ones to its first line and drops the old job id. The migration and the
 schema bump share one batch and are idempotent. Older builds refuse schema 11.
 
+The optional `generate` field in `RepoDeps` stores a repository’s generator command and allowed path globs in the same `dpend/@<repoID>` record. No migration is needed; absent means unset.
+
 ## Languages (`lang/`)
 
 The language breakdown of a repository is a protobuf record under `lang/<scope>`:

@@ -202,7 +202,7 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 			}
 			return ports.FetchJobResult{}, err
 		}
-		j, ok, err := c.repeatPoll(ctx, runner, params.PollID)
+		j, ok, err := c.repeatPoll(ctx, runner, params.PollID, offered, params.Kinds)
 		if err != nil {
 			return ports.FetchJobResult{}, err
 		}
@@ -291,9 +291,12 @@ func offeredLabels(r domain.CIRunner, asked []string) ([]string, error) {
 	return out, nil
 }
 
+var errIncompatiblePoll = errors.New("poll no longer matches its assignment")
+
 // repeatPoll answers a retried poll with the assignment the first call made,
-// as long as it has not been acknowledged or cancelled.
-func (c *CI) repeatPoll(ctx context.Context, runner domain.CIRunner, pollID string) (*ports.RunnerJob, bool, error) {
+// as long as it has not been acknowledged or cancelled. An incompatible
+// retry is handled with no job, never with a new assignment.
+func (c *CI) repeatPoll(ctx context.Context, runner domain.CIRunner, pollID string, offered, kinds []string) (*ports.RunnerJob, bool, error) {
 	c.mu.Lock()
 	rec, ok := c.polls[runner.ID]
 	c.mu.Unlock()
@@ -312,6 +315,9 @@ func (c *CI) repeatPoll(ctx context.Context, runner domain.CIRunner, pollID stri
 		if j == nil || j.Phase != domain.CIPhaseAssigned || j.TokenHash != rec.hash || j.RunnerID != runner.ID {
 			return errNoJob
 		}
+		if j.Deps != nil && j.Deps.Generate != nil && !matchesRunner(*j, offered, kinds) {
+			return errIncompatiblePoll
+		}
 		// The secrets are not kept with the poll: they are read again. A
 		// dependency job has none.
 		var settings ports.JobSettings
@@ -327,6 +333,8 @@ func (c *CI) repeatPoll(ctx context.Context, runner domain.CIRunner, pollID stri
 	switch {
 	case err == nil && out != nil:
 		return out, true, nil
+	case errors.Is(err, errIncompatiblePoll):
+		return nil, true, nil
 	case errors.Is(err, errStaleJobRepository):
 		c.mu.Lock()
 		if c.polls[runner.ID] == rec {
