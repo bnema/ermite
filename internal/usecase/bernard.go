@@ -318,7 +318,7 @@ func (b *Bernard) check(ctx context.Context, reg ports.DepsRegistry, name domain
 	now := b.cfg.Clock.Now()
 	fresh := 0
 	moved, queued := false, false
-	rec, err := b.cfg.Store.Mutate(ctx, name, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.cfg.Store.MutateForRepo(ctx, name, repo.ID, func(d *domain.RepoDeps) (bool, error) {
 		fresh, moved = rebatch(d, carrySkipped(d, ups, skipped, allowed))
 		d.Repo = name
 		d.CheckedAt = now
@@ -821,7 +821,8 @@ func (b *Bernard) Ignore(ctx context.Context, p domain.Principal, repo domain.Re
 	if !p.HasOwnerRights() {
 		return domain.RepoDeps{}, domain.ErrNotFound
 	}
-	if _, err := lookupRepo(ctx, b.cfg.Meta, repo); err != nil {
+	r, err := lookupRepo(ctx, b.cfg.Meta, repo)
+	if err != nil {
 		return domain.RepoDeps{}, err
 	}
 	defer b.repoLock(repo)()
@@ -832,14 +833,14 @@ func (b *Bernard) Ignore(ctx context.Context, p domain.Principal, repo domain.Re
 	if err := depsPrecondition(d, key, expected); err != nil {
 		return domain.RepoDeps{}, err
 	}
-	if err := b.cfg.Store.Ignore(ctx, repo, expected); err != nil {
+	if err := b.cfg.Store.IgnoreForRepo(ctx, repo, r.ID, expected); err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("ignore the updates: %w", err)
 	}
 	drop := make(map[domain.DepRef]bool, len(expected))
 	for _, r := range expected {
 		drop[r] = true
 	}
-	rec, err := b.cfg.Store.Mutate(ctx, repo, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		if err := depsPrecondition(*d, key, expected); err != nil {
 			return false, err // the record moved since it was read
 		}
@@ -879,12 +880,13 @@ func (b *Bernard) Snooze(ctx context.Context, p domain.Principal, repo domain.Re
 	if !p.HasOwnerRights() {
 		return domain.RepoDeps{}, domain.ErrNotFound
 	}
-	if _, err := lookupRepo(ctx, b.cfg.Meta, repo); err != nil {
+	r, err := lookupRepo(ctx, b.cfg.Meta, repo)
+	if err != nil {
 		return domain.RepoDeps{}, err
 	}
 	defer b.repoLock(repo)()
 	until := b.cfg.Clock.Now().Add(b.cfg.Snooze)
-	rec, err := b.cfg.Store.Mutate(ctx, repo, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		d.Repo = repo
 		d.SnoozedUntil = until
 		return true, nil

@@ -31,7 +31,7 @@ func testBernardPNPM(t *testing.T, lock string) {
 	reg := mocks.NewDepsRegistry(t)
 	r.registry = reg
 	files := map[string]string{"package.json": `{"packageManager":"pnpm@9.15.0","engines":{"node":">=24"}}`, "pnpm-workspace.yaml": "packages:\n - 'packages/*'\n", "pnpm-lock.yaml": lock, "packages/app/package.json": `{ "dependencies": {"react": "^18.0.0"}, "scripts":{"postinstall":"do not run"}}`}
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Maybe()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Maybe()
 	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
 	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision, int, int) (domain.PathList, error) {
 		var paths []string
@@ -107,7 +107,7 @@ func TestBernardBrokenPackageJSONKeepsGoUpdates(t *testing.T) {
 	reg := mocks.NewDepsRegistry(t)
 	r.registry = reg
 	files := map[string]string{"go.mod": "module example.com/app\ngo 1.24\nrequire example.com/lib v1.0.0\n", "web/package.json": `{"dependencies":`}
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Maybe()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Maybe()
 	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
 	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod", "web/package.json"}}, nil)
 	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {

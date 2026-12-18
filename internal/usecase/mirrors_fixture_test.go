@@ -41,6 +41,8 @@ type mirrorFixture struct {
 	statusPuts int
 	events     []domain.Event
 	onPutRepo  func() // runs inside PutRepoConfig, set before concurrency starts
+	afterGet   func() // runs after each repository read (Meta.Get), set before concurrency starts
+	afterList  func() // runs after each repository listing (Meta.List), set before concurrency starts
 	statusErr  map[domain.RepoName]error
 }
 
@@ -61,6 +63,9 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 	store, meta, git, reader, bus, clock := mocks.NewMirrorStore(t), mocks.NewRepoMetaStore(t), mocks.NewGitRepos(t), mocks.NewRepoReader(t), mocks.NewEventBus(t), mocks.NewClock(t)
 	clock.EXPECT().Now().RunAndReturn(func() time.Time { f.mu.Lock(); defer f.mu.Unlock(); return f.at }).Maybe()
 	meta.EXPECT().Get(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n domain.RepoName) (domain.Repo, error) {
+		if f.afterGet != nil {
+			defer f.afterGet()
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		for _, r := range f.repos {
@@ -71,6 +76,9 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		return domain.Repo{}, domain.ErrNotFound
 	}).Maybe()
 	meta.EXPECT().List(mock.Anything).RunAndReturn(func(context.Context) ([]domain.Repo, error) {
+		if f.afterList != nil {
+			defer f.afterList()
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return append([]domain.Repo(nil), f.repos...), nil
@@ -94,18 +102,24 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		}
 		return domain.MirrorRepoConfig{}, domain.ErrNotFound
 	}).Maybe()
-	store.EXPECT().PutRepoConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, c domain.MirrorRepoConfig) error {
+	store.EXPECT().PutRepoConfig(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, id domain.RepoID, c domain.MirrorRepoConfig) error {
 		if f.onPutRepo != nil {
 			f.onPutRepo()
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if err := f.pinnedLocked(c.Repo, id); err != nil {
+			return err
+		}
 		f.cfgs[c.Repo] = c
 		return nil
 	}).Maybe()
-	store.EXPECT().DeleteRepoConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n domain.RepoName) error {
+	store.EXPECT().DeleteRepoConfig(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n domain.RepoName, id domain.RepoID) error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if err := f.pinnedLocked(n, id); err != nil {
+			return err
+		}
 		delete(f.cfgs, n)
 		return nil
 	}).Maybe()
@@ -126,9 +140,12 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		}
 		return domain.MirrorStatus{}, domain.ErrNotFound
 	}).Maybe()
-	store.EXPECT().PutStatus(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, s domain.MirrorStatus) error {
+	store.EXPECT().PutStatus(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, id domain.RepoID, s domain.MirrorStatus) error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if err := f.pinnedLocked(s.Repo, id); err != nil {
+			return err
+		}
 		if err := f.statusErr[s.Repo]; err != nil {
 			return err
 		}
@@ -153,9 +170,12 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		}
 		return domain.MirrorSnapshot{}, domain.ErrNotFound
 	}).Maybe()
-	store.EXPECT().PutSnapshot(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n domain.RepoName, s domain.MirrorSnapshot) error {
+	store.EXPECT().PutSnapshot(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n domain.RepoName, id domain.RepoID, s domain.MirrorSnapshot) error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if err := f.pinnedLocked(n, id); err != nil {
+			return err
+		}
 		f.snaps[n] = s
 		return nil
 	}).Maybe()
@@ -189,6 +209,29 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		f.m.Close(ctx)
 	})
 	return f
+}
+
+// pinnedLocked is the check of the store's pinned writes: domain.ErrNotFound
+// unless the repository n exists with the ID id. f.mu is held.
+func (f *mirrorFixture) pinnedLocked(n domain.RepoName, id domain.RepoID) error {
+	for _, r := range f.repos {
+		if r.Name == n && r.ID == id && id != "" {
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+// replaceRepo deletes the repository n and creates another one under its
+// name, with a new ID: what the store pins its writes against.
+func (f *mirrorFixture) replaceRepo(n domain.RepoName) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, r := range f.repos {
+		if r.Name == n {
+			f.repos[i].ID = r.ID + "-replacement"
+		}
+	}
 }
 
 // addRepo declares a public repository whose mirror starts OK.

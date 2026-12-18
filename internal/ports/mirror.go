@@ -14,14 +14,18 @@ type MirrorStore interface {
 	GetGlobal(ctx context.Context) (domain.MirrorGlobalConfig, error) // zero value, nil error when unset
 	PutGlobal(ctx context.Context, g domain.MirrorGlobalConfig) error
 	GetRepoConfig(ctx context.Context, repo domain.RepoName) (domain.MirrorRepoConfig, error) // domain.ErrNotFound when none
-	PutRepoConfig(ctx context.Context, c domain.MirrorRepoConfig) error                       // ErrNotFound when the repository is gone
-	DeleteRepoConfig(ctx context.Context, repo domain.RepoName) error                         // missing is not an error
-	ListRepoConfigs(ctx context.Context) ([]domain.MirrorRepoConfig, error)                   // by repo name; with ListStatus, what ListStatus of the service reads
-	GetStatus(ctx context.Context, repo domain.RepoName) (domain.MirrorStatus, error)         // ErrNotFound when none
-	PutStatus(ctx context.Context, s domain.MirrorStatus) error
+	// PutRepoConfig, DeleteRepoConfig, PutStatus and PutSnapshot write for the
+	// repository repo of ID id, read earlier (the authorization or the sync
+	// job): ErrNotFound when it is gone or the name names another repository.
+	// A value naming another repository than repo is ErrInvalid.
+	PutRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID, c domain.MirrorRepoConfig) error
+	DeleteRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID) error // a missing config is not an error
+	ListRepoConfigs(ctx context.Context) ([]domain.MirrorRepoConfig, error)             // by repo name; with ListStatus, what ListStatus of the service reads
+	GetStatus(ctx context.Context, repo domain.RepoName) (domain.MirrorStatus, error)   // ErrNotFound when none
+	PutStatus(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorStatus) error
 	ListStatus(ctx context.Context) ([]domain.MirrorStatus, error)                        // stored statuses only
 	GetSnapshot(ctx context.Context, repo domain.RepoName) (domain.MirrorSnapshot, error) // ErrNotFound when none
-	PutSnapshot(ctx context.Context, repo domain.RepoName, s domain.MirrorSnapshot) error
+	PutSnapshot(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorSnapshot) error
 }
 
 // MirrorKeyStore keeps the sealed seed of the mirror key. The use case seals/opens it with

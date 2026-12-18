@@ -84,11 +84,16 @@ func (b *Bernard) RestartWithAutoOpenAtForTest(at string) (*Bernard, error) {
 	return NewBernard(cfg)
 }
 
-// MergeForTest processes a merge and waits for its follow-up check.
-func (b *Bernard) MergeForTest(mr domain.MergeRequest) {
-	d, _ := b.cfg.Store.Get(b.ctx, mr.Repo)
+// MergeForTest processes a merge and waits for its follow-up check. An
+// error reading the record is returned without processing the merge.
+func (b *Bernard) MergeForTest(mr domain.MergeRequest) error {
+	d, err := b.cfg.Store.Get(b.ctx, mr.Repo)
+	if err != nil {
+		return err
+	}
 	b.onMRDone(mr, true, d.RepoID)
 	b.wg.Wait()
+	return nil
 }
 
 // PushForTest handles a push event as the event watcher does.

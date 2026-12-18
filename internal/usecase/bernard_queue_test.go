@@ -58,7 +58,7 @@ func cmpStr(a, b string) int {
 	return 0
 }
 
-func (m *memDeps) Mutate(_ context.Context, repo domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+func (m *memDeps) MutateForRepo(_ context.Context, repo domain.RepoName, _ domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cp := cloneDeps(m.recs[repo])
@@ -70,7 +70,9 @@ func (m *memDeps) Mutate(_ context.Context, repo domain.RepoName, fn func(*domai
 	return cloneDeps(cp), nil
 }
 
-func (m *memDeps) Ignore(context.Context, domain.RepoName, []domain.DepRef) error { return nil }
+func (m *memDeps) IgnoreForRepo(context.Context, domain.RepoName, domain.RepoID, []domain.DepRef) error {
+	return nil
+}
 
 func (m *memDeps) state(repo domain.RepoName) domain.DepsState {
 	m.mu.Lock()
@@ -172,7 +174,7 @@ func TestBernardQueueRespectsConcurrency(t *testing.T) {
 
 	q.b.Drain(t.Context())
 	assert.Len(t, q.startedRepos(), 2, "still no slot")
-	_, err = q.store.Mutate(t.Context(), a, func(d *domain.RepoDeps) (bool, error) { d.Base().State = domain.DepsIdle; return true, nil })
+	_, err = q.store.MutateForRepo(t.Context(), a, "", func(d *domain.RepoDeps) (bool, error) { d.Base().State = domain.DepsIdle; return true, nil })
 	require.NoError(t, err)
 	q.b.Drain(t.Context())
 	assert.Equal(t, []domain.RepoName{a, b, c}, q.startedRepos(), "a slot freed")
@@ -233,7 +235,7 @@ func TestBernardCloseWhileQueued(t *testing.T) {
 		})
 		q.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: a, Number: 3}}
 		require.Eventually(t, func() bool { return q.store.state(a) == domain.DepsIdle }, 5*time.Second, 5*time.Millisecond)
-		_, err := q.store.Mutate(t.Context(), other, func(d *domain.RepoDeps) (bool, error) { d.Base().State = domain.DepsIdle; return true, nil })
+		_, err := q.store.MutateForRepo(t.Context(), other, "", func(d *domain.RepoDeps) (bool, error) { d.Base().State = domain.DepsIdle; return true, nil })
 		require.NoError(t, err)
 		q.b.Drain(t.Context())
 		assert.Empty(t, q.startedRepos())
