@@ -1003,3 +1003,47 @@ func TestFetchGeneratedDepsJobRequiresAllCapabilities(t *testing.T) {
 		assert.Equal(t, params.Job.Generate, got.Deps.Generate)
 	})
 }
+
+func TestRepeatPollDoesNotReplaceIncompatibleGeneratedAssignment(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		labels, kinds []string
+	}{
+		{"capability dropped", nil, []string{"deps"}},
+		{"label dropped", []string{"other"}, []string{"deps", "deps.generate"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inBubble(t, []string{depsLabel, "other"}, nil, func(t *testing.T, r *depsRig) {
+				params := r.params(time.Minute)
+				params.Job.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}}
+				generated, err := r.ci.StartDepsRun(r.ctx, params)
+				require.NoError(t, err)
+				p := ports.FetchJobParams{PollID: "original", Kinds: []string{"deps", "deps.generate"}}
+				first, err := r.ci.FetchJob(r.ctx, r.runner, p)
+				require.NoError(t, err)
+				require.NotNil(t, first.Job)
+				require.Equal(t, generated.ID, first.Job.Job.RunID)
+
+				params.Job.Generate = nil
+				params.Label = "other"
+				waiting, err := r.ci.StartDepsRun(r.ctx, params)
+				require.NoError(t, err)
+				retry := ports.FetchJobParams{PollID: p.PollID, Labels: tc.labels, Kinds: tc.kinds}
+				res, err := r.ci.FetchJob(r.ctx, r.runner, retry)
+				require.NoError(t, err)
+				require.Nil(t, res.Job)
+				require.Equal(t, domain.CIPhaseReady, r.job(waiting).Phase)
+
+				again, err := r.ci.FetchJob(r.ctx, r.runner, p)
+				require.NoError(t, err)
+				require.NotNil(t, again.Job)
+				require.Equal(t, first.Job.Token, again.Job.Token)
+				retry.PollID = "fresh"
+				next, err := r.ci.FetchJob(r.ctx, r.runner, retry)
+				require.NoError(t, err)
+				require.NotNil(t, next.Job)
+				require.Equal(t, waiting.ID, next.Job.Job.RunID)
+			})
+		})
+	}
+}
