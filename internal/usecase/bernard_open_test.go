@@ -388,6 +388,7 @@ func TestBernardClosedMRIgnoresItsVersions(t *testing.T) {
 	up := actionUpdate()
 	other := domain.DepUpdate{DepRef: domain.DepRef{Ecosystem: domain.EcosystemActions, Directory: botWorkflow, Name: "x/y", Version: "v2"}, Current: "v1"}
 	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String()), Batches: []domain.DepBatch{{Updates: []domain.DepUpdate{up, other}, MR: 4, MRVersions: []domain.DepRef{up.DepRef}, MRUpdates: []domain.DepUpdate{up}}}}
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	r.startWatch()
 
 	// Another merge request is none of Bernard's business.
@@ -410,7 +411,7 @@ func TestBernardMergedMRClearsAndChecks(t *testing.T) {
 	up := actionUpdate()
 	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String()), Batches: []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4, MRVersions: []domain.DepRef{up.DepRef}, MRUpdates: []domain.DepUpdate{up}}}}
 	// The check finds an archived repository and stops there.
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, Archived: true}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID, Archived: true}, nil)
 	r.startWatch()
 
 	r.events <- domain.MergeRequestMerged{MergeRequest: domain.MergeRequest{Repo: r.repo, Number: 4}}
@@ -634,6 +635,70 @@ func TestBernardStalePushDoesNotAdoptAReplacement(t *testing.T) {
 			}
 			snap := r.snapshot()
 			assert.True(t, snap.Base().Adopted)
+		})
+	}
+}
+
+// A merge request event is applied only to the repository it is about: a
+// stale event whose number matches a merge request of the repository created
+// since under the same name changes nothing, and a record replaced after the
+// event was checked is not written.
+func TestBernardMREventDoesNotActOnAReplacement(t *testing.T) {
+	created := time.Date(2026, 10, 24, 7, 0, 0, 0, time.UTC)
+	up := actionUpdate()
+	for _, c := range []struct {
+		name    string
+		merged  bool
+		event   time.Time     // the creation time of the repository of the event
+		metaID  domain.RepoID // the id the repository has when the event is handled
+		swapAt  string        // the step at which the record is replaced, "" for none
+		applied bool
+	}{
+		{"stale close", false, created.Add(-time.Hour), "", "", false},
+		{"stale merge", true, created.Add(-time.Hour), "", "", false},
+		{"record of another repository", false, created, domain.NewRepoID(), "", false},
+		{"replaced before the write", true, created, "", "Get", false},
+		{"current close", false, created, "", "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newOpenRig(t, domain.EcosystemActions, true)
+			r.rec.Batches = []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4, MRVersions: []domain.DepRef{up.DepRef}, MRUpdates: []domain.DepUpdate{up}, State: domain.DepsApplying, RunID: 9}}
+			id := c.metaID
+			if id == "" {
+				id = r.rec.RepoID
+			}
+			r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: id, CreatedAt: created}, nil).Once()
+			replacement := r.snapshot()
+			replacement.RepoID = domain.NewRepoID()
+			if c.swapAt != "" {
+				done := false
+				r.at = func(op string) {
+					if op == c.swapAt && !done {
+						done = true
+						r.rec = cloneDeps(replacement)
+					}
+				}
+			}
+			if c.applied {
+				r.runs.EXPECT().CancelDepsRun(mock.Anything, r.repo, int64(9)).Return(nil).Once()
+			}
+			before := r.snapshot()
+			r.b.MREventForTest(domain.MergeRequest{Repo: r.repo, Number: 4}, c.merged, c.event)
+			r.mu.Lock()
+			ignored := slices.Clone(r.ignored)
+			r.mu.Unlock()
+			snap := r.snapshot()
+			if c.applied {
+				assert.Zero(t, snap.Base().MR)
+				assert.Equal(t, []domain.DepRef{up.DepRef}, ignored)
+				return
+			}
+			if c.swapAt != "" {
+				before = replacement
+			}
+			assert.Equal(t, before, snap, "the record is untouched")
+			assert.Empty(t, ignored, "no version is ignored")
+			r.runs.AssertNotCalled(t, "CancelDepsRun", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }

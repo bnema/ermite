@@ -232,7 +232,7 @@ func newRunnerRig(t *testing.T, goMod string) *runnerRig {
 			rr.started, rr.starts = p, rr.starts+1
 			return domain.CIRun{Repo: p.Repo, ID: runnerRunID, Sha: p.Sha, Ref: p.Ref, Event: domain.CIEventDependencies}, nil
 		}).Maybe()
-	rr.meta.EXPECT().Get(mock.Anything, rr.repo).Return(domain.Repo{Name: rr.repo}, nil).Maybe()
+	rr.meta.EXPECT().Get(mock.Anything, rr.repo).Return(domain.Repo{Name: rr.repo, ID: rr.rec.RepoID}, nil).Maybe()
 	rr.repos.EXPECT().DefaultBranch(mock.Anything, rr.repo).Return("main", true, nil).Maybe()
 	rr.git.EXPECT().BranchHead(mock.Anything, rr.repo, "main").Return(oid("a"), nil).Maybe()
 	return rr

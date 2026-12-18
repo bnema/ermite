@@ -4,6 +4,7 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
@@ -85,7 +86,8 @@ func (b *Bernard) RestartWithAutoOpenAtForTest(at string) (*Bernard, error) {
 
 // MergeForTest processes a merge and waits for its follow-up check.
 func (b *Bernard) MergeForTest(mr domain.MergeRequest) {
-	b.onMRDone(mr, true)
+	d, _ := b.cfg.Store.Get(b.ctx, mr.Repo)
+	b.onMRDone(mr, true, d.RepoID)
 	b.wg.Wait()
 }
 
@@ -118,3 +120,10 @@ func (b *Bernard) EnsureMRForTest(ctx context.Context, repo domain.RepoName, key
 
 // SettleAllPendingForTest settles the pending heads as Start does.
 func (b *Bernard) SettleAllPendingForTest(ctx context.Context) { b.settleAllPending(ctx) }
+
+// MREventForTest handles the event of the end of a merge request as the event
+// watcher does.
+func (b *Bernard) MREventForTest(mr domain.MergeRequest, merged bool, created time.Time) {
+	b.onMREvent(mr, merged, created)
+	b.wg.Wait()
+}

@@ -240,15 +240,23 @@ func (b *Bernard) onPush(e domain.PushEvent) {
 // pushCurrent reports whether the push event is about the repository that has
 // its name now: one created after the event is a replacement.
 func (b *Bernard) pushCurrent(ctx context.Context, e domain.PushEvent) bool {
-	repo, err := lookupRepo(ctx, b.cfg.Meta, e.Repo)
+	_, ok := b.eventRepo(ctx, e.Repo, e.CreatedAt)
+	return ok
+}
+
+// eventRepo returns the repository named name when an event about the
+// repository created at created is about it: ok is false when it is gone,
+// cannot be read, or was created after (a replacement), as in Events.
+func (b *Bernard) eventRepo(ctx context.Context, name domain.RepoName, created time.Time) (domain.Repo, bool) {
+	repo, err := lookupRepo(ctx, b.cfg.Meta, name)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
-		return false
+		return domain.Repo{}, false
 	case err != nil:
-		ctxLog(ctx).Error().Err(err).Str("repo", e.Repo.String()).Msg("bernard: read the repository of a push")
-		return false
+		ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: read the repository of an event")
+		return domain.Repo{}, false
 	}
-	return !repo.CreatedAt.After(e.CreatedAt)
+	return repo, !repo.CreatedAt.After(created)
 }
 
 // errRecordMoved marks a transition refused because the record changed since
@@ -1213,9 +1221,9 @@ func (b *Bernard) watchMergeRequests(sub <-chan domain.Event) {
 			case domain.EventGap:
 				b.reconcileMergeRequests()
 			case domain.MergeRequestClosed:
-				b.onMRDone(e.MergeRequest, false)
+				b.onMREvent(e.MergeRequest, false, e.CreatedAt)
 			case domain.MergeRequestMerged:
-				b.onMRDone(e.MergeRequest, true)
+				b.onMREvent(e.MergeRequest, true, e.CreatedAt)
 			case domain.PushEvent:
 				b.onPush(e)
 			case domain.RunUpdated, domain.JobUpdated:
@@ -1253,17 +1261,30 @@ func (b *Bernard) reconcileMergeRequests() {
 			}
 			switch mr.State {
 			case domain.MRStateClosed:
-				b.onMRDone(mr, false)
+				b.onMRDone(mr, false, d.RepoID)
 			case domain.MRStateMerged:
-				b.onMRDone(mr, true)
+				b.onMRDone(mr, true, d.RepoID)
 			}
 		}
 	}
 }
 
-// onMRDone handles the end of a merge request: when it is Bernard's, a close
-// ignores the versions it held and a merge triggers a check.
-func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool) {
+// onMREvent handles the event of the end of a merge request of the repository
+// created at created. An event about a repository deleted since (one of the
+// same name created after it) is dropped: its number may be that of a merge
+// request of the replacement.
+func (b *Bernard) onMREvent(mr domain.MergeRequest, merged bool, created time.Time) {
+	repo, ok := b.eventRepo(b.ctx, mr.Repo, created)
+	if !ok {
+		return
+	}
+	b.onMRDone(mr, merged, repo.ID)
+}
+
+// onMRDone handles the end of a merge request of the repository id: when it is
+// Bernard's, a close ignores the versions it held and a merge triggers a
+// check. A record of another repository (a replacement) is left alone.
+func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool, id domain.RepoID) {
 	ctx := b.ctx
 	log := ctxLog(ctx)
 	defer logPanic(zerowrap.FromCtx(ctx), "bernard: merge request event panicked")
@@ -1271,6 +1292,9 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool) {
 	d, err := b.cfg.Store.Get(ctx, mr.Repo)
 	if err != nil {
 		log.Error().Err(err).Str("repo", mr.Repo.String()).Msg("bernard: read the record")
+		return
+	}
+	if sameRepo(d, id) != nil {
 		return
 	}
 	batch := mrBatch(&d, mr.Number)
@@ -1298,7 +1322,7 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool) {
 			}
 		}
 	}
-	_, err = b.cfg.Store.Mutate(ctx, mr.Repo, func(d *domain.RepoDeps) (bool, error) {
+	_, err = b.mutateBranchRepo(ctx, mr.Repo, id, func(d *domain.RepoDeps) (bool, error) {
 		batch := mrBatch(d, mr.Number)
 		if batch == nil {
 			return false, nil
@@ -1319,7 +1343,9 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool) {
 		return true, nil
 	})
 	if err != nil {
-		log.Error().Err(err).Str("repo", mr.Repo.String()).Msg("bernard: clear the merge request")
+		if !errors.Is(err, errRecordMoved) {
+			log.Error().Err(err).Str("repo", mr.Repo.String()).Msg("bernard: clear the merge request")
+		}
 		return
 	}
 	b.changed(ctx, mr.Repo)

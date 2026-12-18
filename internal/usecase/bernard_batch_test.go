@@ -60,7 +60,7 @@ func TestBernardBatchFailureAndMRCloseAreIsolated(t *testing.T) {
 				require.Equal(t, int64(11), rec.Batches[1].RunID)
 			} else {
 				store.EXPECT().Get(mock.Anything, repo).Return(rec, nil).Once()
-				b.onMRDone(domain.MergeRequest{Repo: repo, Number: 3}, false)
+				b.onMRDone(domain.MergeRequest{Repo: repo, Number: 3}, false, rec.RepoID)
 				require.Equal(t, int64(0), rec.Batches[1].MR)
 				require.Equal(t, domain.DepsIdle, rec.Batches[1].State)
 			}
@@ -120,7 +120,7 @@ func TestBernardDropsEmptyMajorOnMRDone(t *testing.T) {
 				store.EXPECT().Get(mock.Anything, repo).Return(domain.RepoDeps{Repo: repo}, nil).Once()
 			}
 			b := Bernard{ctx: t.Context(), cfg: BernardConfig{Store: store, Bus: bus, Clock: clock, Meta: meta, Registry: func() ports.DepsRegistry { return nil }}}
-			b.onMRDone(domain.MergeRequest{Repo: repo, Number: 3}, merged)
+			b.onMRDone(domain.MergeRequest{Repo: repo, Number: 3}, merged, rec.RepoID)
 			b.wg.Wait()
 			require.Equal(t, []domain.DepBatch{base}, rec.Batches)
 		})

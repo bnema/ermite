@@ -224,6 +224,7 @@ func TestBernardCloseWhileQueued(t *testing.T) {
 		a := q.drafted("a", true, 1)
 		other := name(t, "z") // holds the only slot, so the batch stays put
 		q.store.recs[other] = domain.RepoDeps{Repo: other, Batches: []domain.DepBatch{{State: domain.DepsApplying, RunID: 50}}}
+		q.b.MetaForTest().(*mocks.RepoMetaStore).EXPECT().Get(mock.Anything, a).Return(domain.Repo{Name: a, ID: testRepoID("a")}, nil)
 		q.b.Start()
 		t.Cleanup(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
