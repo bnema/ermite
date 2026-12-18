@@ -82,20 +82,19 @@ func TestMirrorsSyncDoesNotRecordOnARepositoryReplacedDuringThePush(t *testing.T
 	assert.Equal(t, before, f.statusOf(f.repo))
 }
 
-// A sync of a disabled mirror, whose repository is replaced after the job read
-// it, does not disable the replacement's mirror: the job reads the status of
-// the ID it was queued for, which the replacement does not have (none, so
-// nothing to disable), and its writes are pinned to that ID.
+// A sync whose repository is replaced after the job read it does not touch
+// the replacement's mirror: the job reads the config and status of the ID it
+// was queued for (GetByID), which no repository has any more, so it finds no
+// config, reports the mirror disabled and writes no status (no PutStatus).
 func TestMirrorsDisabledSyncDoesNotWriteAReplacement(t *testing.T) {
 	f := newMirrorFixture(t)
 	f.setGlobal(domain.MirrorGlobalConfig{})
 	before := f.statusOf(f.repo)
 	require.NotEqual(t, domain.MirrorDisabled, before.State)
 	f.replaceAfterRead(2) // the authorization of Sync, then the read of its job
-	_, err := f.m.Sync(context.Background(), domain.Root(), f.repo, true)
-	if err != nil {
-		require.ErrorIs(t, err, domain.ErrNotFound)
-	}
+	res, err := f.m.Sync(context.Background(), domain.Root(), f.repo, true)
+	require.NoError(t, err)
+	assert.Equal(t, domain.MirrorDisabled, res.Status.State)
 	assert.Equal(t, before, f.statusOf(f.repo))
 	assert.Zero(t, f.statusWrites())
 }
