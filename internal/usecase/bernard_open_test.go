@@ -61,13 +61,23 @@ type openRig struct {
 	branchNew domain.ObjectID
 	pushed    []domain.RefUpdate
 	pusher    domain.Principal
-	onRunners func() // called, under mu, as the runners are listed
+	// at, when set, is called under mu at each step the rig sees ("ListRunners",
+	// "Mutated" after a store write, and the fake forge's): a test swaps the
+	// record there.
+	at func(op string)
 
 	changedEvents []domain.DependencyUpdatesChanged
 	changedStates []domain.DepsState // the stored state when each deps.changed was published
 }
 
 func (r *openRig) op(s string) { r.mu.Lock(); r.ops = append(r.ops, s); r.mu.Unlock() }
+
+// step calls the at hook of r; the caller holds mu.
+func (r *openRig) step(op string) {
+	if r.at != nil {
+		r.at(op)
+	}
+}
 
 func newOpenRig(t *testing.T, eco domain.DepsEcosystem, applyInServer bool) *openRig {
 	t.Helper()
@@ -121,6 +131,7 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 				return domain.RepoDeps{}, err
 			}
 			r.rec = cp
+			r.step("Mutated")
 			return cloneDeps(cp), nil
 		}).Maybe()
 	r.store.EXPECT().Ignore(mock.Anything, r.repo, mock.Anything).RunAndReturn(
@@ -135,9 +146,7 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 	r.lister.EXPECT().ListRunners(mock.Anything).RunAndReturn(func(context.Context) ([]domain.CIRunner, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if r.onRunners != nil {
-			r.onRunners()
-		}
+		r.step("ListRunners")
 		return r.runners, nil
 	}).Maybe()
 	ecoList := ecos(r)

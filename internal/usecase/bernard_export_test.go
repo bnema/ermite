@@ -91,3 +91,30 @@ func (b *Bernard) MergeForTest(mr domain.MergeRequest) {
 
 // PushForTest handles a push event as the event watcher does.
 func (b *Bernard) PushForTest(e domain.PushEvent) { b.onPush(e) }
+
+// WriteBranchForTest writes changes on the branch of the batch key of repo as
+// the publications do, pinned to the repository the record names.
+func (b *Bernard) WriteBranchForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, bool, error) {
+	defer b.repoLock(repo)()
+	d, err := b.cfg.Store.Get(ctx, repo)
+	if err != nil {
+		return domain.ObjectID{}, false, err
+	}
+	batch, _, _ := d.Batch(key)
+	return b.writeBranch(ctx, repo, d.RepoID, batch, base, parent, old, changes, nil)
+}
+
+// EnsureMRForTest opens or refreshes the merge request of the batch key of
+// repo into target, pinned to the repository the record names.
+func (b *Bernard) EnsureMRForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey, target string, draft bool) (int64, error) {
+	defer b.repoLock(repo)()
+	d, err := b.cfg.Store.Get(ctx, repo)
+	if err != nil {
+		return 0, err
+	}
+	batch, _, _ := d.Batch(key)
+	return b.ensureMR(ctx, repo, d.RepoID, target, batch, nil, draft)
+}
+
+// SettleAllPendingForTest settles the pending heads as Start does.
+func (b *Bernard) SettleAllPendingForTest(ctx context.Context) { b.settleAllPending(ctx) }
