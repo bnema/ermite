@@ -48,8 +48,8 @@ func (_m *JournalRecorder) EXPECT() *JournalRecorder_Expecter {
 }
 
 // OnPush provides a mock function for the type JournalRecorder
-func (_mock *JournalRecorder) OnPush(ctx context.Context, actor string, repo domain.RepoName, updates []domain.RefUpdate) {
-	_mock.Called(ctx, actor, repo, updates)
+func (_mock *JournalRecorder) OnPush(ctx context.Context, actor string, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) {
+	_mock.Called(ctx, actor, repo, id, updates)
 	return
 }
 
@@ -62,12 +62,13 @@ type JournalRecorder_OnPush_Call struct {
 //   - ctx context.Context
 //   - actor string
 //   - repo domain.RepoName
+//   - id domain.RepoID
 //   - updates []domain.RefUpdate
-func (_e *JournalRecorder_Expecter) OnPush(ctx any, actor any, repo any, updates any) *JournalRecorder_OnPush_Call {
-	return &JournalRecorder_OnPush_Call{Call: _e.mock.On("OnPush", ctx, actor, repo, updates)}
+func (_e *JournalRecorder_Expecter) OnPush(ctx any, actor any, repo any, id any, updates any) *JournalRecorder_OnPush_Call {
+	return &JournalRecorder_OnPush_Call{Call: _e.mock.On("OnPush", ctx, actor, repo, id, updates)}
 }
 
-func (_c *JournalRecorder_OnPush_Call) Run(run func(ctx context.Context, actor string, repo domain.RepoName, updates []domain.RefUpdate)) *JournalRecorder_OnPush_Call {
+func (_c *JournalRecorder_OnPush_Call) Run(run func(ctx context.Context, actor string, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)) *JournalRecorder_OnPush_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -81,15 +82,20 @@ func (_c *JournalRecorder_OnPush_Call) Run(run func(ctx context.Context, actor s
 		if args[2] != nil {
 			arg2 = args[2].(domain.RepoName)
 		}
-		var arg3 []domain.RefUpdate
+		var arg3 domain.RepoID
 		if args[3] != nil {
-			arg3 = args[3].([]domain.RefUpdate)
+			arg3 = args[3].(domain.RepoID)
+		}
+		var arg4 []domain.RefUpdate
+		if args[4] != nil {
+			arg4 = args[4].([]domain.RefUpdate)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -100,7 +106,7 @@ func (_c *JournalRecorder_OnPush_Call) Return() *JournalRecorder_OnPush_Call {
 	return _c
 }
 
-func (_c *JournalRecorder_OnPush_Call) RunAndReturn(run func(ctx context.Context, actor string, repo domain.RepoName, updates []domain.RefUpdate)) *JournalRecorder_OnPush_Call {
+func (_c *JournalRecorder_OnPush_Call) RunAndReturn(run func(ctx context.Context, actor string, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)) *JournalRecorder_OnPush_Call {
 	_c.Run(run)
 	return _c
 }

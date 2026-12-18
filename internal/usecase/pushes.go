@@ -327,7 +327,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		u.releases.OnRefsMoved(ctx, name, repo.ID, updates) // the repository pushed (id)
 	}
 	if u.journal != nil {
-		u.journal.OnPush(ctx, domain.AuthorName(p), name, updates)
+		u.journal.OnPush(ctx, domain.AuthorName(p), name, id, updates)
 	}
 	u.bus.Publish(ctx, domain.PushEvent{
 		Repo: name, Updates: append([]domain.RefUpdate(nil), updates...), At: now,

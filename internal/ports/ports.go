@@ -642,8 +642,9 @@ type JournalRecorder interface {
 	Record(ctx context.Context, e domain.JournalEntry)
 	// OnPush records what an accepted push did: each tag created or deleted,
 	// and the commits it brought to the default branch. Other refs are not
-	// recorded. actor is who pushed, "" when unknown.
-	OnPush(ctx context.Context, actor string, repo domain.RepoName, updates []domain.RefUpdate)
+	// recorded. actor is who pushed, "" when unknown; id is the ID of the
+	// repository pushed, named repo.
+	OnPush(ctx context.Context, actor string, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)
 }
 
 // IssueLinkTrigger updates derived links without failing the primary operation.
