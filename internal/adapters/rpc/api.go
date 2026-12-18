@@ -31,6 +31,11 @@ const MaxRequestBytes = 1 << 20
 // for the envelope (job id, step number, block id, framing).
 const RunnerMaxRequestBytes = MaxRequestBytes + 64<<10
 
+// attachmentMaxRequestBytes allows a maximum-size chunk in ProtoJSON:
+// padded base64 takes four bytes per three input bytes, plus a bounded envelope.
+// attachmentChunks still enforces the decoded size independently.
+const attachmentMaxRequestBytes = 4*((attachmentChunkMax+2)/3) + 64<<10
+
 // CompleteJobMaxRequestBytes bounds the size of a CompleteJob request message,
 // which may carry a deps report of up to 8 MiB of file content (bytes fields
 // are not inflated on the wire in protobuf binary, but JSON encodes them as
@@ -219,7 +224,7 @@ func New(cfg Config) *API {
 	if cfg.Attachments != nil {
 		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
 		ermiteconnect.RegisterAttachmentServiceHandler(server, &attachmentService{uploader: cfg.Attachments, origin: cfg.AttachmentOrigin})
-		connecthttp.Mount(mux, server, append(slices.Clone(opts), connecthttp.WithReadMaxBytes(RunnerMaxRequestBytes))...)
+		connecthttp.Mount(mux, server, append(slices.Clone(opts), connecthttp.WithReadMaxBytes(attachmentMaxRequestBytes))...)
 	}
 	if cfg.Runner != nil {
 		runnerOpts := append(slices.Clone(opts), connecthttp.WithReadMaxBytes(RunnerMaxRequestBytes))

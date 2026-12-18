@@ -32,11 +32,16 @@ func attachmentData(data []byte) *pb.UploadAttachmentRequest {
 
 func callAttachment(t *testing.T, cfg Config, token string, messages ...*pb.UploadAttachmentRequest) (*pb.UploadAttachmentResponse, error) {
 	t.Helper()
+	return callAttachmentWithOptions(t, cfg, token, nil, messages...)
+}
+
+func callAttachmentWithOptions(t *testing.T, cfg Config, token string, opts []connecthttp.Option, messages ...*pb.UploadAttachmentRequest) (*pb.UploadAttachmentResponse, error) {
+	t.Helper()
 	srv := httptest.NewUnstartedServer(New(cfg).Handler())
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	client := ermiteconnect.NewAttachmentServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL)))
+	client := ermiteconnect.NewAttachmentServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL, opts...)))
 	ctx, info := connect.NewClientContext(t.Context())
 	if token != "" {
 		info.RequestHeader().Set("Authorization", "Bearer "+token)
@@ -70,7 +75,7 @@ func TestAttachmentRPCUploadProtocol(t *testing.T) {
 		{"short body", []*pb.UploadAttachmentRequest{meta, attachmentData([]byte("GIF"))}, true, true, connect.CodeInvalidArgument},
 		{"long body", []*pb.UploadAttachmentRequest{attachmentMetadata("shot.gif", 5), gif}, true, true, connect.CodeInvalidArgument},
 		{"chunk limit", []*pb.UploadAttachmentRequest{meta, attachmentData(make([]byte, attachmentChunkMax+1))}, true, true, connect.CodeInvalidArgument},
-		{"transport limit", []*pb.UploadAttachmentRequest{meta, attachmentData(make([]byte, RunnerMaxRequestBytes+1))}, true, true, connect.CodeInvalidArgument},
+		{"transport limit", []*pb.UploadAttachmentRequest{meta, attachmentData(make([]byte, attachmentMaxRequestBytes+1))}, true, true, connect.CodeInvalidArgument},
 		{"file limit", []*pb.UploadAttachmentRequest{attachmentMetadata("shot.gif", domain.DefaultAttachmentMax+1)}, true, false, connect.CodeResourceExhausted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,4 +142,37 @@ func TestAttachmentRPCUploadResponse(t *testing.T) {
 	assert.Equal(t, a.Name, res.Attachment.Name)
 	assert.Equal(t, a.Repo.String(), res.Attachment.Repo)
 	assert.Equal(t, a.CreatedAt, res.Attachment.CreatedAt.AsTime())
+}
+
+func TestAttachmentRPCProtoJSONChunkLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		size       int
+	}{
+		{"maximum", "", attachmentChunkMax},
+		{"over chunk maximum", "attachment chunk exceeds 1 MiB", attachmentChunkMax + 1},
+		{"over transport maximum", "attachment message exceeds transport limit", attachmentMaxRequestBytes * 3 / 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth, up := mocks.NewAuthService(t), mocks.NewAttachmentUploader(t)
+			auth.EXPECT().Authenticate(mock.Anything, "key").Return(domain.Root(), nil).Once()
+			a := domain.Attachment{ID: "image", Repo: mustRepoName(t, "demo"), Name: "shot.gif", Size: int64(tc.size)}
+			up.EXPECT().Upload(mock.Anything, domain.Root(), a.Repo, a.Name, a.Size, mock.Anything).
+				RunAndReturn(func(_ context.Context, _ domain.Principal, _ domain.RepoName, _ string, _ int64, body io.Reader) (domain.Attachment, error) {
+					n, err := io.Copy(io.Discard, body)
+					if tc.size <= attachmentChunkMax {
+						assert.Equal(t, a.Size, n)
+					}
+					return a, err
+				}).Once()
+			res, err := callAttachmentWithOptions(t, Config{Auth: auth, Attachments: up}, "key", []connecthttp.Option{connecthttp.WithProtoJSON()}, attachmentMetadata(a.Name, a.Size), attachmentData(make([]byte, tc.size)))
+			if tc.want != "" {
+				requireCode(t, connect.CodeInvalidArgument, err)
+				require.ErrorContains(t, err, tc.want)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, a.Size, res.GetAttachment().GetSize())
+		})
+	}
 }
