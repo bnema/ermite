@@ -1443,3 +1443,41 @@ func TestBernardSettleAllPendingRejectsAReplacement(t *testing.T) {
 		})
 	}
 }
+
+// A failed run is recorded only on the repository it ran for: a replacement
+// read after the job's record is neither failed nor shown the failure.
+func TestBernardFailedRunRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.open(goUpdate())
+	replacement := rr.snapshot()
+	replacement.RepoID = domain.NewRepoID()
+	rr.swapAt("Get", replacement) // DepsJobEnded reads the record, then failRun writes
+	edits := len(rr.edits)
+	rr.end(&ports.DepsReport{Error: "go get: boom"}, domain.CIFailure)
+	assert.Equal(t, replacement, rr.snapshot(), "the replacement stays Applying")
+	assert.Len(t, rr.edits, edits)
+}
+
+// The draft of a failed run is refreshed only while the repository is still
+// the one the failure was recorded on.
+func TestBernardFailedRunDraftRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.open(goUpdate())
+	var replacement domain.RepoDeps
+	done := false
+	rr.at = func(op string) {
+		if op == "MRGet" && !done { // refreshDraft reads the draft after the failure is recorded
+			done = true
+			replacement = cloneDeps(rr.rec)
+			replacement.RepoID = domain.NewRepoID()
+			rr.rec = cloneDeps(replacement)
+		}
+	}
+	edits := len(rr.edits)
+	rr.end(&ports.DepsReport{Error: "go get: boom"}, domain.CIFailure)
+	require.True(t, done, "the draft was read")
+	snap := rr.snapshot()
+	assert.Equal(t, replacement, snap)
+	assert.Equal(t, domain.DepsFailed, snap.Base().State, "the failure was recorded before the swap")
+	assert.Len(t, rr.edits, edits, "the replacement's merge request is not edited")
+}

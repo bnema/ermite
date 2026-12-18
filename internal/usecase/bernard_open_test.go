@@ -62,8 +62,8 @@ type openRig struct {
 	pushed    []domain.RefUpdate
 	pusher    domain.Principal
 	// at, when set, is called under mu at each step the rig sees ("ListRunners",
-	// "Mutated" after a store write, and the fake forge's): a test swaps the
-	// record there.
+	// "Get" after a store read, "Mutated" after a store write, and the fake
+	// forge's): a test swaps the record there.
 	at func(op string)
 
 	changedEvents []domain.DependencyUpdatesChanged
@@ -120,7 +120,9 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 	r.store.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (domain.RepoDeps, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return cloneDeps(r.rec), nil
+		got := cloneDeps(r.rec)
+		r.step("Get")
+		return got, nil
 	}).Maybe()
 	r.store.EXPECT().Mutate(mock.Anything, r.repo, mock.Anything).RunAndReturn(
 		func(_ context.Context, _ domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
