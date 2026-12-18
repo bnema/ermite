@@ -38,7 +38,9 @@ const updateAttemptsTip = 8
 // the refs of deleted, all in one batch pinned to the repository id: either
 // every record changes or none does. A conflict retries the whole batch. A
 // repository that does not exist, or that no longer has the ID id, is
-// domain.ErrNotFound; a tip of another repository is domain.ErrInvalid.
+// domain.ErrNotFound; a tip of another repository, or a ref named twice, is
+// domain.ErrInvalid; a batch over the limit of the database is
+// ports.ErrRefTipsTooLarge.
 func (c *CI) WriteRefTips(ctx context.Context, repo domain.RepoName, id domain.RepoID, tips []domain.CIRefTip, deleted []string) error {
 	return c.writeRefTipsWithApply(ctx, repo, id, tips, deleted, c.db.Apply)
 }
@@ -48,10 +50,21 @@ func (c *CI) writeRefTipsWithApply(ctx context.Context, repo domain.RepoName, id
 		return nil
 	}
 	vals := make([][]byte, len(tips))
+	seen := make(map[string]bool, len(tips)+len(deleted))
+	for _, ref := range deleted {
+		if seen[ref] {
+			return fmt.Errorf("delete ref tip %s: named twice: %w", ref, domain.ErrInvalid)
+		}
+		seen[ref] = true
+	}
 	for i, t := range tips {
 		if t.Repo != repo || t.RepoID != id {
 			return fmt.Errorf("store ref tip %s: not of repository %q: %w", t.Ref, repo, domain.ErrInvalid)
 		}
+		if seen[t.Ref] {
+			return fmt.Errorf("store ref tip %s: named twice: %w", t.Ref, domain.ErrInvalid)
+		}
+		seen[t.Ref] = true
 		val, err := proto.Marshal(&storagepb.CIRefTip{
 			Sha: t.Sha, Actor: t.Actor, Trusted: t.Trusted,
 			PusherKind: string(t.Pusher.Kind), PusherTokenId: t.Pusher.TokenID,
@@ -74,10 +87,12 @@ func (c *CI) writeRefTipsWithApply(ctx context.Context, repo domain.RepoName, id
 			b.Delete(refTipKey(sc, ref))
 		}
 		_, err = apply(ctx, &b)
-		if errors.Is(err, kv.ErrConflict) {
+		switch {
+		case errors.Is(err, kv.ErrConflict):
 			continue
-		}
-		if err != nil {
+		case errors.Is(err, kv.ErrBatchTooLarge):
+			return fmt.Errorf("store %d ref tips and delete %d: %w", len(tips), len(deleted), ports.ErrRefTipsTooLarge)
+		case err != nil:
 			return fmt.Errorf("store ref tips: %w", err)
 		}
 		return nil

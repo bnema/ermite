@@ -100,3 +100,31 @@ func TestWriteRefTipsRefusesATipOfAnotherRepository(t *testing.T) {
 	_, err := ci.GetRefTip(ctx, repo, good.Ref)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
+
+// Every ref is named once across the records and the deletions of a write; a
+// ref named twice refuses the write, which stores nothing.
+func TestWriteRefTipsRefusesARefNamedTwice(t *testing.T) {
+	ctx := t.Context()
+	s, ci, repo := ciRepo(t)
+	id := settingsRepoID(t, s, domain.RepoScope(repo))
+	tip := func(ref string) domain.CIRefTip { return domain.CIRefTip{Repo: repo, RepoID: id, Ref: ref, Sha: "aaa"} }
+	for name, w := range map[string]struct {
+		tips    []domain.CIRefTip
+		deleted []string
+	}{
+		"stored twice":       {tips: []domain.CIRefTip{tip("refs/heads/main"), tip("refs/heads/feat"), tip("refs/heads/main")}},
+		"deleted twice":      {tips: []domain.CIRefTip{tip("refs/heads/feat")}, deleted: []string{"refs/heads/old", "refs/heads/old"}},
+		"stored and deleted": {tips: []domain.CIRefTip{tip("refs/heads/feat"), tip("refs/heads/main")}, deleted: []string{"refs/heads/main"}},
+	} {
+		require.ErrorIs(t, ci.WriteRefTips(ctx, repo, id, w.tips, w.deleted), domain.ErrInvalid, name)
+		_, err := ci.GetRefTip(ctx, repo, "refs/heads/feat")
+		require.ErrorIs(t, err, domain.ErrNotFound, name)
+	}
+}
+
+// A write with no record and no deletion is a no-op, even for a repository
+// that does not exist.
+func TestWriteRefTipsEmptyIsANoOp(t *testing.T) {
+	_, ci, repo := ciRepo(t)
+	require.NoError(t, ci.WriteRefTips(t.Context(), repo, domain.NewRepoID(), nil, nil))
+}

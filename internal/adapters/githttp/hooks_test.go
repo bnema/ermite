@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -474,4 +475,24 @@ func TestHookRefusesBranchDeletionOnTipConflictExhaustion(t *testing.T) {
 	require.ErrorIs(t, err, githttp.ErrHookRejected)
 	assert.Contains(t, stderr.String(), "ermite: push refused: internal error")
 	assert.NotContains(t, stderr.String(), "delete ref tip")
+}
+
+// A push refused because its ref records do not fit in one write shows the
+// pusher why, and how to get through.
+func TestHookShowsThePusherToSplitAPushOfTooManyRefs(t *testing.T) {
+	hooks := mocks.NewPushHookService(t)
+	srv, sock := startHooks(t, hooks)
+	repo, id := repoName(t, "alpha"), domain.RepoID("hook-repo")
+	token, revoke := srv.Register(t.Context(), repo, id, domain.Root())
+	defer revoke()
+	const ref = "refs/heads/main"
+	updates := []domain.RefUpdate{{Old: oidA, New: oidB, Ref: ref}}
+	hooks.EXPECT().Check(mock.Anything, domain.Root(), repo, id, updates, ports.PushObjects{}).
+		Return(fmt.Errorf("%w: push updates too many refs at once; split it", domain.ErrRejected)).Once()
+	var stderr bytes.Buffer
+	err := githttp.RunHook(t.Context(), "pre-receive", strings.NewReader(oidA+" "+oidB+" "+ref+"\n"), &stderr, sock, token, ports.PushObjects{})
+	require.ErrorIs(t, err, githttp.ErrHookRejected)
+	assert.Contains(t, stderr.String(), "ermite: push rejected: ")
+	assert.Contains(t, stderr.String(), "push updates too many refs at once; split it")
+	assert.NotContains(t, stderr.String(), "internal error")
 }

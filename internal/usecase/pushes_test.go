@@ -670,18 +670,37 @@ func TestPushCheckRecordsEveryTipInOneWrite(t *testing.T) {
 // A record that cannot be written refuses the push; a push of no branch or
 // tag writes none.
 func TestPushCheckRefusesWhenTheTipsCannotBeWritten(t *testing.T) {
-	ctx := t.Context()
-	f := newPushFixture(t)
 	n := name(t, "proj")
 	id := testRepoID(n.String())
-	f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: id, Name: n}, nil).Twice()
-	tips := mocks.NewCIRefTipStore(t)
-	f.pushes.WithRefTips(tips)
-	tips.EXPECT().WriteRefTips(mock.Anything, n, id, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+	setup := func(t *testing.T) (*pushFixture, *mocks.CIRefTipStore) {
+		t.Helper()
+		f := newPushFixture(t)
+		f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: id, Name: n}, nil).Once()
+		tips := mocks.NewCIRefTipStore(t)
+		f.pushes.WithRefTips(tips)
+		return f, tips
+	}
 	updates := []domain.RefUpdate{{Ref: "refs/heads/main", Old: oidA, New: oidB}, {Ref: "refs/heads/feat", Old: domain.ZeroOID, New: oidA}}
-	require.ErrorIs(t, f.pushes.Check(ctx, domain.Root(), n, id, updates, ports.PushObjects{}), domain.ErrConflict)
-	notes := []domain.RefUpdate{{Ref: "refs/notes/commits", Old: domain.ZeroOID, New: oidA}}
-	require.NoError(t, f.pushes.Check(ctx, domain.Root(), n, id, notes, ports.PushObjects{}))
+	t.Run("a failed write refuses the push", func(t *testing.T) {
+		f, tips := setup(t)
+		tips.EXPECT().WriteRefTips(mock.Anything, n, id, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+		err := f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{})
+		require.ErrorIs(t, err, domain.ErrConflict)
+		require.NotErrorIs(t, err, domain.ErrRejected, "a failure, not a policy refusal")
+	})
+	t.Run("a write too large is a refusal that asks to split the push", func(t *testing.T) {
+		f, tips := setup(t)
+		tips.EXPECT().WriteRefTips(mock.Anything, n, id, mock.Anything, mock.Anything).
+			Return(fmt.Errorf("store 2 ref tips: %w", ports.ErrRefTipsTooLarge)).Once()
+		err := f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{})
+		require.ErrorIs(t, err, domain.ErrRejected)
+		require.ErrorContains(t, err, "push updates too many refs at once; split it")
+	})
+	t.Run("no branch or tag writes nothing", func(t *testing.T) {
+		f, _ := setup(t)
+		notes := []domain.RefUpdate{{Ref: "refs/notes/commits", Old: domain.ZeroOID, New: oidA}}
+		require.NoError(t, f.pushes.Check(t.Context(), domain.Root(), n, id, notes, ports.PushObjects{}))
+	})
 }
 
 // A push of several refs checked against a repository replaced since its

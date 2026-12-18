@@ -4,17 +4,20 @@ package kvstore
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	kv "bnema.dev/ermite-kv"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
 )
 
 // competingApply returns an apply that rewrites the repository record before
 // applying the batch for the first conflicts calls, so that those attempts
-// conflict on the repository guard; it counts the attempts.
+// conflict on the repository guard (which it asserts); it counts the attempts.
 func competingApply(t *testing.T, s *Store, repo domain.RepoName, conflicts int, attempts *int) func(context.Context, *kv.Batch) (uint64, error) {
 	t.Helper()
 	return func(ctx context.Context, batch *kv.Batch) (uint64, error) {
@@ -26,6 +29,9 @@ func competingApply(t *testing.T, s *Store, repo domain.RepoName, conflicts int,
 			competing.Put(repoKey(repo), item.Value)
 			_, err := s.db.Apply(ctx, &competing)
 			require.NoError(t, err)
+			seq, err := s.db.Apply(ctx, batch)
+			require.ErrorIs(t, err, kv.ErrConflict)
+			return seq, err
 		}
 		return s.db.Apply(ctx, batch)
 	}
@@ -100,5 +106,33 @@ func TestWriteRefTipsRetriesTheWholeBatchOnConflict(t *testing.T) {
 		require.Equal(t, want, got)
 	}
 	_, err := ci.GetRefTip(ctx, repo, deleted[0])
+	require.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+// A write over the batch limit of the database is ports.ErrRefTipsTooLarge
+// and writes nothing: it is never split.
+func TestWriteRefTipsTooLargeWritesNothing(t *testing.T) {
+	oldOpts := kvOptions
+	t.Cleanup(func() { kvOptions = oldOpts })
+	kvOptions = kv.Options{MaxBatchBytes: 4 << 10}
+	ctx := t.Context()
+	s, repo := pinRepo(t)
+	ci := s.CI()
+	before, _, _ := seedTips(t, s, repo)
+	id := before[0].RepoID
+	var puts []domain.CIRefTip
+	for i := range 200 {
+		puts = append(puts, domain.CIRefTip{Repo: repo, RepoID: id, Ref: fmt.Sprintf("refs/heads/b%03d", i), Sha: strings.Repeat("a", 40), Actor: "agent"})
+	}
+	puts = append(puts, domain.CIRefTip{Repo: repo, RepoID: id, Ref: before[0].Ref, Sha: "new-main", Actor: "agent"})
+	err := ci.WriteRefTips(ctx, repo, id, puts, []string{before[1].Ref})
+	require.ErrorIs(t, err, ports.ErrRefTipsTooLarge)
+	require.ErrorIs(t, err, domain.ErrInvalid)
+	for _, want := range before {
+		got, err := ci.GetRefTip(ctx, repo, want.Ref)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	_, err = ci.GetRefTip(ctx, repo, puts[0].Ref)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }

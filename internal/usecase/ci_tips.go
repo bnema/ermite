@@ -30,7 +30,9 @@ import (
 
 // recordRefTips stores who is about to move the branches and tags of a push or a
 // merge, and removes the records of the refs it deletes, all in one write: a
-// refused push or merge leaves every record as it was. actor is what the runs
+// refused push or merge leaves every record as it was. A push whose records do
+// not fit in one write is refused (domain.ErrRejected) with a message that
+// asks the pusher to split it. actor is what the runs
 // show, pusher and trusted are as for a push run. refs/pull/* is ermite's own
 // and has none.
 func recordRefTips(ctx context.Context, tips ports.CIRefTipStore, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted bool) error {
@@ -55,6 +57,10 @@ func recordRefTips(ctx context.Context, tips ports.CIRefTipStore, repo domain.Re
 		return nil
 	}
 	if err := tips.WriteRefTips(ctx, repo, id, puts, deleted); err != nil {
+		if errors.Is(err, ports.ErrRefTipsTooLarge) {
+			// All or nothing: the records are not split, the push is.
+			return fmt.Errorf("%w: push updates too many refs at once; split it", domain.ErrRejected)
+		}
 		return fmt.Errorf("record who pushes the refs: %w", err)
 	}
 	return nil
