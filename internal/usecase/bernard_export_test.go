@@ -4,6 +4,7 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
@@ -45,6 +46,12 @@ func (b *Bernard) OpenNow(ctx context.Context, p domain.Principal, repo domain.R
 	return b.cfg.Store.Get(ctx, repo)
 }
 
+// QueueStepForTest takes one queue step of the batch key of repo, as drain
+// does, and returns its error.
+func (b *Bernard) QueueStepForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey) error {
+	return b.queueStep(ctx, repo, key)
+}
+
 // SetConcurrencyForTest sets the dependency run limit of b.
 func (b *Bernard) SetConcurrencyForTest(n int) { b.cfg.Concurrency = n }
 
@@ -67,7 +74,7 @@ func (b *Bernard) WriteDraftForTest(ctx context.Context, repo domain.RepoName, k
 		return domain.RepoDeps{}, err
 	}
 	batch, _, _ := d.Batch(key)
-	return b.writeDraft(ctx, repo, batch, batch.Refs(), d.Generate)
+	return b.writeDraft(ctx, repo, d.RepoID, batch, batch.Refs(), d.Generate)
 }
 
 // RestartWithAutoOpenAtForTest builds a fresh Bernard over the same ports.
@@ -79,6 +86,44 @@ func (b *Bernard) RestartWithAutoOpenAtForTest(at string) (*Bernard, error) {
 
 // MergeForTest processes a merge and waits for its follow-up check.
 func (b *Bernard) MergeForTest(mr domain.MergeRequest) {
-	b.onMRDone(mr, true)
+	d, _ := b.cfg.Store.Get(b.ctx, mr.Repo)
+	b.onMRDone(mr, true, d.RepoID)
+	b.wg.Wait()
+}
+
+// PushForTest handles a push event as the event watcher does.
+func (b *Bernard) PushForTest(e domain.PushEvent) { b.onPush(e) }
+
+// WriteBranchForTest writes changes on the branch of the batch key of repo as
+// the publications do, pinned to the repository the record names.
+func (b *Bernard) WriteBranchForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, bool, error) {
+	defer b.repoLock(repo)()
+	d, err := b.cfg.Store.Get(ctx, repo)
+	if err != nil {
+		return domain.ObjectID{}, false, err
+	}
+	batch, _, _ := d.Batch(key)
+	return b.writeBranch(ctx, repo, d.RepoID, batch, base, parent, old, changes, nil)
+}
+
+// EnsureMRForTest opens or refreshes the merge request of the batch key of
+// repo into target, pinned to the repository the record names.
+func (b *Bernard) EnsureMRForTest(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey, target string, draft bool) (int64, error) {
+	defer b.repoLock(repo)()
+	d, err := b.cfg.Store.Get(ctx, repo)
+	if err != nil {
+		return 0, err
+	}
+	batch, _, _ := d.Batch(key)
+	return b.ensureMR(ctx, repo, d.RepoID, target, batch, nil, draft)
+}
+
+// SettleAllPendingForTest settles the pending heads as Start does.
+func (b *Bernard) SettleAllPendingForTest(ctx context.Context) { b.settleAllPending(ctx) }
+
+// MREventForTest handles the event of the end of a merge request as the event
+// watcher does.
+func (b *Bernard) MREventForTest(mr domain.MergeRequest, merged bool, created time.Time) {
+	b.onMREvent(mr, merged, created)
 	b.wg.Wait()
 }

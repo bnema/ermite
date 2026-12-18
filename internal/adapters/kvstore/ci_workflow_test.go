@@ -28,21 +28,21 @@ func TestCIWorkflowDisabledState(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 
-	require.NoError(t, ci.DisableWorkflow(ctx, a, wfRelease, created))
-	require.NoError(t, ci.DisableWorkflow(ctx, a, wfRelease, created), "idempotent")
-	require.NoError(t, ci.DisableWorkflow(ctx, a, ".github/workflows/aur.yml", created))
+	require.NoError(t, ci.DisableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), wfRelease, created))
+	require.NoError(t, ci.DisableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), wfRelease, created), "idempotent")
+	require.NoError(t, ci.DisableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), ".github/workflows/aur.yml", created))
 	got, err = ci.DisabledWorkflows(ctx, a)
 	require.NoError(t, err)
 	assert.Equal(t, []string{".github/workflows/aur.yml", wfRelease}, got)
 	got, _ = ci.DisabledWorkflows(ctx, b)
 	assert.Empty(t, got, "per repository")
 
-	require.NoError(t, ci.EnableWorkflow(ctx, a, wfRelease))
-	require.NoError(t, ci.EnableWorkflow(ctx, a, wfRelease), "idempotent")
+	require.NoError(t, ci.EnableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), wfRelease))
+	require.NoError(t, ci.EnableWorkflow(ctx, a, settingsRepoID(t, s, domain.RepoScope(a)), wfRelease), "idempotent")
 	got, _ = ci.DisabledWorkflows(ctx, a)
 	assert.Equal(t, []string{".github/workflows/aur.yml"}, got)
 
-	assert.ErrorIs(t, ci.DisableWorkflow(ctx, name(t, "gone"), wfRelease, created), domain.ErrNotFound)
+	assert.ErrorIs(t, ci.DisableWorkflow(ctx, name(t, "gone"), domain.NewRepoID(), wfRelease, created), domain.ErrNotFound)
 
 	// The state goes with the repository: a new one under the same name starts enabled.
 	require.NoError(t, s.Delete(ctx, a))
@@ -73,7 +73,7 @@ func TestCreateRunRefusesAWorkflowDisabledMeanwhile(t *testing.T) {
 	_, err = ci.CreateRun(ctx, n, wfRelease, func(id, number int64) ports.CIRunDraft {
 		calls++
 		if calls == 1 {
-			require.NoError(t, ci.DisableWorkflow(ctx, n, wfRelease, created))
+			require.NoError(t, ci.DisableWorkflow(ctx, n, settingsRepoID(t, s, domain.RepoScope(n)), wfRelease, created))
 		}
 		return draft(id, number)
 	})
@@ -86,7 +86,7 @@ func TestCreateRunRefusesAWorkflowDisabledMeanwhile(t *testing.T) {
 	// Other workflows are not affected, and enabling restores it.
 	_, err = ci.CreateRun(ctx, n, ".github/workflows/other.yml", draft)
 	require.NoError(t, err)
-	require.NoError(t, ci.EnableWorkflow(ctx, n, wfRelease))
+	require.NoError(t, ci.EnableWorkflow(ctx, n, settingsRepoID(t, s, domain.RepoScope(n)), wfRelease))
 	_, err = ci.CreateRun(ctx, n, wfRelease, draft)
 	require.NoError(t, err)
 }

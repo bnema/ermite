@@ -133,18 +133,18 @@ func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, key domai
 	}
 	switch batch.State {
 	case domain.DepsQueued:
-		err = b.serverStep(ctx, repo, batch, d.Generate)
+		err = b.serverStep(ctx, repo, d.RepoID, batch, d.Generate)
 	case domain.DepsDrafted:
-		err = b.runStep(ctx, d, batch)
+		err = b.runStep(ctx, repo, d.RepoID, batch, d.Generate)
 	default:
 		return nil
 	}
 	switch {
 	case err == nil, errors.Is(err, errRecordMoved):
 	case errors.Is(err, errBranchAdopted):
-		b.markAdopted(ctx, repo, key, true)
+		_, _ = b.markAdopted(ctx, repo, d.RepoID, key, true)
 	default:
-		b.fail(ctx, repo, key, err)
+		b.fail(ctx, repo, d.RepoID, key, err)
 	}
 	return err
 }
@@ -153,7 +153,7 @@ func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, key domai
 // fails when its versions changed; an automatic one takes the current ones),
 // then writes the draft of a batch with runner-side updates (it goes Drafted)
 // or publishes a batch of server-side updates (it goes Idle).
-func (b *Bernard) serverStep(ctx context.Context, repo domain.RepoName, batch domain.DepBatch, generate *domain.DependencyGenerate) error {
+func (b *Bernard) serverStep(ctx context.Context, repo domain.RepoName, id domain.RepoID, batch domain.DepBatch, generate *domain.DependencyGenerate) error {
 	if batch.Adopted {
 		return errBranchAdopted
 	}
@@ -173,24 +173,25 @@ func (b *Bernard) serverStep(ctx context.Context, repo domain.RepoName, batch do
 	}
 	expected := batch.Refs()
 	if runnerSide {
-		_, err := b.writeDraft(ctx, repo, batch, expected, generate)
+		_, err := b.writeDraft(ctx, repo, id, batch, expected, generate)
 		return err
 	}
-	_, err := b.apply(ctx, repo, batch, func(r domain.RepoDeps) error { return movedPrecondition(r, batch.Key, expected) })
+	_, err := b.apply(ctx, repo, id, batch, func(r domain.RepoDeps) error { return movedPrecondition(r, batch.Key, expected) })
 	return err
 }
 
 // runStep starts the run of a Drafted batch. Its draft must still hold the
 // batch's versions: otherwise a manual batch fails and an automatic one goes
-// back to Queued for a new draft.
-func (b *Bernard) runStep(ctx context.Context, d domain.RepoDeps, batch domain.DepBatch) error {
+// back to Queued for a new draft. Every write is pinned to id, the repository
+// the batch and generate were read from.
+func (b *Bernard) runStep(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, generate *domain.DependencyGenerate) error {
 	// A human's branch gets no run: the batch settles Idle, its merge
 	// request description says why.
 	if batch.Adopted {
 		return errBranchAdopted
 	}
 	if !batch.Head.IsZero() {
-		cur, err := b.cfg.Git.BranchHead(ctx, d.Repo, batch.BranchName())
+		cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("read %s: %w", batch.BranchName(), err)
 		}
@@ -202,7 +203,7 @@ func (b *Bernard) runStep(ctx context.Context, d domain.RepoDeps, batch domain.D
 		if batch.Manual {
 			return errQueueChanged
 		}
-		_, err := b.cfg.Store.Mutate(ctx, d.Repo, func(r *domain.RepoDeps) (bool, error) {
+		_, err := b.mutateBranchRepo(ctx, name, id, func(r *domain.RepoDeps) (bool, error) {
 			_, i, ok := r.Batch(batch.Key)
 			if !ok || r.Batches[i].State != domain.DepsDrafted {
 				return false, errRecordMoved
@@ -212,7 +213,7 @@ func (b *Bernard) runStep(ctx context.Context, d domain.RepoDeps, batch domain.D
 		})
 		return err
 	}
-	_, err := b.startRun(ctx, d, batch.Key)
+	_, err := b.startRun(ctx, name, id, batch, generate)
 	return err
 }
 

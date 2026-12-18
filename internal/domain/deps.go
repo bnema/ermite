@@ -118,6 +118,8 @@ const (
 
 // RepoDeps holds Bernard's repository record, apart from ignores and first-seen.
 type RepoDeps struct {
+	// RepoID is the repository identity from the storage snapshot.
+	RepoID       RepoID
 	Repo         RepoName
 	Batches      []DepBatch
 	CheckedAt    time.Time

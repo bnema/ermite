@@ -48,8 +48,8 @@ func (_m *HookTokens) EXPECT() *HookTokens_Expecter {
 }
 
 // Register provides a mock function for the type HookTokens
-func (_mock *HookTokens) Register(ctx context.Context, repo domain.RepoName, p domain.Principal) (string, func()) {
-	ret := _mock.Called(ctx, repo, p)
+func (_mock *HookTokens) Register(ctx context.Context, repo domain.RepoName, id domain.RepoID, p domain.Principal) (string, func()) {
+	ret := _mock.Called(ctx, repo, id, p)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Register")
@@ -57,16 +57,16 @@ func (_mock *HookTokens) Register(ctx context.Context, repo domain.RepoName, p d
 
 	var r0 string
 	var r1 func()
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Principal) (string, func())); ok {
-		return returnFunc(ctx, repo, p)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, domain.Principal) (string, func())); ok {
+		return returnFunc(ctx, repo, id, p)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Principal) string); ok {
-		r0 = returnFunc(ctx, repo, p)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, domain.Principal) string); ok {
+		r0 = returnFunc(ctx, repo, id, p)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.Principal) func()); ok {
-		r1 = returnFunc(ctx, repo, p)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.RepoID, domain.Principal) func()); ok {
+		r1 = returnFunc(ctx, repo, id, p)
 	} else {
 		if ret.Get(1) != nil {
 			r1 = ret.Get(1).(func())
@@ -83,12 +83,13 @@ type HookTokens_Register_Call struct {
 // Register is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - id domain.RepoID
 //   - p domain.Principal
-func (_e *HookTokens_Expecter) Register(ctx any, repo any, p any) *HookTokens_Register_Call {
-	return &HookTokens_Register_Call{Call: _e.mock.On("Register", ctx, repo, p)}
+func (_e *HookTokens_Expecter) Register(ctx any, repo any, id any, p any) *HookTokens_Register_Call {
+	return &HookTokens_Register_Call{Call: _e.mock.On("Register", ctx, repo, id, p)}
 }
 
-func (_c *HookTokens_Register_Call) Run(run func(ctx context.Context, repo domain.RepoName, p domain.Principal)) *HookTokens_Register_Call {
+func (_c *HookTokens_Register_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, p domain.Principal)) *HookTokens_Register_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -98,14 +99,19 @@ func (_c *HookTokens_Register_Call) Run(run func(ctx context.Context, repo domai
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 domain.Principal
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(domain.Principal)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 domain.Principal
+		if args[3] != nil {
+			arg3 = args[3].(domain.Principal)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -116,7 +122,7 @@ func (_c *HookTokens_Register_Call) Return(token string, release func()) *HookTo
 	return _c
 }
 
-func (_c *HookTokens_Register_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, p domain.Principal) (string, func())) *HookTokens_Register_Call {
+func (_c *HookTokens_Register_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, p domain.Principal) (string, func())) *HookTokens_Register_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -144,7 +144,7 @@ func newQueueRig(t *testing.T, limit int) *queueRig {
 // drafted stores a batch of repo whose draft is pushed, waiting for a slot.
 func (q *queueRig) drafted(repo string, manual bool, minute int) domain.RepoName {
 	n := name(q.t, repo)
-	q.store.recs[n] = domain.RepoDeps{Repo: n, Batches: []domain.DepBatch{{
+	q.store.recs[n] = domain.RepoDeps{Repo: n, RepoID: testRepoID(repo), Batches: []domain.DepBatch{{
 		Updates: []domain.DepUpdate{queueUp}, MRUpdates: []domain.DepUpdate{queueUp}, MR: 3, Head: oid("d"),
 		State: domain.DepsDrafted, Manual: manual, QueuedAt: time.Date(2026, 11, 4, 7, minute, 0, 0, time.UTC),
 	}}}
@@ -224,6 +224,7 @@ func TestBernardCloseWhileQueued(t *testing.T) {
 		a := q.drafted("a", true, 1)
 		other := name(t, "z") // holds the only slot, so the batch stays put
 		q.store.recs[other] = domain.RepoDeps{Repo: other, Batches: []domain.DepBatch{{State: domain.DepsApplying, RunID: 50}}}
+		q.b.MetaForTest().(*mocks.RepoMetaStore).EXPECT().Get(mock.Anything, a).Return(domain.Repo{Name: a, ID: testRepoID("a")}, nil)
 		q.b.Start()
 		t.Cleanup(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

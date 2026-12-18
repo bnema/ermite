@@ -96,7 +96,7 @@ func TestPushesOpen(t *testing.T) {
 				}
 			}
 			// The bus mock expects no Publish: nothing is created here.
-			err := f.pushes.Open(ctx, tt.p, n, tt.create)
+			_, err := f.pushes.Open(ctx, tt.p, n, tt.create)
 			if tt.want != nil {
 				assert.ErrorIs(t, err, tt.want)
 				return
@@ -115,7 +115,8 @@ func TestPushesOpen(t *testing.T) {
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return()
 
-		require.NoError(t, f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true))
+		_, err := f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true)
+		require.NoError(t, err)
 	})
 
 	t.Run("a concurrent first push wins: this one pushes to its repository", func(t *testing.T) {
@@ -128,7 +129,8 @@ func TestPushesOpen(t *testing.T) {
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil).Once()
 
 		// The bus mock expects no Publish: the repository was not created here.
-		require.NoError(t, f.pushes.Open(ctx, domain.Root(), n, true))
+		_, err := f.pushes.Open(ctx, domain.Root(), n, true)
+		require.NoError(t, err)
 	})
 
 	t.Run("store failure", func(t *testing.T) {
@@ -136,7 +138,7 @@ func TestPushesOpen(t *testing.T) {
 		f := newPushFixture(t)
 		boom := errors.New("boom")
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, boom)
-		err := f.pushes.Open(ctx, domain.Root(), n, true)
+		_, err := f.pushes.Open(ctx, domain.Root(), n, true)
 		assert.ErrorIs(t, err, boom)
 	})
 
@@ -146,7 +148,7 @@ func TestPushesOpen(t *testing.T) {
 		boom := errors.New("boom")
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID(""), boom)
-		err := f.pushes.Open(ctx, domain.Root(), n, true)
+		_, err := f.pushes.Open(ctx, domain.Root(), n, true)
 		assert.ErrorIs(t, err, boom)
 	})
 }
@@ -452,7 +454,7 @@ var mockAny = mock.Anything
 // check is Pushes.Check for a push with nothing in quarantine.
 func (f *pushFixture) check(ctx context.Context, p domain.Principal, n domain.RepoName, ups []domain.RefUpdate) error {
 	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n}, nil).Maybe()
-	return f.pushes.Check(ctx, p, n, ups, ports.PushObjects{})
+	return f.pushes.Check(ctx, p, n, testRepoID(n.String()), ups, ports.PushObjects{})
 }
 
 type fakePushTrees struct {
@@ -518,7 +520,7 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 		t.Parallel()
 		g := &fakePushTrees{}
 		f := build(t, g)
-		require.NoError(t, f.pushes.Check(ctx, job, n, ups, objs))
+		require.NoError(t, f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs))
 		assert.Equal(t, ups, g.got, "every ref is judged")
 		assert.Equal(t, objs, g.objs, "from the objects of the push in quarantine")
 		assert.Equal(t, domain.WorkflowDir, g.subtreePath)
@@ -528,14 +530,14 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 	t.Run("a workflow touched refuses the whole push with GitHub's text", func(t *testing.T) {
 		t.Parallel()
 		f := build(t, &fakePushTrees{path: ".github/workflows/ci.yml"})
-		err := f.pushes.Check(ctx, job, n, ups, objs)
+		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission")
 	})
 	t.Run("empty differing entry reports the directory and uses the domain pair once", func(t *testing.T) {
 		g := &fakePushTrees{change: true}
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, ups, objs)
+		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "workflow `.github/workflows`")
 		assert.Equal(t, 1, g.calls)
@@ -545,7 +547,7 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 	t.Run("diff invalid is rejected with reason", func(t *testing.T) {
 		g := &fakePushTrees{change: true, diffErr: fmt.Errorf("%w: path too long", domain.ErrInvalid)}
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, ups, objs)
+		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "path too long")
 		assert.Equal(t, 1, g.calls)
@@ -554,53 +556,54 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 		boom := errors.New("diff broke")
 		g := &fakePushTrees{change: true, diffErr: boom}
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, ups, objs)
+		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
 		require.ErrorIs(t, err, boom)
 		assert.NotErrorIs(t, err, domain.ErrRejected)
 	})
 	t.Run("missing endpoint is rejected before diff", func(t *testing.T) {
 		g := &fakePushTrees{data: &domain.PushSubtrees{}}
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, ups, objs)
+		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Zero(t, g.calls)
 	})
 	t.Run("a failure to tell refuses it, not as a policy", func(t *testing.T) {
 		t.Parallel()
 		f := build(t, &fakePushTrees{err: errors.New("git broke")})
-		err := f.pushes.Check(ctx, job, n, ups, objs)
+		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, domain.ErrRejected)
 	})
 	t.Run("a push beyond the guard's bounds is refused as a policy, with the reason", func(t *testing.T) {
 		t.Parallel()
 		f := build(t, &fakePushTrees{err: fmt.Errorf("%w: the push brings more than 10000 commits", domain.ErrInvalid)})
-		err := f.pushes.Check(ctx, job, n, ups, objs)
+		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "more than 10000 commits")
 	})
 	t.Run("without a guard a job token cannot be judged: refused", func(t *testing.T) {
 		t.Parallel()
 		f := build(t, nil)
-		assert.ErrorIs(t, f.pushes.Check(ctx, job, n, ups, objs), domain.ErrRejected)
+		assert.ErrorIs(t, f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs), domain.ErrRejected)
 	})
 	t.Run("a job token without contents: write cannot push at all", func(t *testing.T) {
 		t.Parallel()
 		f := build(t, &fakePushTrees{})
-		assert.ErrorIs(t, f.pushes.Check(ctx, readOnlyJob, n, ups, objs), domain.ErrRejected)
+		assert.ErrorIs(t, f.pushes.Check(ctx, readOnlyJob, n, testRepoID(n.String()), ups, objs), domain.ErrRejected)
 	})
 	t.Run("the owner is not asked", func(t *testing.T) {
 		t.Parallel()
 		g := &fakePushTrees{path: ".github/workflows/ci.yml"}
 		f := build(t, g)
-		require.NoError(t, f.pushes.Check(ctx, domain.Root(), n, ups, objs))
+		require.NoError(t, f.pushes.Check(ctx, domain.Root(), n, testRepoID(n.String()), ups, objs))
 		assert.Nil(t, g.got)
 	})
 	t.Run("a job token never creates a repository on push", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound)
-		assert.ErrorIs(t, f.pushes.Open(ctx, job, n, true), domain.ErrNotFound)
+		_, err := f.pushes.Open(ctx, job, n, true)
+		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }
 
@@ -609,11 +612,32 @@ func TestPushArchivedAnyRef(t *testing.T) {
 		t.Run(ref, func(t *testing.T) {
 			f := newPushFixture(t)
 			n := name(t, "tools")
-			f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{Name: n, Archived: true}, nil).Once()
-			err := f.pushes.Check(t.Context(), domain.Root(), n, []domain.RefUpdate{{Ref: ref, Old: oidA, New: domain.ZeroOID}}, ports.PushObjects{})
+			f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n, Archived: true}, nil).Once()
+			err := f.pushes.Check(t.Context(), domain.Root(), n, testRepoID(n.String()), []domain.RefUpdate{{Ref: ref, Old: oidA, New: domain.ZeroOID}}, ports.PushObjects{})
 			require.ErrorIs(t, err, domain.ErrArchived)
 			require.ErrorIs(t, err, domain.ErrRejected)
 			require.ErrorContains(t, err, "repository is archived")
 		})
 	}
+}
+
+func TestPushCheckRefusesARepositoryReplacedAfterOpen(t *testing.T) {
+	ctx := t.Context()
+	e := newSettings(t, 0)
+	old, err := e.store.Get(ctx, e.repo)
+	require.NoError(t, err)
+	f := newPushFixture(t)
+	f.meta.EXPECT().Get(ctx, e.repo).Return(old, nil).Once()
+	id, err := f.pushes.Open(ctx, domain.Root(), e.repo, false)
+	require.NoError(t, err)
+	require.Equal(t, old.ID, id)
+	replacement := old
+	replacement.ID = replaceSettingsRepo(t, e, old)
+	f.meta.EXPECT().Get(ctx, e.repo).Return(replacement, nil).Once()
+	f.pushes.WithRefTips(e.store.CI())
+	const ref = "refs/heads/main"
+	updates := []domain.RefUpdate{{Ref: ref, Old: domain.ZeroOID, New: oidA}}
+	require.ErrorIs(t, f.pushes.Check(ctx, domain.Root(), e.repo, id, updates, ports.PushObjects{}), domain.ErrNotFound)
+	_, err = e.store.CI().GetRefTip(ctx, e.repo, ref)
+	require.ErrorIs(t, err, domain.ErrNotFound)
 }

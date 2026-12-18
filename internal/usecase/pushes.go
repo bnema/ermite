@@ -128,44 +128,44 @@ func (u *Pushes) WithPushTreeReader(g ports.PushTreeReader) *Pushes {
 // cannot read and cannot write, or a missing one it may not create, answers
 // domain.ErrNotFound, so that a private repository never shows itself. One it
 // can read but not write answers domain.ErrForbidden.
-func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoName, create bool) error {
+func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoName, create bool) (domain.RepoID, error) {
 	if p.IsAnonymous() {
-		return domain.ErrUnauthenticated
+		return "", domain.ErrUnauthenticated
 	}
 	repo, err := u.meta.Get(ctx, name)
 	switch {
 	case err == nil:
 		return openExisting(p, repo)
 	case !errors.Is(err, domain.ErrNotFound):
-		return fmt.Errorf("get repository %q: %w", name, err)
+		return "", fmt.Errorf("get repository %q: %w", name, err)
 	}
 
 	if !create || !canCreateRepo(p) {
-		return domain.ErrNotFound
+		return "", domain.ErrNotFound
 	}
-	_, err = u.repos.Create(ctx, p, ports.CreateRepoParams{Name: name, Visibility: domain.VisibilityPrivate})
+	repo, err = u.repos.Create(ctx, p, ports.CreateRepoParams{Name: name, Visibility: domain.VisibilityPrivate})
 	switch {
 	case err == nil:
-		return nil // Create published RepoCreated
+		return repo.ID, nil // Create published RepoCreated
 	case errors.Is(err, domain.ErrAlreadyExists):
 		// A concurrent first push won the race: this one pushes to its repository.
 		repo, gerr := u.meta.Get(ctx, name)
 		if gerr != nil {
-			return fmt.Errorf("get repository %q: %w", name, gerr)
+			return "", fmt.Errorf("get repository %q: %w", name, gerr)
 		}
 		return openExisting(p, repo)
 	}
-	return err
+	return "", err
 }
 
-func openExisting(p domain.Principal, repo domain.Repo) error {
+func openExisting(p domain.Principal, repo domain.Repo) (domain.RepoID, error) {
 	switch {
 	case canWrite(p, repo):
-		return nil
+		return repo.ID, nil
 	case canRead(p, repo):
-		return domain.ErrForbidden
+		return "", domain.ErrForbidden
 	}
-	return domain.ErrNotFound
+	return "", domain.ErrNotFound
 }
 
 // Check is the pre-receive decision. It accepts a push of a principal that
@@ -193,7 +193,7 @@ func openExisting(p domain.Principal, repo domain.Repo) error {
 // there is no head). A new branch cut from existing commits that change nothing
 // is therefore allowed; deleting a ref is not a change. objects locate the
 // objects of the push, which are not in the repository yet.
-func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects) error {
+func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects) error {
 	if err := u.auth.Revalidate(ctx, p); err != nil {
 		if errors.Is(err, domain.ErrUnauthenticated) {
 			return fmt.Errorf("%w: the token is no longer valid", domain.ErrRejected)
@@ -204,19 +204,22 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 	if err != nil {
 		return err
 	}
+	if id == "" || repo.ID != id {
+		return domain.ErrNotFound
+	}
 	if !canWrite(p, repo) {
 		return fmt.Errorf("%w: no write access to %s", domain.ErrRejected, name)
 	}
 	if repo.Archived {
 		return fmt.Errorf("%w: %w", domain.ErrRejected, domain.ErrArchived)
 	}
-	return u.CheckRefRules(ctx, p, name, updates, objects)
+	return u.CheckRefRules(ctx, p, name, id, updates, objects)
 }
 
 // CheckRefRules is the part of Check past access: the rules on the refs and
 // the record of who pushes them. Releases call it alone for the tag they
 // create, as their own rules decided the caller's access.
-func (u *Pushes) CheckRefRules(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects) error {
+func (u *Pushes) CheckRefRules(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects) error {
 	for _, up := range updates {
 		// refs/pull/* belong to ermite (the head and the test merge of the merge
 		// requests): nobody pushes there, whatever the token, the workflow
@@ -238,7 +241,7 @@ func (u *Pushes) CheckRefRules(ctx context.Context, p domain.Principal, name dom
 	// recorded before Git moves them, so that a tip never has the record of an
 	// earlier pusher at the same commit (domain.CIRefTip). A record that cannot
 	// be written refuses the push, as it cannot be run later with a known trust.
-	if err := recordRefTips(ctx, u.tips, name, updates, domain.AuthorName(p), domain.PusherOf(p), domain.TrustedActor(p)); err != nil {
+	if err := recordRefTips(ctx, u.tips, name, id, updates, domain.AuthorName(p), domain.PusherOf(p), domain.TrustedActor(p)); err != nil {
 		return err
 	}
 	log := zerowrap.FromCtx(ctx)

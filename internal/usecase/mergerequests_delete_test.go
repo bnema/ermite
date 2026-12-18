@@ -250,7 +250,7 @@ func TestMergeKeepsTheSourceAndItsRecordWhenAPushMovesItMeanwhile(t *testing.T) 
 	r.sh("checkout", "-q", "feat")
 	moved := r.commit(author, "later.txt", "later\n", "pushed meanwhile")
 	r.push("feat")
-	require.NoError(t, r.store.CI().PutRefTip(r.ctx, domain.CIRefTip{Repo: r.repo, Ref: "refs/heads/feat", Sha: moved.String(), Actor: "ada"}))
+	require.NoError(t, r.store.CI().PutRefTip(r.ctx, domain.CIRefTip{Repo: r.repo, RepoID: r.repoID(t), Ref: "refs/heads/feat", Sha: moved.String(), Actor: "ada"}))
 	release()
 	mrs.Wait(r.ctx)
 
@@ -269,7 +269,7 @@ func TestMergeRemovesTheSourceRecordAfterDeletingIt(t *testing.T) {
 	mr := r.open("feat")
 	mrs, release := r.afterMergeRig(nil)
 	release()
-	require.NoError(t, r.store.CI().PutRefTip(r.ctx, domain.CIRefTip{Repo: r.repo, Ref: "refs/heads/feat", Sha: head.String(), Actor: "ada"}))
+	require.NoError(t, r.store.CI().PutRefTip(r.ctx, domain.CIRefTip{Repo: r.repo, RepoID: r.repoID(t), Ref: "refs/heads/feat", Sha: head.String(), Actor: "ada"}))
 
 	_, err := mrs.Merge(r.ctx, mrM, r.repo, mr.Number, ports.MergeParams{HeadID: head, DeleteSource: true})
 	require.NoError(t, err)

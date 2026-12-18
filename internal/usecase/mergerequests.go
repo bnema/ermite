@@ -1151,11 +1151,13 @@ func checkExpectedTarget(mr domain.MergeRequest, expected string) error {
 var errAutoMergeWait = errors.New("auto-merge is waiting for checks")
 
 func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name domain.RepoName, number int64, params ports.MergeParams, opts mergeOpts) (domain.MergeRequest, error) {
+	var repoID domain.RepoID
 	if opts.auto == nil {
 		repo, err := m.writable(ctx, p, name, domain.ScopeMRMerge)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
+		repoID = repo.ID
 		if params.IgnoreChecks {
 			if err := scopeAccess(p, repo, domain.ScopeMRForceMerge); err != nil {
 				return domain.MergeRequest{}, err
@@ -1200,6 +1202,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
+		repoID = repo.ID
 		p, err = enablerCanMerge(ctx, opts.auto.tokens, opts.auto.intent, mr, repo.ID, m.clock.Now())
 		if err != nil {
 			return domain.MergeRequest{}, err
@@ -1226,6 +1229,9 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 			return domain.MergeRequest{}, err // deleted meanwhile
 		}
 		return domain.MergeRequest{}, fmt.Errorf("get repository %q: %w", name, err)
+	}
+	if repo.ID != repoID {
+		return domain.MergeRequest{}, domain.ErrNotFound
 	}
 	if repo.Archived {
 		return domain.MergeRequest{}, domain.ErrArchived
@@ -1302,7 +1308,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		}
 	}
 
-	merged, err := m.moveTarget(ctx, mr, mode, tip, head, tree, p)
+	merged, err := m.moveTarget(ctx, repoID, mr, mode, tip, head, tree, p)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -1343,7 +1349,7 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 	}
 	name := repo.Name
 	updates := []domain.RefUpdate{{Old: tip.String(), New: merged.String(), Ref: "refs/heads/" + mr.Target}}
-	if deleteSource && m.deleteSource(ctx, p, name, mr, head) {
+	if deleteSource && m.deleteSource(ctx, p, name, repo.ID, mr, head) {
 		updates = append(updates, domain.RefUpdate{Old: head.String(), New: domain.ZeroOID, Ref: "refs/heads/" + mr.Source})
 	}
 	at := mr.UpdatedAt
@@ -1384,7 +1390,7 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 // request opened on the branch since the merge, or a push to it, keeps it. The
 // record of who pushed the branch goes only after a deletion, and only if it
 // still names head.
-func (m *MergeRequests) deleteSource(ctx context.Context, p domain.Principal, name domain.RepoName, mr domain.MergeRequest, head domain.ObjectID) bool {
+func (m *MergeRequests) deleteSource(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, mr domain.MergeRequest, head domain.ObjectID) bool {
 	log := zerowrap.FromCtx(ctx).With().Str("repo", name.String()).Int64("number", mr.Number).Str("branch", mr.Source).Logger()
 	unlock, err := m.lockRepo(ctx, name)
 	if err != nil {
@@ -1401,7 +1407,7 @@ func (m *MergeRequests) deleteSource(ctx context.Context, p domain.Principal, na
 		return false
 	}
 	if m.tips != nil {
-		if err := m.tips.DeleteRefTipIf(ctx, name, "refs/heads/"+mr.Source, head.String()); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		if err := m.tips.DeleteRefTipIf(ctx, name, id, "refs/heads/"+mr.Source, head.String()); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			log.Warn().Err(err).Msg("the record of the source branch was kept")
 		}
 	}
@@ -1520,7 +1526,7 @@ func (m *MergeRequests) recordPush(ctx context.Context, name domain.RepoName) {
 
 // moveTarget moves the target branch from tip to the head (fast-forward) or to
 // a new signed squash or merge commit with the given tree, and returns the new tip.
-func (m *MergeRequests) moveTarget(ctx context.Context, mr domain.MergeRequest, mode domain.MergeMode, tip, head, tree domain.ObjectID, p domain.Principal) (domain.ObjectID, error) {
+func (m *MergeRequests) moveTarget(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, mode domain.MergeMode, tip, head, tree domain.ObjectID, p domain.Principal) (domain.ObjectID, error) {
 	newTip := head
 	switch mode {
 	case domain.MergeModeMerge:
@@ -1552,7 +1558,7 @@ func (m *MergeRequests) moveTarget(ctx context.Context, mr domain.MergeRequest, 
 	// The target is the merger's from the moment it moves: recorded before it
 	// does, under the merge lock (domain.CIRefTip). The run shows the owner, as a
 	// merge's push does on GitHub.
-	if err := recordRefTips(ctx, m.tips, mr.Repo, []domain.RefUpdate{{Old: tip.String(), New: newTip.String(), Ref: "refs/heads/" + mr.Target}},
+	if err := recordRefTips(ctx, m.tips, mr.Repo, id, []domain.RefUpdate{{Old: tip.String(), New: newTip.String(), Ref: "refs/heads/" + mr.Target}},
 		domain.AuthorName(domain.Owner()), domain.PusherOf(p), domain.TrustedActor(p)); err != nil {
 		return domain.ObjectID{}, err
 	}

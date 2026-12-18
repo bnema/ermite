@@ -54,6 +54,7 @@ type runnerRig struct {
 	onPush   func(domain.RefUpdate) // called as CI hears of each Bernard push
 	moveErr  error                  // the error of the next UpdateBranch, once
 	movedErr error                  // the error of the next UpdateBranch, once, after it moved the branch
+	sameTree bool                   // CommitTree answers the tree WriteTree wrote: an unchanged tree
 }
 
 // commitIDs are the ids WriteCommit hands out, in order.
@@ -67,6 +68,7 @@ func (rr *runnerRig) fakeForge() {
 		func(_ context.Context, _ domain.RepoName, b string) (domain.ObjectID, error) {
 			rr.mu.Lock()
 			defer rr.mu.Unlock()
+			rr.step("BranchHead " + b)
 			if h, ok := rr.branches[b]; ok {
 				return h, nil
 			}
@@ -76,6 +78,7 @@ func (rr *runnerRig) fakeForge() {
 		func(_ context.Context, _ domain.RepoName, _ domain.ObjectID, ch map[domain.TreePath][]byte) (domain.ObjectID, error) {
 			rr.mu.Lock()
 			defer rr.mu.Unlock()
+			rr.step("WriteTree")
 			rr.trees = append(rr.trees, ch)
 			return oid("b"), nil
 		}).Maybe()
@@ -87,7 +90,15 @@ func (rr *runnerRig) fakeForge() {
 		return oid(commitIDs[len(rr.commits)-1]), nil
 	}).Maybe()
 	rr.tips.EXPECT().PutRefTip(mock.Anything, mock.Anything).Return(nil).Maybe()
-	rr.git.EXPECT().CommitTree(mock.Anything, rr.repo, mock.Anything).Return(oid("9"), nil).Maybe()
+	rr.git.EXPECT().CommitTree(mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, domain.ObjectID) (domain.ObjectID, error) {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		rr.step("CommitTree")
+		if rr.sameTree {
+			return oid("b"), nil
+		}
+		return oid("9"), nil
+	}).Maybe()
 	rr.git.EXPECT().UpdateBranch(mock.Anything, rr.repo, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, _ domain.RepoName, b string, old, next domain.ObjectID) error {
 			rr.mu.Lock()
@@ -100,6 +111,7 @@ func (rr *runnerRig) fakeForge() {
 				return domain.ErrConflict
 			}
 			rr.branches[b] = next
+			rr.step("UpdateBranch")
 			if err := rr.movedErr; err != nil {
 				rr.movedErr = nil
 				return err
@@ -107,16 +119,25 @@ func (rr *runnerRig) fakeForge() {
 			return nil
 		}).Maybe()
 	rr.ci.EXPECT().OnPush(mock.Anything, rr.repo, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoName, ups []domain.RefUpdate, _ domain.Principal) {
+		rr.mu.Lock()
+		rr.step("OnPush")
+		rr.mu.Unlock()
 		if rr.onPush != nil {
 			for _, u := range ups {
 				rr.onPush(u)
 			}
 		}
 	}).Maybe()
-	rr.mrst.EXPECT().OpenBySource(mock.Anything, rr.repo, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
+	rr.mrst.EXPECT().OpenBySource(mock.Anything, rr.repo, mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, []string, int) ([]int64, bool, error) {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		rr.step("OpenBySource")
+		return nil, false, nil
+	}).Maybe()
 	rr.mrst.EXPECT().Get(mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, n int64) (domain.MergeRequest, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()
+		rr.step("MRGet")
 		mr, ok := rr.mrs[n]
 		if !ok {
 			return domain.MergeRequest{}, domain.ErrNotFound
@@ -209,10 +230,13 @@ func newRunnerRig(t *testing.T, goMod string) *runnerRig {
 		}).Maybe()
 	rr.runs.EXPECT().StartDepsRun(mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, p ports.DepsRunParams) (domain.CIRun, error) {
+			rr.mu.Lock()
+			defer rr.mu.Unlock()
+			rr.step("StartDepsRun")
 			rr.started, rr.starts = p, rr.starts+1
 			return domain.CIRun{Repo: p.Repo, ID: runnerRunID, Sha: p.Sha, Ref: p.Ref, Event: domain.CIEventDependencies}, nil
 		}).Maybe()
-	rr.meta.EXPECT().Get(mock.Anything, rr.repo).Return(domain.Repo{Name: rr.repo}, nil).Maybe()
+	rr.meta.EXPECT().Get(mock.Anything, rr.repo).Return(domain.Repo{Name: rr.repo, ID: rr.rec.RepoID}, nil).Maybe()
 	rr.repos.EXPECT().DefaultBranch(mock.Anything, rr.repo).Return("main", true, nil).Maybe()
 	rr.git.EXPECT().BranchHead(mock.Anything, rr.repo, "main").Return(oid("a"), nil).Maybe()
 	return rr
@@ -476,7 +500,7 @@ func TestBernardClosingTheMRWithoutARunCancelsNothing(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
-		rr.rec = domain.RepoDeps{Repo: rr.repo, Batches: []domain.DepBatch{{MR: 4, RunID: 9, MRVersions: []domain.DepRef{goUpdate().DepRef}, Updates: []domain.DepUpdate{goUpdate()}}}}
+		rr.rec = domain.RepoDeps{Repo: rr.repo, RepoID: testRepoID(rr.repo.String()), Batches: []domain.DepBatch{{MR: 4, RunID: 9, MRVersions: []domain.DepRef{goUpdate().DepRef}, Updates: []domain.DepUpdate{goUpdate()}}}}
 		rr.startWatch()
 		rr.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: rr.repo, Number: 4}}
 		synctest.Wait()
@@ -1187,6 +1211,342 @@ func TestBernardLegacyApplyingFinalHeadNotHeld(t *testing.T) {
 	rr.end(goReport(goMod, goSum), domain.CISuccess)
 	assert.Equal(t, []domain.DepsState{domain.DepsApplying}, stateAtPush, "CI plans before the Idle write")
 	assert.Equal(t, []bool{false}, heldAtPush, "the final head is never held")
+}
+
+func TestBernardCompletedJobDoesNotAdoptAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.open(goUpdate())
+	replacement := rr.snapshot()
+	replacement.RepoID = domain.NewRepoID()
+	rr.git.ExpectedCalls = slices.DeleteFunc(rr.git.ExpectedCalls, func(c *mock.Call) bool {
+		return c.Method == "BranchHead" && c.Arguments[2] != "main"
+	})
+	rr.git.EXPECT().BranchHead(mock.Anything, rr.repo, "bernard/deps").RunAndReturn(func(context.Context, domain.RepoName, string) (domain.ObjectID, error) {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		rr.rec = cloneDeps(replacement)
+		return oid("f"), nil
+	}).Once()
+	rr.end(goReport(goModText("go 1.24", "", textNew), rr.files["go.sum"]), domain.CISuccess)
+	assert.Equal(t, replacement, rr.snapshot())
+	assert.Len(t, rr.commits, 1, "only the original draft commit")
+	assert.True(t, rr.mr(7).IsDraft())
+}
+
+func TestBernardDraftMetadataRejectsReplacementAfterBranchMove(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.rec.Base().Updates = []domain.DepUpdate{goUpdate()}
+	replacement := rr.snapshot()
+	replacement.RepoID = domain.NewRepoID()
+	// The draft MR is created after the branch moves, but before its number
+	// is recorded. Replace the repo at that boundary, keeping the batch key.
+	rr.openRig.mrs.ExpectedCalls = slices.DeleteFunc(rr.openRig.mrs.ExpectedCalls, func(c *mock.Call) bool { return c.Method == "Create" })
+	rr.openRig.mrs.EXPECT().Create(mock.Anything, mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, ports.CreateMergeRequestParams) (domain.MergeRequest, error) {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		assert.Equal(t, oid("d"), rr.branches["bernard/deps"])
+		rr.rec = cloneDeps(replacement)
+		return domain.MergeRequest{Number: 7}, nil
+	}).Once()
+	_, err := rr.b.WriteDraftForTest(t.Context(), rr.repo, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, replacement, rr.snapshot())
+}
+
+// swapAt replaces the record with replacement, once, at the step op.
+func (rr *runnerRig) swapAt(op string, replacement domain.RepoDeps) {
+	done := false
+	rr.at = func(got string) {
+		if got == op && !done {
+			done = true
+			rr.rec = cloneDeps(replacement)
+		}
+	}
+}
+
+// replaceAt replaces the record, once, at the step op, with the record as it
+// is then under a new repository identity, and returns a func that gives that
+// replacement.
+func (rr *runnerRig) replaceAt(op string) func() domain.RepoDeps {
+	var replacement domain.RepoDeps
+	done := false
+	rr.at = func(got string) {
+		if got == op && !done {
+			done = true
+			replacement = cloneDeps(rr.rec)
+			replacement.RepoID = domain.NewRepoID()
+			rr.rec = cloneDeps(replacement)
+		}
+	}
+	return func() domain.RepoDeps {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		require.True(rr.t, done, "the record was replaced at "+op)
+		return cloneDeps(replacement)
+	}
+}
+
+// drafted leaves the batch of rr Drafted on its draft head "d", waiting for a
+// run slot, and returns the same record under a new repository identity.
+func (rr *runnerRig) drafted(mrUpdates ...domain.DepUpdate) domain.RepoDeps {
+	rr.t.Helper()
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	batch := rr.rec.Base()
+	batch.Updates, batch.MRUpdates = []domain.DepUpdate{goUpdate()}, mrUpdates
+	batch.MR, batch.Head, batch.State = 7, oid("d"), domain.DepsDrafted
+	rr.branches["bernard/deps"] = oid("d")
+	replacement := cloneDeps(rr.rec)
+	replacement.RepoID = domain.NewRepoID()
+	return replacement
+}
+
+// The run step of the queue starts no run for, and records none on, a
+// repository replaced under the same name.
+func TestBernardRunStepRejectsAReplacementAtStart(t *testing.T) {
+	t.Run("before the run starts", func(t *testing.T) {
+		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+		replacement := rr.drafted(goUpdate())
+		rr.swapAt("ListRunners", replacement) // runParams, before StartDepsRun
+		err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		assert.Zero(t, rr.starts, "no run for the replacement")
+		assert.Equal(t, replacement, rr.snapshot())
+	})
+	t.Run("while the run starts", func(t *testing.T) {
+		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+		replacement := rr.drafted(goUpdate())
+		rr.swapAt("StartDepsRun", replacement)
+		rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.repo, int64(runnerRunID)).Return(nil).Once()
+		err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		assert.Equal(t, 1, rr.starts)
+		assert.Equal(t, replacement, rr.snapshot(), "the run is not recorded on the replacement")
+	})
+}
+
+// An automatic batch whose draft no longer holds its versions goes back to
+// Queued, but never on a repository replaced under the same name.
+func TestBernardRunStepRequeueRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	stale := goUpdate()
+	stale.Version = "v0.20.5"
+	replacement := rr.drafted(stale)
+	rr.swapAt("BranchHead bernard/deps", replacement) // runStep checks the branch, then re-queues
+	err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, replacement, rr.snapshot(), "the replacement stays Drafted")
+	assert.Zero(t, rr.starts)
+}
+
+// writeBranch checks the repository before each Git write and on the
+// unchanged-tree shortcut: a replacement gets no object and no head.
+func TestBernardWriteBranchRejectsAReplacement(t *testing.T) {
+	gomod, err := domain.ParseTreePath("go.mod")
+	require.NoError(t, err)
+	changes := map[domain.TreePath][]byte{gomod: []byte(goModText("go 1.24", "", textNew))}
+	for _, c := range []struct {
+		name, at           string
+		parent, old        domain.ObjectID
+		sameTree           bool
+		wantTrees, wantCom int
+	}{
+		{"before the tree is written", "BranchHead bernard/deps", oid("a"), oid("d"), false, 0, 0},
+		{"before the commit is written", "WriteTree", oid("a"), oid("d"), false, 1, 0},
+		{"on an unchanged tree", "CommitTree", oid("d"), oid("d"), true, 1, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+			replacement := rr.drafted(goUpdate())
+			rr.sameTree = c.sameTree
+			rr.swapAt(c.at, replacement)
+			_, _, err := rr.b.WriteBranchForTest(t.Context(), rr.repo, "", oid("a"), c.parent, c.old, changes)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			rr.mu.Lock()
+			defer rr.mu.Unlock()
+			assert.Len(t, rr.trees, c.wantTrees)
+			assert.Len(t, rr.commits, c.wantCom)
+			assert.Equal(t, oid("d"), rr.branches["bernard/deps"])
+			assert.Equal(t, replacement, cloneDeps(rr.rec))
+		})
+	}
+}
+
+// ensureMR checks the repository between reading the merge request and
+// changing it: a replacement's merge requests are neither readied, edited nor
+// created.
+func TestBernardEnsureMRRejectsAReplacement(t *testing.T) {
+	ready := domain.DepBatch{Updates: []domain.DepUpdate{goUpdate()}}
+	draftTitle, err := domain.ParseMRTitle(domain.BotDraftTitle(ready))
+	require.NoError(t, err)
+	oldTitle, err := domain.ParseMRTitle("build(deps): an older subject")
+	require.NoError(t, err)
+	for _, c := range []struct {
+		name, at string
+		mr       *domain.MergeRequest // the stored merge request 7, nil for none
+	}{
+		{"before MarkReady", "MRGet", &domain.MergeRequest{Number: 7, State: domain.MRStateOpen, Title: draftTitle}},
+		{"before Edit", "MRGet", &domain.MergeRequest{Number: 7, State: domain.MRStateOpen, Title: oldTitle}},
+		{"before Create", "OpenBySource", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+			replacement := rr.drafted(goUpdate())
+			if c.mr != nil {
+				rr.mrs[7] = *c.mr
+			} else {
+				rr.mu.Lock()
+				rr.rec.Base().MR = 0
+				replacement.Base().MR = 0
+				rr.mu.Unlock()
+			}
+			rr.swapAt(c.at, replacement)
+			_, err := rr.b.EnsureMRForTest(t.Context(), rr.repo, "", "main", false)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			assert.Equal(t, replacement, rr.snapshot())
+			rr.openRig.mrs.AssertNumberOfCalls(t, "MarkReady", 0)
+			rr.openRig.mrs.AssertNumberOfCalls(t, "Edit", 0)
+			rr.openRig.mrs.AssertNumberOfCalls(t, "Create", 0)
+		})
+	}
+}
+
+// The queue adopts a branch a human moved only on the repository it read: a
+// replacement is not marked adopted.
+func TestBernardQueueAdoptionRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	replacement := rr.drafted(goUpdate())
+	rr.branches["bernard/deps"] = oid("5") // a human's push
+	rr.swapAt("BranchHead bernard/deps", replacement)
+	err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+	require.ErrorIs(t, err, domain.ErrPreconditionFailed, "the branch was adopted")
+	assert.Equal(t, replacement, rr.snapshot(), "the replacement is not adopted")
+	assert.Zero(t, rr.starts)
+	rr.openRig.mrs.AssertNumberOfCalls(t, "Edit", 0)
+}
+
+// pending leaves the batch of rr with a publication of "e" from "d" pending
+// while a human moved its branch to "5", and returns the same record under a
+// new repository identity.
+func (rr *runnerRig) pending() domain.RepoDeps {
+	rr.t.Helper()
+	rr.drafted(goUpdate())
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	rr.rec.Base().Pending, rr.rec.Base().PendingPrev = oid("e"), oid("d")
+	rr.branches["bernard/deps"] = oid("5")
+	replacement := cloneDeps(rr.rec)
+	replacement.RepoID = domain.NewRepoID()
+	return replacement
+}
+
+// Settling a pending head a human moved adopts the branch, but only on the
+// repository the record was read from.
+func TestBernardSettlePendingAdoptionRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	replacement := rr.pending()
+	rr.swapAt("Mutated", replacement) // the pending head is settled, the adoption follows
+	err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, replacement, rr.snapshot(), "the replacement is not adopted")
+	rr.openRig.mrs.AssertNumberOfCalls(t, "Edit", 0)
+}
+
+// The pending heads Start settles are those of the repositories listed: a
+// replacement is neither settled nor adopted.
+func TestBernardSettleAllPendingRejectsAReplacement(t *testing.T) {
+	for _, c := range []struct{ name, at string }{
+		{"before the settle", "BranchHead bernard/deps"},
+		{"before the adoption", "Mutated"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+			replacement := rr.pending()
+			rr.swapAt(c.at, replacement)
+			rr.b.SettleAllPendingForTest(t.Context()) // the List of the rig holds the Drafted record
+			assert.Equal(t, replacement, rr.snapshot())
+			rr.openRig.mrs.AssertNumberOfCalls(t, "Edit", 0)
+		})
+	}
+}
+
+// A failed run is recorded only on the repository it ran for: a replacement
+// read after the job's record is neither failed nor shown the failure.
+func TestBernardFailedRunRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.open(goUpdate())
+	replacement := rr.snapshot()
+	replacement.RepoID = domain.NewRepoID()
+	rr.swapAt("Get", replacement) // DepsJobEnded reads the record, then failRun writes
+	edits := len(rr.edits)
+	rr.end(&ports.DepsReport{Error: "go get: boom"}, domain.CIFailure)
+	assert.Equal(t, replacement, rr.snapshot(), "the replacement stays Applying")
+	assert.Len(t, rr.edits, edits)
+}
+
+// The draft of a failed run is refreshed only while the repository is still
+// the one the failure was recorded on.
+func TestBernardFailedRunDraftRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.open(goUpdate())
+	var replacement domain.RepoDeps
+	done := false
+	rr.at = func(op string) {
+		if op == "MRGet" && !done { // refreshDraft reads the draft after the failure is recorded
+			done = true
+			replacement = cloneDeps(rr.rec)
+			replacement.RepoID = domain.NewRepoID()
+			rr.rec = cloneDeps(replacement)
+		}
+	}
+	edits := len(rr.edits)
+	rr.end(&ports.DepsReport{Error: "go get: boom"}, domain.CIFailure)
+	require.True(t, done, "the draft was read")
+	snap := rr.snapshot()
+	assert.Equal(t, replacement, snap)
+	assert.Equal(t, domain.DepsFailed, snap.Base().State, "the failure was recorded before the swap")
+	assert.Len(t, rr.edits, edits, "the replacement's merge request is not edited")
+}
+
+// A failed queue step is recorded only on the repository it ran for.
+func TestBernardQueueFailureRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	replacement := rr.drafted(goUpdate())
+	rr.runners = nil                      // the run step fails: no runner
+	rr.swapAt("ListRunners", replacement) // the failure is recorded after
+	err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
+	require.ErrorIs(t, err, domain.ErrPreconditionFailed)
+	assert.Equal(t, replacement, rr.snapshot(), "the replacement does not fail")
+	assert.Empty(t, rr.edits)
+}
+
+// The final write of a publication records the merge request and the head
+// only on the repository the commit was published for.
+func TestBernardPublishFinalWriteRejectsAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.open(goUpdate())
+	replacement := rr.replaceAt("OnPush") // the branch moved and its head was recorded
+	goMod, goSum := goModText("go 1.24", "", textNew), sumLine("golang.org/x/text", "v0.20.0")+sumLine("golang.org/x/text", "v0.21.0")
+	rr.end(goReport(goMod, goSum), domain.CISuccess)
+	got, want := rr.snapshot(), replacement()
+	assert.Equal(t, want, got, "the replacement stays Applying")
+	assert.Equal(t, domain.DepsApplying, got.Base().State)
+}
+
+// The head a branch move records is recorded only on the repository whose
+// branch moved: a replacement keeps its pending head.
+func TestBernardMoveBranchSettleRejectsAReplacement(t *testing.T) {
+	gomod, err := domain.ParseTreePath("go.mod")
+	require.NoError(t, err)
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.drafted(goUpdate())
+	replacement := rr.replaceAt("UpdateBranch") // after the pending head was written
+	head, moved, err := rr.b.WriteBranchForTest(t.Context(), rr.repo, "", oid("a"), oid("a"), oid("d"), map[domain.TreePath][]byte{gomod: []byte("x")})
+	require.NoError(t, err, "the move happened: the failed record of the head is only logged")
+	require.True(t, moved)
+	want := replacement()
+	assert.Equal(t, head, want.Base().Pending, "the replacement was taken with the pending head")
+	assert.Equal(t, want, rr.snapshot(), "its pending head is not promoted")
 }
 
 func TestBernardStartsGeneratedJobWithoutKnownRunner(t *testing.T) {

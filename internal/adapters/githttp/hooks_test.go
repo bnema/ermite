@@ -112,8 +112,8 @@ func TestHookProtocol(t *testing.T) {
 	hooks := mocks.NewPushHookService(t)
 	srv, sock := startHooks(t, hooks)
 	p := domain.TokenPrincipal(domain.Token{ID: "tok1", Scopes: []domain.Scope{domain.ScopeRepoWrite}})
-	tokenA, releaseA := srv.Register(context.Background(), repoName(t, "alpha"), p)
-	tokenB, releaseB := srv.Register(context.Background(), repoName(t, "beta"), domain.Root())
+	tokenA, releaseA := srv.Register(context.Background(), repoName(t, "alpha"), domain.RepoID("hook-repo"), p)
+	tokenB, releaseB := srv.Register(context.Background(), repoName(t, "beta"), domain.RepoID("hook-repo"), domain.Root())
 	assert.NotEqual(t, tokenA, tokenB)
 	assert.Len(t, tokenA, 64)
 
@@ -122,7 +122,7 @@ func TestHookProtocol(t *testing.T) {
 	t.Run("pre-receive is attributed to the repository and principal of its token", func(t *testing.T) {
 		updates := []domain.RefUpdate{{Old: domain.ZeroOID, New: oidA, Ref: "refs/heads/main"}}
 		hooks.EXPECT().Check(mock.Anything, mock.MatchedBy(func(got domain.Principal) bool { return got.TokenID() == "tok1" }),
-			repoName(t, "alpha"), updates, ports.PushObjects{}).Return(nil).Once()
+			repoName(t, "alpha"), domain.RepoID("hook-repo"), updates, ports.PushObjects{}).Return(nil).Once()
 		r := raw(t, sock, `{"token":"`+tokenA+`","hook":"pre-receive","updates":`+upd+`}`)
 		assert.True(t, r.OK)
 
@@ -133,13 +133,13 @@ func TestHookProtocol(t *testing.T) {
 	})
 
 	t.Run("a repository sent by the client is ignored", func(t *testing.T) {
-		hooks.EXPECT().Check(mock.Anything, mock.Anything, repoName(t, "alpha"), mock.Anything, mock.Anything).Return(nil).Once()
+		hooks.EXPECT().Check(mock.Anything, mock.Anything, repoName(t, "alpha"), domain.RepoID("hook-repo"), mock.Anything, mock.Anything).Return(nil).Once()
 		r := raw(t, sock, `{"token":"`+tokenA+`","hook":"pre-receive","repo":"beta","updates":[]}`)
 		assert.True(t, r.OK)
 	})
 
 	t.Run("refusal carries the message", func(t *testing.T) {
-		hooks.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		hooks.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			Return(errors.Join(domain.ErrRejected, errors.New("protected branch"))).Once()
 		r := raw(t, sock, `{"token":"`+tokenA+`","hook":"pre-receive","updates":`+upd+`}`)
 		assert.False(t, r.OK)
@@ -147,7 +147,7 @@ func TestHookProtocol(t *testing.T) {
 	})
 
 	t.Run("an internal error fails closed without leaking details", func(t *testing.T) {
-		hooks.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		hooks.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			Return(errors.New("disk /secret/path exploded")).Once()
 		r := raw(t, sock, `{"token":"`+tokenA+`","hook":"pre-receive","updates":`+upd+`}`)
 		assert.False(t, r.OK)
@@ -175,7 +175,7 @@ func TestHookProtocol(t *testing.T) {
 	})
 
 	t.Run("malformed requests are refused", func(t *testing.T) {
-		tok, rel := srv.Register(context.Background(), repoName(t, "gamma"), domain.Root())
+		tok, rel := srv.Register(context.Background(), repoName(t, "gamma"), domain.RepoID("hook-repo"), domain.Root())
 		defer rel()
 		for _, line := range []string{
 			`not json`,
@@ -228,7 +228,7 @@ func TestHookRecordSurvivesShutdown(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ctx) }()
 
-	tok, rel := srv.Register(context.Background(), repoName(t, "alpha"), domain.Root())
+	tok, rel := srv.Register(context.Background(), repoName(t, "alpha"), domain.RepoID("hook-repo"), domain.Root())
 	defer rel()
 	replies := make(chan githttp.HookReply, 1)
 	go func() {
@@ -270,7 +270,7 @@ func TestHookConcurrentTokens(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			name := repoName(t, "r"+string(rune('a'+i)))
-			tok, rel := srv.Register(context.Background(), name, domain.Root())
+			tok, rel := srv.Register(context.Background(), name, domain.RepoID("hook-repo"), domain.Root())
 			defer rel()
 			r := raw(t, sock, `{"token":"`+tok+`","hook":"post-receive","updates":[{"old":"`+domain.ZeroOID+`","new":"`+oidB+`","ref":"refs/heads/x"}]}`)
 			assert.True(t, r.OK)
@@ -283,13 +283,13 @@ func TestRunHook(t *testing.T) {
 	ctx := context.Background()
 	hooks := mocks.NewPushHookService(t)
 	srv, sock := startHooks(t, hooks)
-	tok, rel := srv.Register(context.Background(), repoName(t, "alpha"), domain.Root())
+	tok, rel := srv.Register(context.Background(), repoName(t, "alpha"), domain.RepoID("hook-repo"), domain.Root())
 	defer rel()
 	input := domain.ZeroOID + " " + oidA + " refs/heads/main\n" + oidA + " " + oidB + " refs/heads/dev\n"
 
 	t.Run("sends the lines git feeds the hook", func(t *testing.T) {
 		var errOut bytes.Buffer
-		hooks.EXPECT().Check(mock.Anything, mock.Anything, repoName(t, "alpha"), []domain.RefUpdate{
+		hooks.EXPECT().Check(mock.Anything, mock.Anything, repoName(t, "alpha"), domain.RepoID("hook-repo"), []domain.RefUpdate{
 			{Old: domain.ZeroOID, New: oidA, Ref: "refs/heads/main"},
 			{Old: oidA, New: oidB, Ref: "refs/heads/dev"},
 		}, ports.PushObjects{Dir: "/data/repos/alpha.git/objects/incoming-x"}).Return(nil).Once()
@@ -304,7 +304,7 @@ func TestRunHook(t *testing.T) {
 	})
 
 	t.Run("pre-receive refusal prints the message and fails", func(t *testing.T) {
-		hooks.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		hooks.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			Return(errors.Join(domain.ErrRejected, errors.New("nope"))).Once()
 		var errOut bytes.Buffer
 		err := githttp.RunHook(ctx, "pre-receive", strings.NewReader(input), &errOut, sock, tok, ports.PushObjects{})
@@ -422,7 +422,7 @@ func TestMirrorPostReceiveWarning(t *testing.T) {
 			w := mocks.NewMirrorWarner(t)
 			w.EXPECT().Warning(mock.Anything, domain.Root(), repoName(t, "proj")).Return(warning)
 			srv.WithMirrorWarner(w)
-			token, release := srv.Register(t.Context(), repoName(t, "proj"), domain.Root())
+			token, release := srv.Register(t.Context(), repoName(t, "proj"), domain.RepoID("hook-repo"), domain.Root())
 			defer release()
 			reply := raw(t, sock, `{"token":"`+token+`","hook":"post-receive","updates":[]}`)
 			assert.True(t, reply.OK)
@@ -450,11 +450,28 @@ func TestMirrorPostReceiveTimeout(t *testing.T) {
 		return "late warning"
 	})
 	srv.WithMirrorWarner(w)
-	token, revoke := srv.Register(t.Context(), repoName(t, "proj"), domain.Root())
+	token, revoke := srv.Register(t.Context(), repoName(t, "proj"), domain.RepoID("hook-repo"), domain.Root())
 	defer revoke()
 	start := time.Now()
 	reply := raw(t, sock, `{"token":"`+token+`","hook":"post-receive","updates":[]}`)
 	assert.True(t, reply.OK)
 	assert.Empty(t, reply.Message)
 	assert.Less(t, time.Since(start), 2500*time.Millisecond)
+}
+
+func TestHookRefusesBranchDeletionOnTipConflictExhaustion(t *testing.T) {
+	hooks := mocks.NewPushHookService(t)
+	srv, sock := startHooks(t, hooks)
+	repo, id := repoName(t, "alpha"), domain.RepoID("hook-repo")
+	token, revoke := srv.Register(t.Context(), repo, id, domain.Root())
+	defer revoke()
+	const ref = "refs/heads/main"
+	updates := []domain.RefUpdate{{Old: oidA, New: domain.ZeroOID, Ref: ref}}
+	hooks.EXPECT().Check(mock.Anything, domain.Root(), repo, id, updates, ports.PushObjects{}).
+		Return(errors.Join(domain.ErrConflict, errors.New("delete ref tip"))).Once()
+	var stderr bytes.Buffer
+	err := githttp.RunHook(t.Context(), "pre-receive", strings.NewReader(oidA+" "+domain.ZeroOID+" "+ref+"\n"), &stderr, sock, token, ports.PushObjects{})
+	require.ErrorIs(t, err, githttp.ErrHookRejected)
+	assert.Contains(t, stderr.String(), "ermite: push refused: internal error")
+	assert.NotContains(t, stderr.String(), "delete ref tip")
 }

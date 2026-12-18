@@ -246,7 +246,7 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 		if _, err := r.authorizedRepo(ctx, rel.Repo, id); err != nil {
 			return err
 		}
-		if err := r.pushes.CheckRefRules(ctx, p, rel.Repo, update, ports.PushObjects{}); err != nil {
+		if err := r.pushes.CheckRefRules(ctx, p, rel.Repo, id, update, ports.PushObjects{}); err != nil {
 			return r.stillAuthorized(ctx, rel.Repo, id, err)
 		}
 		if _, err := r.authorizedRepo(ctx, rel.Repo, id); err != nil {

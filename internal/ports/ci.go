@@ -100,7 +100,8 @@ type CIRepoTokenStore interface {
 
 // CIRefTipStore keeps, per branch or tag (full ref name), who moves it to its
 // object (domain.CIRefTip). The record is written before the ref moves.
-// *kvstore.CI implements it; the records go with the repository.
+// *kvstore.CI implements it; the records go with the repository. Writes
+// return domain.ErrNotFound if the repository no longer matches the given ID.
 type CIRefTipStore interface {
 	// PutRefTip stores the record of a ref, replacing the earlier one. A
 	// repository that does not exist is domain.ErrNotFound.
@@ -108,23 +109,24 @@ type CIRefTipStore interface {
 	// GetRefTip returns the record of a ref, or domain.ErrNotFound.
 	GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (domain.CIRefTip, error)
 	// DeleteRefTip removes the record of a ref; a missing one is not an error.
-	DeleteRefTip(ctx context.Context, repo domain.RepoName, ref string) error
+	DeleteRefTip(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string) error
 	// DeleteRefTipIf removes the record of a ref only when it still names
 	// sha; a missing or different one is left alone and is not an error.
-	DeleteRefTipIf(ctx context.Context, repo domain.RepoName, ref, sha string) error
+	DeleteRefTipIf(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref, sha string) error
 }
 
 // CIWorkflowStore keeps, per repository, the workflow files that are disabled
 // (`ermite workflow disable`). Paths are normalized (domain.ParseWorkflowPath);
 // the file does not have to exist. The records go with the repository.
+// Writes return domain.ErrNotFound if the repository no longer matches repoID.
 // *kvstore.CI implements it.
 type CIWorkflowStore interface {
 	// DisableWorkflow records the path as disabled; one already disabled is
 	// left as it is. A repository that does not exist is domain.ErrNotFound.
-	DisableWorkflow(ctx context.Context, repo domain.RepoName, path string, at time.Time) error
+	DisableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string, at time.Time) error
 	// EnableWorkflow removes the record; a path that is not disabled is not an
 	// error.
-	EnableWorkflow(ctx context.Context, repo domain.RepoName, path string) error
+	EnableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string) error
 	// DisabledWorkflows returns the disabled paths of the repository, sorted.
 	DisabledWorkflows(ctx context.Context, repo domain.RepoName) ([]string, error)
 }

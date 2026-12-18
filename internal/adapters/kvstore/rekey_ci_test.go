@@ -89,8 +89,8 @@ func fillRepoCI(t *testing.T, s *Store, repo domain.RepoName) ciFixture {
 	}
 	require.NoError(t, ci.UpdateConcurrency(ctx, repo, "g", hold))
 	require.NoError(t, ci.UpdateImplicitConcurrency(ctx, repo, "g", hold))
-	require.NoError(t, ci.PutRefTip(ctx, domain.CIRefTip{Repo: repo, Ref: "refs/heads/main", Sha: sha, Actor: repo.String()}))
-	require.NoError(t, ci.DisableWorkflow(ctx, repo, ".github/workflows/off.yml", at))
+	require.NoError(t, ci.PutRefTip(ctx, domain.CIRefTip{Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Ref: "refs/heads/main", Sha: sha, Actor: repo.String()}))
+	require.NoError(t, ci.DisableWorkflow(ctx, repo, scopeOfRepo(t, s, repo).id(), ".github/workflows/off.yml", at))
 
 	arts := s.Artifacts()
 	aid, err := arts.NextArtifactID(ctx)

@@ -112,7 +112,7 @@ func TestScheduleActorFollowsTheLastPusherOfTheDefaultBranch(t *testing.T) {
 
 	// The record is for one commit: a tip it does not name is not trusted.
 	require.NoError(t, c.forge.store.CI().PutRefTip(c.ctx, domain.CIRefTip{
-		Repo: c.name("proj"), Ref: "refs/heads/main", Sha: "1111111111111111111111111111111111111111", Actor: "root", Trusted: true,
+		Repo: c.name("proj"), RepoID: c.refTipRepoID(), Ref: "refs/heads/main", Sha: "1111111111111111111111111111111111111111", Actor: "root", Trusted: true,
 	}))
 	run, job = c.fireAt(clk, runner, "2026-03-04 10:04:00")
 	assert.False(t, run.GetTrusted(), "the record names another commit")
@@ -203,7 +203,7 @@ func TestScheduleABAOfThePusherIsNeverTrusted(t *testing.T) {
 	scoped, err := c.forge.Auth.Authenticate(c.ctx, tok)
 	require.NoError(t, err)
 	never := strings.Repeat("2", 40)
-	require.NoError(t, c.forge.Pushes.Check(c.ctx, scoped, c.name("proj"),
+	require.NoError(t, c.forge.Pushes.Check(c.ctx, scoped, c.name("proj"), c.refTipRepoID(),
 		[]domain.RefUpdate{{Ref: "refs/heads/main", Old: tip, New: never}}, ports.PushObjects{}))
 	left, err := c.forge.store.CI().GetRefTip(c.ctx, c.name("proj"), "refs/heads/main")
 	require.NoError(t, err)
@@ -366,4 +366,11 @@ func TestDispatchOnATagFollowsItsPusher(t *testing.T) {
 	run, err = c.dispatch(c.root, "deploy.yml", "v3", in)
 	require.NoError(t, err)
 	assert.False(t, run.GetTrusted(), "a tag a scoped token pushed")
+}
+
+func (c *ciHarness) refTipRepoID() domain.RepoID {
+	c.t.Helper()
+	repo, err := c.forge.store.Get(c.ctx, c.name("proj"))
+	require.NoError(c.t, err)
+	return repo.ID
 }

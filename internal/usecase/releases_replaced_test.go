@@ -139,7 +139,7 @@ func TestReleaseTagCreationOnAReplacedRepository(t *testing.T) {
 				}).Once()
 			} else {
 				resolved.Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
-				r.pushes.EXPECT().CheckRefRules(mock.Anything, domain.Root(), r.repo, mock.Anything, ports.PushObjects{}).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, []domain.RefUpdate, ports.PushObjects) error {
+				r.pushes.EXPECT().CheckRefRules(mock.Anything, domain.Root(), r.repo, r.repoID, mock.Anything, ports.PushObjects{}).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, domain.RepoID, []domain.RefUpdate, ports.PushObjects) error {
 					r.replaceRepo(t)
 					return nil
 				}).Once()
@@ -242,7 +242,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 				oid, err := domain.ParseObjectID(oidA)
 				require.NoError(t, err)
 				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, main).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
-				r.pushes.EXPECT().CheckRefRules(mock.Anything, domain.Root(), r.repo, mock.Anything, ports.PushObjects{}).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, []domain.RefUpdate, ports.PushObjects) error {
+				r.pushes.EXPECT().CheckRefRules(mock.Anything, domain.Root(), r.repo, r.repoID, mock.Anything, ports.PushObjects{}).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, domain.RepoID, []domain.RefUpdate, ports.PushObjects) error {
 					r.replaceRepo(t)
 					return fmt.Errorf("%w: protected tag", domain.ErrRejected)
 				}).Once()
