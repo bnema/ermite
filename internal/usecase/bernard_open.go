@@ -1323,24 +1323,7 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool, id domain.RepoID
 		}
 	}
 	_, err = b.mutateBranchRepo(ctx, mr.Repo, id, func(d *domain.RepoDeps) (bool, error) {
-		batch := mrBatch(d, mr.Number)
-		if batch == nil {
-			return false, nil
-		}
-		batch.MR, batch.MRVersions, batch.MRUpdates = 0, nil, nil
-		batch.Adopted, batch.Head, batch.Drafts = false, domain.ObjectID{}, nil // the branch is Bernard's again
-		batch.Pending, batch.PendingPrev = domain.ObjectID{}, domain.ObjectID{}
-		if batch.Queued() || (!merged && batch.State == domain.DepsApplying) {
-			batch.State, batch.Error, batch.RunUpdates = domain.DepsIdle, "", nil
-		}
-		if !merged {
-			batch.Updates = slices.DeleteFunc(slices.Clone(batch.Updates), func(u domain.DepUpdate) bool { return drop[u.DepRef] })
-		}
-		if batch.Key != "" && len(batch.Updates) == 0 {
-			_, i, _ := d.Batch(batch.Key)
-			d.Batches = slices.Delete(slices.Clone(d.Batches), i, i+1)
-		}
-		return true, nil
+		return clearMRBatch(d, mr.Number, merged, drop), nil
 	})
 	if err != nil {
 		if !errors.Is(err, errRecordMoved) {
@@ -1360,6 +1343,30 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool, id domain.RepoID
 			}
 		}()
 	}
+}
+
+// clearMRBatch detaches the ended merge request number from its batch of d:
+// the branch is Bernard's again, a close drops the versions of drop, and a
+// keyed batch left without updates is removed. It reports whether d changed.
+func clearMRBatch(d *domain.RepoDeps, number int64, merged bool, drop map[domain.DepRef]bool) bool {
+	batch := mrBatch(d, number)
+	if batch == nil {
+		return false
+	}
+	batch.MR, batch.MRVersions, batch.MRUpdates = 0, nil, nil
+	batch.Adopted, batch.Head, batch.Drafts = false, domain.ObjectID{}, nil // the branch is Bernard's again
+	batch.Pending, batch.PendingPrev = domain.ObjectID{}, domain.ObjectID{}
+	if batch.Queued() || (!merged && batch.State == domain.DepsApplying) {
+		batch.State, batch.Error, batch.RunUpdates = domain.DepsIdle, "", nil
+	}
+	if !merged {
+		batch.Updates = slices.DeleteFunc(slices.Clone(batch.Updates), func(u domain.DepUpdate) bool { return drop[u.DepRef] })
+	}
+	if batch.Key != "" && len(batch.Updates) == 0 {
+		_, i, _ := d.Batch(batch.Key)
+		d.Batches = slices.Delete(slices.Clone(d.Batches), i, i+1)
+	}
+	return true
 }
 
 func mrBatch(d *domain.RepoDeps, number int64) *domain.DepBatch {
