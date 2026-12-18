@@ -61,7 +61,7 @@ func TestTrafficRecordDedupesAcrossSubBatches(t *testing.T) {
 	require.Less(t, n, len(hits)-1, "duplicate must fall in a later sub-batch")
 	require.NoError(t, s.Traffic().Record(ctx, hits))
 	for _, width := range []string{trafficDaily, trafficHourly} {
-		buckets, err := s.Traffic().buckets(ctx, repo, width, at, at.Add(time.Hour))
+		buckets, err := s.Traffic().buckets(ctx, scopeOfRepo(t, s, repo).id(), width, at, at.Add(time.Hour))
 		require.NoError(t, err)
 		require.Len(t, buckets, 1)
 		require.Equal(t, uint64(2), buckets[0].Views)

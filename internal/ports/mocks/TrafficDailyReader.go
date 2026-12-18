@@ -48,8 +48,8 @@ func (_m *TrafficDailyReader) EXPECT() *TrafficDailyReader_Expecter {
 }
 
 // RepoDaily provides a mock function for the type TrafficDailyReader
-func (_mock *TrafficDailyReader) RepoDaily(context1 context.Context, repoName domain.RepoName, n int) ([]uint64, error) {
-	ret := _mock.Called(context1, repoName, n)
+func (_mock *TrafficDailyReader) RepoDaily(context1 context.Context, repoID domain.RepoID, n int) ([]uint64, error) {
+	ret := _mock.Called(context1, repoID, n)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RepoDaily")
@@ -57,18 +57,18 @@ func (_mock *TrafficDailyReader) RepoDaily(context1 context.Context, repoName do
 
 	var r0 []uint64
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int) ([]uint64, error)); ok {
-		return returnFunc(context1, repoName, n)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int) ([]uint64, error)); ok {
+		return returnFunc(context1, repoID, n)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int) []uint64); ok {
-		r0 = returnFunc(context1, repoName, n)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int) []uint64); ok {
+		r0 = returnFunc(context1, repoID, n)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]uint64)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int) error); ok {
-		r1 = returnFunc(context1, repoName, n)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int) error); ok {
+		r1 = returnFunc(context1, repoID, n)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -82,21 +82,21 @@ type TrafficDailyReader_RepoDaily_Call struct {
 
 // RepoDaily is a helper method to define mock.On call
 //   - context1 context.Context
-//   - repoName domain.RepoName
+//   - repoID domain.RepoID
 //   - n int
-func (_e *TrafficDailyReader_Expecter) RepoDaily(context1 any, repoName any, n any) *TrafficDailyReader_RepoDaily_Call {
-	return &TrafficDailyReader_RepoDaily_Call{Call: _e.mock.On("RepoDaily", context1, repoName, n)}
+func (_e *TrafficDailyReader_Expecter) RepoDaily(context1 any, repoID any, n any) *TrafficDailyReader_RepoDaily_Call {
+	return &TrafficDailyReader_RepoDaily_Call{Call: _e.mock.On("RepoDaily", context1, repoID, n)}
 }
 
-func (_c *TrafficDailyReader_RepoDaily_Call) Run(run func(context1 context.Context, repoName domain.RepoName, n int)) *TrafficDailyReader_RepoDaily_Call {
+func (_c *TrafficDailyReader_RepoDaily_Call) Run(run func(context1 context.Context, repoID domain.RepoID, n int)) *TrafficDailyReader_RepoDaily_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int
 		if args[2] != nil {
@@ -116,7 +116,7 @@ func (_c *TrafficDailyReader_RepoDaily_Call) Return(uint64s []uint64, err error)
 	return _c
 }
 
-func (_c *TrafficDailyReader_RepoDaily_Call) RunAndReturn(run func(context1 context.Context, repoName domain.RepoName, n int) ([]uint64, error)) *TrafficDailyReader_RepoDaily_Call {
+func (_c *TrafficDailyReader_RepoDaily_Call) RunAndReturn(run func(context1 context.Context, repoID domain.RepoID, n int) ([]uint64, error)) *TrafficDailyReader_RepoDaily_Call {
 	_c.Call.Return(run)
 	return _c
 }

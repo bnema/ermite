@@ -62,6 +62,9 @@ func NewTraffic(cfg TrafficConfig) *Traffic {
 
 // Hit queues a hit without waiting for storage or queue space. Invalid input,
 // entropy failures, closed admission and a full queue increment Dropped.
+// The hit names the repository: the web view recorder has the name of the
+// request only. Its admission time fences it: the store drops a hit admitted
+// before the repository now under the name was created.
 func (t *Traffic) Hit(repo domain.RepoName, kind domain.TrafficKind, ip netip.Addr, userAgent, referer string) {
 	if repo.IsZero() || !ip.IsValid() || (kind != domain.TrafficView && kind != domain.TrafficClone) {
 		t.dropped.Add(1)
@@ -217,10 +220,11 @@ func (t *Traffic) dayWindow(days int) (time.Time, time.Time) {
 	return to.Add(-time.Duration(days) * 24 * time.Hour), to
 }
 
-// RepoSummary sums the current UTC day and preceding 29 days.
-func (t *Traffic) RepoSummary(ctx context.Context, repo domain.RepoName) (domain.TrafficCounts, error) {
+// RepoSummary sums the current UTC day and preceding 29 days of the
+// repository of ID id.
+func (t *Traffic) RepoSummary(ctx context.Context, id domain.RepoID) (domain.TrafficCounts, error) {
 	from, to := t.dayWindow(30)
-	buckets, err := t.cfg.Store.Daily(ctx, repo, from, to)
+	buckets, err := t.cfg.Store.Daily(ctx, id, from, to)
 	var counts domain.TrafficCounts
 	for _, b := range buckets {
 		addTraffic(&counts, b.TrafficCounts)
@@ -230,12 +234,12 @@ func (t *Traffic) RepoSummary(ctx context.Context, repo domain.RepoName) (domain
 
 // RepoDaily returns days zero-filled daily unique sums, including today, oldest first.
 // days must be between 1 and 90, the daily retention limit.
-func (t *Traffic) RepoDaily(ctx context.Context, repo domain.RepoName, days int) ([]uint64, error) {
+func (t *Traffic) RepoDaily(ctx context.Context, id domain.RepoID, days int) ([]uint64, error) {
 	if days < 1 || days > 90 {
 		return nil, domain.ErrInvalid
 	}
 	from, to := t.dayWindow(days)
-	buckets, err := t.cfg.Store.Daily(ctx, repo, from, to)
+	buckets, err := t.cfg.Store.Daily(ctx, id, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -250,10 +254,10 @@ func (t *Traffic) RepoDaily(ctx context.Context, repo domain.RepoName, days int)
 }
 
 // RepoHourly returns 24 zero-filled UTC hourly buckets including the current hour.
-func (t *Traffic) RepoHourly(ctx context.Context, repo domain.RepoName) ([]domain.TrafficBucket, error) {
+func (t *Traffic) RepoHourly(ctx context.Context, id domain.RepoID) ([]domain.TrafficBucket, error) {
 	to := t.cfg.Clock.Now().UTC().Truncate(time.Hour).Add(time.Hour)
 	from := to.Add(-24 * time.Hour)
-	buckets, err := t.cfg.Store.Hourly(ctx, repo, from, to)
+	buckets, err := t.cfg.Store.Hourly(ctx, id, from, to)
 	if err != nil {
 		return nil, err
 	}

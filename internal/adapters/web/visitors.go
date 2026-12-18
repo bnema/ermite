@@ -50,7 +50,7 @@ func (c *visitorsCache) get(ctx context.Context, traffic TrafficDailyReader, rep
 	if ok && now.Sub(e.at) >= 0 && now.Sub(e.at) < visitorsFresh {
 		return slices.Clone(e.daily), nil
 	}
-	daily, err := traffic.RepoDaily(ctx, repo.Name, ports.ActivityDays)
+	daily, err := traffic.RepoDaily(ctx, repo.ID, ports.ActivityDays)
 	if err != nil {
 		return nil, err
 	}
