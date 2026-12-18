@@ -120,7 +120,7 @@ head -c 32 /dev/urandom | base64
 | `ERMITE_RELEASE_ASSET_MAX` | `2GiB` | one release asset |
 | `ERMITE_RELEASE_ASSETS_MAX` | `1000` | positive integer, per release |
 | `ERMITE_RELEASE_QUOTA` | `20GiB` | per repository, including uploads in progress |
-| `ERMITE_ATTACHMENT_MAX` | `10MiB` | per image attachment |
+| `ERMITE_ATTACHMENT_MAX` | `10MiB` | per image attachment; an upload must finish within 10 minutes |
 | `ERMITE_ATTACHMENT_QUOTA` | `500MiB` | per repository, including uploads in progress |
 
 Sizes accept bytes or `KiB`, `MiB`, `GiB`, `TiB`, from 1 MiB to 1 PiB.

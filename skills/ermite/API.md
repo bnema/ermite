@@ -94,4 +94,4 @@ This prints binary framing and JSON; the short timeout intentionally ends the wa
 
 Other procedures marked stream use the same framing; blob and asset chunks are base64 in JSON.
 
-`AttachmentService/UploadAttachment` is a client stream: send one `metadata` message (`repo`, `name`, `size`), then `data` messages of at most 1 MiB each. Requires repository read access and one of `repo:write`, `mr:write`, or `issue:write`; branch restrictions do not apply. The response includes the image URL and paste-ready Markdown.
+`AttachmentService/UploadAttachment` is a client stream: send one `metadata` message (`repo`, `name`, `size`), then `data` messages of 1 byte to 1 MiB each; an empty `data` message is refused with `invalid_argument`. The server waits at most 30 s for each message and 10 minutes for the whole upload, then answers `deadline_exceeded`. Requires repository read access and one of `repo:write`, `mr:write`, or `issue:write`; branch restrictions do not apply. The response includes the image URL and paste-ready Markdown.
