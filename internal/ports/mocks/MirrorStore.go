@@ -48,16 +48,16 @@ func (_m *MirrorStore) EXPECT() *MirrorStore_Expecter {
 }
 
 // DeleteRepoConfig provides a mock function for the type MirrorStore
-func (_mock *MirrorStore) DeleteRepoConfig(ctx context.Context, repo domain.RepoName) error {
-	ret := _mock.Called(ctx, repo)
+func (_mock *MirrorStore) DeleteRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID) error {
+	ret := _mock.Called(ctx, repo, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteRepoConfig")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) error); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID) error); ok {
+		r0 = returnFunc(ctx, repo, id)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -72,11 +72,12 @@ type MirrorStore_DeleteRepoConfig_Call struct {
 // DeleteRepoConfig is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
-func (_e *MirrorStore_Expecter) DeleteRepoConfig(ctx any, repo any) *MirrorStore_DeleteRepoConfig_Call {
-	return &MirrorStore_DeleteRepoConfig_Call{Call: _e.mock.On("DeleteRepoConfig", ctx, repo)}
+//   - id domain.RepoID
+func (_e *MirrorStore_Expecter) DeleteRepoConfig(ctx any, repo any, id any) *MirrorStore_DeleteRepoConfig_Call {
+	return &MirrorStore_DeleteRepoConfig_Call{Call: _e.mock.On("DeleteRepoConfig", ctx, repo, id)}
 }
 
-func (_c *MirrorStore_DeleteRepoConfig_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *MirrorStore_DeleteRepoConfig_Call {
+func (_c *MirrorStore_DeleteRepoConfig_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID)) *MirrorStore_DeleteRepoConfig_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -86,9 +87,14 @@ func (_c *MirrorStore_DeleteRepoConfig_Call) Run(run func(ctx context.Context, r
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -99,7 +105,7 @@ func (_c *MirrorStore_DeleteRepoConfig_Call) Return(err error) *MirrorStore_Dele
 	return _c
 }
 
-func (_c *MirrorStore_DeleteRepoConfig_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) error) *MirrorStore_DeleteRepoConfig_Call {
+func (_c *MirrorStore_DeleteRepoConfig_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID) error) *MirrorStore_DeleteRepoConfig_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -544,16 +550,16 @@ func (_c *MirrorStore_PutGlobal_Call) RunAndReturn(run func(ctx context.Context,
 }
 
 // PutRepoConfig provides a mock function for the type MirrorStore
-func (_mock *MirrorStore) PutRepoConfig(ctx context.Context, c domain.MirrorRepoConfig) error {
-	ret := _mock.Called(ctx, c)
+func (_mock *MirrorStore) PutRepoConfig(ctx context.Context, id domain.RepoID, c domain.MirrorRepoConfig) error {
+	ret := _mock.Called(ctx, id, c)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PutRepoConfig")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MirrorRepoConfig) error); ok {
-		r0 = returnFunc(ctx, c)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.MirrorRepoConfig) error); ok {
+		r0 = returnFunc(ctx, id, c)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -567,24 +573,30 @@ type MirrorStore_PutRepoConfig_Call struct {
 
 // PutRepoConfig is a helper method to define mock.On call
 //   - ctx context.Context
+//   - id domain.RepoID
 //   - c domain.MirrorRepoConfig
-func (_e *MirrorStore_Expecter) PutRepoConfig(ctx any, c any) *MirrorStore_PutRepoConfig_Call {
-	return &MirrorStore_PutRepoConfig_Call{Call: _e.mock.On("PutRepoConfig", ctx, c)}
+func (_e *MirrorStore_Expecter) PutRepoConfig(ctx any, id any, c any) *MirrorStore_PutRepoConfig_Call {
+	return &MirrorStore_PutRepoConfig_Call{Call: _e.mock.On("PutRepoConfig", ctx, id, c)}
 }
 
-func (_c *MirrorStore_PutRepoConfig_Call) Run(run func(ctx context.Context, c domain.MirrorRepoConfig)) *MirrorStore_PutRepoConfig_Call {
+func (_c *MirrorStore_PutRepoConfig_Call) Run(run func(ctx context.Context, id domain.RepoID, c domain.MirrorRepoConfig)) *MirrorStore_PutRepoConfig_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.MirrorRepoConfig
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.MirrorRepoConfig)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.MirrorRepoConfig
+		if args[2] != nil {
+			arg2 = args[2].(domain.MirrorRepoConfig)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -595,22 +607,22 @@ func (_c *MirrorStore_PutRepoConfig_Call) Return(err error) *MirrorStore_PutRepo
 	return _c
 }
 
-func (_c *MirrorStore_PutRepoConfig_Call) RunAndReturn(run func(ctx context.Context, c domain.MirrorRepoConfig) error) *MirrorStore_PutRepoConfig_Call {
+func (_c *MirrorStore_PutRepoConfig_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, c domain.MirrorRepoConfig) error) *MirrorStore_PutRepoConfig_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // PutSnapshot provides a mock function for the type MirrorStore
-func (_mock *MirrorStore) PutSnapshot(ctx context.Context, repo domain.RepoName, s domain.MirrorSnapshot) error {
-	ret := _mock.Called(ctx, repo, s)
+func (_mock *MirrorStore) PutSnapshot(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorSnapshot) error {
+	ret := _mock.Called(ctx, repo, id, s)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PutSnapshot")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.MirrorSnapshot) error); ok {
-		r0 = returnFunc(ctx, repo, s)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, domain.MirrorSnapshot) error); ok {
+		r0 = returnFunc(ctx, repo, id, s)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -625,12 +637,13 @@ type MirrorStore_PutSnapshot_Call struct {
 // PutSnapshot is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - id domain.RepoID
 //   - s domain.MirrorSnapshot
-func (_e *MirrorStore_Expecter) PutSnapshot(ctx any, repo any, s any) *MirrorStore_PutSnapshot_Call {
-	return &MirrorStore_PutSnapshot_Call{Call: _e.mock.On("PutSnapshot", ctx, repo, s)}
+func (_e *MirrorStore_Expecter) PutSnapshot(ctx any, repo any, id any, s any) *MirrorStore_PutSnapshot_Call {
+	return &MirrorStore_PutSnapshot_Call{Call: _e.mock.On("PutSnapshot", ctx, repo, id, s)}
 }
 
-func (_c *MirrorStore_PutSnapshot_Call) Run(run func(ctx context.Context, repo domain.RepoName, s domain.MirrorSnapshot)) *MirrorStore_PutSnapshot_Call {
+func (_c *MirrorStore_PutSnapshot_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorSnapshot)) *MirrorStore_PutSnapshot_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -640,14 +653,19 @@ func (_c *MirrorStore_PutSnapshot_Call) Run(run func(ctx context.Context, repo d
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 domain.MirrorSnapshot
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(domain.MirrorSnapshot)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 domain.MirrorSnapshot
+		if args[3] != nil {
+			arg3 = args[3].(domain.MirrorSnapshot)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -658,22 +676,22 @@ func (_c *MirrorStore_PutSnapshot_Call) Return(err error) *MirrorStore_PutSnapsh
 	return _c
 }
 
-func (_c *MirrorStore_PutSnapshot_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, s domain.MirrorSnapshot) error) *MirrorStore_PutSnapshot_Call {
+func (_c *MirrorStore_PutSnapshot_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorSnapshot) error) *MirrorStore_PutSnapshot_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // PutStatus provides a mock function for the type MirrorStore
-func (_mock *MirrorStore) PutStatus(ctx context.Context, s domain.MirrorStatus) error {
-	ret := _mock.Called(ctx, s)
+func (_mock *MirrorStore) PutStatus(ctx context.Context, id domain.RepoID, s domain.MirrorStatus) error {
+	ret := _mock.Called(ctx, id, s)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PutStatus")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MirrorStatus) error); ok {
-		r0 = returnFunc(ctx, s)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.MirrorStatus) error); ok {
+		r0 = returnFunc(ctx, id, s)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -687,24 +705,30 @@ type MirrorStore_PutStatus_Call struct {
 
 // PutStatus is a helper method to define mock.On call
 //   - ctx context.Context
+//   - id domain.RepoID
 //   - s domain.MirrorStatus
-func (_e *MirrorStore_Expecter) PutStatus(ctx any, s any) *MirrorStore_PutStatus_Call {
-	return &MirrorStore_PutStatus_Call{Call: _e.mock.On("PutStatus", ctx, s)}
+func (_e *MirrorStore_Expecter) PutStatus(ctx any, id any, s any) *MirrorStore_PutStatus_Call {
+	return &MirrorStore_PutStatus_Call{Call: _e.mock.On("PutStatus", ctx, id, s)}
 }
 
-func (_c *MirrorStore_PutStatus_Call) Run(run func(ctx context.Context, s domain.MirrorStatus)) *MirrorStore_PutStatus_Call {
+func (_c *MirrorStore_PutStatus_Call) Run(run func(ctx context.Context, id domain.RepoID, s domain.MirrorStatus)) *MirrorStore_PutStatus_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.MirrorStatus
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.MirrorStatus)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.MirrorStatus
+		if args[2] != nil {
+			arg2 = args[2].(domain.MirrorStatus)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -715,7 +739,7 @@ func (_c *MirrorStore_PutStatus_Call) Return(err error) *MirrorStore_PutStatus_C
 	return _c
 }
 
-func (_c *MirrorStore_PutStatus_Call) RunAndReturn(run func(ctx context.Context, s domain.MirrorStatus) error) *MirrorStore_PutStatus_Call {
+func (_c *MirrorStore_PutStatus_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, s domain.MirrorStatus) error) *MirrorStore_PutStatus_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -18,7 +18,7 @@ import (
 
 func TestBernardSetGenerateAndClear(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Twice()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Twice()
 	r.store.EXPECT().List(mock.Anything).RunAndReturn(func(_ context.Context) ([]domain.RepoDeps, error) {
 		return []domain.RepoDeps{r.rec}, nil
 	}).Twice()
@@ -45,7 +45,7 @@ func TestBernardSetGenerateRefusals(t *testing.T) {
 	ctx := t.Context()
 	g := domain.DependencyGenerate{Command: "make generate"}
 	require.ErrorIs(t, r.b.SetGenerate(ctx, domain.Anonymous(), r.repo, g), domain.ErrNotFound)
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Once()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Once()
 	require.ErrorIs(t, r.b.SetGenerate(ctx, domain.Owner(), r.repo, g), domain.ErrInvalid)
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{}, domain.ErrNotFound).Once()
 	require.ErrorIs(t, r.b.SetGenerate(ctx, domain.Owner(), r.repo, domain.DependencyGenerate{}), domain.ErrNotFound)
@@ -63,6 +63,29 @@ func TestBernardSettingsDoNotWriteReplacement(t *testing.T) {
 	t.Run("auto open", func(t *testing.T) {
 		assertBernardSettingRejectsReplacement(t, func(ctx context.Context, b *usecase.Bernard, repo domain.RepoName) error {
 			_, err := b.SetAutoOpen(ctx, domain.Owner(), repo, false)
+			return err
+		})
+	})
+}
+
+// The owner's writes to the record of a repository replaced under its name
+// after they were authorized do not land on the replacement.
+func TestBernardOwnerWritesDoNotWriteReplacement(t *testing.T) {
+	t.Run("snooze", func(t *testing.T) {
+		assertBernardSettingRejectsReplacement(t, func(ctx context.Context, b *usecase.Bernard, repo domain.RepoName) error {
+			_, err := b.Snooze(ctx, domain.Owner(), repo)
+			return err
+		})
+	})
+	t.Run("ignore", func(t *testing.T) {
+		assertBernardSettingRejectsReplacement(t, func(ctx context.Context, b *usecase.Bernard, repo domain.RepoName) error {
+			_, err := b.Ignore(ctx, domain.Owner(), repo, "", nil)
+			return err
+		})
+	})
+	t.Run("split", func(t *testing.T) {
+		assertBernardSettingRejectsReplacement(t, func(ctx context.Context, b *usecase.Bernard, repo domain.RepoName) error {
+			_, err := b.Split(ctx, domain.Owner(), repo, domain.DepName{Ecosystem: domain.EcosystemGoMod, Name: "a/b"}, true)
 			return err
 		})
 	})
@@ -92,8 +115,7 @@ func assertBernardSettingRejectsReplacement(t *testing.T, set func(context.Conte
 	})
 	require.NoError(t, err)
 	err = set(ctx, b, r.repo)
-	require.ErrorIs(t, err, domain.ErrConflict)
-	require.ErrorContains(t, err, `repository "proj" was replaced`)
+	require.ErrorIs(t, err, domain.ErrNotFound, "the repository authorized is gone")
 	records, err := store.Deps().List(ctx)
 	require.NoError(t, err)
 	require.Empty(t, records, "the replacement must not receive any record")

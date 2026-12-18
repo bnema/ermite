@@ -124,10 +124,13 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 		r.step("Get")
 		return got, nil
 	}).Maybe()
-	r.store.EXPECT().Mutate(mock.Anything, r.repo, mock.Anything).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+	r.store.EXPECT().MutateForRepo(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
+			if id != r.rec.RepoID { // the store pins the write to id
+				return domain.RepoDeps{}, domain.ErrNotFound
+			}
 			cp := cloneDeps(r.rec)
 			if _, err := fn(&cp); err != nil {
 				return domain.RepoDeps{}, err
@@ -136,11 +139,14 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 			r.step("Mutated")
 			return cloneDeps(cp), nil
 		}).Maybe()
-	r.store.EXPECT().Ignore(mock.Anything, r.repo, mock.Anything).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, refs []domain.DepRef) error {
+	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.RepoName, id domain.RepoID, refs []domain.DepRef) error {
 			r.mu.Lock()
+			defer r.mu.Unlock()
+			if id != r.rec.RepoID { // the store pins the write to id
+				return domain.ErrNotFound
+			}
 			r.ignored = append(r.ignored, refs...)
-			r.mu.Unlock()
 			return nil
 		}).Maybe()
 	r.runners = []domain.CIRunner{{Labels: []string{"ubuntu-latest"}, Kinds: []string{"deps", "deps.npm", "deps.gomod-path-majors"}}}
@@ -194,7 +200,7 @@ func (r *openRig) happyGit(oldBranch domain.ObjectID, changes map[domain.TreePat
 	t := r.t
 	tip, tree, head := oid("a"), oid("b"), oid("c")
 	r.branchOld, r.branchNew = oldBranch, head
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(tip, nil)
 	if oldBranch.IsZero() {
@@ -318,7 +324,7 @@ func TestBernardOpenPreconditions(t *testing.T) {
 	t.Run("stale expected", func(t *testing.T) {
 		r := newOpenRig(t, domain.EcosystemActions, true)
 		r.rec.Base().Updates = []domain.DepUpdate{up}
-		r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+		r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 		stale := up.DepRef
 		stale.Version = "v3.9"
 		_, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{stale})
@@ -328,9 +334,27 @@ func TestBernardOpenPreconditions(t *testing.T) {
 	t.Run("applying", func(t *testing.T) {
 		r := newOpenRig(t, domain.EcosystemActions, true)
 		r.rec.Base().Updates, r.rec.Base().State = []domain.DepUpdate{up}, domain.DepsApplying
-		r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+		r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 		_, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 		assert.ErrorIs(t, err, domain.ErrPreconditionFailed)
+	})
+	t.Run("replaced after authorization", func(t *testing.T) {
+		r := newOpenRig(t, domain.EcosystemActions, true)
+		r.rec.Base().Updates = []domain.DepUpdate{up}
+		r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
+		replacement := r.snapshot()
+		replacement.RepoID = domain.NewRepoID()
+		r.at = func(op string) {
+			if op == "Get" {
+				r.rec = cloneDeps(replacement)
+			}
+		}
+		_, err := r.b.Open(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		assert.Equal(t, replacement, r.snapshot(), "the replacement is not queued")
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		assert.Empty(t, r.changedEvents)
 	})
 	t.Run("archived", func(t *testing.T) {
 		r := newOpenRig(t, domain.EcosystemActions, true)
@@ -344,7 +368,7 @@ func TestBernardOpenFailureSetsFailed(t *testing.T) {
 	r := newOpenRig(t, domain.EcosystemActions, true)
 	up := actionUpdate()
 	r.rec.Base().Updates = []domain.DepUpdate{up}
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(oid("a"), nil)
 	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(domain.BlobInfo{}, nil, errors.New(strings.Repeat("x", 5000)))
@@ -408,6 +432,31 @@ func TestBernardClosedMRIgnoresItsVersions(t *testing.T) {
 	assert.Zero(t, r.registers.Load(), "no check after a close")
 }
 
+// A close whose repository is replaced after the event was checked ignores
+// nothing: the ignore is pinned to the repository of the event.
+func TestBernardClosedMRDoesNotIgnoreOnAReplacement(t *testing.T) {
+	created := time.Date(2026, 10, 24, 7, 0, 0, 0, time.UTC)
+	r := newOpenRig(t, domain.EcosystemActions, true)
+	up := actionUpdate()
+	r.rec.Batches = []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4, MRVersions: []domain.DepRef{up.DepRef}, MRUpdates: []domain.DepUpdate{up}}}
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID, CreatedAt: created}, nil).Once()
+	id := r.rec.RepoID
+	r.store.ExpectedCalls = slices.DeleteFunc(r.store.ExpectedCalls, func(c *mock.Call) bool { return c.Method == "IgnoreForRepo" })
+	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, id, []domain.DepRef{up.DepRef}).RunAndReturn(
+		func(context.Context, domain.RepoName, domain.RepoID, []domain.DepRef) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.rec.RepoID = domain.NewRepoID() // replaced between the read and the ignore
+			return domain.ErrNotFound
+		}).Once()
+	r.b.MREventForTest(domain.MergeRequest{Repo: r.repo, Number: 4}, false, created)
+	snap := r.snapshot()
+	assert.EqualValues(t, 4, snap.Base().MR, "the replacement's record is not cleared")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	assert.Empty(t, r.ignored)
+}
+
 func TestBernardMergedMRClearsAndChecks(t *testing.T) {
 	r := newOpenRig(t, domain.EcosystemActions, true)
 	up := actionUpdate()
@@ -438,10 +487,13 @@ func TestBernardReconcilesOnStartAndOnGap(t *testing.T) {
 		return []domain.RepoDeps{r.snapshot(), {Repo: other}}, nil
 	})
 	r.store.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (domain.RepoDeps, error) { return r.snapshot(), nil }).Maybe()
-	r.store.EXPECT().Mutate(mock.Anything, r.repo, mock.Anything).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+	r.store.EXPECT().MutateForRepo(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
+			if id != r.rec.RepoID { // the store pins the write to id
+				return domain.RepoDeps{}, domain.ErrNotFound
+			}
 			cp := cloneDeps(r.rec)
 			if _, err := fn(&cp); err != nil {
 				return domain.RepoDeps{}, err
@@ -449,11 +501,14 @@ func TestBernardReconcilesOnStartAndOnGap(t *testing.T) {
 			r.rec = cp
 			return cloneDeps(cp), nil
 		}).Maybe()
-	r.store.EXPECT().Ignore(mock.Anything, r.repo, mock.Anything).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, refs []domain.DepRef) error {
+	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.RepoName, id domain.RepoID, refs []domain.DepRef) error {
 			r.mu.Lock()
+			defer r.mu.Unlock()
+			if id != r.rec.RepoID { // the store pins the write to id
+				return domain.ErrNotFound
+			}
 			r.ignored = append(r.ignored, refs...)
-			r.mu.Unlock()
 			return nil
 		}).Maybe()
 	states := make(chan domain.MRState, 4)
@@ -540,7 +595,7 @@ func TestBernardOpenFailurePublishesTheChange(t *testing.T) {
 	r := newOpenRig(t, domain.EcosystemActions, true)
 	up := actionUpdate()
 	r.rec.Base().Updates = []domain.DepUpdate{up}
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("", false, nil)
 	_, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 	require.Error(t, err)
@@ -586,7 +641,7 @@ func TestBernardExistingMRPreparationRejectsReplacement(t *testing.T) {
 	batch.Updates, batch.MR, batch.Head = []domain.DepUpdate{up}, 4, oid("d")
 	tp, err := domain.ParseTreePath(botWorkflow)
 	require.NoError(t, err)
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(oid("a"), nil)
 	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, domain.RevisionOf(oid("a")), tp).Return(domain.BlobInfo{Size: 3}, io.NopCloser(strings.NewReader("old")), nil)

@@ -92,7 +92,7 @@ func (b *Bernard) Open(ctx context.Context, p domain.Principal, repoName domain.
 	// The queue does the work (bernard_queue.go): the versions accepted are
 	// kept so that it can tell whether they changed meanwhile.
 	now := b.cfg.Clock.Now()
-	rec, err := b.cfg.Store.Mutate(ctx, repoName, func(r *domain.RepoDeps) (bool, error) {
+	rec, err := b.cfg.Store.MutateForRepo(ctx, repoName, repo.ID, func(r *domain.RepoDeps) (bool, error) {
 		if err := depsPrecondition(*r, key, expected); err != nil {
 			return false, err
 		}
@@ -868,15 +868,24 @@ func (b *Bernard) publicationBranchHead(ctx context.Context, name domain.RepoNam
 	return old, nil
 }
 
-// mutateBranchRepo checks identity inside the mutation callback, on every
-// attempt, before the store writes the guarded dependency record.
+// mutateBranchRepo writes the record of the repository id: the store guards
+// that ID on every attempt, and the callback checks the record it is given.
+// A repository gone or replaced under the name is errRecordMoved wrapping
+// domain.ErrNotFound, whether the store or the callback finds it.
 func (b *Bernard) mutateBranchRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
-	return b.cfg.Store.Mutate(ctx, name, func(r *domain.RepoDeps) (bool, error) {
-		if err := sameRepo(*r, id); err != nil {
-			return false, err
+	var fnErr error
+	rec, err := b.cfg.Store.MutateForRepo(ctx, name, id, func(r *domain.RepoDeps) (bool, error) {
+		if fnErr = sameRepo(*r, id); fnErr != nil {
+			return false, fnErr
 		}
-		return fn(r)
+		var changed bool
+		changed, fnErr = fn(r)
+		return changed, fnErr
 	})
+	if err != nil && fnErr == nil && errors.Is(err, domain.ErrNotFound) {
+		return domain.RepoDeps{}, fmt.Errorf("%w: %w", errRecordMoved, err)
+	}
+	return rec, err
 }
 
 // sameRepo returns an error wrapping domain.ErrNotFound when rec is not the
@@ -1325,7 +1334,7 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool, id domain.RepoID
 	}
 	versions := slices.Clone(batch.MRVersions)
 	if !merged && len(versions) > 0 {
-		if err := b.cfg.Store.Ignore(ctx, mr.Repo, versions); err != nil {
+		if err := b.cfg.Store.IgnoreForRepo(ctx, mr.Repo, id, versions); err != nil {
 			log.Error().Err(err).Str("repo", mr.Repo.String()).Msg("bernard: ignore the versions of the closed merge request")
 			return
 		}

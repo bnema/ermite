@@ -28,9 +28,9 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 		key   func(sc repoScope) []byte
 	}{
 		{
-			name: "deps Mutate",
+			name: "deps MutateForRepo",
 			write: func(t *testing.T, s *Store, repo domain.RepoName, fence func()) error {
-				_, err := s.Deps().Mutate(context.Background(), repo, func(d *domain.RepoDeps) (bool, error) {
+				_, err := s.Deps().MutateForRepo(context.Background(), repo, scopeOfRepo(t, s, repo).id(), func(d *domain.RepoDeps) (bool, error) {
 					fence() // fn runs between the read and the batch
 					d.SnoozedUntil = rekeyCreated
 					return true, nil
@@ -55,7 +55,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 		{
 			name: "mirror write",
 			write: func(t *testing.T, s *Store, repo domain.RepoName, fence func()) error {
-				return writePinnedRepo(context.Background(), s.db, repo, updateAttempts, "store mirror record", func(b *kv.Batch, sc repoScope) error {
+				return writePinnedRepoID(context.Background(), s.db, repo, scopeOfRepo(t, s, repo).id(), updateAttempts, "store mirror record", func(b *kv.Batch, sc repoScope) error {
 					fence() // the stage of PutRepoConfig, PutStatus and PutSnapshot
 					b.Put(sc.key(mirrorRepoPrefix), []byte("late"))
 					return nil

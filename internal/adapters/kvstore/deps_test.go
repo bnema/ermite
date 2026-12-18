@@ -25,6 +25,9 @@ func depsStore(t *testing.T, names ...string) *kvstore.Deps {
 	return s.Deps()
 }
 
+// depsID is the ID depsStore gives the repository n.
+func depsID(n domain.RepoName) domain.RepoID { return domain.RepoID(n.String()) }
+
 func fullDeps(n domain.RepoName) domain.RepoDeps {
 	return domain.RepoDeps{
 		Repo:         n,
@@ -55,7 +58,7 @@ func TestDepsRoundTripAndAbsent(t *testing.T) {
 
 	want := fullDeps(n)
 	want.RepoID = domain.RepoID(n.String())
-	_, err = d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) { *r = want; return true, nil })
+	_, err = d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) { *r = want; return true, nil })
 	require.NoError(t, err)
 	got, err = d.Get(ctx, n)
 	require.NoError(t, err)
@@ -74,7 +77,7 @@ func TestDepsAutoOpenWindowAtRoundTrip(t *testing.T) {
 		{"zero", time.Time{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) {
+			got, err := d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) {
 				r.AutoOpenWindowAt = tc.at
 				return true, nil
 			})
@@ -108,7 +111,7 @@ func TestDepsQueueFieldsRoundTrip(t *testing.T) {
 					Drafts: []domain.DepDraft{{Sha: oid('d'), Created: true}}, Pending: oid('e'), PendingPrev: oid('a'),
 				}},
 			}
-			got, err := d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) { *r = want; return true, nil })
+			got, err := d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) { *r = want; return true, nil })
 			require.NoError(t, err)
 			require.Equal(t, want, got)
 			got, err = d.Get(ctx, n)
@@ -122,7 +125,7 @@ func TestDepsListOrder(t *testing.T) {
 	ctx := t.Context()
 	d := depsStore(t, "zeta", "alpha", "mid")
 	for _, s := range []string{"zeta", "alpha", "mid"} {
-		_, err := d.Mutate(ctx, name(t, s), func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 1; return true, nil })
+		_, err := d.MutateForRepo(ctx, name(t, s), domain.RepoID(s), func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 1; return true, nil })
 		require.NoError(t, err)
 	}
 	list, err := d.List(ctx)
@@ -138,7 +141,7 @@ func TestDepsMutate(t *testing.T) {
 	d := depsStore(t, "proj")
 	n := name(t, "proj")
 
-	got, err := d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) {
+	got, err := d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) {
 		require.Equal(t, domain.RepoDeps{Repo: n, RepoID: domain.RepoID(n.String()), Batches: []domain.DepBatch{{}}}, *r)
 		return false, nil
 	})
@@ -148,10 +151,10 @@ func TestDepsMutate(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, list, "changed=false must not create")
 
-	got, err = d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 7; return true, nil })
+	got, err = d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 7; return true, nil })
 	require.NoError(t, err)
 	require.EqualValues(t, 7, got.Base().MR)
-	got, err = d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 8; return false, nil })
+	got, err = d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 8; return false, nil })
 	require.NoError(t, err)
 	require.EqualValues(t, 7, got.Base().MR)
 	got, err = d.Get(ctx, n)
@@ -159,7 +162,7 @@ func TestDepsMutate(t *testing.T) {
 	require.EqualValues(t, 7, got.Base().MR)
 
 	boom := errors.New("boom")
-	_, err = d.Mutate(ctx, n, func(*domain.RepoDeps) (bool, error) { return true, boom })
+	_, err = d.MutateForRepo(ctx, n, depsID(n), func(*domain.RepoDeps) (bool, error) { return true, boom })
 	require.ErrorIs(t, err, boom)
 }
 
@@ -168,10 +171,10 @@ func TestDepsMutateInterleavedRetries(t *testing.T) {
 	d := depsStore(t, "proj")
 	n := name(t, "proj")
 	calls := 0
-	got, err := d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) {
+	got, err := d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) {
 		calls++
 		if calls == 1 { // a concurrent create commits after our read of the absent record
-			_, err := d.Mutate(ctx, n, func(c *domain.RepoDeps) (bool, error) { c.Base().MR = 5; return true, nil })
+			_, err := d.MutateForRepo(ctx, n, depsID(n), func(c *domain.RepoDeps) (bool, error) { c.Base().MR = 5; return true, nil })
 			require.NoError(t, err)
 		}
 		r.Base().RunID = 11
@@ -191,7 +194,7 @@ func TestDepsMutateConcurrent(t *testing.T) {
 	const workers = 4
 	for range workers {
 		wg.Go(func() {
-			_, err := d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) { r.Base().MR++; return true, nil })
+			_, err := d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) { r.Base().MR++; return true, nil })
 			if err != nil {
 				require.ErrorIs(t, err, domain.ErrConflict)
 			}
@@ -215,9 +218,9 @@ func TestDepsIgnore(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ok)
 
-	require.NoError(t, d.Ignore(ctx, n, []domain.DepRef{root, slashDir}))
-	require.NoError(t, d.Ignore(ctx, n, []domain.DepRef{root}), "idempotent")
-	require.NoError(t, d.Ignore(ctx, n, nil))
+	require.NoError(t, d.IgnoreForRepo(ctx, n, depsID(n), []domain.DepRef{root, slashDir}))
+	require.NoError(t, d.IgnoreForRepo(ctx, n, depsID(n), []domain.DepRef{root}), "idempotent")
+	require.NoError(t, d.IgnoreForRepo(ctx, n, depsID(n), nil))
 
 	for _, r := range []domain.DepRef{root, slashDir} {
 		ok, err = d.IsIgnored(ctx, n, r)
@@ -283,10 +286,10 @@ func TestDepsDeletedWithRepository(t *testing.T) {
 	keep := name(t, "keep")
 	ref := domain.DepRef{Ecosystem: domain.EcosystemGoMod, Name: "a/b", Version: "v1.0.0"}
 	for _, r := range []domain.RepoName{n, keep} {
-		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-		_, err := d.Mutate(ctx, r, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: depsID(r), Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+		_, err := d.MutateForRepo(ctx, r, depsID(r), func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })
 		require.NoError(t, err)
-		require.NoError(t, d.Ignore(ctx, r, []domain.DepRef{ref}))
+		require.NoError(t, d.IgnoreForRepo(ctx, r, depsID(r), []domain.DepRef{ref}))
 	}
 	seen, err := d.FirstSeen(ctx, domain.EcosystemGoMod, "a/b", "v1.0.0", "", created)
 	require.NoError(t, err)
@@ -300,9 +303,9 @@ func TestDepsDeletedWithRepository(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ok)
 	// No record outlives the repository: a write to it is refused.
-	_, err = d.Mutate(ctx, n, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 4; return true, nil })
+	_, err = d.MutateForRepo(ctx, n, depsID(n), func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 4; return true, nil })
 	require.ErrorIs(t, err, domain.ErrNotFound)
-	require.ErrorIs(t, d.Ignore(ctx, n, []domain.DepRef{ref}), domain.ErrNotFound)
+	require.ErrorIs(t, d.IgnoreForRepo(ctx, n, depsID(n), []domain.DepRef{ref}), domain.ErrNotFound)
 	list, err := d.List(ctx)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
@@ -325,7 +328,7 @@ func TestDepsBatchRoundTripAndMutations(t *testing.T) {
 	u := domain.DepUpdate{DepRef: domain.DepRef{Ecosystem: domain.EcosystemGoMod, Name: "example.com/pkg", Version: "v2.1.0"}, NewName: "example.com/pkg/v2", Current: "v1.0.0", Kind: domain.DepMajor}
 	major := domain.DepBatch{Key: domain.FamilyBatchKey(u, nil), Updates: []domain.DepUpdate{u}, State: domain.DepsApplying, RunID: 12, RunUpdates: []domain.DepUpdate{u}, MR: 5, MRVersions: []domain.DepRef{u.DepRef}, MRUpdates: []domain.DepUpdate{u}, Error: "major error"}
 	base := domain.DepBatch{Updates: []domain.DepUpdate{u}, State: domain.DepsFailed, Error: "base error", RunID: 4, RunUpdates: []domain.DepUpdate{u}, MR: 3, MRVersions: []domain.DepRef{u.DepRef}}
-	got, err := d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) { r.Batches = []domain.DepBatch{base, major}; return true, nil })
+	got, err := d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) { r.Batches = []domain.DepBatch{base, major}; return true, nil })
 	require.NoError(t, err)
 	require.Equal(t, []domain.DepBatch{base, major}, got.Batches)
 	require.Equal(t, base.Updates, got.Base().Updates)
@@ -334,14 +337,14 @@ func TestDepsBatchRoundTripAndMutations(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []domain.DepBatch{base, major}, got.Batches)
 	// Clearing the base must not disturb a major batch.
-	got, err = d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) {
+	got, err = d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) {
 		r.Base().Updates, r.Base().State, r.Base().Error, r.Base().RunID, r.Base().RunUpdates, r.Base().MR, r.Base().MRVersions = nil, domain.DepsIdle, "", 0, nil, 0, nil
 		return true, nil
 	})
 	require.NoError(t, err)
 	require.Equal(t, []domain.DepBatch{{}, major}, got.Batches)
 	// A batch-aware caller can also change the base directly.
-	got, err = d.Mutate(ctx, n, func(r *domain.RepoDeps) (bool, error) { r.Batches[0] = base; return true, nil })
+	got, err = d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) { r.Batches[0] = base; return true, nil })
 	require.NoError(t, err)
 	require.Equal(t, []domain.DepBatch{base, major}, got.Batches)
 	require.Equal(t, base.MR, got.Base().MR)
@@ -353,7 +356,7 @@ func TestDepsGenerateRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	gen := &domain.DependencyGenerate{Command: "make generate", Paths: []string{"**/*_templ.go", "docs/*.md"}}
 	for _, setting := range []*domain.DependencyGenerate{gen, nil} {
-		_, err := d.Mutate(ctx, repo, func(r *domain.RepoDeps) (bool, error) {
+		_, err := d.MutateForRepo(ctx, repo, depsID(repo), func(r *domain.RepoDeps) (bool, error) {
 			r.Generate = setting
 			return true, nil
 		})

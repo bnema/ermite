@@ -132,75 +132,73 @@ func (d *Deps) List(ctx context.Context) ([]domain.RepoDeps, error) {
 	return out, nil
 }
 
-// Mutate applies fn under the version it read (or the absence of the record,
-// which it creates). changed=false writes nothing. The record is keyed by the
-// scope of the repository record read with it, which the write guards: a
-// change to a repository that does not exist, or was deleted meanwhile, is
-// domain.ErrNotFound. A retry never moves to another repository: once the
-// name names another ID than the first attempt read, it is domain.ErrConflict.
-func (d *Deps) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
-	return d.mutate(ctx, repo, scopePin{}, fn)
-}
-
-// MutateForRepo pins the mutation to the repository identified by id.
+// MutateForRepo applies fn under the version it read (or the absence of the
+// record, which it creates). changed=false writes nothing. The record is keyed
+// by the scope of id, and every attempt guards the repository record and
+// checks that it still has that ID: a change to a repository that does not
+// exist, was deleted meanwhile, or that the name no longer names (deleted and
+// created again) is domain.ErrNotFound, on the first attempt as on a retry.
 func (d *Deps) MutateForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
-	return d.mutate(ctx, repo, scopePin{sc: scopeOf(id)}, fn)
-}
-
-func (d *Deps) mutate(ctx context.Context, repo domain.RepoName, pin scopePin, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 	for range repoMutationTries {
 		if err := ctx.Err(); err != nil {
 			return domain.RepoDeps{}, err
 		}
-		snap := d.db.Snapshot(ctx)
-		sc, repoItem, err := repoScopeOf(ctx, snap, repo)
-		found := err == nil && !repoFenced(ctx, snap, sc) // being deleted: not found
-		if err != nil && !errors.Is(err, domain.ErrNotFound) {
-			return domain.RepoDeps{}, err
-		}
-		if err == nil && !pin.hold(sc) {
-			return domain.RepoDeps{}, fmt.Errorf("repository %q was replaced: %w", repo, domain.ErrConflict)
-		}
-		key := depsPendKey(sc)
-		item, ok := kv.Item{}, false
-		if found {
-			item, ok = snap.Get(ctx, key)
-		}
-		rd, changed, err := mutateDepsRecord(repo, sc.id(), item, ok, fn)
-		if err != nil {
-			return domain.RepoDeps{}, err
-		}
-		if !changed {
-			if ok {
-				return decodeRepoDeps(item.Value, repo, sc.id())
-			}
-			return domain.RepoDeps{Repo: repo, RepoID: sc.id(), Batches: []domain.DepBatch{{}}}, nil
-		}
-		if !found {
-			return domain.RepoDeps{}, domain.ErrNotFound
-		}
-		val, err := encodeRepoDeps(rd)
-		if err != nil {
-			return domain.RepoDeps{}, err
-		}
-		var b kv.Batch
-		guardRepoItem(&b, repo, sc, repoItem)
-		if ok {
-			b.RequireVersion(key, item.Version)
-		} else {
-			b.RequireAbsent(key)
-		}
-		b.Put(key, val)
-		_, err = d.db.Apply(ctx, &b)
+		rd, done, err := d.mutateOnce(ctx, repo, id, fn)
 		if errors.Is(err, kv.ErrConflict) {
 			continue
 		}
-		if err != nil {
-			return domain.RepoDeps{}, fmt.Errorf("mutate deps of %q: %w", repo, err)
+		if err != nil || done {
+			return rd, err
 		}
-		return decodeRepoDeps(val, repo, sc.id())
 	}
 	return domain.RepoDeps{}, domain.ErrConflict
+}
+
+// mutateOnce is one attempt of MutateForRepo. A kv.ErrConflict from the batch
+// is returned as is for the caller to retry; done reports a result without a
+// write.
+func (d *Deps) mutateOnce(ctx context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, bool, error) {
+	snap := d.db.Snapshot(ctx)
+	sc, repoItem, err := repoScopeOf(ctx, snap, repo)
+	if err != nil {
+		return domain.RepoDeps{}, true, err
+	}
+	if id == "" || sc.id() != id || repoFenced(ctx, snap, sc) { // replaced, or being deleted
+		return domain.RepoDeps{}, true, domain.ErrNotFound
+	}
+	key := depsPendKey(sc)
+	item, ok := snap.Get(ctx, key)
+	rd, changed, err := mutateDepsRecord(repo, id, item, ok, fn)
+	if err != nil {
+		return domain.RepoDeps{}, true, err
+	}
+	if !changed {
+		if ok {
+			rd, err = decodeRepoDeps(item.Value, repo, id)
+			return rd, true, err
+		}
+		return domain.RepoDeps{Repo: repo, RepoID: id, Batches: []domain.DepBatch{{}}}, true, nil
+	}
+	val, err := encodeRepoDeps(rd)
+	if err != nil {
+		return domain.RepoDeps{}, true, err
+	}
+	var b kv.Batch
+	guardRepoItem(&b, repo, sc, repoItem)
+	if ok {
+		b.RequireVersion(key, item.Version)
+	} else {
+		b.RequireAbsent(key)
+	}
+	b.Put(key, val)
+	if _, err := d.db.Apply(ctx, &b); err != nil {
+		if errors.Is(err, kv.ErrConflict) {
+			return domain.RepoDeps{}, false, err
+		}
+		return domain.RepoDeps{}, true, fmt.Errorf("mutate deps of %q: %w", repo, err)
+	}
+	rd, err = decodeRepoDeps(val, repo, id)
+	return rd, true, err
 }
 
 func mutateDepsRecord(repo domain.RepoName, id domain.RepoID, item kv.Item, ok bool, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, bool, error) {
@@ -221,20 +219,26 @@ func mutateDepsRecord(repo domain.RepoName, id domain.RepoID, item kv.Item, ok b
 	return rd, changed, nil
 }
 
-// Ignore records refs as ignored for repo; writing an existing marker again
-// changes nothing. The markers go under the scope of the repository record the
-// batch guards: domain.ErrNotFound when the repository does not exist, and
-// domain.ErrConflict when a retry finds the name on another repository.
-func (d *Deps) Ignore(ctx context.Context, repo domain.RepoName, refs []domain.DepRef) error {
+// IgnoreForRepo records refs as ignored for the repository of ID id; writing
+// an existing marker again changes nothing. Every attempt guards the
+// repository record and its ID (writePinnedRepoID): domain.ErrNotFound when
+// the repository does not exist or the name names another one.
+func (d *Deps) IgnoreForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, refs []domain.DepRef) error {
 	if len(refs) == 0 {
 		return nil
 	}
-	return writePinnedRepo(ctx, d.db, repo, repoMutationTries, "ignore dependencies", func(b *kv.Batch, sc repoScope) error {
+	return writePinnedRepoID(ctx, d.db, repo, id, repoMutationTries, "ignore dependencies", stageIgnores(refs))
+}
+
+// stageIgnores is the stage of IgnoreForRepo: the markers of refs under the
+// scope of the guarded repository.
+func stageIgnores(refs []domain.DepRef) func(b *kv.Batch, sc repoScope) error {
+	return func(b *kv.Batch, sc repoScope) error {
 		for _, ref := range refs {
 			b.Put(depsIgnoreKey(sc, ref), nil)
 		}
 		return nil
-	})
+	}
 }
 
 // IsIgnored reports whether ref is ignored for repo; nothing is ignored for a
