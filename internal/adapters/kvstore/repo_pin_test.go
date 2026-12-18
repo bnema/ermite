@@ -35,14 +35,6 @@ func bumpRepo(t *testing.T, s *kvstore.Store, n domain.RepoName) {
 // pinRef is the dependency the pinned writes ignore.
 var pinRef = domain.DepRef{Ecosystem: domain.EcosystemGoMod, Name: "a/b", Version: "v1.0.0"}
 
-// repoIDOf returns the ID of the repository named n.
-func repoIDOf(t *testing.T, s *kvstore.Store, n domain.RepoName) domain.RepoID {
-	t.Helper()
-	r, err := s.Get(context.Background(), n)
-	require.NoError(t, err)
-	return r.ID
-}
-
 func pinStore(t *testing.T) (*kvstore.Store, domain.RepoName) {
 	t.Helper()
 	s := openStore(t, t.TempDir())
