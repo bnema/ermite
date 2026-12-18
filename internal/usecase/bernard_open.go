@@ -438,7 +438,7 @@ func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domai
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	number, err := b.ensureMR(ctx, name, target, draft, nil, true)
+	number, err := b.ensureMR(ctx, name, id, target, draft, nil, true)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -625,7 +625,7 @@ func (b *Bernard) publish(ctx context.Context, name domain.RepoName, id domain.R
 	var number int64
 	var err error
 	if batch.MR != 0 {
-		number, err = b.prepareExistingPublication(ctx, name, target, old, batch, effects)
+		number, err = b.prepareExistingPublication(ctx, name, id, target, old, batch, effects)
 		if err != nil {
 			return domain.RepoDeps{}, err
 		}
@@ -636,7 +636,7 @@ func (b *Bernard) publish(ctx context.Context, name domain.RepoName, id domain.R
 		return domain.RepoDeps{}, err
 	}
 	if number == 0 {
-		if number, err = b.ensureMR(ctx, name, target, batch, effects, false); err != nil {
+		if number, err = b.ensureMR(ctx, name, id, target, batch, effects, false); err != nil {
 			return domain.RepoDeps{}, err
 		}
 	}
@@ -701,7 +701,7 @@ var errBranchAdopted = fmt.Errorf("%w: the branch was changed by hand", domain.E
 // the move creates the branch), so that CI, told of the push, sees it. When
 // parent is old and the tree is parent's, nothing is written and the parent
 // is returned with moved false.
-func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.RepoName, target string, old domain.ObjectID, batch domain.DepBatch, effects []domain.DepSideEffect) (int64, error) {
+func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.RepoName, id domain.RepoID, target string, old domain.ObjectID, batch domain.DepBatch, effects []domain.DepSideEffect) (int64, error) {
 	// The branch must still be Bernard's before its request changes.
 	cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
@@ -717,7 +717,7 @@ func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.Re
 			return 0, errBranchAdopted
 		}
 	}
-	return b.ensureMR(ctx, name, target, batch, effects, false)
+	return b.ensureMR(ctx, name, id, target, batch, effects, false)
 }
 
 func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte, before func(r domain.RepoDeps, stored *domain.DepBatch, head domain.ObjectID, created bool) error) (head domain.ObjectID, moved bool, err error) {
@@ -1016,12 +1016,15 @@ func (b *Bernard) changes(ctx context.Context, name domain.RepoName, tip domain.
 // ensureMR returns the number of the open Bernard merge request, creating it
 // when the stored one is gone or no longer open. draft keeps it a draft (the
 // runner has not finished); otherwise a draft is marked ready.
-func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, target string, batch domain.DepBatch, effects []domain.DepSideEffect, draft bool) (int64, error) {
+func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, id domain.RepoID, target string, batch domain.DepBatch, effects []domain.DepSideEffect, draft bool) (int64, error) {
+	if err := b.checkBranchRepo(ctx, name, id); err != nil {
+		return 0, err
+	}
 	stored, branch := batch.MR, batch.BranchName()
 	if stored != 0 {
 		mr, err := b.cfg.MRStore.Get(ctx, name, stored)
 		if err == nil && mr.IsOpen() {
-			if err := b.refreshMR(ctx, name, stored, mr, batch, effects, draft); err != nil {
+			if err := b.refreshPublicationMR(ctx, name, id, stored, mr, batch, effects, draft); err != nil {
 				return 0, err
 			}
 			return stored, nil
@@ -1035,7 +1038,7 @@ func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, target str
 	if mr, err := b.findOpenMRRecord(ctx, name, target, branch); err != nil {
 		return 0, err
 	} else if mr.Number != 0 {
-		if err := b.refreshMR(ctx, name, mr.Number, mr, batch, effects, draft); err != nil {
+		if err := b.refreshPublicationMR(ctx, name, id, mr.Number, mr, batch, effects, draft); err != nil {
 			return 0, err
 		}
 		return mr.Number, nil
@@ -1043,6 +1046,9 @@ func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, target str
 	title := domain.BotSubject(batch)
 	if draft {
 		title = domain.BotDraftTitle(batch)
+	}
+	if err := b.checkBranchRepo(ctx, name, id); err != nil {
+		return 0, err
 	}
 	mr, err := b.cfg.MRs.Create(ctx, domain.Bot(name), name, ports.CreateMergeRequestParams{
 		Title:       title,
@@ -1064,16 +1070,34 @@ func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, target str
 	return mr.Number, nil
 }
 
+func (b *Bernard) checkBranchRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) error {
+	rec, err := b.cfg.Store.Get(ctx, name)
+	if err != nil {
+		return err
+	}
+	if id == "" || rec.RepoID != id {
+		return fmt.Errorf("%w: %w", errRecordMoved, domain.ErrNotFound)
+	}
+	return nil
+}
+
+func (b *Bernard) refreshPublicationMR(ctx context.Context, name domain.RepoName, id domain.RepoID, number int64, mr domain.MergeRequest, batch domain.DepBatch, effects []domain.DepSideEffect, draft bool) error {
+	return b.refreshMR(ctx, name, number, mr, batch, effects, draft, func() error { return b.checkBranchRepo(ctx, name, id) })
+}
+
 // refreshMR sets the title and the description of the kept merge request to
 // those generated for the batch, as the bot (which holds mr:write on its
 // repository): the draft title while draft, otherwise a draft is marked ready
 // and gets the plain subject. A failure is returned: the caller does not
 // record the merge request as holding the batch, so the step is retried.
-func (b *Bernard) refreshMR(ctx context.Context, name domain.RepoName, number int64, mr domain.MergeRequest, batch domain.DepBatch, effects []domain.DepSideEffect, draft bool) error {
+func (b *Bernard) refreshMR(ctx context.Context, name domain.RepoName, number int64, mr domain.MergeRequest, batch domain.DepBatch, effects []domain.DepSideEffect, draft bool, check func() error) error {
 	title, desc := domain.BotSubject(batch), domain.BotMRBodyFor(batch, batch.Updates, effects)
 	if draft {
 		title = domain.BotDraftTitle(batch)
 	} else if mr.IsDraft() {
+		if err := check(); err != nil {
+			return err
+		}
 		ready, err := b.cfg.MRs.MarkReady(ctx, domain.Bot(name), name, number)
 		switch {
 		case err == nil:
@@ -1089,6 +1113,9 @@ func (b *Bernard) refreshMR(ctx context.Context, name domain.RepoName, number in
 	params := ports.EditMergeRequestParams{Description: &desc}
 	if mr.Title.String() != title {
 		params.Title = &title
+	}
+	if err := check(); err != nil {
+		return err
 	}
 	if _, err := b.cfg.MRs.Edit(ctx, domain.Bot(name), name, number, params); err != nil {
 		return fmt.Errorf("refresh !%d: %w", number, err)

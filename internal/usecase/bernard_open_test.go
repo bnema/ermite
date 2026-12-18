@@ -556,3 +556,32 @@ func TestBernardDoesNotPublishToAReplacementRepository(t *testing.T) {
 	r.tips.AssertNotCalled(t, "PutRefTip", mock.Anything, mock.Anything)
 	r.git.AssertNotCalled(t, "UpdateBranch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
+
+func TestBernardExistingMRPreparationRejectsReplacement(t *testing.T) {
+	r := newOpenRig(t, domain.EcosystemActions, true)
+	up := actionUpdate()
+	batch := r.rec.Base()
+	batch.Updates, batch.MR, batch.Head = []domain.DepUpdate{up}, 4, oid("d")
+	tp, err := domain.ParseTreePath(botWorkflow)
+	require.NoError(t, err)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
+	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(oid("a"), nil)
+	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, domain.RevisionOf(oid("a")), tp).Return(domain.BlobInfo{Size: 3}, io.NopCloser(strings.NewReader("old")), nil)
+	r.eco.EXPECT().Apply(mock.Anything, mock.Anything).Return(map[domain.TreePath][]byte{tp: []byte("new")}, nil)
+	r.eco.EXPECT().Validate(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
+	replacement := r.snapshot()
+	replacement.RepoID = domain.NewRepoID()
+	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "bernard/deps").RunAndReturn(func(context.Context, domain.RepoName, string) (domain.ObjectID, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.rec = cloneDeps(replacement)
+		return oid("d"), nil
+	}).Once()
+	_, err = r.b.OpenNow(t.Context(), domain.Owner(), r.repo, "", []domain.DepRef{up.DepRef})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, replacement, r.snapshot())
+	r.mrs.AssertNumberOfCalls(t, "MarkReady", 0)
+	r.mrs.AssertNumberOfCalls(t, "Edit", 0)
+	r.mrs.AssertNumberOfCalls(t, "Create", 0)
+}

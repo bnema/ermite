@@ -122,7 +122,7 @@ func (b *Bernard) refreshDraft(ctx context.Context, repo domain.RepoName, batch 
 	}
 	shown := batch
 	shown.Updates = ups
-	if err := b.refreshMR(ctx, repo, batch.MR, mr, shown, nil, true); err != nil {
+	if err := b.refreshMR(ctx, repo, batch.MR, mr, shown, nil, true, func() error { return nil }); err != nil {
 		ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Msg("bernard: show the failure on the draft") // the record holds it
 	}
 }
