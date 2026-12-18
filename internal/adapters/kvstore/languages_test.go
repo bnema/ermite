@@ -33,39 +33,54 @@ func TestLanguagesRoundTrip(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	l := s.Languages()
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 
 	_, ok, err := l.Get(ctx, n)
 	require.NoError(t, err)
 	require.False(t, ok)
 
 	want := fullLanguages(t, n)
-	require.NoError(t, l.Put(ctx, want))
+	require.NoError(t, l.Put(ctx, id, want))
 	got, ok, err := l.Get(ctx, n)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, want, got)
 
-	require.NoError(t, l.Delete(ctx, n))
+	require.NoError(t, l.Delete(ctx, n, id))
 	_, ok, err = l.Get(ctx, n)
 	require.NoError(t, err)
 	require.False(t, ok)
-	require.NoError(t, l.Delete(ctx, n)) // missing: not an error
+	require.NoError(t, l.Delete(ctx, n, id)) // missing: not an error
 }
 
-func TestLanguagesPutRefusesMissingOrRecreatedRepo(t *testing.T) {
+// Put and Delete are pinned to the repository ID they are given: a missing
+// repository, or another one created under the name, is refused (Put) or left
+// alone (Delete).
+func TestLanguagesPinnedToTheRepositoryID(t *testing.T) {
 	ctx := t.Context()
 	s := openStore(t, t.TempDir())
 	l := s.Languages()
 	n := name(t, "proj")
+	old := domain.NewRepoID()
 
-	require.ErrorIs(t, l.Put(ctx, fullLanguages(t, n)), domain.ErrNotFound)
+	require.ErrorIs(t, l.Put(ctx, old, fullLanguages(t, n)), domain.ErrNotFound)
 
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created.Add(time.Minute)}))
-	require.ErrorIs(t, l.Put(ctx, fullLanguages(t, n)), domain.ErrNotFound)
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: old, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.NoError(t, s.Delete(ctx, n, old))
+	cur := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: cur, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	require.ErrorIs(t, l.Put(ctx, old, fullLanguages(t, n)), domain.ErrNotFound)
+	require.ErrorIs(t, l.Put(ctx, "", fullLanguages(t, n)), domain.ErrNotFound)
 	_, ok, err := l.Get(ctx, n)
 	require.NoError(t, err)
 	require.False(t, ok)
+
+	require.NoError(t, l.Put(ctx, cur, fullLanguages(t, n)))
+	require.NoError(t, l.Delete(ctx, n, old)) // another repository: not an error
+	_, ok, err = l.Get(ctx, n)
+	require.NoError(t, err)
+	require.True(t, ok, "the record of the replacement is kept")
 }
 
 func TestLanguagesDeletedWithRepository(t *testing.T) {
@@ -74,10 +89,11 @@ func TestLanguagesDeletedWithRepository(t *testing.T) {
 	l := s.Languages()
 	n, keep := name(t, "proj"), name(t, "keep")
 	for _, r := range []domain.RepoName{n, keep} {
-		require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-		require.NoError(t, l.Put(ctx, fullLanguages(t, r)))
+		id := domain.NewRepoID()
+		require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+		require.NoError(t, l.Put(ctx, id, fullLanguages(t, r)))
 	}
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	_, ok, err := l.Get(ctx, n)
 	require.NoError(t, err)
 	require.False(t, ok)
@@ -91,7 +107,8 @@ func TestLanguagesPutRetriesAgainstConcurrentMutate(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	l := s.Languages()
 	n := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -99,7 +116,7 @@ func TestLanguagesPutRetriesAgainstConcurrentMutate(t *testing.T) {
 		defer wg.Done()
 		// Few rounds: both sides rewrite the repository key and retry a bounded number of times.
 		for i := range 3 {
-			_, err := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+			_, err := s.MutateForRepo(ctx, n, id, func(r *domain.Repo) (bool, error) {
 				r.PushedAt = created.Add(time.Duration(i+1) * time.Second)
 				return true, nil
 			})
@@ -109,7 +126,7 @@ func TestLanguagesPutRetriesAgainstConcurrentMutate(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for range 3 {
-			require.NoError(t, l.Put(ctx, fullLanguages(t, n)))
+			require.NoError(t, l.Put(ctx, id, fullLanguages(t, n)))
 		}
 	}()
 	wg.Wait()

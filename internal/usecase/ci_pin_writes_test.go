@@ -119,9 +119,9 @@ func (r *writeRig) delegate(real *kvstore.CI) *mocks.CIStore {
 // replace deletes the repository and creates another under its name.
 func (r *writeRig) replace() {
 	r.t.Helper()
-	r.now = domain.NewRepoID()
 	ctx := context.WithoutCancel(r.ctx)
-	require.NoError(r.t, r.store.Delete(ctx, r.repo))
+	require.NoError(r.t, r.store.Delete(ctx, r.repo, r.now))
+	r.now = domain.NewRepoID()
 	require.NoError(r.t, r.store.Create(ctx, domain.Repo{ID: r.now, Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(time.Second)}))
 }
 

@@ -328,7 +328,7 @@ func TestCIRepositoryDeletionRemovesEverythingAndRestartsNumbers(t *testing.T) {
 	_, err = ci.CreateRunner(ctx, domain.CIRunner{ID: "r1", Name: "a", TokenHash: domain.HashTokenSecret("x")}, false)
 	require.NoError(t, err)
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
 	_, err = ci.GetRun(ctx, n, d.Run.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)

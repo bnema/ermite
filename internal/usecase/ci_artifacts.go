@@ -103,34 +103,55 @@ func artifactRef(a domain.CIArtifact) ports.CIArtifactRef {
 }
 
 // artifactJob authenticates the job token of an artifact call: the job of
-// jobID, which has not ended.
-func (c *CI) artifactJob(ctx context.Context, secret, jobID string) (domain.CIJob, error) {
+// jobID, which has not ended, and the ID of the repository of its run, which
+// every write of the call is bound to (jobRepoID).
+func (c *CI) artifactJob(ctx context.Context, secret, jobID string) (domain.CIJob, domain.RepoID, error) {
 	if !c.artifactsOn() {
-		return domain.CIJob{}, fmt.Errorf("%w: artifacts are off on this server", domain.ErrPreconditionFailed)
+		return domain.CIJob{}, "", fmt.Errorf("%w: artifacts are off on this server", domain.ErrPreconditionFailed)
 	}
 	j, err := c.jobFor(ctx, secret, jobID)
 	if err != nil {
-		return domain.CIJob{}, err
+		return domain.CIJob{}, "", err
 	}
 	if err := notDepsJob(j); err != nil {
-		return domain.CIJob{}, err
+		return domain.CIJob{}, "", err
 	}
 	if j.Ended() {
-		return domain.CIJob{}, endedError(j)
+		return domain.CIJob{}, "", endedError(j)
 	}
-	return j, nil
+	repoID, err := c.jobRepoID(ctx, j)
+	if err != nil {
+		return domain.CIJob{}, "", err
+	}
+	return j, repoID, nil
+}
+
+// jobRepoID is the ID of the repository of the job's run, from the source of
+// the run: the run was created on that repository, and the artifacts of the
+// job never go to another one created again under its name.
+func (c *CI) jobRepoID(ctx context.Context, j domain.CIJob) (domain.RepoID, error) {
+	src, err := c.cfg.Store.GetRunSource(ctx, j.RunID)
+	if err != nil {
+		return "", err
+	}
+	if src.RepoID == "" {
+		return "", fmt.Errorf("%w: run %d is bound to no repository", domain.ErrNotFound, j.RunID)
+	}
+	return src.RepoID, nil
 }
 
 // updateArtifacts reads the usage of the repository, lets fn fill the write
 // from the records it reads then, and applies it; on a conflict it starts
-// again. fn returns errNoArtifactWrite to write nothing.
-func (c *CI) updateArtifacts(ctx context.Context, repo domain.RepoName, fn func(used int64, w *ports.CIArtifactWrite) error) error {
+// again. fn returns errNoArtifactWrite to write nothing. Every attempt is
+// bound to repoID, the repository the caller authorized: once the name names
+// another repository the write is domain.ErrNotFound.
+func (c *CI) updateArtifacts(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, fn func(used int64, w *ports.CIArtifactWrite) error) error {
 	for range artifactTries {
 		used, version, err := c.cfg.Artifacts.ArtifactUsage(ctx, repo)
 		if err != nil {
 			return err
 		}
-		w := ports.CIArtifactWrite{Repo: repo, Used: used, UsageVersion: version}
+		w := ports.CIArtifactWrite{Repo: repo, RepoID: repoID, Used: used, UsageVersion: version}
 		if err := fn(used, &w); err != nil {
 			return err
 		}
@@ -315,10 +336,11 @@ type artifactLock struct {
 
 // removeArtifacts deletes the artifacts of a run that pick chooses, judged on
 // the records as they are when the write is made, refunds them, then removes
-// their files. It returns the deleted ones.
-func (c *CI) removeArtifacts(ctx context.Context, repo domain.RepoName, runID int64, pick func(domain.CIArtifact) bool) ([]domain.CIArtifact, error) {
+// their files. It returns the deleted ones. The write is bound to repoID
+// (updateArtifacts).
+func (c *CI) removeArtifacts(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, runID int64, pick func(domain.CIArtifact) bool) ([]domain.CIArtifact, error) {
 	var removed []domain.CIArtifact
-	err := c.updateArtifacts(ctx, repo, func(used int64, w *ports.CIArtifactWrite) error {
+	err := c.updateArtifacts(ctx, repo, repoID, func(used int64, w *ports.CIArtifactWrite) error {
 		arts, err := c.cfg.Artifacts.RunArtifacts(ctx, repo, runID)
 		if err != nil {
 			return err
@@ -366,18 +388,18 @@ func (c *CI) removeArtifactFiles(ctx context.Context, arts []domain.CIArtifact) 
 // dropIfEnded discards the uploads of the job's assignment when the job ended
 // or was given again while the call ran: the cleanup of the end may have run
 // before the call wrote its record.
-func (c *CI) dropIfEnded(ctx context.Context, j domain.CIJob) {
+func (c *CI) dropIfEnded(ctx context.Context, j domain.CIJob, repoID domain.RepoID) {
 	cur, err := c.cfg.Store.GetJob(ctx, j.RunID, j.RunAttempt, j.ID)
 	if err == nil && !cur.Ended() && cur.TokenHash == j.TokenHash {
 		return
 	}
-	c.dropPending(ctx, j, func(a domain.CIArtifact) bool { return a.Assignment == j.TokenHash })
+	c.dropPending(ctx, j, repoID, func(a domain.CIArtifact) bool { return a.Assignment == j.TokenHash })
 }
 
 // dropPending discards the unfinished uploads of a job, of any of its
-// assignments, that pick chooses.
-func (c *CI) dropPending(ctx context.Context, j domain.CIJob, pick func(domain.CIArtifact) bool) {
-	removed, err := c.removeArtifacts(ctx, j.Repo, j.RunID, func(a domain.CIArtifact) bool {
+// assignments, that pick chooses, in the repository of ID repoID.
+func (c *CI) dropPending(ctx context.Context, j domain.CIJob, repoID domain.RepoID, pick func(domain.CIArtifact) bool) {
+	removed, err := c.removeArtifacts(ctx, j.Repo, repoID, j.RunID, func(a domain.CIArtifact) bool {
 		return !a.Final() && a.UploadedBy(j) && pick(a)
 	})
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
@@ -395,7 +417,15 @@ func (c *CI) artifactsJobEnded(ctx context.Context, j domain.CIJob) {
 	if !c.artifactsOn() {
 		return
 	}
-	c.dropPending(ctx, j, func(domain.CIArtifact) bool { return true })
+	repoID, err := c.jobRepoID(ctx, j)
+	if errors.Is(err, domain.ErrNotFound) {
+		return // the run and its artifacts went with their repository
+	}
+	if err != nil {
+		ctxLog(ctx).Error().Err(err).Str("job_id", j.ID).Msg("ci: discard the unfinished artifacts of a job; the sweep will")
+		return
+	}
+	c.dropPending(ctx, j, repoID, func(domain.CIArtifact) bool { return true })
 }
 
 // --- JobArtifactService ---
@@ -403,7 +433,7 @@ func (c *CI) artifactsJobEnded(ctx context.Context, j domain.CIJob) {
 // CreateJobArtifact begins an upload: a pending artifact with a new id. A
 // pending artifact of the same job and name is discarded.
 func (c *CI) CreateJobArtifact(ctx context.Context, secret string, params ports.CreateJobArtifactParams) (ports.CreatedArtifact, error) {
-	j, err := c.artifactJob(ctx, secret, params.JobID)
+	j, repoID, err := c.artifactJob(ctx, secret, params.JobID)
 	if err != nil {
 		return ports.CreatedArtifact{}, err
 	}
@@ -420,12 +450,12 @@ func (c *CI) CreateJobArtifact(ctx context.Context, secret string, params ports.
 		return ports.CreatedArtifact{}, err
 	}
 	a := domain.CIArtifact{
-		ID: id, Repo: j.Repo, RunID: j.RunID, Attempt: j.RunAttempt, JobID: j.ID, Assignment: j.TokenHash,
+		ID: id, Repo: j.Repo, RepoID: repoID, RunID: j.RunID, Attempt: j.RunAttempt, JobID: j.ID, Assignment: j.TokenHash,
 		Name: params.Name, MediaType: mediaType, State: domain.CIArtifactPending, Store: domain.CIArtifactStoreBlob,
 		CreatedAt: now, ExpiresAt: domain.ArtifactExpiry(params.ExpiresAt, now, c.cfg.ArtifactLimits.Retention),
 	}
 	var discarded []domain.CIArtifact
-	err = c.updateArtifacts(ctx, j.Repo, func(used int64, w *ports.CIArtifactWrite) error {
+	err = c.updateArtifacts(ctx, j.Repo, repoID, func(used int64, w *ports.CIArtifactWrite) error {
 		if used >= c.cfg.ArtifactLimits.Quota {
 			return c.errQuota(j.Repo)
 		}
@@ -463,18 +493,18 @@ func (c *CI) CreateJobArtifact(ctx context.Context, secret string, params ports.
 	c.removeArtifactFiles(ctx, discarded)
 	log := zerowrap.FromCtx(ctx)
 	log.Info().Int64("artifact_id", id).Int64("run_id", j.RunID).Str("job_id", j.ID).Msg("artifact upload begun")
-	c.dropIfEnded(ctx, j)
+	c.dropIfEnded(ctx, j, repoID)
 	return ports.CreatedArtifact{ID: id, ExpiresAt: a.ExpiresAt}, nil
 }
 
-// pendingArtifact returns an unfinished upload of the job's assignment, or
-// domain.ErrNotFound.
-func (c *CI) pendingArtifact(ctx context.Context, j domain.CIJob, id int64) (domain.CIArtifact, error) {
+// pendingArtifact returns an unfinished upload of the job's assignment in the
+// repository of ID repoID, or domain.ErrNotFound.
+func (c *CI) pendingArtifact(ctx context.Context, j domain.CIJob, repoID domain.RepoID, id int64) (domain.CIArtifact, error) {
 	a, err := c.cfg.Artifacts.GetArtifact(ctx, id)
 	if err != nil {
 		return domain.CIArtifact{}, err
 	}
-	if a.Repo != j.Repo || !a.PendingOf(j) {
+	if a.Repo != j.Repo || a.RepoID != repoID || !a.PendingOf(j) {
 		return domain.CIArtifact{}, fmt.Errorf("%w: artifact %d is not an upload of this job", domain.ErrNotFound, id)
 	}
 	return a, nil
@@ -494,14 +524,14 @@ func newBlockFile(blockID []byte) string {
 // against the limits as it comes, then the record names it in place of the
 // block of the same id, if any.
 func (c *CI) UploadJobArtifactBlock(ctx context.Context, secret, jobID string, artifactID int64, blockID []byte, data io.Reader) (int64, error) {
-	j, err := c.artifactJob(ctx, secret, jobID)
+	j, repoID, err := c.artifactJob(ctx, secret, jobID)
 	if err != nil {
 		return 0, err
 	}
 	if err := domain.CheckArtifactBlockID(blockID); err != nil {
 		return 0, err
 	}
-	a, err := c.pendingArtifact(ctx, j, artifactID)
+	a, err := c.pendingArtifact(ctx, j, repoID, artifactID)
 	if err != nil {
 		return 0, err
 	}
@@ -529,8 +559,8 @@ func (c *CI) UploadJobArtifactBlock(ctx context.Context, secret, jobID string, a
 		return 0, err
 	}
 	var old *ports.CIArtifactBlock
-	err = c.updateArtifacts(ctx, a.Repo, func(used int64, w *ports.CIArtifactWrite) error {
-		cur, err := c.pendingArtifact(ctx, j, a.ID)
+	err = c.updateArtifacts(ctx, a.Repo, repoID, func(used int64, w *ports.CIArtifactWrite) error {
+		cur, err := c.pendingArtifact(ctx, j, repoID, a.ID)
 		if err != nil {
 			return err
 		}
@@ -576,7 +606,7 @@ func (c *CI) UploadJobArtifactBlock(ctx context.Context, secret, jobID string, a
 			ctxLog(ctx).Warn().Err(err).Int64("artifact_id", a.ID).Msg("ci: remove a replaced block")
 		}
 	}
-	c.dropIfEnded(ctx, j)
+	c.dropIfEnded(ctx, j, repoID)
 	return size, nil
 }
 
@@ -596,7 +626,7 @@ func blockListDigest(ids [][]byte) []byte {
 // blocks, then records it and drops the blocks. The size counts against the
 // limits with the repeats of the list.
 func (c *CI) CommitJobArtifact(ctx context.Context, secret, jobID string, artifactID int64, blockIDs [][]byte) (int64, string, error) {
-	j, err := c.artifactJob(ctx, secret, jobID)
+	j, repoID, err := c.artifactJob(ctx, secret, jobID)
 	if err != nil {
 		return 0, "", err
 	}
@@ -621,7 +651,7 @@ func (c *CI) CommitJobArtifact(ctx context.Context, secret, jobID string, artifa
 		if err != nil {
 			return 0, "", err
 		}
-		if a.Repo != j.Repo || !a.UploadedBy(j) || a.Assignment != j.TokenHash {
+		if a.Repo != j.Repo || a.RepoID != repoID || !a.UploadedBy(j) || a.Assignment != j.TokenHash {
 			return 0, "", fmt.Errorf("%w: artifact %d is not an upload of this job", domain.ErrNotFound, artifactID)
 		}
 		if a.State != domain.CIArtifactPending {
@@ -669,7 +699,7 @@ func (c *CI) CommitJobArtifact(ctx context.Context, secret, jobID string, artifa
 		if err != nil {
 			return 0, "", err
 		}
-		err = c.updateArtifacts(ctx, a.Repo, func(used int64, w *ports.CIArtifactWrite) error {
+		err = c.updateArtifacts(ctx, a.Repo, repoID, func(used int64, w *ports.CIArtifactWrite) error {
 			cur, err := c.cfg.Artifacts.GetArtifact(ctx, a.ID)
 			if err != nil {
 				return err
@@ -698,7 +728,7 @@ func (c *CI) CommitJobArtifact(ctx context.Context, secret, jobID string, artifa
 		if err := c.removeBlobBlocks(ctx, a); err != nil {
 			ctxLog(ctx).Warn().Err(err).Int64("artifact_id", a.ID).Msg("ci: remove the blocks of a committed artifact")
 		}
-		c.dropIfEnded(ctx, j)
+		c.dropIfEnded(ctx, j, repoID)
 		return size, digest, nil
 	}
 	return 0, "", fmt.Errorf("%w: the blocks of artifact %d keep changing, try again", domain.ErrUnavailable, artifactID)
@@ -708,7 +738,7 @@ func (c *CI) CommitJobArtifact(ctx context.Context, secret, jobID string, artifa
 // visible. An artifact of that name from an earlier attempt is deleted in the
 // same write; one finalized in this attempt is already_exists.
 func (c *CI) FinalizeJobArtifact(ctx context.Context, secret, jobID, name string, size int64, digest string) (domain.CIArtifact, error) {
-	j, err := c.artifactJob(ctx, secret, jobID)
+	j, repoID, err := c.artifactJob(ctx, secret, jobID)
 	if err != nil {
 		return domain.CIArtifact{}, err
 	}
@@ -722,7 +752,7 @@ func (c *CI) FinalizeJobArtifact(ctx context.Context, secret, jobID, name string
 	now := c.now()
 	var out domain.CIArtifact
 	var replaced []domain.CIArtifact
-	err = c.updateArtifacts(ctx, j.Repo, func(used int64, w *ports.CIArtifactWrite) error {
+	err = c.updateArtifacts(ctx, j.Repo, repoID, func(used int64, w *ports.CIArtifactWrite) error {
 		arts, err := c.cfg.Artifacts.RunArtifacts(ctx, j.Repo, j.RunID)
 		if err != nil {
 			return err
@@ -786,7 +816,7 @@ func (c *CI) FinalizeJobArtifact(ctx context.Context, secret, jobID, name string
 
 // ListJobArtifacts lists the visible artifacts of the job's run.
 func (c *CI) ListJobArtifacts(ctx context.Context, secret, jobID, name string, artifactID int64) ([]domain.CIArtifact, error) {
-	j, err := c.artifactJob(ctx, secret, jobID)
+	j, _, err := c.artifactJob(ctx, secret, jobID)
 	if err != nil {
 		return nil, err
 	}
@@ -820,7 +850,7 @@ func (c *CI) visibleArtifacts(ctx context.Context, repo domain.RepoName, runID i
 
 // DownloadJobArtifact streams a visible artifact of the job's run.
 func (c *CI) DownloadJobArtifact(ctx context.Context, secret, jobID string, artifactID, offset int64, send func(ports.ArtifactChunk) error) error {
-	j, err := c.artifactJob(ctx, secret, jobID)
+	j, repoID, err := c.artifactJob(ctx, secret, jobID)
 	if err != nil {
 		return err
 	}
@@ -828,7 +858,7 @@ func (c *CI) DownloadJobArtifact(ctx context.Context, secret, jobID string, arti
 	if err != nil {
 		return err
 	}
-	if a.Repo != j.Repo || a.RunID != j.RunID || !a.Visible(c.now()) {
+	if a.Repo != j.Repo || a.RepoID != repoID || a.RunID != j.RunID || !a.Visible(c.now()) {
 		return fmt.Errorf("%w: artifact %d is not an artifact of this run", domain.ErrNotFound, artifactID)
 	}
 	return c.streamArtifact(ctx, a, offset, send)
@@ -881,7 +911,7 @@ func (c *CI) streamArtifact(ctx context.Context, a domain.CIArtifact, offset int
 // DeleteJobArtifact deletes the visible artifact of that name of the job's
 // run.
 func (c *CI) DeleteJobArtifact(ctx context.Context, secret, jobID, name string) (int64, error) {
-	j, err := c.artifactJob(ctx, secret, jobID)
+	j, repoID, err := c.artifactJob(ctx, secret, jobID)
 	if err != nil {
 		return 0, err
 	}
@@ -889,7 +919,7 @@ func (c *CI) DeleteJobArtifact(ctx context.Context, secret, jobID, name string) 
 		return 0, err
 	}
 	now := c.now()
-	removed, err := c.removeArtifacts(ctx, j.Repo, j.RunID, func(a domain.CIArtifact) bool {
+	removed, err := c.removeArtifacts(ctx, j.Repo, repoID, j.RunID, func(a domain.CIArtifact) bool {
 		return a.Name == name && a.Visible(now)
 	})
 	if err != nil {
@@ -942,13 +972,14 @@ func (c *CI) ListArtifacts(ctx context.Context, p domain.Principal, name domain.
 	return ports.ArtifactList{Artifacts: arts, Used: used, Quota: c.cfg.ArtifactLimits.Quota}, nil
 }
 
-// ownerArtifact returns a visible artifact of the repository.
-func (c *CI) ownerArtifact(ctx context.Context, name domain.RepoName, id int64) (domain.CIArtifact, error) {
+// ownerArtifact returns a visible artifact of the repository repo.
+func (c *CI) ownerArtifact(ctx context.Context, repo domain.Repo, id int64) (domain.CIArtifact, error) {
+	name := repo.Name
 	a, err := c.cfg.Artifacts.GetArtifact(ctx, id)
 	if err != nil {
 		return domain.CIArtifact{}, err
 	}
-	if a.Repo != name || !a.Visible(c.now()) {
+	if a.Repo != name || a.RepoID != repo.ID || !a.Visible(c.now()) {
 		return domain.CIArtifact{}, fmt.Errorf("%w: artifact %d is not an artifact of %s", domain.ErrNotFound, id, name)
 	}
 	return a, nil
@@ -956,10 +987,11 @@ func (c *CI) ownerArtifact(ctx context.Context, name domain.RepoName, id int64) 
 
 // DownloadArtifact streams a visible artifact of the repository.
 func (c *CI) DownloadArtifact(ctx context.Context, p domain.Principal, name domain.RepoName, artifactID, offset int64, send func(ports.ArtifactChunk) error) error {
-	if _, err := c.artifactRepo(ctx, p, name); err != nil {
+	repo, err := c.artifactRepo(ctx, p, name)
+	if err != nil {
 		return err
 	}
-	a, err := c.ownerArtifact(ctx, name, artifactID)
+	a, err := c.ownerArtifact(ctx, repo, artifactID)
 	if err != nil {
 		return err
 	}
@@ -973,10 +1005,11 @@ func (c *CI) DeleteArtifact(ctx context.Context, p domain.Principal, name domain
 	if !c.artifactsOn() {
 		return fmt.Errorf("%w: artifacts are off on this server", domain.ErrPreconditionFailed)
 	}
-	if _, err := c.writableRepo(ctx, p, name); err != nil {
+	repo, err := c.writableRepo(ctx, p, name)
+	if err != nil {
 		return err
 	}
-	a, err := c.ownerArtifact(ctx, name, artifactID)
+	a, err := c.ownerArtifact(ctx, repo, artifactID)
 	if err != nil {
 		return err
 	}
@@ -987,7 +1020,7 @@ func (c *CI) DeleteArtifact(ctx context.Context, p domain.Principal, name domain
 	if err := runWriteAccess(p, run); err != nil {
 		return err
 	}
-	removed, err := c.removeArtifacts(ctx, name, a.RunID, func(o domain.CIArtifact) bool { return o.ID == a.ID && o.Final() })
+	removed, err := c.removeArtifacts(ctx, name, repo.ID, a.RunID, func(o domain.CIArtifact) bool { return o.ID == a.ID && o.Final() })
 	if err != nil {
 		return err
 	}
@@ -1018,13 +1051,16 @@ func (c *CI) sweepArtifacts(ctx context.Context) {
 		log.Error().Err(err).Msg("ci: list the artifacts")
 		return
 	}
+	// The records name the repository they are stored under: the removals
+	// are bound to it (removeArtifacts), not to the name.
 	type runKey struct {
-		repo domain.RepoName
-		run  int64
+		repo   domain.RepoName
+		repoID domain.RepoID
+		run    int64
 	}
 	runs := map[runKey]bool{}
 	for _, a := range all {
-		runs[runKey{a.Repo, a.RunID}] = true
+		runs[runKey{a.Repo, a.RepoID, a.RunID}] = true
 	}
 	removed := 0
 	for k := range runs {
@@ -1033,7 +1069,7 @@ func (c *CI) sweepArtifacts(ctx context.Context) {
 			gone = true
 		}
 		now := c.now()
-		arts, err := c.removeArtifacts(ctx, k.repo, k.run, func(a domain.CIArtifact) bool {
+		arts, err := c.removeArtifacts(ctx, k.repo, k.repoID, k.run, func(a domain.CIArtifact) bool {
 			return gone || c.artifactDead(ctx, a, now)
 		})
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {

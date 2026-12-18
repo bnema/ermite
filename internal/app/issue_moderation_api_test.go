@@ -31,7 +31,9 @@ func (r *issueRig) pending(repo, title string) domain.PendingIssue {
 		ID: id, Repo: r.name(repo), Title: ti, Body: body, Author: "visitor",
 		CreatedAt: time.Now().UTC(), IPHash: hash,
 	}
-	require.NoError(r.t, r.forge.PendingIssues.Put(r.ctx, p))
+	meta, err := r.forge.store.Get(r.ctx, p.Repo)
+	require.NoError(r.t, err)
+	require.NoError(r.t, r.forge.PendingIssues.Put(r.ctx, meta.ID, p))
 	return p
 }
 

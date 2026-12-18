@@ -423,7 +423,7 @@ type PullGate interface {
 
 // MergeGate serializes a change with the merges of a repository.
 // *usecase.MergeRequests implements it.
-// Lock order is merge lock → store (meta.Mutate / kv). Nothing holding a
+// Lock order is merge lock → store (meta.MutateForRepo / kv). Nothing holding a
 // store transaction or a CI lock may take the merge lock. MergeRequests never
 // calls Repos.Update.
 type MergeGate interface {

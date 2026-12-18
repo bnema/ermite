@@ -48,16 +48,16 @@ func (_m *LanguageStore) EXPECT() *LanguageStore_Expecter {
 }
 
 // Delete provides a mock function for the type LanguageStore
-func (_mock *LanguageStore) Delete(ctx context.Context, repo domain.RepoName) error {
-	ret := _mock.Called(ctx, repo)
+func (_mock *LanguageStore) Delete(ctx context.Context, repo domain.RepoName, id domain.RepoID) error {
+	ret := _mock.Called(ctx, repo, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Delete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) error); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID) error); ok {
+		r0 = returnFunc(ctx, repo, id)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -72,11 +72,12 @@ type LanguageStore_Delete_Call struct {
 // Delete is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
-func (_e *LanguageStore_Expecter) Delete(ctx any, repo any) *LanguageStore_Delete_Call {
-	return &LanguageStore_Delete_Call{Call: _e.mock.On("Delete", ctx, repo)}
+//   - id domain.RepoID
+func (_e *LanguageStore_Expecter) Delete(ctx any, repo any, id any) *LanguageStore_Delete_Call {
+	return &LanguageStore_Delete_Call{Call: _e.mock.On("Delete", ctx, repo, id)}
 }
 
-func (_c *LanguageStore_Delete_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *LanguageStore_Delete_Call {
+func (_c *LanguageStore_Delete_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID)) *LanguageStore_Delete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -86,9 +87,14 @@ func (_c *LanguageStore_Delete_Call) Run(run func(ctx context.Context, repo doma
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -99,7 +105,7 @@ func (_c *LanguageStore_Delete_Call) Return(err error) *LanguageStore_Delete_Cal
 	return _c
 }
 
-func (_c *LanguageStore_Delete_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) error) *LanguageStore_Delete_Call {
+func (_c *LanguageStore_Delete_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID) error) *LanguageStore_Delete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -177,16 +183,16 @@ func (_c *LanguageStore_Get_Call) RunAndReturn(run func(ctx context.Context, rep
 }
 
 // Put provides a mock function for the type LanguageStore
-func (_mock *LanguageStore) Put(ctx context.Context, rec domain.RepoLanguages) error {
-	ret := _mock.Called(ctx, rec)
+func (_mock *LanguageStore) Put(ctx context.Context, id domain.RepoID, rec domain.RepoLanguages) error {
+	ret := _mock.Called(ctx, id, rec)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Put")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoLanguages) error); ok {
-		r0 = returnFunc(ctx, rec)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.RepoLanguages) error); ok {
+		r0 = returnFunc(ctx, id, rec)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -200,24 +206,30 @@ type LanguageStore_Put_Call struct {
 
 // Put is a helper method to define mock.On call
 //   - ctx context.Context
+//   - id domain.RepoID
 //   - rec domain.RepoLanguages
-func (_e *LanguageStore_Expecter) Put(ctx any, rec any) *LanguageStore_Put_Call {
-	return &LanguageStore_Put_Call{Call: _e.mock.On("Put", ctx, rec)}
+func (_e *LanguageStore_Expecter) Put(ctx any, id any, rec any) *LanguageStore_Put_Call {
+	return &LanguageStore_Put_Call{Call: _e.mock.On("Put", ctx, id, rec)}
 }
 
-func (_c *LanguageStore_Put_Call) Run(run func(ctx context.Context, rec domain.RepoLanguages)) *LanguageStore_Put_Call {
+func (_c *LanguageStore_Put_Call) Run(run func(ctx context.Context, id domain.RepoID, rec domain.RepoLanguages)) *LanguageStore_Put_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoLanguages
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoLanguages)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.RepoLanguages
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoLanguages)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -228,7 +240,7 @@ func (_c *LanguageStore_Put_Call) Return(err error) *LanguageStore_Put_Call {
 	return _c
 }
 
-func (_c *LanguageStore_Put_Call) RunAndReturn(run func(ctx context.Context, rec domain.RepoLanguages) error) *LanguageStore_Put_Call {
+func (_c *LanguageStore_Put_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, rec domain.RepoLanguages) error) *LanguageStore_Put_Call {
 	_c.Call.Return(run)
 	return _c
 }

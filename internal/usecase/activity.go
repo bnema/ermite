@@ -15,17 +15,21 @@ import (
 )
 
 // recordActivity is best-effort: a metadata failure never fails the action.
-func recordActivity(ctx context.Context, meta ports.RepoMetaStore, name domain.RepoName, at time.Time) {
-	if _, err := touchActiveAt(ctx, meta, name, at); err != nil {
+// repo is the repository the action was authorized on: the write is pinned to
+// its ID (see touchActiveAt).
+func recordActivity(ctx context.Context, meta ports.RepoMetaStore, repo domain.Repo, at time.Time) {
+	if _, err := touchActiveAt(ctx, meta, repo, at); err != nil {
 		log := zerowrap.FromCtx(ctx)
-		log.Error().Err(err).Str("repo", name.String()).Msg("record repository activity")
+		log.Error().Err(err).Str("repo", repo.Name.String()).Msg("record repository activity")
 	}
 }
 
-// touchActiveAt preserves later activity and retries concurrent metadata writes.
-// A repository deleted meanwhile is not an error.
-func touchActiveAt(ctx context.Context, meta ports.RepoMetaStore, name domain.RepoName, now time.Time) (domain.Repo, error) {
-	repo, err := meta.Mutate(ctx, name, func(repo *domain.Repo) (bool, error) {
+// touchActiveAt preserves later activity and retries concurrent metadata writes,
+// on the repository of target.ID only. A repository deleted meanwhile, or
+// deleted and created again under its name, is not an error and is not touched.
+func touchActiveAt(ctx context.Context, meta ports.RepoMetaStore, target domain.Repo, now time.Time) (domain.Repo, error) {
+	name := target.Name
+	repo, err := meta.MutateForRepo(ctx, name, target.ID, func(repo *domain.Repo) (bool, error) {
 		changed := false
 		if now.After(repo.ActiveAt) {
 			repo.ActiveAt = now

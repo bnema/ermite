@@ -280,8 +280,9 @@ func TestCIConcurrencyGroupsAreDeletedWithTheRepository(t *testing.T) {
 		st.Record.Running = entry(1)
 		st.Marks = map[string]domain.CIConcurrencyMark{entry(1).Key(): markOf(*entry(1), domain.CIConcurrencyHolding)}
 	})
-	require.NoError(t, s.Delete(ctx, n))
-	err := ci.UpdateConcurrency(ctx, n, ci.RepoIDForTest(t, n), "g", func(st *domain.CIConcurrencyGroupState) error {
+	id := ci.RepoIDForTest(t, n)
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
+	err := ci.UpdateConcurrency(ctx, n, id, "g", func(st *domain.CIConcurrencyGroupState) error {
 		st.Record.Running = entry(2)
 		return nil
 	})

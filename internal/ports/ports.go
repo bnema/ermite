@@ -32,18 +32,22 @@ type RepoMetaStore interface {
 	Get(ctx context.Context, name domain.RepoName) (domain.Repo, error)
 	// List returns every repository ordered by name.
 	List(ctx context.Context) ([]domain.Repo, error)
-	// Mutate applies fn to the stored repository and writes under the version read.
-	// Concurrent writes retry fn up to a bounded number of attempts, then return
-	// domain.ErrConflict. fn must be pure and safe to call several times, and
-	// must not change Name or ID. changed=false writes nothing. It returns the stored
-	// repository, or domain.ErrNotFound when absent. Errors from fn are returned
-	// unchanged with nothing written.
-	Mutate(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)
-	// Delete removes the repository and everything keyed to it: its merge
-	// requests, their comments and read positions, and its number sequence.
-	// A repository created again under the same name starts empty, with its
-	// numbers starting at 1. Deleting a missing one is not an error.
-	Delete(ctx context.Context, name domain.RepoName) error
+	// MutateForRepo applies fn to the stored repository of ID id named name and
+	// writes under the version read. Concurrent writes retry fn up to a bounded
+	// number of attempts, then return domain.ErrConflict. fn must be pure and
+	// safe to call several times, and must not change Name or ID.
+	// changed=false writes nothing. It returns the stored repository, or
+	// domain.ErrNotFound when the name names no repository of ID id (missing,
+	// being deleted, or deleted and created again), on any attempt. Errors
+	// from fn are returned unchanged with nothing written.
+	MutateForRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)
+	// Delete removes the repository of ID id named name and everything keyed
+	// to it: its merge requests, their comments and read positions, and its
+	// number sequence. A repository created again under the same name starts
+	// empty, with its numbers starting at 1. Deleting a missing one is not an
+	// error. A name that now names a repository of another ID is
+	// domain.ErrNotFound and removes nothing.
+	Delete(ctx context.Context, name domain.RepoName, id domain.RepoID) error
 }
 
 // StagedID identifies a repository being created. It is opaque to callers.
@@ -260,8 +264,9 @@ type IssueStore interface {
 	// Create stores the issue under the next number of its repository (the
 	// one merge requests draw from), which it sets, and returns it. A number
 	// is never given twice, to an issue or to a merge request, even by a
-	// concurrent Create.
-	Create(ctx context.Context, issue domain.Issue) (domain.Issue, error)
+	// concurrent Create. repoID is the repository the write was authorized
+	// on: domain.ErrNotFound when issue.Repo names another one.
+	Create(ctx context.Context, repoID domain.RepoID, issue domain.Issue) (domain.Issue, error)
 	// Get returns the issue, or domain.ErrNotFound. Its Version tells Update
 	// which state it was read at.
 	Get(ctx context.Context, repo domain.RepoName, number int64) (domain.Issue, error)
@@ -276,15 +281,19 @@ type IssueStore interface {
 	// domain.ErrConflict if another write changed it since issue was read.
 	// Events are appended atomically with the write, with sequence IDs assigned
 	// by the store. Events beyond kvstore.MaxIssueEvents (500) are silently dropped.
-	Update(ctx context.Context, issue domain.Issue, events ...domain.IssueEvent) error
+	// repoID is the repository the write was authorized on: domain.ErrNotFound
+	// when issue.Repo names another one.
+	Update(ctx context.Context, repoID domain.RepoID, issue domain.Issue, events ...domain.IssueEvent) error
 	// ListEvents returns history oldest first.
 	ListEvents(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueEvent, error)
 	// SaveComment writes a comment and the issue it belongs to in one batch: a
 	// new comment (Version 0) must not exist yet, an existing one must be
 	// unchanged since it was read, and so must issue. It returns
 	// domain.ErrConflict otherwise. The caller sets issue.CommentSeq, the
-	// comment's ID for a new comment, and issue.UpdatedAt.
-	SaveComment(ctx context.Context, issue domain.Issue, c domain.IssueComment) error
+	// comment's ID for a new comment, and issue.UpdatedAt. It returns
+	// domain.ErrNotFound when issue.Repo does not name the repository of
+	// repoID.
+	SaveComment(ctx context.Context, repoID domain.RepoID, issue domain.Issue, c domain.IssueComment) error
 	// ListComments returns the comments of the issue, oldest first.
 	ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueComment, error)
 }
@@ -295,8 +304,10 @@ type IssueStore interface {
 // deleting a repository leaves nothing for one created again under its name.
 // *kvstore.PendingIssues implements it.
 type PendingIssueStore interface {
-	// Put stores the pending issue; its id must be new.
-	Put(ctx context.Context, p domain.PendingIssue) error
+	// Put stores the pending issue; its id must be new. repoID is the
+	// repository the submission was accepted for: domain.ErrNotFound when
+	// p.Repo names another one.
+	Put(ctx context.Context, repoID domain.RepoID, p domain.PendingIssue) error
 	// Get returns the pending issue, or domain.ErrNotFound.
 	Get(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) (domain.PendingIssue, error)
 	// List returns a page of the pending issues of the repository, or of
@@ -309,10 +320,12 @@ type PendingIssueStore interface {
 	// Approve takes the next number of the repository (the one merge requests
 	// and issues share), writes the issue domain.ApprovedIssue(pending, now)
 	// with that number, indexes it as open and deletes the pending record,
-	// in one batch. It returns domain.ErrNotFound when either is missing.
-	Approve(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID, now time.Time) (domain.Issue, error)
-	// Delete removes the pending issue, or returns domain.ErrNotFound.
-	Delete(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) error
+	// in one batch. It returns domain.ErrNotFound when either is missing, or
+	// when repo no longer names the repository of repoID.
+	Approve(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID, now time.Time) (domain.Issue, error)
+	// Delete removes the pending issue, or returns domain.ErrNotFound, also
+	// when repo no longer names the repository of repoID.
+	Delete(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID) error
 }
 
 // IssueKeyStore keeps the server key of the public issue form, from which the
@@ -340,8 +353,10 @@ type IssueBanStore interface {
 type MergeRequestStore interface {
 	// Create stores the merge request under the next number of its
 	// repository, which it sets, and returns it. Numbers start at 1 and are
-	// never reused, even by a concurrent Create.
-	Create(ctx context.Context, mr domain.MergeRequest) (domain.MergeRequest, error)
+	// never reused, even by a concurrent Create. repoID is the repository the
+	// write was authorized on: domain.ErrNotFound when mr.Repo names another
+	// one.
+	Create(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) (domain.MergeRequest, error)
 	// Get returns the merge request, or domain.ErrNotFound. Its Version
 	// tells Update which state it was read at.
 	Get(ctx context.Context, repo domain.RepoName, number int64) (domain.MergeRequest, error)
@@ -370,9 +385,10 @@ type MergeRequestStore interface {
 	// branch is one of branches.
 	OpenByTarget(ctx context.Context, repo domain.RepoName, branches []string, limit int) (numbers []int64, truncated bool, err error)
 	// Update replaces the stored merge request. It returns domain.ErrNotFound
-	// if there is none and domain.ErrConflict if another write changed it
-	// since mr was read.
-	Update(ctx context.Context, mr domain.MergeRequest) error
+	// if there is none, or when mr.Repo does not name the repository of
+	// repoID, and domain.ErrConflict if another write changed it since mr was
+	// read.
+	Update(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) error
 	// ListComments returns the comments of the merge request, oldest first.
 	ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.Comment, error)
 	// GetComment returns one comment, or domain.ErrNotFound.
@@ -381,16 +397,17 @@ type MergeRequestStore interface {
 	// batch: a new comment (Version 0) must not exist yet, an existing one
 	// must be unchanged since it was read, and so must mr. It returns
 	// domain.ErrConflict otherwise. The caller sets mr.CommentSeq and the
-	// comment's ID for a new comment, and mr.UpdatedAt.
-	SaveComment(ctx context.Context, mr domain.MergeRequest, c domain.Comment) error
+	// comment's ID for a new comment, and mr.UpdatedAt. It returns
+	// domain.ErrNotFound when mr.Repo does not name the repository of repoID.
+	SaveComment(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest, c domain.Comment) error
 	// GetRead returns the head the reviewer last marked read, or the zero
 	// ObjectID when there is none.
 	GetRead(ctx context.Context, repo domain.RepoName, number int64) (domain.ObjectID, error)
 	// SetRead records the head the reviewer has read. It returns
-	// domain.ErrNotFound when the repository does not exist, and
-	// domain.ErrConflict when concurrent writes to the repository keep it
+	// domain.ErrNotFound when repo does not name the repository of repoID,
+	// and domain.ErrConflict when concurrent writes to the repository keep it
 	// from landing.
-	SetRead(ctx context.Context, repo domain.RepoName, number int64, head domain.ObjectID) error
+	SetRead(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64, head domain.ObjectID) error
 	// GetMergeability returns the stored mergeability of an open merge request,
 	// or domain.ErrNotFound when there is none.
 	GetMergeability(ctx context.Context, repo domain.RepoName, number int64) (domain.Mergeability, error)
@@ -398,10 +415,12 @@ type MergeRequestStore interface {
 	// none is stored, otherwise the stored one must be unchanged since it was
 	// read (domain.ErrConflict). It returns domain.ErrNotFound when the merge
 	// request is not stored or not open, so that a late write never resurrects
-	// a record.
-	PutMergeability(ctx context.Context, m domain.Mergeability) error
-	// DeleteMergeability removes the stored mergeability; no error when absent.
-	DeleteMergeability(ctx context.Context, repo domain.RepoName, number int64) error
+	// a record, and when m.Repo does not name the repository of repoID.
+	PutMergeability(ctx context.Context, repoID domain.RepoID, m domain.Mergeability) error
+	// DeleteMergeability removes the stored mergeability; no error when
+	// absent. It returns domain.ErrNotFound when repo does not name the
+	// repository of repoID.
+	DeleteMergeability(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64) error
 }
 
 // MergeGit is what merge requests need from the Git repositories beyond
@@ -567,8 +586,9 @@ type EventBus interface {
 type IssueLinkStore interface {
 	// ReplaceLinks atomically replaces an MR's links (closes is a subset of issues).
 	// Added includes new links and links whose closes flag turned on.
-	// Returns ErrNotFound for a missing repository, ErrConflict on a race.
-	ReplaceLinks(ctx context.Context, repo domain.RepoName, mr int64, issues, closes []int64, ref ReferenceEvent) (added, removed []domain.IssueLink, err error)
+	// Returns ErrNotFound when repo does not name the repository of repoID,
+	// ErrConflict on a race.
+	ReplaceLinks(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, mr int64, issues, closes []int64, ref ReferenceEvent) (added, removed []domain.IssueLink, err error)
 	// EventsOfMergeRequest returns at most 500 events, oldest CreatedAt first,
 	// breaking ties by issue number then sequence ID. Events can name issues
 	// absent from the current links.
@@ -641,11 +661,14 @@ type LanguageTrigger interface {
 type LanguageStore interface {
 	// Get returns the record; ok is false when there is none.
 	Get(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error)
-	// Put stores rec. domain.ErrNotFound: the repository is gone or was
-	// created again (its created_at is not rec.RepoCreatedAt).
-	Put(ctx context.Context, rec domain.RepoLanguages) error
-	// Delete removes the record; a missing record is not an error.
-	Delete(ctx context.Context, repo domain.RepoName) error
+	// Put stores rec for the repository of ID id named rec.Repo.
+	// domain.ErrNotFound: the name names no repository of that ID (gone,
+	// being deleted, or created again).
+	Put(ctx context.Context, id domain.RepoID, rec domain.RepoLanguages) error
+	// Delete removes the record of the repository of ID id named repo; a
+	// missing record, or a name that names no repository of that ID, is not
+	// an error and removes nothing.
+	Delete(ctx context.Context, repo domain.RepoName, id domain.RepoID) error
 }
 
 // TreeFileLister lists the regular files of a commit with their sizes.

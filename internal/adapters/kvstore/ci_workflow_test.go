@@ -45,7 +45,7 @@ func TestCIWorkflowDisabledState(t *testing.T) {
 	assert.ErrorIs(t, ci.DisableWorkflow(ctx, name(t, "gone"), domain.NewRepoID(), wfRelease, created), domain.ErrNotFound)
 
 	// The state goes with the repository: a new one under the same name starts enabled.
-	require.NoError(t, s.Delete(ctx, a))
+	require.NoError(t, s.DeleteNamedForTest(ctx, a))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: a, Visibility: domain.VisibilityPrivate, CreatedAt: created, Settings: domain.DefaultRepoSettings()}))
 	got, _ = ci.DisabledWorkflows(ctx, a)
 	assert.Empty(t, got)

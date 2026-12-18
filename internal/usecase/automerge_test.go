@@ -68,7 +68,7 @@ func TestEnableAutoMergeNeedsSettingScopeAndRef(t *testing.T) {
 				want = domain.ErrForbidden
 			case "draft":
 				mr.Title, _ = domain.ParseMRTitle("WIP: work")
-				require.NoError(t, r.store.MergeRequests().Update(r.ctx, mr))
+				require.NoError(t, r.store.MergeRequests().Update(r.ctx, r.repoID(t), mr))
 			case "no CI":
 				r.mrs.SetChecks(nil)
 			case "closed":
@@ -214,7 +214,7 @@ func TestAutoMergeCancelsWhenEnablerTokenRevokedOrExpired(t *testing.T) {
 			enableAuto(t, r, mr)
 			enabled := storedAuto(t, r, mr)
 			enabled.AutoMerge.EnabledBy = domain.CIPusher{Kind: domain.CIPusherToken, TokenID: "gone"}
-			require.NoError(t, r.store.MergeRequests().Update(r.ctx, enabled))
+			require.NoError(t, r.store.MergeRequests().Update(r.ctx, r.repoID(t), enabled))
 			tokens := mocks.NewTokenStore(t)
 			// The enabler is checked before CI: no check is read.
 			if expired {
@@ -411,7 +411,7 @@ func TestAutoMergeResolvesEnablerAfterMergeGate(t *testing.T) {
 	enableAuto(t, r, mr)
 	enabled := storedAuto(t, r, mr)
 	enabled.AutoMerge.EnabledBy = domain.CIPusher{Kind: domain.CIPusherToken, TokenID: "revoked"}
-	require.NoError(t, r.store.MergeRequests().Update(r.ctx, enabled))
+	require.NoError(t, r.store.MergeRequests().Update(r.ctx, r.repoID(t), enabled))
 	tokens := mocks.NewTokenStore(t)
 	// Valid when the evaluator looks before CI, revoked by the time it holds the
 	// merge lock: the merge must use the fresh answer.
@@ -467,4 +467,29 @@ func TestAutoMergeArchivedRepositoryDoesNotMoveTarget(t *testing.T) {
 	after, err := r.git.BranchHead(r.ctx, r.repo, "main")
 	require.NoError(t, err)
 	require.Equal(t, before, after)
+}
+
+// A repository deleted and created again under its name after the
+// authorization of EnableAutoMerge is domain.ErrNotFound: nothing is written
+// to the request of the replacement and nothing is published.
+func TestEnableAutoMergeRefusesAReplacedRepository(t *testing.T) {
+	r, mr, _ := autoRig(t)
+	head := r.head()
+	authorized, err := r.store.Get(r.ctx, r.repo)
+	require.NoError(t, err)
+	r.drain()
+	meta := mocks.NewRepoMetaStore(t)
+	meta.EXPECT().Get(mock.Anything, r.repo).Return(authorized, nil).Once()
+	replaced := authorized
+	replaced.ID = "id-replacement"
+	meta.EXPECT().Get(mock.Anything, r.repo).Return(replaced, nil).Once()
+	mrs := usecase.NewMergeRequests(usecase.MergeRequestsConfig{
+		Meta: meta, Store: r.store.MergeRequests(), Repos: r.git, Git: r.git,
+		Signer: mocks.NewCommitSigner(t), Bus: r.bus, Clock: fixedClock{}, Maint: r.sched,
+	})
+	mrs.SetChecks(mocks.NewCIChecksReader(t))
+	_, err = mrs.EnableAutoMerge(r.ctx, root, r.repo, mr.Number, ports.EnableAutoMergeParams{HeadID: head})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Nil(t, storedAuto(t, r, mr).AutoMerge)
+	assert.Empty(t, r.drain(), "nothing is published")
 }

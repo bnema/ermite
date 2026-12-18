@@ -179,7 +179,7 @@ func TestSettingsDieWithTheRepository(t *testing.T) {
 	_, err := st.PutSecret(ctx, inst, "", "S", []byte("x"), created)
 	require.NoError(t, err)
 
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 
 	// A repository created again under the name starts clean.
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
@@ -284,7 +284,7 @@ func TestPutSecretRejectsTheIDOfAReplacedRepository(t *testing.T) {
 	st := s.Settings()
 	repoScope := domain.RepoScope(repo)
 	oldID := settingsRepoID(t, s, repoScope)
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	_, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "Prod EU", created)
 	require.NoError(t, err)
@@ -315,7 +315,7 @@ func TestDeleteEnvironmentRetryRejectsAReplacementRepository(t *testing.T) {
 		if calls != 1 {
 			return
 		}
-		require.NoError(t, s.Delete(ctx, repo))
+		require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 		require.NoError(t, s.Create(ctx, domain.Repo{ID: newID, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 		_, err := st.CreateEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), env, created)
 		require.NoError(t, err)
@@ -335,7 +335,7 @@ func TestDispatchReadsCheckRepositoryBeforeTheSetting(t *testing.T) {
 	s, _, repo := ciRepo(t)
 	st := s.Settings()
 	old := settingsRepoID(t, s, domain.RepoScope(repo))
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	id := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	for _, scope := range []domain.SettingsScope{domain.RepoScope(repo), domain.EnvironmentScope(repo, "missing")} {

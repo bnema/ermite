@@ -92,7 +92,7 @@ func TestCIRepoTokensLifecycle(t *testing.T) {
 	assert.NoError(t, err)
 
 	// A token of a repository that no longer exists cannot be created.
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	_, err = ci.FindRepoTokenByHash(ctx, again.Hash)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "deleting the repository deletes the tokens of its runs")
 	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: id, RepoTokens: []domain.CIRepoToken{repoToken("t5", "ermitegh_late", refA, n, false)}})
@@ -166,7 +166,7 @@ func TestCIArchiveTokensGoWithTheRepositoryTheyRead(t *testing.T) {
 	assert.Equal(t, arch.Sha, got.Sha, "the commit is stored")
 	assert.True(t, got.Archive)
 
-	require.NoError(t, s.Delete(ctx, target))
+	require.NoError(t, s.DeleteNamedForTest(ctx, target))
 	_, err = ci.FindRepoTokenByHash(ctx, arch.Hash)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "gone with the repository it reads")
 	_, err = ci.GetRepoToken(ctx, "arch")
@@ -273,7 +273,7 @@ func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
 	require.NoError(t, err)
 	ref := jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}
 	restore := kvstore.SetAfterRepoTokenSnapshot(func() {
-		_, merr := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+		_, merr := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 			r.ActiveAt = r.ActiveAt.Add(time.Minute)
 			return true, nil
 		})
@@ -298,7 +298,7 @@ func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
 			return
 		}
 		once = true
-		_, merr := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+		_, merr := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 			r.ActiveAt = r.ActiveAt.Add(time.Minute)
 			return true, nil
 		})
@@ -345,7 +345,7 @@ func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 			require.NoError(t, err)
 		}, domain.ErrConflict},
 		{"the repository was created again", func(t *testing.T, s *kvstore.Store, _ *kvstore.CI, n domain.RepoName, _ domain.CIRun) {
-			require.NoError(t, s.Delete(ctx, n))
+			require.NoError(t, s.DeleteNamedForTest(ctx, n))
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 		}, domain.ErrNotFound}, // pinned to the first one: never written to the new one
 	} {
@@ -365,7 +365,7 @@ func TestCIRepoTokenFlushStillConflicts(t *testing.T) {
 				}
 				inside = true
 				defer func() { inside = false }()
-				_, merr := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+				_, merr := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 					r.ActiveAt = r.ActiveAt.Add(time.Minute)
 					return true, nil
 				})
@@ -400,7 +400,7 @@ func TestCIApplyGivesUpWhenTheRepositoryKeepsMoving(t *testing.T) {
 	calls := 0
 	restore := kvstore.SetAfterRepoTokenSnapshot(func() {
 		calls++
-		_, merr := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+		_, merr := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 			r.ActiveAt = r.ActiveAt.Add(time.Minute)
 			return true, nil
 		})

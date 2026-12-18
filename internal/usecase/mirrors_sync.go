@@ -44,7 +44,7 @@ const DefaultMirrorSyncWait = 8 * time.Second
 // push outlasts the wait bound the result is Queued: the sync goes on in the background and
 // its outcome is in the mirror status.
 func (m *Mirrors) Sync(ctx context.Context, p domain.Principal, repo domain.RepoName, force bool) (ports.MirrorSyncResult, error) {
-	if err := m.admin(ctx, p, repo); err != nil {
+	if _, err := m.admin(ctx, p, repo); err != nil {
 		return ports.MirrorSyncResult{}, err
 	}
 	m.Start()
@@ -237,7 +237,7 @@ func (m *Mirrors) plan(ctx context.Context, repo domain.RepoName, req mirrorReq)
 	if !t.Enabled {
 		s := domain.MirrorDisable(prev, now)
 		if prev.State != domain.MirrorDisabled {
-			err = m.cfg.Store.PutStatus(ctx, s)
+			err = m.cfg.Store.PutStatus(ctx, repo, meta.ID, s)
 		}
 		return pl, ports.MirrorSyncResult{Status: s}, true, err
 	}
@@ -324,11 +324,11 @@ func (m *Mirrors) record(ctx context.Context, repo domain.RepoName, pl mirrorPla
 	transition := domain.ApplyMirrorOutcome(pl.prev, domain.MirrorOutcome{Err: failure, NoOp: noOp}, now)
 	transition.Status.LastAttemptAt = pl.start
 	if failure == nil {
-		if err := m.cfg.Store.PutSnapshot(ctx, repo, domain.MirrorSnapshot{URL: t.URL, Refs: selected, AllBranches: t.AllBranches, At: now}); err != nil {
+		if err := m.cfg.Store.PutSnapshot(ctx, repo, pl.meta.ID, domain.MirrorSnapshot{URL: t.URL, Refs: selected, AllBranches: t.AllBranches, At: now}); err != nil {
 			return ports.MirrorSyncResult{}, err
 		}
 	}
-	if err := m.cfg.Store.PutStatus(ctx, transition.Status); err != nil {
+	if err := m.cfg.Store.PutStatus(ctx, repo, pl.meta.ID, transition.Status); err != nil {
 		return ports.MirrorSyncResult{}, err
 	}
 	if failure == nil {

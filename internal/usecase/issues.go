@@ -132,7 +132,7 @@ func (i *Issues) Create(ctx context.Context, p domain.Principal, name domain.Rep
 		return domain.Issue{}, err
 	}
 	now := i.clock.Now().UTC()
-	issue, err := i.store.Create(ctx, domain.Issue{
+	issue, err := i.store.Create(ctx, repo.ID, domain.Issue{
 		Repo: name, Title: title, Body: body, State: domain.IssueStateOpen,
 		Author: domain.AuthorName(p), CreatedAt: now, UpdatedAt: now,
 	})
@@ -142,7 +142,7 @@ func (i *Issues) Create(ctx context.Context, p domain.Principal, name domain.Rep
 	log := zerowrap.FromCtx(ctx)
 	log.Info().Str("repo", name.String()).Int64("number", issue.Number).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue opened")
-	recordActivity(ctx, i.meta, repo.Name, now)
+	recordActivity(ctx, i.meta, repo, now)
 	record(ctx, i.journal, journalIssue(domain.JournalIssueOpened, domain.AuthorName(p), issue, now))
 	i.bus.Publish(ctx, domain.IssueOpened{Issue: issue, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	return issue, nil
@@ -259,7 +259,7 @@ func (i *Issues) AddComment(ctx context.Context, p domain.Principal, name domain
 		}
 		c = domain.IssueComment{ID: issue.CommentSeq + 1, Author: domain.AuthorName(p), Text: body, CreatedAt: i.clock.Now().UTC()}
 		issue.CommentSeq, issue.UpdatedAt = c.ID, c.CreatedAt
-		err = i.store.SaveComment(ctx, issue, c)
+		err = i.store.SaveComment(ctx, repo.ID, issue, c)
 		if err == nil {
 			saved = true
 			break
@@ -277,7 +277,7 @@ func (i *Issues) AddComment(ctx context.Context, p domain.Principal, name domain
 	log := zerowrap.FromCtx(ctx)
 	log.Info().Str("repo", name.String()).Int64("number", number).Int64("comment", c.ID).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue comment added")
-	recordActivity(ctx, i.meta, name, c.CreatedAt)
+	recordActivity(ctx, i.meta, repo, c.CreatedAt)
 	i.bus.Publish(ctx, domain.IssueCommented{
 		Repo: name, Number: number, Comment: c, At: c.CreatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
@@ -327,7 +327,7 @@ func (i *Issues) transition(ctx context.Context, p domain.Principal, name domain
 		}
 		issue.ClosedByMergeRequest = 0
 		issue.State, issue.UpdatedAt = to, i.clock.Now().UTC()
-		err = i.store.Update(ctx, issue, domain.IssueEvent{Kind: kind, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
+		err = i.store.Update(ctx, repo.ID, issue, domain.IssueEvent{Kind: kind, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -337,7 +337,7 @@ func (i *Issues) transition(ctx context.Context, p domain.Principal, name domain
 		log := zerowrap.FromCtx(ctx)
 		log.Info().Str("repo", name.String()).Int64("number", number).
 			Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue " + verb + "d")
-		recordActivity(ctx, i.meta, repo.Name, issue.UpdatedAt)
+		recordActivity(ctx, i.meta, repo, issue.UpdatedAt)
 		if to != domain.IssueStateOpen {
 			record(ctx, i.journal, journalIssue(domain.JournalIssueClosed, domain.AuthorName(p), issue, issue.UpdatedAt))
 		}

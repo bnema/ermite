@@ -94,20 +94,18 @@ type DepsStore interface {
 	Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, error)
 	// List returns every stored record, ordered by repository.
 	List(ctx context.Context) ([]domain.RepoDeps, error)
-	// Mutate applies fn under optimistic concurrency, like RepoMetaStore.Mutate:
-	// fn is pure and may run several times; changed=false writes nothing.
-	// It creates the record when absent. A write to a missing repository is
-	// domain.ErrNotFound; one whose repository is replaced under its name
-	// between two attempts is domain.ErrConflict, never retried onto it.
-	Mutate(ctx context.Context, repo domain.RepoName,
-		fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)
-	// MutateForRepo is Mutate pinned to the ID from an earlier repository read.
-	// If the name now identifies another repository, it returns ErrConflict.
+	// MutateForRepo applies fn under optimistic concurrency to the record of
+	// the repository of ID id, read earlier (the authorization): fn is pure
+	// and may run several times; changed=false writes nothing. It creates the
+	// record when absent. Every attempt guards the repository and its ID: a
+	// write to a missing repository, or one the name no longer names (deleted
+	// and created again), is domain.ErrNotFound, never retried onto it.
 	MutateForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID,
 		fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)
-	// Ignore records refs as ignored for repo (idempotent), with the same
-	// errors as Mutate for a missing or replaced repository.
-	Ignore(ctx context.Context, repo domain.RepoName, refs []domain.DepRef) error
+	// IgnoreForRepo records refs as ignored for the repository of ID id
+	// (idempotent), with the errors of MutateForRepo for a missing or
+	// replaced repository.
+	IgnoreForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, refs []domain.DepRef) error
 	IsIgnored(ctx context.Context, repo domain.RepoName, ref domain.DepRef) (bool, error)
 	// FirstSeen returns when version@sha of name was first seen, recording at
 	// when there is no record yet (put-if-absent). Global, not per repository.

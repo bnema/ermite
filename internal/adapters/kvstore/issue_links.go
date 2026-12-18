@@ -40,15 +40,13 @@ func issueRefKey(sc repoScope, issue, mr int64) []byte {
 }
 
 // ReplaceLinks atomically replaces both directions of the index.
-func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr int64, issues, closes []int64, ref ports.ReferenceEvent) (added, removed []domain.IssueLink, err error) {
+func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, mr int64, issues, closes []int64, ref ports.ReferenceEvent) (added, removed []domain.IssueLink, err error) {
 	// The repository is read once, from the snapshot the references are
 	// read from: its scope names the keys and its version guards the batch
-	// (see guardRepoScope). A missing one is reported after the arguments.
+	// (see guardRepoScope), so a repository that no longer has the ID repoID
+	// is not written to. A missing one is reported after the arguments.
 	snap := l.db.Snapshot(ctx)
-	sc, repoItem, repoErr := repoScopeOf(ctx, snap, repo)
-	if repoErr == nil && repoFenced(ctx, snap, sc) {
-		repoErr = domain.ErrNotFound // being deleted
-	}
+	sc, repoItem, repoErr := pinnedScopeOf(ctx, snap, repo, repoID)
 	if repoErr != nil && !errors.Is(repoErr, domain.ErrNotFound) {
 		return nil, nil, repoErr
 	}
@@ -64,22 +62,12 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 			return nil, nil, fmt.Errorf("decode MR references: %w", err)
 		}
 	}
-	issues = slices.Sorted(slices.Values(issues))
-	issues = slices.Compact(issues)
-	closes = slices.Sorted(slices.Values(closes))
-	closes = slices.Compact(closes)
-	for _, n := range issues {
-		if n < 1 {
-			return nil, nil, domain.ErrInvalid
-		}
+	issues, closes, err = normalizeLinks(issues, closes)
+	if err != nil {
+		return nil, nil, err
 	}
 	issueSet, closeSet := toSet(issues), toSet(closes)
 	oldIssues, oldCloses := toSet(old.GetIssues()), toSet(old.GetCloses())
-	for _, n := range closes {
-		if _, ok := issueSet[n]; !ok {
-			return nil, nil, domain.ErrInvalid
-		}
-	}
 	if repoErr != nil {
 		return nil, nil, repoErr
 	}
@@ -121,6 +109,38 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, mr 
 		return nil, nil, fmt.Errorf("replace issue links: %w", err)
 	}
 	return added, removed, nil
+}
+
+// normalizeLinks sorts and dedups the issues and the closes of ReplaceLinks:
+// domain.ErrInvalid for a number below 1, or a close that is not an issue.
+func normalizeLinks(issues, closes []int64) (sortedIssues, sortedCloses []int64, err error) {
+	issues = slices.Compact(slices.Sorted(slices.Values(issues)))
+	closes = slices.Compact(slices.Sorted(slices.Values(closes)))
+	for _, n := range issues {
+		if n < 1 {
+			return nil, nil, domain.ErrInvalid
+		}
+	}
+	for _, n := range closes {
+		if _, ok := slices.BinarySearch(issues, n); !ok {
+			return nil, nil, domain.ErrInvalid
+		}
+	}
+	return issues, closes, nil
+}
+
+// pinnedScopeOf is repoScopeOf for a write authorized on the repository of ID
+// id: domain.ErrNotFound when the name names another repository (deleted and
+// created again), or one being deleted.
+func pinnedScopeOf(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, id domain.RepoID) (repoScope, kv.Item, error) {
+	sc, item, err := repoScopeOf(ctx, snap, repo)
+	if err != nil {
+		return sc, item, err
+	}
+	if id == "" || sc.id() != id || repoFenced(ctx, snap, sc) {
+		return sc, item, domain.ErrNotFound
+	}
+	return sc, item, nil
 }
 
 // LinksOfIssue returns links ordered by merge request number.

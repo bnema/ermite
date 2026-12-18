@@ -204,37 +204,38 @@ func (_c *DepsStore_Get_Call) RunAndReturn(run func(ctx context.Context, repo do
 	return _c
 }
 
-// Ignore provides a mock function for the type DepsStore
-func (_mock *DepsStore) Ignore(ctx context.Context, repo domain.RepoName, refs []domain.DepRef) error {
-	ret := _mock.Called(ctx, repo, refs)
+// IgnoreForRepo provides a mock function for the type DepsStore
+func (_mock *DepsStore) IgnoreForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, refs []domain.DepRef) error {
+	ret := _mock.Called(ctx, repo, id, refs)
 
 	if len(ret) == 0 {
-		panic("no return value specified for Ignore")
+		panic("no return value specified for IgnoreForRepo")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, []domain.DepRef) error); ok {
-		r0 = returnFunc(ctx, repo, refs)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, []domain.DepRef) error); ok {
+		r0 = returnFunc(ctx, repo, id, refs)
 	} else {
 		r0 = ret.Error(0)
 	}
 	return r0
 }
 
-// DepsStore_Ignore_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Ignore'
-type DepsStore_Ignore_Call struct {
+// DepsStore_IgnoreForRepo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IgnoreForRepo'
+type DepsStore_IgnoreForRepo_Call struct {
 	*mock.Call
 }
 
-// Ignore is a helper method to define mock.On call
+// IgnoreForRepo is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repo domain.RepoName
+//   - id domain.RepoID
 //   - refs []domain.DepRef
-func (_e *DepsStore_Expecter) Ignore(ctx any, repo any, refs any) *DepsStore_Ignore_Call {
-	return &DepsStore_Ignore_Call{Call: _e.mock.On("Ignore", ctx, repo, refs)}
+func (_e *DepsStore_Expecter) IgnoreForRepo(ctx any, repo any, id any, refs any) *DepsStore_IgnoreForRepo_Call {
+	return &DepsStore_IgnoreForRepo_Call{Call: _e.mock.On("IgnoreForRepo", ctx, repo, id, refs)}
 }
 
-func (_c *DepsStore_Ignore_Call) Run(run func(ctx context.Context, repo domain.RepoName, refs []domain.DepRef)) *DepsStore_Ignore_Call {
+func (_c *DepsStore_IgnoreForRepo_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, refs []domain.DepRef)) *DepsStore_IgnoreForRepo_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -244,25 +245,30 @@ func (_c *DepsStore_Ignore_Call) Run(run func(ctx context.Context, repo domain.R
 		if args[1] != nil {
 			arg1 = args[1].(domain.RepoName)
 		}
-		var arg2 []domain.DepRef
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].([]domain.DepRef)
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 []domain.DepRef
+		if args[3] != nil {
+			arg3 = args[3].([]domain.DepRef)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
 }
 
-func (_c *DepsStore_Ignore_Call) Return(err error) *DepsStore_Ignore_Call {
+func (_c *DepsStore_IgnoreForRepo_Call) Return(err error) *DepsStore_IgnoreForRepo_Call {
 	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *DepsStore_Ignore_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, refs []domain.DepRef) error) *DepsStore_Ignore_Call {
+func (_c *DepsStore_IgnoreForRepo_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, refs []domain.DepRef) error) *DepsStore_IgnoreForRepo_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -397,78 +403,6 @@ func (_c *DepsStore_List_Call) Return(repoDepss []domain.RepoDeps, err error) *D
 }
 
 func (_c *DepsStore_List_Call) RunAndReturn(run func(ctx context.Context) ([]domain.RepoDeps, error)) *DepsStore_List_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// Mutate provides a mock function for the type DepsStore
-func (_mock *DepsStore) Mutate(ctx context.Context, repo domain.RepoName, fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error) {
-	ret := _mock.Called(ctx, repo, fn)
-
-	if len(ret) == 0 {
-		panic("no return value specified for Mutate")
-	}
-
-	var r0 domain.RepoDeps
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)); ok {
-		return returnFunc(ctx, repo, fn)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, func(*domain.RepoDeps) (changed bool, err error)) domain.RepoDeps); ok {
-		r0 = returnFunc(ctx, repo, fn)
-	} else {
-		r0 = ret.Get(0).(domain.RepoDeps)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, func(*domain.RepoDeps) (changed bool, err error)) error); ok {
-		r1 = returnFunc(ctx, repo, fn)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// DepsStore_Mutate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Mutate'
-type DepsStore_Mutate_Call struct {
-	*mock.Call
-}
-
-// Mutate is a helper method to define mock.On call
-//   - ctx context.Context
-//   - repo domain.RepoName
-//   - fn func(*domain.RepoDeps) (changed bool, err error)
-func (_e *DepsStore_Expecter) Mutate(ctx any, repo any, fn any) *DepsStore_Mutate_Call {
-	return &DepsStore_Mutate_Call{Call: _e.mock.On("Mutate", ctx, repo, fn)}
-}
-
-func (_c *DepsStore_Mutate_Call) Run(run func(ctx context.Context, repo domain.RepoName, fn func(*domain.RepoDeps) (changed bool, err error))) *DepsStore_Mutate_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 domain.RepoName
-		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
-		}
-		var arg2 func(*domain.RepoDeps) (changed bool, err error)
-		if args[2] != nil {
-			arg2 = args[2].(func(*domain.RepoDeps) (changed bool, err error))
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *DepsStore_Mutate_Call) Return(repoDeps domain.RepoDeps, err error) *DepsStore_Mutate_Call {
-	_c.Call.Return(repoDeps, err)
-	return _c
-}
-
-func (_c *DepsStore_Mutate_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)) *DepsStore_Mutate_Call {
 	_c.Call.Return(run)
 	return _c
 }

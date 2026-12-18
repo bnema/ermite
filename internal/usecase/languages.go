@@ -224,7 +224,7 @@ func (l *Languages) compute(ctx context.Context, repo domain.RepoName) error {
 	}
 	head, err := l.cfg.Reader.ResolveRevision(ctx, repo, domain.Revision{})
 	if errors.Is(err, domain.ErrNotFound) { // empty, or HEAD names no branch
-		return l.cfg.Store.Delete(ctx, repo)
+		return l.cfg.Store.Delete(ctx, repo, r.ID)
 	}
 	if err != nil {
 		return fmt.Errorf("resolve HEAD: %w", err)
@@ -247,7 +247,7 @@ func (l *Languages) compute(ctx context.Context, repo domain.RepoName) error {
 
 	again, err := l.cfg.Reader.ResolveRevision(ctx, repo, domain.Revision{})
 	if errors.Is(err, domain.ErrNotFound) { // the branch vanished meanwhile
-		return l.cfg.Store.Delete(ctx, repo)
+		return l.cfg.Store.Delete(ctx, repo, r.ID)
 	}
 	if err != nil {
 		return fmt.Errorf("resolve HEAD again: %w", err)
@@ -256,7 +256,7 @@ func (l *Languages) compute(ctx context.Context, repo domain.RepoName) error {
 		l.markHot(repo) // the head moved: drop this result
 		return nil
 	}
-	if err := l.cfg.Store.Put(ctx, rec); err != nil {
+	if err := l.cfg.Store.Put(ctx, r.ID, rec); err != nil {
 		return fmt.Errorf("store the count: %w", err)
 	}
 	return nil

@@ -101,29 +101,29 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	require.NoError(t, err)
 	desc, err := domain.ParsePlainText("d")
 	require.NoError(t, err)
-	mr, err := mrs.Create(ctx, domain.MergeRequest{Repo: repo, Title: title, Description: desc, Source: "feat/x", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: at, UpdatedAt: at})
+	mr, err := mrs.Create(ctx, repoID, domain.MergeRequest{Repo: repo, Title: title, Description: desc, Source: "feat/x", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: at, UpdatedAt: at})
 	require.NoError(t, err)
 	mr.CommentSeq = 1
 	text, err := domain.ParsePlainText("note")
 	require.NoError(t, err)
-	require.NoError(t, mrs.SaveComment(ctx, mr, domain.Comment{ID: 1, Author: "a", Path: "a.txt", Line: 1, Side: domain.SideNew, CommitID: oid("d"), Text: text, CreatedAt: at}))
-	require.NoError(t, mrs.SetRead(ctx, repo, mr.Number, oid("a")))
-	require.NoError(t, mrs.PutMergeability(ctx, domain.Mergeability{Repo: repo, Number: mr.Number, State: domain.MergeabilityUpToDate, TargetID: oid("a"), HeadID: oid("b"), CheckedAt: at}))
+	require.NoError(t, mrs.SaveComment(ctx, repoID, mr, domain.Comment{ID: 1, Author: "a", Path: "a.txt", Line: 1, Side: domain.SideNew, CommitID: oid("d"), Text: text, CreatedAt: at}))
+	require.NoError(t, mrs.SetRead(ctx, repo, repoID, mr.Number, oid("a")))
+	require.NoError(t, mrs.PutMergeability(ctx, repoID, domain.Mergeability{Repo: repo, Number: mr.Number, State: domain.MergeabilityUpToDate, TargetID: oid("a"), HeadID: oid("b"), CheckedAt: at}))
 
 	is := s.Issues()
 	ititle, err := domain.ParseIssueTitle("i")
 	require.NoError(t, err)
 	body, err := domain.ParseIssueBody("b")
 	require.NoError(t, err)
-	issue, err := is.Create(ctx, domain.Issue{Repo: repo, Title: ititle, Body: body, State: domain.IssueStateOpen, Author: "a", CreatedAt: at, UpdatedAt: at})
+	issue, err := is.Create(ctx, repoID, domain.Issue{Repo: repo, Title: ititle, Body: body, State: domain.IssueStateOpen, Author: "a", CreatedAt: at, UpdatedAt: at})
 	require.NoError(t, err)
 	issue.CommentSeq = 1
-	require.NoError(t, is.SaveComment(ctx, issue, domain.IssueComment{ID: 1, Author: "a", Text: body, CreatedAt: at}))
-	_, _, err = s.IssueLinks().ReplaceLinks(ctx, repo, mr.Number, []int64{issue.Number}, []int64{issue.Number}, ports.ReferenceEvent{Actor: "a", At: at})
+	require.NoError(t, is.SaveComment(ctx, repoID, issue, domain.IssueComment{ID: 1, Author: "a", Text: body, CreatedAt: at}))
+	_, _, err = s.IssueLinks().ReplaceLinks(ctx, repo, repoID, mr.Number, []int64{issue.Number}, []int64{issue.Number}, ports.ReferenceEvent{Actor: "a", At: at})
 	require.NoError(t, err)
 	pid, err := domain.NewPendingIssueID()
 	require.NoError(t, err)
-	require.NoError(t, s.PendingIssues().Put(ctx, domain.PendingIssue{ID: pid, Repo: repo, Title: ititle, Body: body, Author: "a", CreatedAt: at, IPHash: bytes.Repeat([]byte{7}, domain.IPHashLen)}))
+	require.NoError(t, s.PendingIssues().Put(ctx, repoID, domain.PendingIssue{ID: pid, Repo: repo, Title: ititle, Body: body, Author: "a", CreatedAt: at, IPHash: bytes.Repeat([]byte{7}, domain.IPHashLen)}))
 
 	fillCI(t, s, repo, at)
 	reader := fillForeignReader(t, s, repo, foreign)
@@ -150,14 +150,14 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	}
 
 	// Mirror, dependencies, languages, traffic.
-	require.NoError(t, s.PutRepoConfig(ctx, domain.MirrorRepoConfig{Repo: repo, URL: "git@example.org:x", UpdatedAt: at}))
-	require.NoError(t, s.PutStatus(ctx, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, UpdatedAt: at}))
-	require.NoError(t, s.PutSnapshot(ctx, repo, domain.MirrorSnapshot{URL: "git@example.org:x", At: at}))
+	require.NoError(t, s.PutRepoConfig(ctx, repo, repoID, domain.MirrorRepoConfig{Repo: repo, URL: "git@example.org:x", UpdatedAt: at}))
+	require.NoError(t, s.PutStatus(ctx, repo, repoID, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, UpdatedAt: at}))
+	require.NoError(t, s.PutSnapshot(ctx, repo, repoID, domain.MirrorSnapshot{URL: "git@example.org:x", At: at}))
 	d := s.Deps()
-	_, err = d.Mutate(ctx, repo, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })
+	_, err = d.MutateForRepo(ctx, repo, repoID, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })
 	require.NoError(t, err)
-	require.NoError(t, d.Ignore(ctx, repo, []domain.DepRef{{Ecosystem: domain.EcosystemGoMod, Name: "a/b", Version: "v1.0.0"}}))
-	require.NoError(t, s.Languages().Put(ctx, domain.RepoLanguages{
+	require.NoError(t, d.IgnoreForRepo(ctx, repo, repoID, []domain.DepRef{{Ecosystem: domain.EcosystemGoMod, Name: "a/b", Version: "v1.0.0"}}))
+	require.NoError(t, s.Languages().Put(ctx, repoID, domain.RepoLanguages{
 		Repo: repo, RepoCreatedAt: at, Commit: oid("c"), Version: domain.LanguagesVersion, ComputedAt: at,
 		Languages: []domain.LanguageBytes{{Name: "Go", Bytes: 1}},
 	}))
@@ -232,7 +232,7 @@ func fillCI(t *testing.T, s *Store, repo domain.RepoName, at time.Time) {
 		Name: "dist", MediaType: domain.CIArtifactZip, State: domain.CIArtifactPending, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
 	}
 	require.NoError(t, s.Artifacts().ApplyArtifacts(ctx, ports.CIArtifactWrite{
-		Repo: repo, Used: 1, Put: []domain.CIArtifact{art},
+		Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Used: 1, Put: []domain.CIArtifact{art},
 		PutBlocks: []ports.CIArtifactBlock{{ArtifactID: art.ID, ID: []byte("a"), Size: 1, File: "61.00"}},
 	}))
 }

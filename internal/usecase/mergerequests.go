@@ -304,7 +304,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	}
 
 	now := m.clock.Now().UTC()
-	mr, err := m.store.Create(ctx, domain.MergeRequest{
+	mr, err := m.store.Create(ctx, repo.ID, domain.MergeRequest{
 		Repo: name, Title: title, Description: desc, Source: source, Target: target,
 		State: domain.MRStateOpen, Author: domain.AuthorName(p), CreatedAt: now, UpdatedAt: now,
 	})
@@ -319,7 +319,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	recordActivity(ctx, m.meta, repo.Name, now)
+	recordActivity(ctx, m.meta, repo, now)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestOpened, domain.AuthorName(p), mr, now))
 	m.bus.Publish(ctx, domain.MergeRequestOpened{MergeRequest: mr, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	if m.links != nil {
@@ -458,14 +458,14 @@ func (m *MergeRequests) MarkReady(ctx context.Context, p domain.Principal, name 
 			return domain.MergeRequest{}, fmt.Errorf("%w: !%d is not a draft", domain.ErrPreconditionFailed, number)
 		}
 		mr.Title, mr.UpdatedAt = title, m.clock.Now().UTC()
-		err = m.store.Update(ctx, mr)
+		err = m.store.Update(ctx, repo.ID, mr)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
 		if err != nil {
 			return domain.MergeRequest{}, fmt.Errorf("mark !%d of %q ready: %w", number, name, err)
 		}
-		recordActivity(ctx, m.meta, repo.Name, mr.UpdatedAt)
+		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		m.bus.Publish(ctx, domain.MergeRequestReady{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if m.links != nil {
 			m.links.OnMergeRequestChanged(ctx, p, repo, number)
@@ -829,7 +829,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 			CommitID: mr.HeadID, Text: text, CreatedAt: m.clock.Now().UTC(),
 		}
 		mr.CommentSeq, mr.UpdatedAt = c.ID, c.CreatedAt
-		err = m.store.SaveComment(ctx, mr, c)
+		err = m.store.SaveComment(ctx, repo.ID, mr, c)
 		if !errors.Is(err, domain.ErrConflict) {
 			break
 		}
@@ -859,7 +859,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 	log := zerowrap.FromCtx(ctx)
 	log.Info().Str("repo", name.String()).Int64("number", number).Int64("comment", c.ID).
 		Int64("reply_to", c.ReplyTo).Str("verdict", c.Verdict.String()).Bool("on_line", !general).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("comment added")
-	recordActivity(ctx, m.meta, name, c.CreatedAt)
+	recordActivity(ctx, m.meta, repo, c.CreatedAt)
 	m.bus.Publish(ctx, domain.CommentAdded{
 		Repo: name, Number: number, Comment: c, At: c.CreatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
@@ -946,7 +946,7 @@ func (m *MergeRequests) ResolveComment(ctx context.Context, p domain.Principal, 
 		}
 		c.Resolved = resolved
 		mr.UpdatedAt = m.clock.Now().UTC()
-		err = m.store.SaveComment(ctx, mr, c)
+		err = m.store.SaveComment(ctx, repo.ID, mr, c)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -991,7 +991,7 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 		hadAutoMerge := mr.AutoMerge != nil
 		mr.AutoMerge = nil
 		mr.State, mr.BaseID, mr.UpdatedAt = domain.MRStateClosed, base, m.clock.Now().UTC()
-		err = m.store.Update(ctx, mr)
+		err = m.store.Update(ctx, repo.ID, mr)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -1001,7 +1001,7 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 		log := zerowrap.FromCtx(ctx)
 		log.Info().Str("repo", name.String()).Int64("number", number).
 			Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request closed")
-		recordActivity(ctx, m.meta, repo.Name, mr.UpdatedAt)
+		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		record(ctx, m.journal, journalMR(domain.JournalMergeRequestClosed, domain.AuthorName(p), mr, mr.UpdatedAt))
 		m.bus.Publish(ctx, domain.MergeRequestClosed{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if hadAutoMerge {
@@ -1024,7 +1024,8 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 // is not a commit of the repository gives domain.ErrInvalid. It returns the
 // head recorded.
 func (m *MergeRequests) MarkRead(ctx context.Context, p domain.Principal, name domain.RepoName, number int64, head domain.ObjectID) (domain.ObjectID, error) {
-	if _, err := m.writeAccess(ctx, p, name, domain.ScopeMRWrite); err != nil {
+	repo, err := m.writeAccess(ctx, p, name, domain.ScopeMRWrite)
+	if err != nil {
 		return domain.ObjectID{}, err
 	}
 	mr, err := m.store.Get(ctx, name, number)
@@ -1048,7 +1049,7 @@ func (m *MergeRequests) MarkRead(ctx context.Context, p domain.Principal, name d
 			return domain.ObjectID{}, v.Err()
 		}
 	}
-	if err := m.store.SetRead(ctx, name, number, head); err != nil {
+	if err := m.store.SetRead(ctx, name, repo.ID, number, head); err != nil {
 		return domain.ObjectID{}, err
 	}
 	return head, nil
@@ -1312,8 +1313,8 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	m.recordPush(ctx, name) // the target moved, whatever happens next
-	mr, err = m.markMerged(ctx, name, number, mode, tip, head, merged, opts.auto != nil)
+	m.recordPush(ctx, name, repoID) // the target moved, whatever happens next
+	mr, err = m.markMerged(ctx, name, repoID, number, mode, tip, head, merged, opts.auto != nil)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -1322,7 +1323,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		Str("target", mr.Target).Str("commit", merged.String()).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request merged")
 
-	children := m.retargetChildren(ctx, mr, plan)
+	children := m.retargetChildren(ctx, repoID, mr, plan)
 
 	// The merge is done and recorded. The rest runs without the lock and after
 	// the caller got its answer.
@@ -1353,7 +1354,7 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 		updates = append(updates, domain.RefUpdate{Old: head.String(), New: domain.ZeroOID, Ref: "refs/heads/" + mr.Source})
 	}
 	at := mr.UpdatedAt
-	recordActivity(ctx, m.meta, repo.Name, at)
+	recordActivity(ctx, m.meta, repo, at)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestMerged, domain.AuthorName(p), mr, at))
 	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	for _, child := range children {
@@ -1515,9 +1516,9 @@ func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName
 // moved a branch: it sets pushed_at and queues the maintenance of the
 // repository. The target already moved, so a failure is logged, not returned,
 // and the caller giving up does not stop it.
-func (m *MergeRequests) recordPush(ctx context.Context, name domain.RepoName) {
+func (m *MergeRequests) recordPush(ctx context.Context, name domain.RepoName, id domain.RepoID) {
 	ctx = context.WithoutCancel(ctx)
-	if _, err := touchPushedAt(ctx, m.meta, name, m.clock.Now().UTC()); err != nil {
+	if _, err := touchPushedAt(ctx, m.meta, name, id, m.clock.Now().UTC()); err != nil {
 		log := zerowrap.FromCtx(ctx)
 		log.Error().Err(err).Str("repo", name.String()).Msg("record pushed_at after a merge")
 	}
@@ -1574,7 +1575,7 @@ func (m *MergeRequests) moveTarget(ctx context.Context, id domain.RepoID, mr dom
 
 // markMerged records the merge. The target already moved, so a write that
 // loses a race (a comment added meanwhile) is repeated on the fresh request.
-func (m *MergeRequests) markMerged(ctx context.Context, name domain.RepoName, number int64, mode domain.MergeMode, base, head, merged domain.ObjectID, auto bool) (domain.MergeRequest, error) {
+func (m *MergeRequests) markMerged(ctx context.Context, name domain.RepoName, repoID domain.RepoID, number int64, mode domain.MergeMode, base, head, merged domain.ObjectID, auto bool) (domain.MergeRequest, error) {
 	// The merge must be recorded even when the caller gives up.
 	ctx = context.WithoutCancel(ctx)
 	for range maxWriteRetries {
@@ -1585,7 +1586,7 @@ func (m *MergeRequests) markMerged(ctx context.Context, name domain.RepoName, nu
 		mr.AutoMerge, mr.AutoMerged = nil, auto
 		mr.State, mr.HeadID, mr.BaseID, mr.MergedCommitID, mr.MergeMode = domain.MRStateMerged, head, base, merged, mode
 		mr.UpdatedAt = m.clock.Now().UTC()
-		err = m.store.Update(ctx, mr)
+		err = m.store.Update(ctx, repoID, mr)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -1651,7 +1652,7 @@ func (m *MergeRequests) changeComment(ctx context.Context, p domain.Principal, n
 		}
 		c.Text, c.Deleted, c.EditedAt = parsed, remove, m.clock.Now().UTC()
 		mr.UpdatedAt = c.EditedAt
-		if err := m.store.SaveComment(ctx, mr, c); errors.Is(err, domain.ErrConflict) {
+		if err := m.store.SaveComment(ctx, repo.ID, mr, c); errors.Is(err, domain.ErrConflict) {
 			continue
 		} else if err != nil {
 			return domain.Comment{}, fmt.Errorf("save note %d of !%d in %q: %w", commentID, number, name, err)

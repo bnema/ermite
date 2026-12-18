@@ -299,7 +299,7 @@ func TestSecretManagementRejectsAReplacementRepository(t *testing.T) {
 			// Swap the repository between the metadata lookup and the use of
 			// its returned authorization, without relying on scheduling.
 			meta.EXPECT().Get(mock.Anything, e.repo).RunAndReturn(func(ctx context.Context, _ domain.RepoName) (domain.Repo, error) {
-				require.NoError(t, e.store.Delete(ctx, e.repo))
+				require.NoError(t, deleteNamed(ctx, e.store, e.repo))
 				require.NoError(t, e.store.Create(ctx, replacement))
 				_, err := st.CreateEnvironment(ctx, e.repo, replacement.ID, scope.Env, now)
 				require.NoError(t, err)
@@ -424,7 +424,7 @@ func replaceSettingsRepo(t *testing.T, e *settingsEnv, old domain.Repo) domain.R
 	t.Helper()
 	replacement := old
 	replacement.ID = domain.NewRepoID()
-	require.NoError(t, e.store.Delete(t.Context(), old.Name))
+	require.NoError(t, deleteNamed(t.Context(), e.store, old.Name))
 	require.NoError(t, e.store.Create(t.Context(), replacement))
 	return replacement.ID
 }

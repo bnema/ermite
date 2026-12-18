@@ -32,14 +32,15 @@ func TestIssuesOverTheStore(t *testing.T) {
 	n := name(t, "proj")
 	settings := domain.DefaultRepoSettings()
 	settings.Issues = domain.IssuesOwner
-	require.NoError(t, store.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: settings}))
+	repoID := domain.NewRepoID()
+	require.NoError(t, store.Create(ctx, domain.Repo{ID: repoID, Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: settings}))
 
 	issues := usecase.NewIssues(usecase.IssuesConfig{Meta: store, Store: store.Issues(), MergeRequests: store.MergeRequests(), Bus: bus, Clock: fixedClock{}})
 	agent := domain.TokenPrincipal(domain.Token{ID: "t", Label: "bot", Scopes: []domain.Scope{domain.ScopeIssueWrite}, BranchPrefixes: []string{"x/"}})
 
 	mrTitle, err := domain.ParseMRTitle("Change")
 	require.NoError(t, err)
-	mr, err := store.MergeRequests().Create(ctx, domain.MergeRequest{
+	mr, err := store.MergeRequests().Create(ctx, repoID, domain.MergeRequest{
 		Repo: n, Title: mrTitle, State: domain.MRStateOpen, Source: "feat", Target: "main", Author: "a", CreatedAt: now, UpdatedAt: now,
 	})
 	require.NoError(t, err)
@@ -163,7 +164,7 @@ func TestArchivedIssueWritesAndClose(t *testing.T) {
 	issues := usecase.NewIssues(usecase.IssuesConfig{Meta: store, Store: store.Issues(), Bus: eventbus.NewWithBuffer(64), Clock: fixedClock{}})
 	issue, err := issues.Create(ctx, root, n, ports.CreateIssueParams{Title: "existing"})
 	require.NoError(t, err)
-	_, err = store.Mutate(ctx, n, func(r *domain.Repo) (bool, error) { r.Archived = true; return true, nil })
+	_, err = mutateNamed(ctx, store, n, func(r *domain.Repo) (bool, error) { r.Archived = true; return true, nil })
 	require.NoError(t, err)
 	_, err = issues.Create(ctx, root, n, ports.CreateIssueParams{Title: "new"})
 	require.ErrorIs(t, err, domain.ErrArchived)

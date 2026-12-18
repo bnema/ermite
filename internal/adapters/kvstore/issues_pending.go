@@ -49,15 +49,15 @@ func pendingKey(sc repoScope, id domain.PendingIssueID) []byte {
 	return []byte(pendingRepoPrefix(sc) + id.String())
 }
 
-// Put stores the pending issue under a new key. The repository must exist (see
-// guardRepoScope): domain.ErrNotFound otherwise.
-func (s *PendingIssues) Put(ctx context.Context, p domain.PendingIssue) error {
+// Put stores the pending issue under a new key. The repository must still
+// have the ID repoID (see guardRepoIDScope): domain.ErrNotFound otherwise.
+func (s *PendingIssues) Put(ctx context.Context, repoID domain.RepoID, p domain.PendingIssue) error {
 	val, err := encodePending(p)
 	if err != nil {
 		return err
 	}
 	var b kv.Batch
-	sc, err := guardRepoScope(ctx, s.db, &b, p.Repo)
+	sc, err := guardRepoIDScope(ctx, s.db, &b, p.Repo, repoID)
 	if err != nil {
 		return err
 	}
@@ -250,10 +250,11 @@ func (s *PendingIssues) Count(ctx context.Context) (int, error) {
 
 // Approve numbers the pending issue from mrseq/<scope> (see createNumbered),
 // writes the open issue and its index key and deletes the pending record, in
-// one batch that requires the pending record to be unchanged.
-func (s *PendingIssues) Approve(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID, now time.Time) (domain.Issue, error) {
+// one batch that requires the pending record to be unchanged and the
+// repository to still have the ID repoID.
+func (s *PendingIssues) Approve(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID, now time.Time) (domain.Issue, error) {
 	var number int64
-	err := createNumbered(ctx, s.db, s.locks, repo, func(b *kv.Batch, sc repoScope, n int64) error {
+	err := createNumbered(ctx, s.db, s.locks, repo, repoID, func(b *kv.Batch, sc repoScope, n int64) error {
 		key := pendingKey(sc, id)
 		item, ok := s.db.Get(ctx, key)
 		if !ok {
@@ -286,28 +287,27 @@ func (s *PendingIssues) Approve(ctx context.Context, repo domain.RepoName, id do
 	return (&Issues{db: s.db, locks: s.locks}).Get(ctx, repo, number)
 }
 
-// Delete removes the pending record, or returns domain.ErrNotFound.
-func (s *PendingIssues) Delete(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) error {
-	snap := s.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, repo)
-	if err != nil {
-		return err
-	}
-	key := pendingKey(sc, id)
-	item, ok := snap.Get(ctx, key)
-	if !ok {
-		return domain.ErrNotFound
-	}
-	var b kv.Batch
-	b.RequireVersion(key, item.Version)
-	b.Delete(key)
-	if _, err := s.db.Apply(ctx, &b); err != nil {
-		if errors.Is(err, kv.ErrConflict) {
-			return domain.ErrNotFound // gone or approved meanwhile
+// Delete removes the pending record, or returns domain.ErrNotFound. Every
+// attempt requires the repository to still have the ID repoID (see
+// writePinnedRepoID) and the record to be the one it read: a record gone or
+// approved meanwhile is domain.ErrNotFound on the next attempt.
+func (s *PendingIssues) Delete(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, id domain.PendingIssueID) error {
+	return writePinnedRepoID(ctx, s.db, repo, repoID, createTries, "delete pending issue", s.stageDeletePending(ctx, id))
+}
+
+// stageDeletePending stages the delete of Delete: domain.ErrNotFound when the
+// record is gone.
+func (s *PendingIssues) stageDeletePending(ctx context.Context, id domain.PendingIssueID) func(*kv.Batch, repoScope) error {
+	return func(b *kv.Batch, sc repoScope) error {
+		key := pendingKey(sc, id)
+		item, ok := s.db.Get(ctx, key)
+		if !ok {
+			return domain.ErrNotFound
 		}
-		return fmt.Errorf("delete pending issue of %q: %w", repo, err)
+		b.RequireVersion(key, item.Version)
+		b.Delete(key)
+		return nil
 	}
-	return nil
 }
 
 func encodePending(p domain.PendingIssue) ([]byte, error) {

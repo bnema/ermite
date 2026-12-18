@@ -92,7 +92,7 @@ func TestDeleteRemovesForeignReaderTokens(t *testing.T) {
 			require.GreaterOrEqual(t, record, 0, "the reader token is in the inventory")
 			deleteRaw(t, s, order[:record+1])
 		}
-		require.NoError(t, s.Delete(ctx, repo))
+		require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 		for _, k := range readerTokenKeys(fr) {
 			_, ok := s.db.Get(ctx, []byte(k))
 			assert.False(t, ok, "cut=%v: %q survives", cutAfterRecord, k)
@@ -174,7 +174,7 @@ func TestDeleteAfterAnInterruptedChunkLeavesNoOrphan(t *testing.T) {
 		}
 		order := existingDataKeys(t, s)
 		deleteRaw(t, s, order[:cut]) // the chunks committed before the stop
-		require.NoError(t, s.Delete(ctx, repo))
+		require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 		for _, k := range order {
 			_, ok := s.db.Get(ctx, []byte(k))
 			assert.False(t, ok, "cut after %q: %q is left behind", order[cut-1], k)
@@ -204,7 +204,7 @@ func TestDeleteFenceStopsAJobUpdateBetweenChunks(t *testing.T) {
 		before[string(k)] = true
 	}
 
-	got, err := s.fenceRepo(ctx, repo)
+	got, err := s.fenceRepo(ctx, repo, scopeOfRepo(t, s, repo).id())
 	require.NoError(t, err)
 	require.Equal(t, sc, got)
 	order := existingDataKeys(t, s)
@@ -230,7 +230,7 @@ func TestDeleteFenceStopsAJobUpdateBetweenChunks(t *testing.T) {
 	_, err = s.CI().Apply(ctx, ports.CIWrite{RepoID: job.RepoID, Jobs: []domain.CIJob{job}})
 	require.ErrorIs(t, err, domain.ErrNotFound, "a fenced repository takes no write")
 
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	for k := range s.db.Snapshot(ctx).Prefix(ctx, nil) {
 		ks := string(k)
 		if strings.HasPrefix(ks, journalPrefix) {
@@ -256,7 +256,7 @@ func TestFencedRepositoryTakesNoWrite(t *testing.T) {
 	s := openInternal(t)
 	repo := mustRepoName(t, "proj")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
-	_, err := s.fenceRepo(ctx, repo)
+	_, err := s.fenceRepo(ctx, repo, scopeOfRepo(t, s, repo).id())
 	require.NoError(t, err)
 
 	_, err = s.Get(ctx, repo)
@@ -267,11 +267,11 @@ func TestFencedRepositoryTakesNoWrite(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound, "CreateRun")
 	title, err := domain.ParseMRTitle("t")
 	require.NoError(t, err)
-	_, err = s.MergeRequests().Create(ctx, domain.MergeRequest{Repo: repo, Title: title, Source: "a", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: rekeyCreated, UpdatedAt: rekeyCreated})
+	_, err = s.MergeRequests().Create(ctx, scopeOfRepo(t, s, repo).id(), domain.MergeRequest{Repo: repo, Title: title, Source: "a", Target: "main", State: domain.MRStateOpen, Author: "a", CreatedAt: rekeyCreated, UpdatedAt: rekeyCreated})
 	assert.ErrorIs(t, err, domain.ErrNotFound, "MergeRequests.Create")
 	assert.ErrorIs(t, s.CI().WriteRefTips(ctx, repo, scopeOfRepo(t, s, repo).id(), []domain.CIRefTip{{Repo: repo, RepoID: scopeOfRepo(t, s, repo).id(), Ref: "refs/heads/main", Sha: strings.Repeat("a", 40)}}, nil), domain.ErrNotFound, "WriteRefTips")
 
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	_, err = s.Get(ctx, repo)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	for k := range s.db.Snapshot(ctx).Prefix(ctx, []byte(repoFencePrefix)) {
@@ -288,7 +288,7 @@ func TestDeleteFenceStopsAResolutionsOnlyFlushBetweenChunks(t *testing.T) {
 	s := openInternal(t)
 	repo := mustRepoName(t, rekeyProbe)
 	fillEveryFamily(t, s, repo)
-	_, err := s.fenceRepo(ctx, repo)
+	_, err := s.fenceRepo(ctx, repo, scopeOfRepo(t, s, repo).id())
 	require.NoError(t, err)
 	order := existingDataKeys(t, s)
 	cut := slices.IndexFunc(order, func(k string) bool { return strings.HasPrefix(k, resolutionPrefix) })
@@ -305,7 +305,7 @@ func TestDeleteFenceStopsAResolutionsOnlyFlushBetweenChunks(t *testing.T) {
 	_, err = s.CI().Apply(ctx, late)
 	require.ErrorIs(t, err, domain.ErrNotFound, "a fenced repository takes no resolution")
 
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	assert.Zero(t, s.CountKeysForTest(ctx, resolutionPrefix), "no resolution outlives the delete")
 	_, err = s.CI().Apply(ctx, late)
 	require.ErrorIs(t, err, domain.ErrNotFound, "the run is gone")

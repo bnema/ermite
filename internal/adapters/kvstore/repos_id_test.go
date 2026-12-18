@@ -49,7 +49,7 @@ func TestCreateRefusesAnIDInUse(t *testing.T) {
 	err = s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: mustRepoName(t, "one"), Visibility: domain.VisibilityPrivate})
 	require.ErrorIs(t, err, domain.ErrAlreadyExists, "a name taken is still ErrAlreadyExists")
 
-	require.NoError(t, s.Delete(ctx, mustRepoName(t, "one")))
+	require.NoError(t, s.DeleteNamedForTest(ctx, mustRepoName(t, "one")))
 	_, ok := s.db.Get(ctx, repoIDKey(scopeOf(id)))
 	require.False(t, ok, "Delete frees the ID")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: mustRepoName(t, "two"), Visibility: domain.VisibilityPrivate}))
@@ -183,7 +183,7 @@ func TestCreateNamesTheIDReservation(t *testing.T) {
 	_, err = names.of(ctx, "")
 	require.ErrorIs(t, err, domain.ErrNotFound, "a record bound to no ID has no repository")
 
-	require.NoError(t, s.Delete(ctx, mustRepoName(t, "proj")))
+	require.NoError(t, s.DeleteNamedForTest(ctx, mustRepoName(t, "proj")))
 	_, err = nameOfScope(ctx, s.db, scopeOf(id))
 	require.ErrorIs(t, err, domain.ErrNotFound, "Delete removes the reverse index")
 }

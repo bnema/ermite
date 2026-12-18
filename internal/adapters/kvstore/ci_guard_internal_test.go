@@ -49,7 +49,7 @@ func TestCICheckOnlyBatchGuardsItsRepository(t *testing.T) {
 				require.NoError(t, scopes.guard(ctx, &b, r))
 			}
 
-			require.NoError(t, s.Delete(ctx, repo))
+			require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 			_, err = s.db.Apply(ctx, &b)
 			require.ErrorIs(t, err, kv.ErrConflict)
@@ -132,7 +132,7 @@ func TestListOpenRunsSkipsAnEntryOfARecreatedRepository(t *testing.T) {
 	staleRun, ok := s.db.Get(ctx, runKey(scopeOf(old), stale.Run.ID))
 	require.True(t, ok)
 
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 	// What a delete that missed them would leave: the index entry naming the
 	// old scope, and the run under the old ID.
@@ -168,7 +168,7 @@ func TestCreateRunDoesNotMoveToAReplacedRepository(t *testing.T) {
 	_, err := ci.CreateRun(ctx, repo, ci.RepoIDForTest(t, repo), "w.yml", func(id, number int64) ports.CIRunDraft {
 		calls++
 		if calls == 1 {
-			require.NoError(t, s.Delete(ctx, repo))
+			require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 		}
 		return ports.CIRunDraft{Run: domain.CIRun{Repo: repo, ID: id, Number: number, Attempt: 1, WorkflowPath: "w.yml", Status: domain.CIQueued, CreatedAt: rekeyCreated}}
@@ -201,7 +201,7 @@ func TestCreateRunRefusesARepositoryReplacedBeforeTheCall(t *testing.T) {
 	repo := mustRepoName(t, "proj")
 	old := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: old, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 	ci := s.CI()
 	_, err := ci.CreateRun(ctx, repo, old, "w.yml", func(id, number int64) ports.CIRunDraft {

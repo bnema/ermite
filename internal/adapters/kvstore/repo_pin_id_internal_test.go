@@ -18,7 +18,7 @@ import (
 func replaceRepo(t *testing.T, s *Store, n domain.RepoName) {
 	t.Helper()
 	ctx := context.Background()
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 }
 
@@ -71,7 +71,7 @@ func TestWritePinnedRepoIDRetriesAndBudget(t *testing.T) {
 	s, n := pinRepo(t)
 	sc0 := scopeOfRepo(t, s, n)
 	touch := func() {
-		_, err := s.Mutate(ctx, n, func(r *domain.Repo) (bool, error) {
+		_, err := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 			r.ActiveAt = r.ActiveAt.Add(time.Minute)
 			return true, nil
 		})
