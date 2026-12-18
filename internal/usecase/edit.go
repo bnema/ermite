@@ -59,7 +59,7 @@ func (i *Issues) Edit(ctx context.Context, p domain.Principal, name domain.RepoN
 			return issue, nil
 		}
 		issue.UpdatedAt = i.clock.Now().UTC()
-		err = i.store.Update(ctx, issue, domain.IssueEvent{Kind: domain.IssueEventEdited, ChangedFields: changed, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
+		err = i.store.Update(ctx, repo.ID, issue, domain.IssueEvent{Kind: domain.IssueEventEdited, ChangedFields: changed, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -121,7 +121,7 @@ func (m *MergeRequests) Edit(ctx context.Context, p domain.Principal, name domai
 			return mr, nil
 		}
 		mr.UpdatedAt = m.clock.Now().UTC()
-		err = m.store.Update(ctx, mr)
+		err = m.store.Update(ctx, repo.ID, mr)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}

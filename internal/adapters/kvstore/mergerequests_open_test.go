@@ -76,14 +76,14 @@ func TestOpenMergeRequestIndexFollowsTheWrites(t *testing.T) {
 	require.NoError(t, err)
 	cm := domain.Comment{ID: 1, Author: "x", Text: text, CreatedAt: created}
 	a.CommentSeq = 1
-	require.NoError(t, mrs.SaveComment(ctx, a, cm))
+	require.NoError(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(a.Repo), a, cm))
 	assert.Equal(t, []int64{a.Number, c.Number}, bySource(t, mrs, n, "feat/a"))
 
 	// The source changes (a rewrite of the request): the key moves.
 	b, err = mrs.Get(ctx, n, b.Number)
 	require.NoError(t, err)
 	b.Source = "feat/moved"
-	require.NoError(t, mrs.Update(ctx, b))
+	require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(b.Repo), b))
 	assert.Empty(t, bySource(t, mrs, n, "feat/b"))
 	assert.Equal(t, []int64{b.Number}, bySource(t, mrs, n, "feat/moved"))
 
@@ -91,12 +91,12 @@ func TestOpenMergeRequestIndexFollowsTheWrites(t *testing.T) {
 	c, err = mrs.Get(ctx, n, c.Number)
 	require.NoError(t, err)
 	c.State = domain.MRStateClosed
-	require.NoError(t, mrs.Update(ctx, c))
+	require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(c.Repo), c))
 	assert.Equal(t, []int64{a.Number}, bySource(t, mrs, n, "feat/a"))
 	a, err = mrs.Get(ctx, n, a.Number)
 	require.NoError(t, err)
 	a.State, a.MergeMode = domain.MRStateMerged, domain.MergeModeFastForward
-	require.NoError(t, mrs.Update(ctx, a))
+	require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(a.Repo), a))
 	assert.Empty(t, bySource(t, mrs, n, "feat/a"))
 	assert.Equal(t, []int64{b.Number}, openNumbers(t, mrs, n))
 
@@ -132,24 +132,24 @@ func TestOpenMergeRequestTargetIndexFollowsTheWrites(t *testing.T) {
 	text, err := domain.ParsePlainText("hi")
 	require.NoError(t, err)
 	a.CommentSeq = 1
-	require.NoError(t, mrs.SaveComment(ctx, a, domain.Comment{ID: 1, Author: "x", Text: text, CreatedAt: created}))
+	require.NoError(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(a.Repo), a, domain.Comment{ID: 1, Author: "x", Text: text, CreatedAt: created}))
 	assert.Equal(t, []int64{a.Number, c.Number}, byTarget(t, mrs, n, "main"), "a comment keeps the index")
 
 	b, err = mrs.Get(ctx, n, b.Number)
 	require.NoError(t, err)
 	b.Target = "main"
-	require.NoError(t, mrs.Update(ctx, b))
+	require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(b.Repo), b))
 	assert.Empty(t, byTarget(t, mrs, n, "release/1"), "a changed target moves the key")
 	assert.Equal(t, []int64{a.Number, b.Number, c.Number}, byTarget(t, mrs, n, "main"))
 
 	c, err = mrs.Get(ctx, n, c.Number)
 	require.NoError(t, err)
 	c.State = domain.MRStateClosed
-	require.NoError(t, mrs.Update(ctx, c))
+	require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(c.Repo), c))
 	a, err = mrs.Get(ctx, n, a.Number)
 	require.NoError(t, err)
 	a.State, a.MergeMode = domain.MRStateMerged, domain.MergeModeFastForward
-	require.NoError(t, mrs.Update(ctx, a))
+	require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(a.Repo), a))
 	assert.Equal(t, []int64{b.Number}, byTarget(t, mrs, n, "main"), "close and merge remove the key")
 
 	// The keys of a deleted repository go with it, both indexes.
@@ -237,7 +237,7 @@ func TestOpenBySourceDoesNotReadHistoricalMergeRequests(t *testing.T) {
 		mr, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "old/closed"))
 		require.NoError(t, err)
 		mr.State = domain.MRStateClosed
-		require.NoError(t, mrs.Update(ctx, mr))
+		require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(mr.Repo), mr))
 	}
 	open, err := mrs.Create(ctx, mrs.RepoIDForTest(n), mrOn(t, n, "feat/live"))
 	require.NoError(t, err)

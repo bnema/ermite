@@ -34,7 +34,7 @@ func newMRUnit(t *testing.T) *mrUnit {
 		store: mocks.NewMergeRequestStore(t),
 		repos: mocks.NewGitRepos(t),
 		git:   mocks.NewMergeGit(t),
-		repo:  domain.Repo{Name: name(t, "proj"), Visibility: domain.VisibilityPrivate, Settings: domain.DefaultRepoSettings()},
+		repo:  domain.Repo{ID: "proj-id", Name: name(t, "proj"), Visibility: domain.VisibilityPrivate, Settings: domain.DefaultRepoSettings()},
 	}
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(now).Maybe()
@@ -154,8 +154,8 @@ func TestNoteMutationRetries(t *testing.T) {
 			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(freshMR, nil).Once()
 			u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(c, nil).Once()
 			u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(fresh, nil).Once()
-			u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
-			u.store.EXPECT().SaveComment(mock.Anything, mock.MatchedBy(func(saved domain.MergeRequest) bool {
+			u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+			u.store.EXPECT().SaveComment(mock.Anything, u.repo.ID, mock.MatchedBy(func(saved domain.MergeRequest) bool {
 				return saved.Version == freshMR.Version
 			}), mock.MatchedBy(func(saved domain.Comment) bool { return saved == want })).Return(nil).Once()
 			bus := mocks.NewEventBus(t)
@@ -196,7 +196,7 @@ func TestAddNoteRechecksReplyRootOnConflict(t *testing.T) {
 	u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.MergeRequest{State: domain.MRStateOpen}, nil).Twice()
 	u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(domain.Comment{ID: 1}, nil).Once()
 	u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(domain.Comment{ID: 1, Deleted: true}, nil).Once()
-	u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+	u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
 	_, err := u.mrs.AddComment(context.Background(), domain.Root(), u.repo.Name, 1, ports.AddCommentParams{ReplyTo: 1, Text: "x"})
 	require.ErrorIs(t, err, domain.ErrInvalid)
 }
@@ -430,7 +430,7 @@ func TestAddCommentRejectsStaleAnchorAfterRetarget(t *testing.T) {
 		Lines: []domain.Line{{Kind: domain.LineAddition, NewNumber: 1}},
 	}}}}}
 	u.git.EXPECT().DiffCommits(mock.Anything, repo, base, head, mock.Anything).Return(domain.DiffStats{}, diff, nil).Twice()
-	u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+	u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
 	_, err := u.mrs.AddComment(t.Context(), domain.Root(), repo, mr.Number, ports.AddCommentParams{
 		Path: "a.txt", Line: 1, Side: domain.SideNew, Text: "note",
 	})

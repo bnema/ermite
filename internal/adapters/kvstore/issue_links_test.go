@@ -66,7 +66,7 @@ func TestIssueClosedByRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(17), stored.ClosedByMergeRequest)
 	stored.ClosedByMergeRequest = 0
-	require.NoError(t, s.Issues().Update(ctx, stored))
+	require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(stored.Repo), stored))
 	stored, err = s.Issues().Get(ctx, repo, stored.Number)
 	require.NoError(t, err)
 	assert.Zero(t, stored.ClosedByMergeRequest)
@@ -85,7 +85,7 @@ func TestMRHistoryKeepsEarliestEvents(t *testing.T) {
 		for j := 0; j < 240; j++ {
 			events = append(events, domain.IssueEvent{Kind: domain.IssueEventReferenced, MergeRequest: 9, CreatedAt: time.Unix(int64(240-j), 0)})
 		}
-		require.NoError(t, s.Issues().Update(ctx, issue, events...))
+		require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(issue.Repo), issue, events...))
 		stored, err := s.Issues().ListEvents(ctx, repo, issue.Number)
 		require.NoError(t, err)
 		want = append(want, stored...)

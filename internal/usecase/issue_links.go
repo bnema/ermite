@@ -271,7 +271,7 @@ func (l *IssueLinks) resolve(ctx context.Context, p domain.Principal, repo domai
 		issue.State = domain.IssueStateResolved
 		issue.ClosedByMergeRequest = mr
 		issue.UpdatedAt = l.cfg.Clock.Now().UTC()
-		err = l.cfg.Issues.Update(ctx, issue, domain.IssueEvent{Kind: domain.IssueEventResolved, MergeRequest: mr, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
+		err = l.cfg.Issues.Update(ctx, repo.ID, issue, domain.IssueEvent{Kind: domain.IssueEventResolved, MergeRequest: mr, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}

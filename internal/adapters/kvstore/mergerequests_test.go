@@ -181,10 +181,10 @@ func TestMergeRequestUpdateNeedsTheVersionItWasReadAt(t *testing.T) {
 	require.NoError(t, err)
 	b := a
 	a.State = domain.MRStateClosed
-	require.NoError(t, mrs.Update(ctx, a))
+	require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(a.Repo), a))
 
 	b.State = domain.MRStateMerged
-	assert.ErrorIs(t, mrs.Update(ctx, b), domain.ErrConflict, "b was read before a wrote")
+	assert.ErrorIs(t, mrs.Update(ctx, mrs.RepoIDForTest(b.Repo), b), domain.ErrConflict, "b was read before a wrote")
 
 	got, err := mrs.Get(ctx, n, first.Number)
 	require.NoError(t, err)
@@ -192,10 +192,10 @@ func TestMergeRequestUpdateNeedsTheVersionItWasReadAt(t *testing.T) {
 
 	gone := got
 	gone.Number = 99
-	assert.ErrorIs(t, mrs.Update(ctx, gone), domain.ErrNotFound)
+	assert.ErrorIs(t, mrs.Update(ctx, mrs.RepoIDForTest(gone.Repo), gone), domain.ErrNotFound)
 	fresh := newMR(t, n, "never read")
 	fresh.Number = first.Number
-	assert.ErrorIs(t, mrs.Update(ctx, fresh), domain.ErrConflict, "an unread request has no version")
+	assert.ErrorIs(t, mrs.Update(ctx, mrs.RepoIDForTest(fresh.Repo), fresh), domain.ErrConflict, "an unread request has no version")
 }
 
 func newComment(t *testing.T, id int64, text string) domain.Comment {
@@ -223,7 +223,7 @@ func TestComments(t *testing.T) {
 		if id == 2 {
 			c.Path, c.Line, c.Side = "", 0, domain.SideNone
 		}
-		require.NoError(t, mrs.SaveComment(ctx, mr, c))
+		require.NoError(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, c))
 	}
 	list, err := mrs.ListComments(ctx, n, first.Number)
 	require.NoError(t, err)
@@ -266,29 +266,29 @@ func TestSaveCommentPreconditions(t *testing.T) {
 	require.NoError(t, err)
 
 	mr.CommentSeq = 1
-	require.NoError(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "one")))
+	require.NoError(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, newComment(t, 1, "one")))
 
 	// The same id again, from the same stale read: the request moved on.
-	assert.ErrorIs(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "dup")), domain.ErrConflict)
+	assert.ErrorIs(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, newComment(t, 1, "dup")), domain.ErrConflict)
 
 	// A fresh read of the request but a new comment with an existing id.
 	mr, err = mrs.Get(ctx, n, first.Number)
 	require.NoError(t, err)
-	assert.ErrorIs(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "dup")), domain.ErrConflict, "a new comment must not overwrite")
+	assert.ErrorIs(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, newComment(t, 1, "dup")), domain.ErrConflict, "a new comment must not overwrite")
 
 	// Resolving needs the comment version.
 	c, err := mrs.GetComment(ctx, n, first.Number, 1)
 	require.NoError(t, err)
 	stale := c
 	c.Resolved = true
-	require.NoError(t, mrs.SaveComment(ctx, mr, c))
+	require.NoError(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, c))
 	mr, err = mrs.Get(ctx, n, first.Number)
 	require.NoError(t, err)
 	stale.Resolved = false
-	assert.ErrorIs(t, mrs.SaveComment(ctx, mr, stale), domain.ErrConflict)
+	assert.ErrorIs(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, stale), domain.ErrConflict)
 
 	// An unread request cannot be saved with.
-	assert.ErrorIs(t, mrs.SaveComment(ctx, newMR(t, n, "x"), newComment(t, 2, "n")), domain.ErrConflict)
+	assert.ErrorIs(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(newMR(t, n, "x").Repo), newMR(t, n, "x"), newComment(t, 2, "n")), domain.ErrConflict)
 }
 
 func TestReadPosition(t *testing.T) {
@@ -322,7 +322,7 @@ func TestDeleteDropsTheMergeRequestsOfTheRepository(t *testing.T) {
 		mr, err := mrs.Create(ctx, mrs.RepoIDForTest(repo), newMR(t, repo, "t"))
 		require.NoError(t, err)
 		mr.CommentSeq = 1
-		require.NoError(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "note")))
+		require.NoError(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, newComment(t, 1, "note")))
 		require.NoError(t, mrs.SetRead(ctx, repo, mrs.RepoIDForTest(repo), mr.Number, oid('a')))
 	}
 
@@ -363,7 +363,7 @@ func TestWritesAfterDeleteLeaveNothing(t *testing.T) {
 	require.NoError(t, s.Delete(ctx, n))
 
 	mr.CommentSeq = 1
-	assert.ErrorIs(t, mrs.SaveComment(ctx, mr, newComment(t, 1, "late")), domain.ErrNotFound)
+	assert.ErrorIs(t, mrs.SaveComment(ctx, mrs.RepoIDForTest(mr.Repo), mr, newComment(t, 1, "late")), domain.ErrNotFound)
 	assert.ErrorIs(t, mrs.SetRead(ctx, n, mrs.RepoIDForTest(n), mr.Number, oid('a')), domain.ErrNotFound)
 	_, err = mrs.Create(ctx, mrs.RepoIDForTest(n), newMR(t, n, "late"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -417,7 +417,7 @@ func TestDeleteRacingWithWrites(t *testing.T) {
 						return
 					}
 					cur.CommentSeq = int64(w*1000 + i + 1)
-					err = mrs.SaveComment(ctx, cur, newComment(t, cur.CommentSeq, "note"))
+					err = mrs.SaveComment(ctx, mrs.RepoIDForTest(cur.Repo), cur, newComment(t, cur.CommentSeq, "note"))
 					if err != nil && !assert.True(t, errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrNotFound), "round %d: %v", round, err) {
 						return
 					}
@@ -615,7 +615,7 @@ func TestNoteFieldsRoundTrip(t *testing.T) {
 			c.Deleted = true
 		}
 		mr.CommentSeq = id
-		require.NoError(t, store.SaveComment(ctx, mr, c))
+		require.NoError(t, store.SaveComment(ctx, store.RepoIDForTest(mr.Repo), mr, c))
 		got, err := store.GetComment(ctx, name, mr.Number, id)
 		require.NoError(t, err)
 		c.Version = got.Version
@@ -724,7 +724,7 @@ func TestMergeabilityRefusedAndDroppedWhenNotOpen(t *testing.T) {
 		cur, err := mrs.Get(ctx, n, mr.Number)
 		require.NoError(t, err)
 		cur.State = state
-		require.NoError(t, mrs.Update(ctx, cur))
+		require.NoError(t, mrs.Update(ctx, mrs.RepoIDForTest(cur.Repo), cur))
 		_, err = mrs.GetMergeability(ctx, n, mr.Number)
 		assert.ErrorIs(t, err, domain.ErrNotFound, state)
 

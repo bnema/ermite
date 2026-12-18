@@ -199,16 +199,11 @@ func (s *Store) BuildOpenIndex(ctx context.Context) error {
 	return nil
 }
 
-// guardRepo is guardRepoScope on the database of the merge requests; see there.
-func (m *MergeRequests) guardRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName) (repoScope, error) {
-	return guardRepoScope(ctx, m.db, b, repo)
-}
-
 // Create takes the next number of the repository from mrseq/<scope> and stores
 // the merge request under it, in one batch that requires the sequence to be
 // unchanged since it was read: two concurrent creations never share a number.
 // The batch also requires the repository to be unchanged since it was read and
-// rewrites it (see guardRepo), so that a repository deleted meanwhile is not
+// rewrites it (see guardRepoIDScope), so that a repository deleted meanwhile is not
 // left with a stray merge request (a push recording pushed_at makes it retry). A missing repository, or one
 // that no longer has the ID repoID, gives domain.ErrNotFound.
 func (m *MergeRequests) Create(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) (domain.MergeRequest, error) {
@@ -479,16 +474,19 @@ func (m *MergeRequests) CountOpen(ctx context.Context, repo domain.RepoName) (in
 	return len(numbers), err
 }
 
-// Update replaces the merge request with a version precondition.
+// Update replaces the merge request with a version precondition. The name
+// must still name the repository of ID repoID (pinnedScopeOf): the key is
+// under the scope of that ID, so the batch, which requires its version, never
+// lands on a repository created again under the name.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter replaces a versioned record and maintains open-request indexes and the derived mergeability record
-func (m *MergeRequests) Update(ctx context.Context, mr domain.MergeRequest) error {
+func (m *MergeRequests) Update(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) error {
 	val, err := encodeMergeRequest(mr)
 	if err != nil {
 		return err
 	}
 	snap := m.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, mr.Repo)
+	sc, _, err := pinnedScopeOf(ctx, snap, mr.Repo, repoID)
 	if err != nil {
 		return err
 	}
@@ -516,8 +514,8 @@ func (m *MergeRequests) Update(ctx context.Context, mr domain.MergeRequest) erro
 	}
 	if _, err := m.db.Apply(ctx, &b); err != nil {
 		if errors.Is(err, kv.ErrConflict) {
-			if repoFenced(ctx, m.db, sc) {
-				return domain.ErrNotFound // being deleted
+			if _, _, err := pinnedScopeOf(ctx, m.db.Snapshot(ctx), mr.Repo, repoID); err != nil {
+				return domain.ErrNotFound // being deleted, or deleted and replaced
 			}
 			return domain.ErrConflict
 		}
@@ -563,8 +561,9 @@ func (m *MergeRequests) GetComment(ctx context.Context, repo domain.RepoName, nu
 
 // SaveComment writes the comment and the merge request in one batch, each with
 // its version precondition (absent for a new comment), and requires the
-// repository to exist (see guardRepo): domain.ErrNotFound otherwise.
-func (m *MergeRequests) SaveComment(ctx context.Context, mr domain.MergeRequest, c domain.Comment) error {
+// repository to still have the ID repoID (see guardRepoIDScope):
+// domain.ErrNotFound otherwise.
+func (m *MergeRequests) SaveComment(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest, c domain.Comment) error {
 	mrVal, err := encodeMergeRequest(mr)
 	if err != nil {
 		return err
@@ -577,7 +576,7 @@ func (m *MergeRequests) SaveComment(ctx context.Context, mr domain.MergeRequest,
 		return fmt.Errorf("save comment on %d of %q: read the merge request first: %w", mr.Number, mr.Repo, domain.ErrConflict)
 	}
 	var b kv.Batch
-	sc, err := m.guardRepo(ctx, &b, mr.Repo)
+	sc, err := guardRepoIDScope(ctx, m.db, &b, mr.Repo, repoID)
 	if err != nil {
 		return err
 	}

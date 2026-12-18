@@ -163,6 +163,66 @@ func TestMRIssueWritesRefuseAReplacedRepository(t *testing.T) {
 	}
 }
 
+// The updates and comments of merge requests and issues read before their
+// repository was deleted and created again under its name are
+// domain.ErrNotFound: they never land on the record of the same number in the
+// replacement, which is left as it was.
+func TestMRIssueUpdatesRefuseAReplacedRepository(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name  string
+		write func(t *testing.T, s *Store, old domain.RepoID, mr domain.MergeRequest, issue domain.Issue) error
+	}{
+		{"MergeRequests.Update", func(t *testing.T, s *Store, old domain.RepoID, mr domain.MergeRequest, _ domain.Issue) error {
+			mr.Title = mustMRTitle(t, "late")
+			return s.MergeRequests().Update(ctx, old, mr)
+		}},
+		{"MergeRequests.SaveComment", func(t *testing.T, s *Store, old domain.RepoID, mr domain.MergeRequest, _ domain.Issue) error {
+			mr.CommentSeq = 1
+			text, err := domain.ParsePlainText("late")
+			require.NoError(t, err)
+			return s.MergeRequests().SaveComment(ctx, old, mr, domain.Comment{ID: 1, Author: "a", Text: text, CreatedAt: rekeyCreated})
+		}},
+		{"Issues.Update", func(t *testing.T, s *Store, old domain.RepoID, _ domain.MergeRequest, issue domain.Issue) error {
+			issue.State = domain.IssueStateClosed
+			return s.Issues().Update(ctx, old, issue, domain.IssueEvent{Kind: domain.IssueEventClosed, Actor: "a", CreatedAt: rekeyCreated})
+		}},
+		{"Issues.SaveComment", func(t *testing.T, s *Store, old domain.RepoID, _ domain.MergeRequest, issue domain.Issue) error {
+			issue.CommentSeq = 1
+			body, err := domain.ParseIssueBody("late")
+			require.NoError(t, err)
+			return s.Issues().SaveComment(ctx, old, issue, domain.IssueComment{ID: 1, Author: "a", Text: body, CreatedAt: rekeyCreated})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, n := pinRepo(t)
+			old := scopeOfRepo(t, s, n).id()
+			mr := createTestMR(t, s, n)
+			issue, err := s.Issues().Create(ctx, old, pinIssue(t, n))
+			require.NoError(t, err)
+			replaceRepo(t, s, n)
+			sc := scopeOfRepo(t, s, n)
+			// The replacement holds a merge request and an issue of the
+			// same numbers, at the same versions as far as the write knows.
+			newMR := createTestMR(t, s, n)
+			newIssue, err := s.Issues().Create(ctx, sc.id(), pinIssue(t, n))
+			require.NoError(t, err)
+			require.Equal(t, mr.Number, newMR.Number)
+			require.Equal(t, issue.Number, newIssue.Number)
+			before := s.CountKeysForTest(ctx, "")
+
+			require.ErrorIs(t, tc.write(t, s, old, mr, issue), domain.ErrNotFound)
+			assert.Equal(t, before, s.CountKeysForTest(ctx, ""), "nothing added")
+			gotMR, err := s.MergeRequests().Get(ctx, n, newMR.Number)
+			require.NoError(t, err)
+			assert.Equal(t, newMR, gotMR)
+			gotIssue, err := s.Issues().Get(ctx, n, newIssue.Number)
+			require.NoError(t, err)
+			assert.Equal(t, newIssue, gotIssue)
+		})
+	}
+}
+
 // replaceAfterFirst wraps stage: its first call stages, then replaces the
 // repository, so that the batch conflicts and the write is attempted again.
 func replaceAfterFirst(t *testing.T, s *Store, n domain.RepoName, calls *int, stage func(*kv.Batch, repoScope) error) func(*kv.Batch, repoScope) error {

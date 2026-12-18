@@ -277,15 +277,19 @@ type IssueStore interface {
 	// domain.ErrConflict if another write changed it since issue was read.
 	// Events are appended atomically with the write, with sequence IDs assigned
 	// by the store. Events beyond kvstore.MaxIssueEvents (500) are silently dropped.
-	Update(ctx context.Context, issue domain.Issue, events ...domain.IssueEvent) error
+	// repoID is the repository the write was authorized on: domain.ErrNotFound
+	// when issue.Repo names another one.
+	Update(ctx context.Context, repoID domain.RepoID, issue domain.Issue, events ...domain.IssueEvent) error
 	// ListEvents returns history oldest first.
 	ListEvents(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueEvent, error)
 	// SaveComment writes a comment and the issue it belongs to in one batch: a
 	// new comment (Version 0) must not exist yet, an existing one must be
 	// unchanged since it was read, and so must issue. It returns
 	// domain.ErrConflict otherwise. The caller sets issue.CommentSeq, the
-	// comment's ID for a new comment, and issue.UpdatedAt.
-	SaveComment(ctx context.Context, issue domain.Issue, c domain.IssueComment) error
+	// comment's ID for a new comment, and issue.UpdatedAt. It returns
+	// domain.ErrNotFound when issue.Repo does not name the repository of
+	// repoID.
+	SaveComment(ctx context.Context, repoID domain.RepoID, issue domain.Issue, c domain.IssueComment) error
 	// ListComments returns the comments of the issue, oldest first.
 	ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueComment, error)
 }
@@ -377,9 +381,10 @@ type MergeRequestStore interface {
 	// branch is one of branches.
 	OpenByTarget(ctx context.Context, repo domain.RepoName, branches []string, limit int) (numbers []int64, truncated bool, err error)
 	// Update replaces the stored merge request. It returns domain.ErrNotFound
-	// if there is none and domain.ErrConflict if another write changed it
-	// since mr was read.
-	Update(ctx context.Context, mr domain.MergeRequest) error
+	// if there is none, or when mr.Repo does not name the repository of
+	// repoID, and domain.ErrConflict if another write changed it since mr was
+	// read.
+	Update(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) error
 	// ListComments returns the comments of the merge request, oldest first.
 	ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.Comment, error)
 	// GetComment returns one comment, or domain.ErrNotFound.
@@ -388,8 +393,9 @@ type MergeRequestStore interface {
 	// batch: a new comment (Version 0) must not exist yet, an existing one
 	// must be unchanged since it was read, and so must mr. It returns
 	// domain.ErrConflict otherwise. The caller sets mr.CommentSeq and the
-	// comment's ID for a new comment, and mr.UpdatedAt.
-	SaveComment(ctx context.Context, mr domain.MergeRequest, c domain.Comment) error
+	// comment's ID for a new comment, and mr.UpdatedAt. It returns
+	// domain.ErrNotFound when mr.Repo does not name the repository of repoID.
+	SaveComment(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest, c domain.Comment) error
 	// GetRead returns the head the reviewer last marked read, or the zero
 	// ObjectID when there is none.
 	GetRead(ctx context.Context, repo domain.RepoName, number int64) (domain.ObjectID, error)

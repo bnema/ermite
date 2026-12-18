@@ -136,7 +136,7 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(open, nil)
-		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
+		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
 		_, err := u.issues.Close(ctx, p, u.repo.Name, 3)
 		assert.ErrorIs(t, err, domain.ErrConflict)
 	})
@@ -145,8 +145,8 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(open, nil).Twice()
-		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
-		u.store.EXPECT().Update(mock.Anything, mock.MatchedBy(func(i domain.Issue) bool { return i.State == domain.IssueStateClosed }), mock.Anything).Return(nil).Once()
+		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+		u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.State == domain.IssueStateClosed }), mock.Anything).Return(nil).Once()
 		u.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(ev domain.Event) bool {
 			c, ok := ev.(domain.IssueClosed)
 			return ok && c.Issue.State == domain.IssueStateClosed
@@ -172,7 +172,7 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 		closed := open
 		closed.State = domain.IssueStateClosed
 		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(closed, nil)
-		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 		u.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(ev domain.Event) bool { _, ok := ev.(domain.IssueReopened); return ok })).Return()
 		got, err := u.issues.Reopen(ctx, p, u.repo.Name, 3)
 		require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestIssueAddComment(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(issue, nil)
-		u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
+		u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
 		_, err := u.issues.AddComment(ctx, p, u.repo.Name, 3, "hi") // the bus mock fails on any Publish
 		assert.ErrorIs(t, err, domain.ErrConflict)
 	})
@@ -210,8 +210,8 @@ func TestIssueAddComment(t *testing.T) {
 		fresh.CommentSeq = 5
 		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(issue, nil).Once()
 		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(fresh, nil).Once()
-		u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
-		u.store.EXPECT().SaveComment(mock.Anything, mock.MatchedBy(func(i domain.Issue) bool { return i.CommentSeq == 6 }),
+		u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
+		u.store.EXPECT().SaveComment(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.CommentSeq == 6 }),
 			mock.MatchedBy(func(c domain.IssueComment) bool { return c.ID == 6 && c.Author == "agent-1" && c.Text.String() == "hi" })).Return(nil).Once()
 		u.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(ev domain.Event) bool {
 			c, ok := ev.(domain.IssueCommented)
@@ -289,7 +289,7 @@ func TestIssueTransitionMatrix(t *testing.T) {
 				allowed := (from == domain.IssueStateOpen && to != domain.IssueStateOpen) || (from != domain.IssueStateOpen && to == domain.IssueStateOpen)
 				kind := map[domain.IssueState]domain.IssueEventKind{domain.IssueStateOpen: domain.IssueEventReopened, domain.IssueStateClosed: domain.IssueEventClosed, domain.IssueStateResolved: domain.IssueEventResolved}[to]
 				if allowed {
-					u.store.EXPECT().Update(mock.Anything, mock.MatchedBy(func(i domain.Issue) bool {
+					u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool {
 						return i.State == to && i.ClosedByMergeRequest == 0 && i.UpdatedAt.Equal(now)
 					}), mock.MatchedBy(func(e []domain.IssueEvent) bool {
 						return len(e) == 1 && e[0].Kind == kind && e[0].Actor == "agent-1" && e[0].CreatedAt.Equal(now) && e[0].MergeRequest == 0

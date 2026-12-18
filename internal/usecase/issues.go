@@ -259,7 +259,7 @@ func (i *Issues) AddComment(ctx context.Context, p domain.Principal, name domain
 		}
 		c = domain.IssueComment{ID: issue.CommentSeq + 1, Author: domain.AuthorName(p), Text: body, CreatedAt: i.clock.Now().UTC()}
 		issue.CommentSeq, issue.UpdatedAt = c.ID, c.CreatedAt
-		err = i.store.SaveComment(ctx, issue, c)
+		err = i.store.SaveComment(ctx, repo.ID, issue, c)
 		if err == nil {
 			saved = true
 			break
@@ -327,7 +327,7 @@ func (i *Issues) transition(ctx context.Context, p domain.Principal, name domain
 		}
 		issue.ClosedByMergeRequest = 0
 		issue.State, issue.UpdatedAt = to, i.clock.Now().UTC()
-		err = i.store.Update(ctx, issue, domain.IssueEvent{Kind: kind, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
+		err = i.store.Update(ctx, repo.ID, issue, domain.IssueEvent{Kind: kind, Actor: domain.AuthorName(p), CreatedAt: issue.UpdatedAt})
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}

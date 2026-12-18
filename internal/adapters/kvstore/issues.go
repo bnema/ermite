@@ -236,9 +236,11 @@ func (i *Issues) ListOpenAll(ctx context.Context) ([]domain.Issue, error) {
 }
 
 // Update replaces the issue with a version precondition and moves its index key
-// in the same batch. The repository must exist (see guardRepoScope), so that a
-// concurrent delete of the repository leaves no index key behind.
-func (i *Issues) Update(ctx context.Context, issue domain.Issue, events ...domain.IssueEvent) error {
+// in the same batch. The repository must still have the ID repoID (see
+// guardRepoIDScope), so that a concurrent delete of the repository leaves no
+// index key behind and a repository created again under the name is not
+// written to.
+func (i *Issues) Update(ctx context.Context, repoID domain.RepoID, issue domain.Issue, events ...domain.IssueEvent) error {
 	val, err := encodeIssue(issue)
 	if err != nil {
 		return err
@@ -250,7 +252,7 @@ func (i *Issues) Update(ctx context.Context, issue domain.Issue, events ...domai
 		return fmt.Errorf("update issue %d of %q: read it first: %w", issue.Number, issue.Repo, domain.ErrConflict)
 	}
 	var b kv.Batch
-	sc, err := guardRepoScope(ctx, i.db, &b, issue.Repo)
+	sc, err := guardRepoIDScope(ctx, i.db, &b, issue.Repo, repoID)
 	if err != nil {
 		return err
 	}
@@ -293,8 +295,9 @@ func (i *Issues) ListComments(ctx context.Context, repo domain.RepoName, number 
 
 // SaveComment writes the comment and the issue in one batch, each with its
 // version precondition (absent for a new comment), and requires the repository
-// to exist (see guardRepoScope): domain.ErrNotFound otherwise.
-func (i *Issues) SaveComment(ctx context.Context, issue domain.Issue, c domain.IssueComment) error {
+// to still have the ID repoID (see guardRepoIDScope): domain.ErrNotFound
+// otherwise.
+func (i *Issues) SaveComment(ctx context.Context, repoID domain.RepoID, issue domain.Issue, c domain.IssueComment) error {
 	issueVal, err := encodeIssue(issue)
 	if err != nil {
 		return err
@@ -307,7 +310,7 @@ func (i *Issues) SaveComment(ctx context.Context, issue domain.Issue, c domain.I
 		return fmt.Errorf("save comment on %d of %q: read the issue first: %w", issue.Number, issue.Repo, domain.ErrConflict)
 	}
 	var b kv.Batch
-	sc, err := guardRepoScope(ctx, i.db, &b, issue.Repo)
+	sc, err := guardRepoIDScope(ctx, i.db, &b, issue.Repo, repoID)
 	if err != nil {
 		return err
 	}

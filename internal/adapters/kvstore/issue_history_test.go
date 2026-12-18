@@ -24,8 +24,8 @@ func TestIssueHistoryAtomicAndCapped(t *testing.T) {
 	stale := issue
 	issue.State = domain.IssueStateResolved
 	ev := domain.IssueEvent{Kind: domain.IssueEventResolved, Actor: "merger", MergeRequest: 9, CreatedAt: created}
-	require.NoError(t, is.Update(ctx, issue, ev, domain.IssueEvent{Kind: domain.IssueEventReopened, CreatedAt: created.Add(time.Second)}))
-	assert.ErrorIs(t, is.Update(ctx, stale, ev), domain.ErrConflict)
+	require.NoError(t, is.Update(ctx, is.RepoIDForTest(issue.Repo), issue, ev, domain.IssueEvent{Kind: domain.IssueEventReopened, CreatedAt: created.Add(time.Second)}))
+	assert.ErrorIs(t, is.Update(ctx, is.RepoIDForTest(stale.Repo), stale, ev), domain.ErrConflict)
 	events, err := is.ListEvents(ctx, repo, issue.Number)
 	require.NoError(t, err)
 	require.Len(t, events, 2)
@@ -44,11 +44,11 @@ func TestIssueHistoryAtomicAndCapped(t *testing.T) {
 	for j := range batch {
 		batch[j] = ev
 	}
-	require.NoError(t, is.Update(ctx, issue, batch...))
+	require.NoError(t, is.Update(ctx, is.RepoIDForTest(issue.Repo), issue, batch...))
 	issue, err = is.Get(ctx, repo, issue.Number)
 	require.NoError(t, err)
 	issue.State = domain.IssueStateOpen
-	require.NoError(t, is.Update(ctx, issue, ev))
+	require.NoError(t, is.Update(ctx, is.RepoIDForTest(issue.Repo), issue, ev))
 	events, err = is.ListEvents(ctx, repo, issue.Number)
 	require.NoError(t, err)
 	require.Len(t, events, kvstore.MaxIssueEvents)
@@ -119,7 +119,7 @@ func TestMRHistoryOrderAndCap(t *testing.T) {
 		for j := range events {
 			events[j] = domain.IssueEvent{Kind: domain.IssueEventResolved, MergeRequest: 9, CreatedAt: created.Add(time.Duration(200-j) * time.Second)}
 		}
-		require.NoError(t, s.Issues().Update(ctx, issue, events...))
+		require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(issue.Repo), issue, events...))
 	}
 	events, err := s.IssueLinks().EventsOfMergeRequest(ctx, repo, 9)
 	require.NoError(t, err)
@@ -200,7 +200,7 @@ func TestIssueEventSequenceSurvivesRestart(t *testing.T) {
 		}
 		issue, err := s.Issues().Get(ctx, repo, 1)
 		require.NoError(t, err)
-		require.NoError(t, s.Issues().Update(ctx, issue, domain.IssueEvent{Kind: domain.IssueEventClosed, MergeRequest: 9, CreatedAt: created}))
+		require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(issue.Repo), issue, domain.IssueEvent{Kind: domain.IssueEventClosed, MergeRequest: 9, CreatedAt: created}))
 		events, err := s.IssueLinks().EventsOfMergeRequest(ctx, repo, 9)
 		require.NoError(t, err)
 		require.Len(t, events, pass+1)
@@ -218,7 +218,7 @@ func TestLinkEventsDropAtCapWithoutChangingIssueVersion(t *testing.T) {
 	for j := range events {
 		events[j].Kind = domain.IssueEventClosed
 	}
-	require.NoError(t, s.Issues().Update(ctx, issue, events...))
+	require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(issue.Repo), issue, events...))
 	before, err := s.Issues().Get(ctx, repo, issue.Number)
 	require.NoError(t, err)
 	added, _, err := s.IssueLinks().ReplaceLinks(ctx, repo, s.IssueLinks().RepoIDForTest(repo), 9, []int64{issue.Number}, []int64{issue.Number}, ports.ReferenceEvent{Actor: "writer", At: created})
@@ -245,7 +245,7 @@ func TestEditedIssueHistoryRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	issue.Title, err = domain.ParseIssueTitle("after")
 	require.NoError(t, err)
-	require.NoError(t, s.Issues().Update(ctx, issue, domain.IssueEvent{Kind: domain.IssueEventEdited, Actor: "owner", ChangedFields: []string{"title", "body"}, CreatedAt: created}))
+	require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(issue.Repo), issue, domain.IssueEvent{Kind: domain.IssueEventEdited, Actor: "owner", ChangedFields: []string{"title", "body"}, CreatedAt: created}))
 	got, err := s.Issues().Get(ctx, repo, issue.Number)
 	require.NoError(t, err)
 	assert.Equal(t, "after", got.Title.String())
@@ -265,13 +265,13 @@ func TestIssueEditPersistsAtHistoryCap(t *testing.T) {
 	for j := range events {
 		events[j] = domain.IssueEvent{Kind: domain.IssueEventClosed, CreatedAt: created}
 	}
-	require.NoError(t, s.Issues().Update(ctx, issue, events...))
+	require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(issue.Repo), issue, events...))
 	issue, err = s.Issues().Get(ctx, repo, issue.Number)
 	require.NoError(t, err)
 	issue.Title, err = domain.ParseIssueTitle("after cap")
 	require.NoError(t, err)
 	issue.UpdatedAt = created.Add(time.Hour)
-	require.NoError(t, s.Issues().Update(ctx, issue, domain.IssueEvent{Kind: domain.IssueEventEdited, ChangedFields: []string{"title"}, CreatedAt: issue.UpdatedAt}))
+	require.NoError(t, s.Issues().Update(ctx, s.Issues().RepoIDForTest(issue.Repo), issue, domain.IssueEvent{Kind: domain.IssueEventEdited, ChangedFields: []string{"title"}, CreatedAt: issue.UpdatedAt}))
 	got, err := s.Issues().Get(ctx, repo, issue.Number)
 	require.NoError(t, err)
 	assert.Equal(t, "after cap", got.Title.String())

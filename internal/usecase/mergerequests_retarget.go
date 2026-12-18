@@ -109,7 +109,7 @@ func (m *MergeRequests) planChildren(ctx context.Context, parent domain.MergeReq
 }
 
 // retargetChildren updates the store under the merge lock, deferring notifications.
-func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.MergeRequest, plan *childPlan) []mrEdit {
+func (m *MergeRequests) retargetChildren(ctx context.Context, repoID domain.RepoID, parent domain.MergeRequest, plan *childPlan) []mrEdit {
 	if plan == nil {
 		return nil
 	}
@@ -127,7 +127,7 @@ func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.Merg
 		if _, ok := plan.eligible[child.Number]; !ok {
 			continue
 		}
-		r, err := m.retargetChild(ctx, parent, child.Number)
+		r, err := m.retargetChild(ctx, repoID, parent, child.Number)
 		if err != nil {
 			log.Warn().Err(err).Int64("number", child.Number).Msg("merge request on the merged branch not retargeted")
 		} else if r != nil {
@@ -139,7 +139,7 @@ func (m *MergeRequests) retargetChildren(ctx context.Context, parent domain.Merg
 	return updated
 }
 
-func (m *MergeRequests) retargetChild(ctx context.Context, parent domain.MergeRequest, number int64) (*mrEdit, error) {
+func (m *MergeRequests) retargetChild(ctx context.Context, repoID domain.RepoID, parent domain.MergeRequest, number int64) (*mrEdit, error) {
 	for range maxWriteRetries {
 		mr, err := m.store.Get(ctx, parent.Repo, number)
 		if err != nil {
@@ -150,7 +150,7 @@ func (m *MergeRequests) retargetChild(ctx context.Context, parent domain.MergeRe
 		}
 		cancelled := retarget(&mr, parent.Target)
 		mr.UpdatedAt = m.clock.Now().UTC()
-		err = m.store.Update(ctx, mr)
+		err = m.store.Update(ctx, repoID, mr)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}

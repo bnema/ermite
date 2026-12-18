@@ -27,7 +27,7 @@ func TestIssueEdit(t *testing.T) {
 			old := domain.Issue{Repo: u.repo.Name, Number: 1, State: state, Title: title, UpdatedAt: now.Add(-time.Hour)}
 			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(old, nil)
 			if state != "pending" {
-				u.store.EXPECT().Update(mock.Anything, mock.MatchedBy(func(i domain.Issue) bool { return i.Title.String() == "new" && i.UpdatedAt.Equal(now) }), mock.MatchedBy(func(events []domain.IssueEvent) bool {
+				u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.Title.String() == "new" && i.UpdatedAt.Equal(now) }), mock.MatchedBy(func(events []domain.IssueEvent) bool {
 					return len(events) == 1 && events[0].Kind == domain.IssueEventEdited && len(events[0].ChangedFields) == 1 && events[0].ChangedFields[0] == "title"
 				})).Return(nil)
 				updated := old
@@ -71,7 +71,7 @@ func TestMergeRequestEdit(t *testing.T) {
 	for _, state := range []domain.MRState{domain.MRStateOpen, domain.MRStateClosed, domain.MRStateMerged} {
 		t.Run(string(state), func(t *testing.T) {
 			meta, store, bus, clock, links := mocks.NewRepoMetaStore(t), mocks.NewMergeRequestStore(t), mocks.NewEventBus(t), mocks.NewClock(t), mocks.NewIssueLinkTrigger(t)
-			repo := domain.Repo{Name: name(t, "proj"), Visibility: domain.VisibilityPublic, Settings: domain.DefaultRepoSettings(), CreatedAt: now.Add(-24 * time.Hour)}
+			repo := domain.Repo{ID: "proj-id", Name: name(t, "proj"), Visibility: domain.VisibilityPublic, Settings: domain.DefaultRepoSettings(), CreatedAt: now.Add(-24 * time.Hour)}
 			meta.EXPECT().Get(mock.Anything, repo.Name).Return(repo, nil).Maybe()
 			expectRepoMutation(t, meta, repo, mock.Anything).Maybe()
 			clock.EXPECT().Now().Return(now).Maybe()
@@ -84,7 +84,7 @@ func TestMergeRequestEdit(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, old, got)
 				bus.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything)
-				store.EXPECT().Update(mock.Anything, mock.MatchedBy(func(m domain.MergeRequest) bool {
+				store.EXPECT().Update(mock.Anything, repo.ID, mock.MatchedBy(func(m domain.MergeRequest) bool {
 					return m.Description.String() == "Fixes #2" && m.Title == title && m.UpdatedAt.Equal(now)
 				})).Return(nil)
 				updated := old

@@ -106,7 +106,7 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	mr.CommentSeq = 1
 	text, err := domain.ParsePlainText("note")
 	require.NoError(t, err)
-	require.NoError(t, mrs.SaveComment(ctx, mr, domain.Comment{ID: 1, Author: "a", Path: "a.txt", Line: 1, Side: domain.SideNew, CommitID: oid("d"), Text: text, CreatedAt: at}))
+	require.NoError(t, mrs.SaveComment(ctx, repoID, mr, domain.Comment{ID: 1, Author: "a", Path: "a.txt", Line: 1, Side: domain.SideNew, CommitID: oid("d"), Text: text, CreatedAt: at}))
 	require.NoError(t, mrs.SetRead(ctx, repo, repoID, mr.Number, oid("a")))
 	require.NoError(t, mrs.PutMergeability(ctx, repoID, domain.Mergeability{Repo: repo, Number: mr.Number, State: domain.MergeabilityUpToDate, TargetID: oid("a"), HeadID: oid("b"), CheckedAt: at}))
 
@@ -118,7 +118,7 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	issue, err := is.Create(ctx, repoID, domain.Issue{Repo: repo, Title: ititle, Body: body, State: domain.IssueStateOpen, Author: "a", CreatedAt: at, UpdatedAt: at})
 	require.NoError(t, err)
 	issue.CommentSeq = 1
-	require.NoError(t, is.SaveComment(ctx, issue, domain.IssueComment{ID: 1, Author: "a", Text: body, CreatedAt: at}))
+	require.NoError(t, is.SaveComment(ctx, repoID, issue, domain.IssueComment{ID: 1, Author: "a", Text: body, CreatedAt: at}))
 	_, _, err = s.IssueLinks().ReplaceLinks(ctx, repo, repoID, mr.Number, []int64{issue.Number}, []int64{issue.Number}, ports.ReferenceEvent{Actor: "a", At: at})
 	require.NoError(t, err)
 	pid, err := domain.NewPendingIssueID()

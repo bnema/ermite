@@ -95,7 +95,7 @@ func TestFenceAfterTheSnapshotFailsTheWrite(t *testing.T) {
 				mr := createTestMR(t, s, repo)
 				fence()
 				mr.Title = mustMRTitle(t, "late")
-				return s.MergeRequests().Update(context.Background(), mr)
+				return s.MergeRequests().Update(context.Background(), scopeOfRepo(t, s, repo).id(), mr)
 			},
 		},
 		{

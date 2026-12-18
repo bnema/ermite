@@ -68,7 +68,7 @@ func TestEnableAutoMergeNeedsSettingScopeAndRef(t *testing.T) {
 				want = domain.ErrForbidden
 			case "draft":
 				mr.Title, _ = domain.ParseMRTitle("WIP: work")
-				require.NoError(t, r.store.MergeRequests().Update(r.ctx, mr))
+				require.NoError(t, r.store.MergeRequests().Update(r.ctx, r.repoID(t), mr))
 			case "no CI":
 				r.mrs.SetChecks(nil)
 			case "closed":
@@ -214,7 +214,7 @@ func TestAutoMergeCancelsWhenEnablerTokenRevokedOrExpired(t *testing.T) {
 			enableAuto(t, r, mr)
 			enabled := storedAuto(t, r, mr)
 			enabled.AutoMerge.EnabledBy = domain.CIPusher{Kind: domain.CIPusherToken, TokenID: "gone"}
-			require.NoError(t, r.store.MergeRequests().Update(r.ctx, enabled))
+			require.NoError(t, r.store.MergeRequests().Update(r.ctx, r.repoID(t), enabled))
 			tokens := mocks.NewTokenStore(t)
 			// The enabler is checked before CI: no check is read.
 			if expired {
@@ -411,7 +411,7 @@ func TestAutoMergeResolvesEnablerAfterMergeGate(t *testing.T) {
 	enableAuto(t, r, mr)
 	enabled := storedAuto(t, r, mr)
 	enabled.AutoMerge.EnabledBy = domain.CIPusher{Kind: domain.CIPusherToken, TokenID: "revoked"}
-	require.NoError(t, r.store.MergeRequests().Update(r.ctx, enabled))
+	require.NoError(t, r.store.MergeRequests().Update(r.ctx, r.repoID(t), enabled))
 	tokens := mocks.NewTokenStore(t)
 	// Valid when the evaluator looks before CI, revoked by the time it holds the
 	// merge lock: the merge must use the fresh answer.

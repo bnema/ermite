@@ -458,7 +458,7 @@ func (m *MergeRequests) MarkReady(ctx context.Context, p domain.Principal, name 
 			return domain.MergeRequest{}, fmt.Errorf("%w: !%d is not a draft", domain.ErrPreconditionFailed, number)
 		}
 		mr.Title, mr.UpdatedAt = title, m.clock.Now().UTC()
-		err = m.store.Update(ctx, mr)
+		err = m.store.Update(ctx, repo.ID, mr)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -829,7 +829,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 			CommitID: mr.HeadID, Text: text, CreatedAt: m.clock.Now().UTC(),
 		}
 		mr.CommentSeq, mr.UpdatedAt = c.ID, c.CreatedAt
-		err = m.store.SaveComment(ctx, mr, c)
+		err = m.store.SaveComment(ctx, repo.ID, mr, c)
 		if !errors.Is(err, domain.ErrConflict) {
 			break
 		}
@@ -946,7 +946,7 @@ func (m *MergeRequests) ResolveComment(ctx context.Context, p domain.Principal, 
 		}
 		c.Resolved = resolved
 		mr.UpdatedAt = m.clock.Now().UTC()
-		err = m.store.SaveComment(ctx, mr, c)
+		err = m.store.SaveComment(ctx, repo.ID, mr, c)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -991,7 +991,7 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 		hadAutoMerge := mr.AutoMerge != nil
 		mr.AutoMerge = nil
 		mr.State, mr.BaseID, mr.UpdatedAt = domain.MRStateClosed, base, m.clock.Now().UTC()
-		err = m.store.Update(ctx, mr)
+		err = m.store.Update(ctx, repo.ID, mr)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -1314,7 +1314,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		return domain.MergeRequest{}, err
 	}
 	m.recordPush(ctx, name) // the target moved, whatever happens next
-	mr, err = m.markMerged(ctx, name, number, mode, tip, head, merged, opts.auto != nil)
+	mr, err = m.markMerged(ctx, name, repoID, number, mode, tip, head, merged, opts.auto != nil)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -1323,7 +1323,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		Str("target", mr.Target).Str("commit", merged.String()).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request merged")
 
-	children := m.retargetChildren(ctx, mr, plan)
+	children := m.retargetChildren(ctx, repoID, mr, plan)
 
 	// The merge is done and recorded. The rest runs without the lock and after
 	// the caller got its answer.
@@ -1575,7 +1575,7 @@ func (m *MergeRequests) moveTarget(ctx context.Context, id domain.RepoID, mr dom
 
 // markMerged records the merge. The target already moved, so a write that
 // loses a race (a comment added meanwhile) is repeated on the fresh request.
-func (m *MergeRequests) markMerged(ctx context.Context, name domain.RepoName, number int64, mode domain.MergeMode, base, head, merged domain.ObjectID, auto bool) (domain.MergeRequest, error) {
+func (m *MergeRequests) markMerged(ctx context.Context, name domain.RepoName, repoID domain.RepoID, number int64, mode domain.MergeMode, base, head, merged domain.ObjectID, auto bool) (domain.MergeRequest, error) {
 	// The merge must be recorded even when the caller gives up.
 	ctx = context.WithoutCancel(ctx)
 	for range maxWriteRetries {
@@ -1586,7 +1586,7 @@ func (m *MergeRequests) markMerged(ctx context.Context, name domain.RepoName, nu
 		mr.AutoMerge, mr.AutoMerged = nil, auto
 		mr.State, mr.HeadID, mr.BaseID, mr.MergedCommitID, mr.MergeMode = domain.MRStateMerged, head, base, merged, mode
 		mr.UpdatedAt = m.clock.Now().UTC()
-		err = m.store.Update(ctx, mr)
+		err = m.store.Update(ctx, repoID, mr)
 		if errors.Is(err, domain.ErrConflict) {
 			continue
 		}
@@ -1652,7 +1652,7 @@ func (m *MergeRequests) changeComment(ctx context.Context, p domain.Principal, n
 		}
 		c.Text, c.Deleted, c.EditedAt = parsed, remove, m.clock.Now().UTC()
 		mr.UpdatedAt = c.EditedAt
-		if err := m.store.SaveComment(ctx, mr, c); errors.Is(err, domain.ErrConflict) {
+		if err := m.store.SaveComment(ctx, repo.ID, mr, c); errors.Is(err, domain.ErrConflict) {
 			continue
 		} else if err != nil {
 			return domain.Comment{}, fmt.Errorf("save note %d of !%d in %q: %w", commentID, number, name, err)
