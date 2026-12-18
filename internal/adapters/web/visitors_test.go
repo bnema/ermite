@@ -20,7 +20,7 @@ func TestVisitorsCache(t *testing.T) {
 	t.Parallel()
 	name, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
-	repo := ports.RepoView{Name: name, CreatedAt: fixedNow.Add(-time.Hour)}
+	repo := ports.RepoView{ID: domain.NewRepoID(), Name: name, CreatedAt: fixedNow.Add(-time.Hour)}
 	daily := make([]uint64, ports.ActivityDays)
 	daily[89] = 12
 
@@ -48,11 +48,27 @@ func TestVisitorsCache(t *testing.T) {
 		_, err := c.get(t.Context(), f, repo, fixedNow)
 		require.NoError(t, err)
 		recreated := repo
+		recreated.ID = domain.NewRepoID()
 		recreated.CreatedAt = fixedNow
-		f.EXPECT().RepoDaily(mock.Anything, repo.ID, ports.ActivityDays).Return([]uint64{7}, nil).Once()
+		f.EXPECT().RepoDaily(mock.Anything, recreated.ID, ports.ActivityDays).Return([]uint64{7}, nil).Once()
 		got, err := c.get(t.Context(), f, recreated, fixedNow.Add(time.Second))
 		require.NoError(t, err)
 		assert.Equal(t, []uint64{7}, got)
+	})
+
+	t.Run("renamed repository", func(t *testing.T) {
+		t.Parallel()
+		var c visitorsCache
+		f := mocks.NewTrafficService(t)
+		f.EXPECT().RepoDaily(mock.Anything, repo.ID, ports.ActivityDays).Return(daily, nil).Once()
+		_, err := c.get(t.Context(), f, repo, fixedNow)
+		require.NoError(t, err)
+		renamed := repo
+		renamed.Name, err = domain.ParseRepoName("proj-renamed")
+		require.NoError(t, err)
+		got, err := c.get(t.Context(), f, renamed, fixedNow.Add(time.Second))
+		require.NoError(t, err)
+		assert.Equal(t, daily, got)
 	})
 
 	t.Run("new day", func(t *testing.T) {
