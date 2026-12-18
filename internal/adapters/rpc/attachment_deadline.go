@@ -4,7 +4,10 @@ package rpc
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"bnema.dev/zerowrap"
@@ -18,8 +21,8 @@ import (
 const (
 	// attachmentIdleTimeout is the longest wait for the next message.
 	attachmentIdleTimeout = 30 * time.Second
-	// attachmentUploadTimeout bounds the whole upload: 10 MiB (the default
-	// file limit) arrives in time at about 18 KiB/s.
+	// attachmentUploadTimeout bounds the whole upload: at the 10 MiB default
+	// file limit, the client must send at about 18 KiB/s or faster.
 	attachmentUploadTimeout = 10 * time.Minute
 )
 
@@ -27,6 +30,11 @@ const (
 type attachmentDeadline struct {
 	rc  *http.ResponseController
 	end time.Time
+	// bodyDone is set once the body has returned io.EOF. From then on the
+	// HTTP/1.1 server owns the read deadline: it clears it to watch the
+	// connection for the next request, and a deadline set back would cancel
+	// the connection while the handler still works.
+	bodyDone atomic.Bool
 }
 
 type attachmentDeadlineKey struct{}
@@ -34,7 +42,7 @@ type attachmentDeadlineKey struct{}
 // extend gives the client attachmentIdleTimeout more to send its next
 // message, never past the end of the upload.
 func (d *attachmentDeadline) extend() error {
-	if d == nil {
+	if d == nil || d.bodyDone.Load() {
 		return nil
 	}
 	next := time.Now().Add(attachmentIdleTimeout)
@@ -60,8 +68,24 @@ func withAttachmentDeadline(next http.Handler) http.Handler {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), attachmentDeadlineKey{}, d)))
+		r = r.WithContext(context.WithValue(r.Context(), attachmentDeadlineKey{}, d))
+		r.Body = &attachmentBody{ReadCloser: r.Body, deadline: d}
+		next.ServeHTTP(w, r)
 	})
+}
+
+// attachmentBody marks the deadline once the request body has ended.
+type attachmentBody struct {
+	io.ReadCloser
+	deadline *attachmentDeadline
+}
+
+func (b *attachmentBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.deadline.bodyDone.Store(true)
+	}
+	return n, err
 }
 
 // attachmentMux wraps every handler mounted through it with the deadlines.

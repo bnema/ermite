@@ -3,15 +3,19 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
@@ -22,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 // pipeListener serves HTTP over in-memory pipes, so that a synctest bubble
@@ -162,5 +167,92 @@ func TestAttachmentRPCUploadTimeout(t *testing.T) {
 		})
 		requireCode(t, connect.CodeDeadlineExceeded, err)
 		assert.Equal(t, attachmentUploadTimeout, elapsed)
+	})
+}
+
+// connectEnvelopes frames messages as a Connect streaming request body.
+func connectEnvelopes(t *testing.T, messages ...proto.Message) []byte {
+	t.Helper()
+	var body []byte
+	for _, m := range messages {
+		data, err := proto.Marshal(m)
+		require.NoError(t, err)
+		body = append(body, 0)
+		body = binary.BigEndian.AppendUint32(body, uint32(len(data)))
+		body = append(body, data...)
+	}
+	return body
+}
+
+// readUploadResponse decodes a Connect streaming response: one message, then
+// an end-of-stream message without an error.
+func readUploadResponse(t *testing.T, body io.Reader) *pb.UploadAttachmentResponse {
+	t.Helper()
+	var res *pb.UploadAttachmentResponse
+	for {
+		var prefix [5]byte
+		_, err := io.ReadFull(body, prefix[:])
+		require.NoError(t, err)
+		data := make([]byte, binary.BigEndian.Uint32(prefix[1:]))
+		_, err = io.ReadFull(body, data)
+		require.NoError(t, err)
+		if prefix[0]&0b10 != 0 { // end of stream
+			assert.JSONEq(t, "{}", string(data))
+			return res
+		}
+		res = &pb.UploadAttachmentResponse{}
+		require.NoError(t, proto.Unmarshal(data, res))
+	}
+}
+
+// A handler that keeps working after a Content-Length body ends must not have
+// its HTTP/1.1 connection cut by an upload read deadline: the server watches
+// that connection for the next request once the body is read.
+func TestAttachmentRPCDeadlineAfterBodyKeepsConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		auth, up := mocks.NewAuthService(t), mocks.NewAttachmentUploader(t)
+		auth.EXPECT().Authenticate(mock.Anything, "key").Return(domain.Root(), nil).Times(2)
+		a := domain.Attachment{ID: "abcdef", Repo: mustRepoName(t, "demo"), Name: "shot.gif", Size: 6, ContentType: "image/gif"}
+		up.EXPECT().Upload(mock.Anything, domain.Root(), a.Repo, a.Name, a.Size, mock.Anything).RunAndReturn(func(ctx context.Context, _ domain.Principal, _ domain.RepoName, _ string, _ int64, body io.Reader) (domain.Attachment, error) {
+			if _, err := io.Copy(io.Discard, body); err != nil {
+				return domain.Attachment{}, err
+			}
+			select { // Work past the idle timeout after the body ended.
+			case <-time.After(attachmentIdleTimeout + time.Second):
+				return a, nil
+			case <-ctx.Done():
+				return domain.Attachment{}, ctx.Err()
+			}
+		}).Times(2)
+
+		ln := newPipeListener()
+		var protocols http.Protocols
+		protocols.SetHTTP1(true)
+		srv := &http.Server{Handler: New(Config{Auth: auth, Attachments: up}).Handler(), Protocols: &protocols}
+		go func() { _ = srv.Serve(ln) }()
+		transport := &http.Transport{DialContext: ln.dial, Protocols: &protocols}
+		defer func() {
+			transport.CloseIdleConnections()
+			assert.NoError(t, srv.Shutdown(context.WithoutCancel(t.Context())))
+		}()
+		body := connectEnvelopes(t, attachmentMetadata(a.Name, a.Size), attachmentData([]byte("GIF89a")))
+		for i := range 2 {
+			var reused bool
+			ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused }})
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ermite.test"+ermiteconnect.AttachmentServiceUploadAttachmentProcedure, bytes.NewReader(body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/connect+proto")
+			req.Header.Set("Authorization", "Bearer key")
+			res, err := transport.RoundTrip(req)
+			require.NoError(t, err)
+			assert.Equal(t, int64(len(body)), req.ContentLength)
+			require.Equal(t, http.StatusOK, res.StatusCode)
+			got := readUploadResponse(t, res.Body)
+			require.NoError(t, res.Body.Close())
+			require.NotNil(t, got, "request %d", i)
+			assert.Equal(t, a.ID, got.GetAttachment().GetId())
+			assert.Equal(t, i == 1, reused, "request %d", i)
+			synctest.Wait() // The transport returns the connection to its idle pool.
+		}
 	})
 }
