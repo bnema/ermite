@@ -688,20 +688,6 @@ func (b *Bernard) publish(ctx context.Context, name domain.RepoName, id domain.R
 // changed since Bernard last wrote it.
 var errBranchAdopted = fmt.Errorf("%w: the branch was changed by hand", domain.ErrPreconditionFailed)
 
-// writeBranch commits changes on base with parent and moves the batch branch
-// to the commit with a compare-and-swap from old. A branch that is no longer
-// at a non-zero old was changed by hand: errBranchAdopted. A zero old (no head
-// recorded) creates the branch; an existing one is taken over only when its
-// tip is a Bernard commit (its head is recorded from it), otherwise it is a
-// human's: errBranchAdopted.
-//
-// The record names the commit as pending (DepBatch.Pending, from the head the
-// branch moves from) before the branch moves, and as the head once it moved;
-// a failure of the move clears it, and settlePending resolves one a crash
-// left. before, when set, edits the batch in that same write (told whether
-// the move creates the branch), so that CI, told of the push, sees it. When
-// parent is old and the tree is parent's, nothing is written and the parent
-// is returned with moved false.
 func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.RepoName, id domain.RepoID, target string, old domain.ObjectID, batch domain.DepBatch, effects []domain.DepSideEffect) (int64, error) {
 	// The branch must still be Bernard's before its request changes.
 	cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
@@ -721,6 +707,20 @@ func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.Re
 	return b.ensureMR(ctx, name, id, target, batch, effects, false)
 }
 
+// writeBranch commits changes on base with parent and moves the batch branch
+// to the commit with a compare-and-swap from old. A branch that is no longer
+// at a non-zero old was changed by hand: errBranchAdopted. A zero old (no head
+// recorded) creates the branch; an existing one is taken over only when its
+// tip is a Bernard commit (its head is recorded from it), otherwise it is a
+// human's: errBranchAdopted.
+//
+// The record names the commit as pending (DepBatch.Pending, from the head the
+// branch moves from) before the branch moves, and as the head once it moved;
+// a failure of the move clears it, and settlePending resolves one a crash
+// left. before, when set, edits the batch in that same write (told whether
+// the move creates the branch), so that CI, told of the push, sees it. When
+// parent is old and the tree is parent's, nothing is written and the parent
+// is returned with moved false.
 func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte, before func(r domain.RepoDeps, stored *domain.DepBatch, head domain.ObjectID, created bool) error) (head domain.ObjectID, moved bool, err error) {
 	cfg := b.cfg
 	branch := batch.BranchName()
