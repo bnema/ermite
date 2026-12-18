@@ -299,13 +299,13 @@ func (r *Releases) emit(ctx context.Context, repo domain.Repo, rel domain.Releas
 		record(ctx, r.journal, domain.JournalEntry{
 			At: at, Repo: rel.Repo, Kind: domain.JournalReleasePublished, Actor: rel.Author, Title: rel.Title, Ref: rel.Tag,
 		})
-		ev = domain.ReleasePublished{Release: rel, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
+		ev = domain.ReleasePublished{Release: rel, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
 	case "updated":
-		ev = domain.ReleaseUpdated{Release: rel, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
+		ev = domain.ReleaseUpdated{Release: rel, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
 	case "deleted":
-		ev = domain.ReleaseDeleted{Release: rel, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
+		ev = domain.ReleaseDeleted{Release: rel, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
 	case "unpublished":
-		ev = domain.ReleaseUnpublished{Release: rel, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
+		ev = domain.ReleaseUnpublished{Release: rel, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
 	}
 	r.bus.Publish(ctx, ev)
 }

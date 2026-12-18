@@ -332,7 +332,7 @@ func (b *Bernard) check(ctx context.Context, reg ports.DepsRegistry, name domain
 		return domain.RepoDeps{}, repoGone(fmt.Errorf("store the updates: %w", err))
 	}
 	if fresh > 0 {
-		b.cfg.Bus.Publish(ctx, domain.DependencyUpdatesFound{Repo: name, Count: fresh, At: now})
+		b.cfg.Bus.Publish(ctx, domain.DependencyUpdatesFound{Repo: name, RepoID: repo.ID, Count: fresh, At: now})
 	}
 	if moved || queued {
 		b.changed(ctx, name)

@@ -331,7 +331,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 	}
 	u.bus.Publish(ctx, domain.PushEvent{
 		Repo: name, Updates: append([]domain.RefUpdate(nil), updates...), At: now,
-		Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
+		RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
 	if u.mirror != nil {
 		u.mirror.OnPush(ctx, name, updates) // marks only: never blocks

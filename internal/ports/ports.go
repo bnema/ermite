@@ -30,6 +30,10 @@ type RepoMetaStore interface {
 	Create(ctx context.Context, repo domain.Repo) error
 	// Get returns the repository, or domain.ErrNotFound.
 	Get(ctx context.Context, name domain.RepoName) (domain.Repo, error)
+	// GetByID returns the repository of ID id under its current name, or
+	// domain.ErrNotFound when no repository has that ID: unknown, deleted
+	// (even when another repository took its name), or being deleted.
+	GetByID(ctx context.Context, id domain.RepoID) (domain.Repo, error)
 	// List returns every repository ordered by name.
 	List(ctx context.Context) ([]domain.Repo, error)
 	// MutateForRepo applies fn to the stored repository of ID id named name and

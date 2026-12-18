@@ -182,7 +182,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		Msg("repository updated")
 	r.bus.Publish(ctx, domain.RepoUpdated{
 		Repo: name, At: r.clock.Now().UTC(),
-		Visibility: repo.Visibility, Previous: before.Visibility, CreatedAt: repo.CreatedAt,
+		RepoID: repo.ID, Visibility: repo.Visibility, Previous: before.Visibility, CreatedAt: repo.CreatedAt,
 	})
 	if headErr != nil {
 		return domain.Repo{}, headErr

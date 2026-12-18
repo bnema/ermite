@@ -321,7 +321,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	}
 	recordActivity(ctx, m.meta, repo, now)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestOpened, domain.AuthorName(p), mr, now))
-	m.bus.Publish(ctx, domain.MergeRequestOpened{MergeRequest: mr, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	m.bus.Publish(ctx, domain.MergeRequestOpened{MergeRequest: mr, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	if m.links != nil {
 		m.links.OnMergeRequestChanged(ctx, p, repo, mr.Number)
 	}
@@ -466,7 +466,7 @@ func (m *MergeRequests) MarkReady(ctx context.Context, p domain.Principal, name 
 			return domain.MergeRequest{}, fmt.Errorf("mark !%d of %q ready: %w", number, name, err)
 		}
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
-		m.bus.Publish(ctx, domain.MergeRequestReady{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestReady{MergeRequest: mr, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if m.links != nil {
 			m.links.OnMergeRequestChanged(ctx, p, repo, number)
 		}
@@ -861,7 +861,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 		Int64("reply_to", c.ReplyTo).Str("verdict", c.Verdict.String()).Bool("on_line", !general).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("comment added")
 	recordActivity(ctx, m.meta, repo, c.CreatedAt)
 	m.bus.Publish(ctx, domain.CommentAdded{
-		Repo: name, Number: number, Comment: c, At: c.CreatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
+		Repo: name, Number: number, Comment: c, At: c.CreatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
 	if m.links != nil {
 		m.links.OnMergeRequestChanged(ctx, p, repo, number)
@@ -953,7 +953,7 @@ func (m *MergeRequests) ResolveComment(ctx context.Context, p domain.Principal, 
 		if err != nil {
 			return domain.Comment{}, fmt.Errorf("resolve comment %d of !%d in %q: %w", commentID, number, name, err)
 		}
-		m.bus.Publish(ctx, domain.CommentResolved{Repo: name, Number: number, Comment: c, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.CommentResolved{Repo: name, Number: number, Comment: c, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return c, nil
 	}
 	return domain.Comment{}, fmt.Errorf("resolve comment %d of !%d in %q: %w", commentID, number, name, domain.ErrConflict)
@@ -1003,9 +1003,9 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 			Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request closed")
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		record(ctx, m.journal, journalMR(domain.JournalMergeRequestClosed, domain.AuthorName(p), mr, mr.UpdatedAt))
-		m.bus.Publish(ctx, domain.MergeRequestClosed{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestClosed{MergeRequest: mr, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if hadAutoMerge {
-			m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: "closed", At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: "closed", At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		}
 		if m.links != nil {
 			m.links.OnMergeRequestSettled(ctx, repo, mr)
@@ -1356,12 +1356,12 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 	at := mr.UpdatedAt
 	recordActivity(ctx, m.meta, repo, at)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestMerged, domain.AuthorName(p), mr, at))
-	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	for _, child := range children {
 		m.notifyEdit(ctx, p, repo, child)
 	}
 	m.bus.Publish(ctx, domain.PushEvent{
-		Repo: name, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, Updates: updates,
+		Repo: name, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, Updates: updates,
 	})
 	if m.mirror != nil {
 		m.mirror.OnPush(ctx, name, updates) // marks dirty only; never blocks
@@ -1660,9 +1660,9 @@ func (m *MergeRequests) changeComment(ctx context.Context, p domain.Principal, n
 		log := zerowrap.FromCtx(ctx)
 		log.Info().Str("repo", name.String()).Int64("number", number).Int64("comment", c.ID).Bool("deleted", remove).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("comment changed")
 		if remove {
-			m.bus.Publish(ctx, domain.CommentDeleted{Repo: name, Number: number, Comment: c, At: c.EditedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			m.bus.Publish(ctx, domain.CommentDeleted{Repo: name, Number: number, Comment: c, At: c.EditedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		} else {
-			m.bus.Publish(ctx, domain.CommentEdited{Repo: name, Number: number, Comment: c, At: c.EditedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			m.bus.Publish(ctx, domain.CommentEdited{Repo: name, Number: number, Comment: c, At: c.EditedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		}
 		if m.links != nil {
 			m.links.OnMergeRequestChanged(ctx, p, repo, number)

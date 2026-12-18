@@ -340,10 +340,10 @@ func (m *Mirrors) record(ctx context.Context, repo domain.RepoName, pl mirrorPla
 	}
 	if m.cfg.Bus != nil {
 		if transition.FailedEvent {
-			m.cfg.Bus.Publish(ctx, domain.MirrorFailed{Repo: repo, State: transition.Status.State, Class: transition.Status.Class, At: now, Visibility: pl.meta.Visibility, CreatedAt: pl.meta.CreatedAt})
+			m.cfg.Bus.Publish(ctx, domain.MirrorFailed{Repo: repo, State: transition.Status.State, Class: transition.Status.Class, At: now, RepoID: pl.meta.ID, Visibility: pl.meta.Visibility, CreatedAt: pl.meta.CreatedAt})
 		}
 		if transition.Recovered {
-			m.cfg.Bus.Publish(ctx, domain.MirrorRecovered{Repo: repo, At: now, Visibility: pl.meta.Visibility, CreatedAt: pl.meta.CreatedAt})
+			m.cfg.Bus.Publish(ctx, domain.MirrorRecovered{Repo: repo, At: now, RepoID: pl.meta.ID, Visibility: pl.meta.Visibility, CreatedAt: pl.meta.CreatedAt})
 		}
 	}
 	return ports.MirrorSyncResult{Status: transition.Status, NoOp: noOp}, runErr

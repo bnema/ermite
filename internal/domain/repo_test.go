@@ -94,3 +94,18 @@ func TestRepoIssuePresentationRules(t *testing.T) {
 		})
 	}
 }
+
+// The scope of an ID is the marker then the ID, and is never a valid
+// repository name: an ID-named key or directory cannot be read as a name.
+func TestRepoIDScope(t *testing.T) {
+	t.Parallel()
+	id := domain.NewRepoID()
+	assert.Equal(t, "@"+string(id), id.Scope())
+	assert.Equal(t, domain.RepoScopeMarker+string(id), id.Scope())
+	for _, s := range []string{id.Scope(), domain.RepoID("ermite").Scope(), domain.RepoScopeMarker} {
+		_, err := domain.ParseRepoName(s)
+		require.ErrorIs(t, err, domain.ErrInvalidName, "scope %q must not parse as a name", s)
+		_, err = domain.ParseRepoPath(s + ".git")
+		require.ErrorIs(t, err, domain.ErrInvalidName, "directory %q must not parse as a name", s+".git")
+	}
+}

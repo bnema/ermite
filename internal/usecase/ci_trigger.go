@@ -599,7 +599,7 @@ func (c *CI) startInvalid(ctx context.Context, repo domain.Repo, t ciTrigger, f 
 }
 
 func (c *CI) publishRun(ctx context.Context, repo domain.Repo, run domain.CIRun) {
-	c.cfg.Bus.Publish(ctx, domain.RunUpdated{Run: run, At: c.now(), Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	c.cfg.Bus.Publish(ctx, domain.RunUpdated{Run: run, At: c.now(), RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 }
 
 // startRun creates the run of a matching workflow with one waiting record per
@@ -670,7 +670,7 @@ func (c *CI) launchRun(ctx context.Context, repo domain.Repo, t ciTrigger, f pus
 	}
 	c.publishRun(ctx, repo, draft.Run)
 	for _, j := range draft.Jobs {
-		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	}
 	c.onRunEvent(ctx, draft.Run, runRequested)
 	log := logRun(ctx, draft.Run)

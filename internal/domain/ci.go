@@ -710,6 +710,8 @@ func StepOfLine(steps []CIStep, line int64) int32 {
 // RunUpdated is published when a CI run is created or changes. It carries the
 // visibility and the creation time of the repository, like PushEvent.
 type RunUpdated struct {
+	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	RepoID     RepoID
 	Run        CIRun
 	At         time.Time
 	Visibility Visibility
@@ -723,6 +725,8 @@ func (RunUpdated) EventKind() string { return "ci.run_updated" }
 // conclusion, runner or steps; never per log line). Lines is the number of
 // lines of the job log at that time, for the end of the step in progress.
 type JobUpdated struct {
+	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	RepoID     RepoID
 	Job        CIJob
 	Lines      int64
 	At         time.Time

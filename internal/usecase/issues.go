@@ -144,7 +144,7 @@ func (i *Issues) Create(ctx context.Context, p domain.Principal, name domain.Rep
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue opened")
 	recordActivity(ctx, i.meta, repo, now)
 	record(ctx, i.journal, journalIssue(domain.JournalIssueOpened, domain.AuthorName(p), issue, now))
-	i.bus.Publish(ctx, domain.IssueOpened{Issue: issue, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	i.bus.Publish(ctx, domain.IssueOpened{Issue: issue, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	return issue, nil
 }
 
@@ -279,7 +279,7 @@ func (i *Issues) AddComment(ctx context.Context, p domain.Principal, name domain
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue comment added")
 	recordActivity(ctx, i.meta, repo, c.CreatedAt)
 	i.bus.Publish(ctx, domain.IssueCommented{
-		Repo: name, Number: number, Comment: c, At: c.CreatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
+		Repo: name, Number: number, Comment: c, At: c.CreatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
 	return c, nil
 }
@@ -343,11 +343,11 @@ func (i *Issues) transition(ctx context.Context, p domain.Principal, name domain
 		}
 		switch to {
 		case domain.IssueStateOpen:
-			i.bus.Publish(ctx, domain.IssueReopened{Issue: issue, At: issue.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			i.bus.Publish(ctx, domain.IssueReopened{Issue: issue, At: issue.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		case domain.IssueStateResolved:
-			i.bus.Publish(ctx, domain.IssueResolved{Issue: issue, At: issue.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			i.bus.Publish(ctx, domain.IssueResolved{Issue: issue, At: issue.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		default:
-			i.bus.Publish(ctx, domain.IssueClosed{Issue: issue, At: issue.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			i.bus.Publish(ctx, domain.IssueClosed{Issue: issue, At: issue.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		}
 		return issue, nil
 	}

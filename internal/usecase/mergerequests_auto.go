@@ -96,7 +96,7 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 			return domain.MergeRequest{}, err
 		}
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
-		m.bus.Publish(ctx, domain.MergeRequestAutoMergeEnabled{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestAutoMergeEnabled{MergeRequest: mr, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if m.autoMerge != nil {
 			m.autoMerge.OnAutoMergeEnabled(ctx, name)
 		}
@@ -170,7 +170,7 @@ func (m *MergeRequests) cancelAutoLocked(ctx context.Context, repoID domain.Repo
 			return domain.MergeRequest{}, err
 		}
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
-		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: reason, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: reason, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return mr, nil
 	}
 	return domain.MergeRequest{}, fmt.Errorf("cancel auto-merge: %w", domain.ErrConflict)

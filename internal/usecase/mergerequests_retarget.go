@@ -63,9 +63,9 @@ type mrEdit struct {
 
 func (m *MergeRequests) notifyEdit(ctx context.Context, p domain.Principal, repo domain.Repo, r mrEdit) {
 	recordActivity(ctx, m.meta, repo, r.mr.UpdatedAt)
-	m.bus.Publish(ctx, domain.MergeRequestEdited{MergeRequest: r.mr, ChangedFields: r.changed, At: r.mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	m.bus.Publish(ctx, domain.MergeRequestEdited{MergeRequest: r.mr, ChangedFields: r.changed, At: r.mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	if r.cancelled {
-		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: r.mr, Reason: "retargeted", At: r.mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: r.mr, Reason: "retargeted", At: r.mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	}
 	if slices.Contains(r.changed, "target_branch") && m.mergeab != nil {
 		m.mergeab.OnOpened(ctx, r.mr)

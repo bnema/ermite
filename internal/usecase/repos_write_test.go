@@ -51,7 +51,7 @@ func TestUpdate(t *testing.T) {
 		want := domain.Repo{ID: priv.ID, Name: n, Visibility: domain.VisibilityPublic, Description: "new", Settings: domain.DefaultRepoSettings()}
 		expectRepoMutation(t, f.meta, priv, want)
 		f.bus.EXPECT().Publish(ctx, domain.RepoUpdated{
-			Repo: n, At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPrivate,
+			Repo: n, RepoID: priv.ID, At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPrivate,
 		}).Return().Once()
 
 		got, err := f.repos.Update(ctx, admin, n, ports.UpdateRepoParams{
@@ -70,7 +70,7 @@ func TestUpdate(t *testing.T) {
 		want.Settings = domain.DefaultRepoSettings()
 		expectRepoMutation(t, f.meta, priv, want)
 		f.bus.EXPECT().Publish(ctx, domain.RepoUpdated{
-			Repo: n, At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPrivate,
+			Repo: n, RepoID: priv.ID, At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPrivate,
 		}).Return().Once()
 
 		got, err := f.repos.Update(ctx, admin, n, ports.UpdateRepoParams{Topics: &[]string{"Go", "cli", "go"}})
@@ -146,7 +146,7 @@ func TestUpdate(t *testing.T) {
 		expectRepoMutation(t, f.meta, pub, mock.Anything)
 		f.git.EXPECT().SetDefaultBranch(ctx, n, "dev").Return(boom)
 		f.bus.EXPECT().Publish(ctx, domain.RepoUpdated{
-			Repo: n, At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic,
+			Repo: n, RepoID: pub.ID, At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic,
 		}).Return().Once()
 		_, err := f.repos.Update(ctx, admin, n, ports.UpdateRepoParams{Visibility: ptr(domain.VisibilityPrivate), DefaultBranch: ptr("dev")})
 		assert.ErrorIs(t, err, boom)

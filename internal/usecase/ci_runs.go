@@ -445,7 +445,7 @@ func (c *CI) RerunRun(ctx context.Context, p domain.Principal, name domain.RepoN
 		c.publishRun(ctx, repo, run)
 		for _, j := range w.Jobs {
 			j.Version = v
-			c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		}
 		return nil
 	})

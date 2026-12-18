@@ -177,7 +177,7 @@ func (l *IssueLinks) reindex(ctx context.Context, p domain.Principal, repo domai
 	return nil, domain.ErrConflict
 }
 func (l *IssueLinks) notify(ctx context.Context, repo domain.Repo, link domain.IssueLink) {
-	l.cfg.Bus.Publish(ctx, domain.IssueReferenced{Repo: repo.Name, Issue: link.Issue, MergeRequest: link.MergeRequest, At: l.cfg.Clock.Now().UTC(), Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	l.cfg.Bus.Publish(ctx, domain.IssueReferenced{Repo: repo.Name, Issue: link.Issue, MergeRequest: link.MergeRequest, At: l.cfg.Clock.Now().UTC(), RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 }
 func linkContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -282,7 +282,7 @@ func (l *IssueLinks) resolve(ctx context.Context, p domain.Principal, repo domai
 		record(ctx, l.cfg.Journal, journalIssue(domain.JournalIssueClosed, domain.AuthorName(p), issue, issue.UpdatedAt))
 		log := zerowrap.FromCtx(ctx)
 		log.Info().Str("repo", repo.Name.String()).Int64("number", n).Int64("merge_request", mr).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue resolved by merge")
-		l.cfg.Bus.Publish(ctx, domain.IssueResolved{Issue: issue, At: issue.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		l.cfg.Bus.Publish(ctx, domain.IssueResolved{Issue: issue, At: issue.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return nil
 	}
 	return domain.ErrConflict

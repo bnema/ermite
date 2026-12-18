@@ -275,7 +275,7 @@ func (s *Mergeability) reconcile(repo domain.RepoName) bool {
 		}
 		s.cfg.Bus.Publish(ctx, domain.MergeRequestMergeability{
 			Repo: repo, Number: mr.Number, Mergeability: res, At: res.CheckedAt,
-			Visibility: meta.Visibility, CreatedAt: meta.CreatedAt,
+			RepoID: meta.ID, Visibility: meta.Visibility, CreatedAt: meta.CreatedAt,
 		})
 		changed = true
 	}

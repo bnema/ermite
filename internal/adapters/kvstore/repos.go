@@ -148,6 +148,37 @@ func (s *Store) Get(ctx context.Context, name domain.RepoName) (domain.Repo, err
 	return decodeRepo(item.Value)
 }
 
+// GetByID returns the repository of ID id, found through its ID reservation
+// (nameOfScope) in one snapshot. It is domain.ErrNotFound when no repository
+// has that ID: unknown, deleted (even when its name was taken again), or being
+// deleted (fenced).
+func (s *Store) GetByID(ctx context.Context, id domain.RepoID) (domain.Repo, error) {
+	if !validRepoID(id) {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	snap := s.db.Snapshot(ctx)
+	sc := scopeOf(id)
+	if repoFenced(ctx, snap, sc) {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	name, err := nameOfScope(ctx, snap, sc)
+	if err != nil {
+		return domain.Repo{}, err
+	}
+	item, ok := snap.Get(ctx, repoKey(name))
+	if !ok {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	repo, err := decodeRepo(item.Value)
+	if err != nil {
+		return domain.Repo{}, err
+	}
+	if repo.ID != id {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	return repo, nil
+}
+
 // List returns every repository ordered by name.
 func (s *Store) List(ctx context.Context) ([]domain.Repo, error) {
 	var repos []domain.Repo

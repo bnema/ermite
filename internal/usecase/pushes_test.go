@@ -113,7 +113,7 @@ func TestPushesOpen(t *testing.T) {
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
-		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return()
+		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return()
 
 		_, err := f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true)
 		require.NoError(t, err)
@@ -310,7 +310,7 @@ func TestPushesRecord(t *testing.T) {
 		repo := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-time.Hour)}
 		expectRepoMutation(t, f.meta, repo, domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, PushedAt: now, ActiveAt: now}).Once()
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
-		f.bus.EXPECT().Publish(ctx, domain.PushEvent{Repo: n, Updates: ups, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return()
+		f.bus.EXPECT().Publish(ctx, domain.PushEvent{Repo: n, RepoID: repo.ID, Updates: ups, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return()
 
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})

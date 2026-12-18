@@ -150,7 +150,7 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 		return domain.Repo{}, fmt.Errorf("publish repository %q: %w", repo.Name, err)
 	}
 	log.Info().Str("repo", repo.Name.String()).Str("visibility", vis.String()).Msg("repository created")
-	r.bus.Publish(ctx, domain.RepoCreated{Repo: repo.Name, Visibility: repo.Visibility, At: repo.CreatedAt})
+	r.bus.Publish(ctx, domain.RepoCreated{Repo: repo.Name, RepoID: repo.ID, Visibility: repo.Visibility, At: repo.CreatedAt})
 	return repo, nil
 }
 

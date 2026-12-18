@@ -80,7 +80,7 @@ func (c *CI) StartDepsRun(ctx context.Context, p ports.DepsRunParams) (domain.CI
 	}
 	c.publishRun(ctx, repo, draft.Run)
 	for _, j := range draft.Jobs {
-		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	}
 	c.wakeQueue()
 	lg := logRun(ctx, draft.Run)

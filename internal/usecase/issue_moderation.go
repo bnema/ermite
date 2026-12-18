@@ -93,7 +93,7 @@ func (m *IssueModeration) Approve(ctx context.Context, p domain.Principal, repo 
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("pending issue approved")
 	recordActivity(ctx, m.meta, r, now)
 	record(ctx, m.journal, journalIssue(domain.JournalIssueOpened, issue.Author, issue, now))
-	m.bus.Publish(ctx, domain.IssueOpened{Issue: issue, At: now, Visibility: r.Visibility, CreatedAt: r.CreatedAt})
+	m.bus.Publish(ctx, domain.IssueOpened{Issue: issue, At: now, RepoID: r.ID, Visibility: r.Visibility, CreatedAt: r.CreatedAt})
 	return issue, nil
 }
 
@@ -126,6 +126,6 @@ func (m *IssueModeration) Reject(ctx context.Context, p domain.Principal, repo d
 	log := zerowrap.FromCtx(ctx)
 	log.Info().Str("repo", repo.String()).Bool("ban", ban).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("pending issue rejected")
-	m.bus.Publish(ctx, domain.IssuePendingRemoved{Repo: repo, ID: id, At: m.clock.Now().UTC()})
+	m.bus.Publish(ctx, domain.IssuePendingRemoved{Repo: repo, RepoID: r.ID, ID: id, At: m.clock.Now().UTC()})
 	return nil
 }

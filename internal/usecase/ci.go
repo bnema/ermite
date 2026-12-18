@@ -606,14 +606,14 @@ func (rs *runState) flush(ctx context.Context) error {
 	for _, i := range changedJobs {
 		j := rs.jobs[i]
 		lines, _ := c.cfg.Logs.Count(ctx, ports.CILogRef{RunID: j.RunID, JobID: j.ID, Attempt: j.Attempt})
-		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, Lines: lines, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, Lines: lines, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		c.jobs.notify(jobRef(j))
 		if j.Phase == domain.CIPhaseReady {
 			c.wakeQueue()
 		}
 	}
 	if changedRun {
-		c.cfg.Bus.Publish(ctx, domain.RunUpdated{Run: rs.run, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		c.cfg.Bus.Publish(ctx, domain.RunUpdated{Run: rs.run, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	}
 	if completing {
 		c.onRunEvent(ctx, rs.run, runCompleted) // it skips a dependency run
