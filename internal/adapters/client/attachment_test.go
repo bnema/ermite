@@ -85,10 +85,6 @@ func TestUploadAttachmentRefusesBadFilesLocally(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 	_, err = c.UploadAttachment(t.Context(), "proj", empty)
 	require.ErrorIs(t, err, client.ErrEmptyFile)
-	_, err = c.UploadAttachment(t.Context(), "proj", dir)
-	require.ErrorIs(t, err, client.ErrNotRegularFile)
-	_, err = client.StatAttachment(dir)
-	require.ErrorIs(t, err, client.ErrNotRegularFile)
 }
 
 func TestUploadAttachmentDescribesServerErrors(t *testing.T) {

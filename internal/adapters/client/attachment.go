@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"bnema.dev/ermite-api/gen/ermite"
 )
@@ -47,7 +48,10 @@ func checkAttachmentInfo(info os.FileInfo) (int64, error) {
 // AttachmentChunk. The stream is bounded by ctx only. Server errors are
 // described; local errors are returned as they are.
 func (c *Client) UploadAttachment(ctx context.Context, repo, path string) (*ermite.Attachment, error) {
-	f, err := os.Open(path) //nolint:gosec // a path supplied by the user
+	// O_NONBLOCK keeps a FIFO from blocking the open until a writer comes; the
+	// opened file is then checked, so a path swapped after a caller's stat is
+	// caught too. Symbolic links are followed, as for any path the user gives.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // a path supplied by the user
 	if err != nil {
 		return nil, err
 	}
