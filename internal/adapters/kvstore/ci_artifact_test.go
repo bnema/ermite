@@ -141,7 +141,7 @@ func TestCIArtifactsGoWithTheRepository(t *testing.T) {
 	blk := ports.CIArtifactBlock{ArtifactID: 1, ID: []byte("b"), Size: 4, File: "62.00"}
 	require.NoError(t, arts.ApplyArtifacts(ctx, ports.CIArtifactWrite{Repo: n, Used: 4, Put: []domain.CIArtifact{a}, PutBlocks: []ports.CIArtifactBlock{blk}}))
 
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	_, err := arts.GetArtifact(ctx, 1)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	all, err := arts.AllArtifacts(ctx)

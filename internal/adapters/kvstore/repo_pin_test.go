@@ -18,14 +18,14 @@ import (
 func replaceRepo(t *testing.T, s *kvstore.Store, n domain.RepoName) {
 	t.Helper()
 	ctx := context.Background()
-	require.NoError(t, s.Delete(ctx, n))
+	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 }
 
 // bumpRepo writes the repository's metadata: a new version, the same ID.
 func bumpRepo(t *testing.T, s *kvstore.Store, n domain.RepoName) {
 	t.Helper()
-	_, err := s.Mutate(context.Background(), n, func(r *domain.Repo) (bool, error) {
+	_, err := s.MutateNamedForTest(context.Background(), n, func(r *domain.Repo) (bool, error) {
 		r.ActiveAt = r.ActiveAt.Add(time.Minute)
 		return true, nil
 	})

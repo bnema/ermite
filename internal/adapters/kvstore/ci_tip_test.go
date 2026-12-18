@@ -39,7 +39,7 @@ func TestRefTipWritesRejectAReplacementRepository(t *testing.T) {
 			ctx := t.Context()
 			s, ci, repo := ciRepo(t)
 			old := settingsRepoID(t, s, domain.RepoScope(repo))
-			require.NoError(t, s.Delete(ctx, repo))
+			require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 			id := domain.NewRepoID()
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 			tip := domain.CIRefTip{Repo: repo, RepoID: id, Ref: "refs/heads/main", Sha: "same-sha", Actor: "replacement"}

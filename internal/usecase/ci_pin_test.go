@@ -142,7 +142,7 @@ func (r *pinRig) hit(at string) {
 func (r *pinRig) replace() {
 	r.t.Helper()
 	r.now = domain.NewRepoID()
-	require.NoError(r.t, r.store.Delete(context.WithoutCancel(r.ctx), r.repo))
+	require.NoError(r.t, deleteNamed(context.WithoutCancel(r.ctx), r.store, r.repo))
 	require.NoError(r.t, r.store.Create(context.WithoutCancel(r.ctx), domain.Repo{ID: r.now, Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(time.Second)}))
 }
 

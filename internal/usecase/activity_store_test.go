@@ -24,64 +24,82 @@ func TestActivityTimestampsOverStore(t *testing.T) {
 	n, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
 	at := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: at}))
-	got, err := usecase.TouchPushedAt(ctx, s, n, at.Add(time.Hour))
+	repo := domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: at}
+	require.NoError(t, s.Create(ctx, repo))
+	got, err := usecase.TouchPushedAt(ctx, s, n, repo.ID, at.Add(time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, got.PushedAt, got.ActiveAt)
-	_, err = usecase.TouchActiveAt(ctx, s, n, at.Add(3*time.Hour))
+	_, err = usecase.TouchActiveAt(ctx, s, repo, at.Add(3*time.Hour))
 	require.NoError(t, err)
-	_, err = usecase.TouchPushedAt(ctx, s, n, at.Add(2*time.Hour))
+	_, err = usecase.TouchPushedAt(ctx, s, n, repo.ID, at.Add(2*time.Hour))
 	require.NoError(t, err)
-	_, err = usecase.TouchPushedAt(ctx, s, n, at)
+	_, err = usecase.TouchPushedAt(ctx, s, n, repo.ID, at)
 	require.NoError(t, err)
-	_, err = usecase.TouchActiveAt(ctx, s, n, at)
+	_, err = usecase.TouchActiveAt(ctx, s, repo, at)
 	require.NoError(t, err)
 	got, err = s.Get(ctx, n)
 	require.NoError(t, err)
 	require.Equal(t, at.Add(2*time.Hour), got.PushedAt)
 	require.Equal(t, at.Add(3*time.Hour), got.ActiveAt)
 	require.Equal(t, domain.VisibilityPrivate, got.Visibility)
-	require.NoError(t, s.Delete(ctx, n))
-	_, err = usecase.TouchPushedAt(ctx, s, n, at)
+	require.NoError(t, s.Delete(ctx, n, repo.ID))
+	_, err = usecase.TouchPushedAt(ctx, s, n, repo.ID, at)
 	require.NoError(t, err)
-	_, err = usecase.TouchActiveAt(ctx, s, n, at)
+	_, err = usecase.TouchActiveAt(ctx, s, repo, at)
 	require.NoError(t, err)
 }
 
-// touchPushedAt is pinned to the repository it first observes: one replaced
-// under the name between two attempts is not touched, and the ID first
-// observed is still returned, as it is when the write keeps conflicting.
-func TestTouchPushedAtKeepsTheFirstRepository(t *testing.T) {
+// The activity timestamps are pinned to the repository authorized: one
+// deleted and created again under the name before the write is not touched,
+// and touchPushedAt still returns the ID pushed to.
+func TestActivityTimestampsSkipAReplacedRepository(t *testing.T) {
+	ctx := t.Context()
+	s, err := kvstore.Open(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close(ctx)) })
+	n, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	at := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+	old := domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: at}
+	require.NoError(t, s.Create(ctx, old))
+	require.NoError(t, s.Delete(ctx, n, old.ID))
+	cur := domain.Repo{ID: domain.NewRepoID(), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: at}
+	require.NoError(t, s.Create(ctx, cur))
+
+	got, err := usecase.TouchPushedAt(ctx, s, n, old.ID, at.Add(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, domain.Repo{ID: old.ID}, got)
+	_, err = usecase.TouchActiveAt(ctx, s, old, at.Add(time.Hour))
+	require.NoError(t, err)
+	stored, err := s.Get(ctx, n)
+	require.NoError(t, err)
+	require.Equal(t, cur.ID, stored.ID)
+	require.True(t, stored.PushedAt.IsZero())
+	require.True(t, stored.ActiveAt.IsZero())
+}
+
+// touchPushedAt pins every attempt to the ID pushed to, and returns that ID
+// when the write keeps conflicting so that the hooks pinned to it still run.
+func TestTouchPushedAtIsPinnedToTheRepositoryPushed(t *testing.T) {
 	ctx := t.Context()
 	n, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
 	at := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
-	first, other := domain.Repo{ID: "first", Name: n}, domain.Repo{ID: "other", Name: n}
 
 	meta := mocks.NewRepoMetaStore(t)
-	meta.EXPECT().Mutate(mock.Anything, n, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
-		a := first
-		changed, err := fn(&a)
-		require.NoError(t, err)
-		require.True(t, changed)
-		b := other
-		_, err = fn(&b) // a retry, after the repository was replaced
-		require.Error(t, err)
-		require.Equal(t, other, b)
-		return domain.Repo{}, err
-	}).Once()
-	got, err := usecase.TouchPushedAt(ctx, meta, n, at)
+	meta.EXPECT().MutateForRepo(mock.Anything, n, domain.RepoID("first"), mock.Anything).Return(domain.Repo{}, domain.ErrNotFound).Once()
+	got, err := usecase.TouchPushedAt(ctx, meta, n, "first", at)
 	require.NoError(t, err)
 	require.Equal(t, domain.Repo{ID: "first"}, got)
 
 	meta = mocks.NewRepoMetaStore(t)
-	meta.EXPECT().Mutate(mock.Anything, n, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
-		a := first
+	meta.EXPECT().MutateForRepo(mock.Anything, n, domain.RepoID("first"), mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+		a := domain.Repo{ID: "first", Name: n}
 		_, err := fn(&a)
 		require.NoError(t, err)
 		return domain.Repo{}, domain.ErrConflict
 	}).Once()
-	got, err = usecase.TouchPushedAt(ctx, meta, n, at)
+	got, err = usecase.TouchPushedAt(ctx, meta, n, "first", at)
 	require.ErrorIs(t, err, domain.ErrConflict)
 	require.Equal(t, domain.Repo{ID: "first"}, got)
 }

@@ -148,7 +148,7 @@ func TestTrafficPruneAndDelete(t *testing.T) {
 	require.Len(t, hours, 2)
 	require.Equal(t, now.Add(-48*time.Hour), hours[0].Start)
 	uniquesOfA, aggsOfA := repoPrefix(t, s, "traffic/u/", a), repoPrefix(t, s, "traffic/a/", a)
-	require.NoError(t, s.Delete(ctx, a))
+	require.NoError(t, s.DeleteNamedForTest(ctx, a))
 	require.Zero(t, s.CountKeysForTest(ctx, uniquesOfA))
 	require.Zero(t, s.CountKeysForTest(ctx, aggsOfA))
 	for _, repo := range []domain.RepoName{b, c} {
@@ -452,7 +452,7 @@ func TestTrafficFencesRecreatedRepository(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: t0, Visibility: domain.VisibilityPrivate}))
 	// A hit admitted for the first repository, still queued when it is deleted.
 	old := domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: t1, VisitorHash: visitor(1), ReferrerDomain: "old.test"}
-	require.NoError(t, s.Delete(ctx, repo))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repo))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: t2, Visibility: domain.VisibilityPublic}))
 	require.NoError(t, tr.Record(ctx, []domain.TrafficHit{old}))
 	days, err := tr.Daily(ctx, repo, t0.Add(-24*time.Hour), t0.Add(24*time.Hour))

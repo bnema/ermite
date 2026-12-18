@@ -97,7 +97,7 @@ func TestUpdate(t *testing.T) {
 	t.Run("exhausted mutation conflicts are returned", func(t *testing.T) {
 		f := newFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
-		f.meta.EXPECT().Mutate(ctx, n, mock.Anything).Return(domain.Repo{}, domain.ErrConflict).Once()
+		f.meta.EXPECT().MutateForRepo(ctx, n, priv.ID, mock.Anything).Return(domain.Repo{}, domain.ErrConflict).Once()
 		_, err := f.repos.Update(ctx, admin, n, ports.UpdateRepoParams{Description: ptr("x")})
 		require.ErrorIs(t, err, domain.ErrConflict)
 	})
@@ -120,7 +120,7 @@ func TestUpdate(t *testing.T) {
 		var order []string
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
 		f.git.EXPECT().HasBranch(ctx, n, "dev").Return(true, nil)
-		f.meta.EXPECT().Mutate(ctx, n, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+		f.meta.EXPECT().MutateForRepo(ctx, n, priv.ID, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
 			order = append(order, "meta")
 			repo := priv
 			_, err := fn(&repo)
@@ -307,7 +307,7 @@ func TestDelete(t *testing.T) {
 		f := newFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
 		f.git.EXPECT().Trash(ctx, n).Return(nil)
-		f.meta.EXPECT().Delete(ctx, n).Return(nil)
+		f.meta.EXPECT().Delete(ctx, n, priv.ID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoDeleted{RepoID: priv.ID, Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
 		require.NoError(t, f.repos.Delete(ctx, tokenPrincipal(domain.ScopeRepoAdmin, "tools"), n))
 	})
@@ -317,7 +317,7 @@ func TestDelete(t *testing.T) {
 		f := newFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil)
 		f.git.EXPECT().Trash(ctx, n).Return(domain.ErrNotFound)
-		f.meta.EXPECT().Delete(ctx, n).Return(nil)
+		f.meta.EXPECT().Delete(ctx, n, priv.ID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 		require.NoError(t, f.repos.Delete(ctx, domain.Root(), n))
 	})
@@ -462,7 +462,7 @@ func TestUpdateRejectsConcurrentArchive(t *testing.T) {
 	f := newFixture(t)
 	repo := domain.Repo{ID: testRepoID("tools"), Name: name(t, "tools"), Visibility: domain.VisibilityPrivate}
 	f.meta.EXPECT().Get(ctx, repo.Name).Return(repo, nil).Once()
-	f.meta.EXPECT().Mutate(ctx, repo.Name, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+	f.meta.EXPECT().MutateForRepo(ctx, repo.Name, repo.ID, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
 		repo.Archived = true
 		changed, err := fn(&repo)
 		require.False(t, changed)
@@ -485,7 +485,7 @@ func TestDeleteRemovesAttachmentBlobs(t *testing.T) {
 	a := domain.Attachment{RepoID: repo.ID, ID: "image"}
 	f.meta.EXPECT().Get(ctx, n).Return(repo, nil).Once()
 	f.git.EXPECT().Trash(ctx, n).Return(nil).Once()
-	deleted := f.meta.EXPECT().Delete(ctx, n).Return(nil).Once()
+	deleted := f.meta.EXPECT().Delete(ctx, n, repo.ID).Return(nil).Once()
 	blobs.EXPECT().List(mock.Anything, "attachments/"+string(repo.ID)+"/", mock.Anything).
 		RunAndReturn(func(_ context.Context, _ string, visit func(ports.BlobInfo) error) error {
 			return visit(ports.BlobInfo{Key: a.BlobKey()})

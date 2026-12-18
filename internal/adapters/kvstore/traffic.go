@@ -130,7 +130,11 @@ func parseTrafficAggKey(key string) (repoScope, string, time.Time, error) {
 // Record merges hits into UTC daily and hourly buckets. Hits for missing
 // repositories are discarded, and so are hits admitted before the current
 // repository record was created (At before its CreatedAt): they belong to a
-// deleted repository of the same name. Invalid hits reject the whole call
+// deleted repository of the same name. Hits carry no repository ID (the
+// recorders count them by name), so the admission time against the creation
+// time is the fence against a replacement: a repository created again after
+// a hit was admitted has a later CreatedAt. Each sub-batch guards the record
+// it checked that on (guardRepoItem). Invalid hits reject the whole call
 // before any write. Hits are written in order in sub-batches of at most about
 // trafficBatchBudget bytes; each sub-batch is atomic, keeps both buckets of a
 // hit together and guards the repository record it checked, but an error

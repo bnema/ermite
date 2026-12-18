@@ -136,7 +136,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 	metaDone := false
 	if params.Description != nil || params.Topics != nil || params.Visibility != nil || params.AllowedMergeModes != nil || params.AllowAutoMerge != nil || params.CIAutoCancel != nil || params.Issues != nil || params.Archived != nil {
 		update := func() error {
-			repo, err = r.updateMeta(ctx, name, params)
+			repo, err = r.updateMeta(ctx, name, repo.ID, params)
 			return err
 		}
 		// Archiving takes the merge lock too, so that a merge which read the
@@ -190,10 +190,11 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 	return repo, nil
 }
 
-// updateMeta applies the metadata fields, retrying when a write (a push
-// recording pushed_at) gets in between.
-func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, params ports.UpdateRepoParams) (domain.Repo, error) {
-	repo, err := r.meta.Mutate(ctx, name, func(repo *domain.Repo) (bool, error) {
+// updateMeta applies the metadata fields to the repository of ID id, the one
+// authorized, retrying when a write (a push recording pushed_at) gets in
+// between. One created again under the name meanwhile is domain.ErrNotFound.
+func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, id domain.RepoID, params ports.UpdateRepoParams) (domain.Repo, error) {
+	repo, err := r.meta.MutateForRepo(ctx, name, id, func(repo *domain.Repo) (bool, error) {
 		if repo.Archived && (params.Archived == nil || *params.Archived) {
 			return false, domain.ErrArchived
 		}
@@ -266,7 +267,7 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 			log.Warn().Err(err).Str("repo", name.String()).Msg("list release assets; orphan sweep will remove their blobs")
 		}
 	}
-	if err := r.meta.Delete(ctx, name); err != nil {
+	if err := r.meta.Delete(ctx, name, repo.ID); err != nil {
 		return fmt.Errorf("delete metadata of %q: %w", name, err)
 	}
 	if r.releases != nil {

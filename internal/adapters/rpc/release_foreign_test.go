@@ -92,7 +92,7 @@ func TestReleaseRPCWriteToAReplacedRepositoryIsNotFound(t *testing.T) {
 			// replaced there.
 			reader.EXPECT().ResolveRevision(mock.Anything, demo, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
 				bg := context.WithoutCancel(ctx)
-				if err := store.Delete(bg, demo); err != nil {
+				if err := store.Delete(bg, demo, "id-demo"); err != nil {
 					return domain.ResolvedRevision{}, err
 				}
 				if err := store.Create(bg, domain.Repo{ID: "id-replacement", Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}); err != nil {

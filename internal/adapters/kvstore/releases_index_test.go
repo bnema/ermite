@@ -59,7 +59,7 @@ func TestReleaseLatestIndexBackfill(t *testing.T) {
 	got, err := s.Releases().GetLatestRelease(ctx, repos[0])
 	require.NoError(t, err)
 	require.EqualValues(t, 1, got.ID)
-	require.NoError(t, s.Delete(ctx, repos[0]))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repos[0]))
 	_, err = s.Releases().GetLatestRelease(ctx, repos[0])
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }

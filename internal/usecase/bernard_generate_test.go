@@ -82,7 +82,7 @@ func assertBernardSettingRejectsReplacement(t *testing.T, set func(context.Conte
 	r.meta.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(ctx context.Context, repo domain.RepoName) (domain.Repo, error) {
 		got, err := store.Get(ctx, repo)
 		require.NoError(t, err)
-		require.NoError(t, store.Delete(ctx, repo))
+		require.NoError(t, deleteNamed(ctx, store, repo))
 		require.NoError(t, store.Create(ctx, replacement))
 		return got, nil
 	}).Once()

@@ -21,7 +21,8 @@ func (m *MergeRequests) WithAutoMerge(t ports.AutoMergeTrigger) *MergeRequests {
 // the current head of the source branch; re-enabling replaces the
 // previous intent rather than preserving an older actor's authority.
 func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal, name domain.RepoName, number int64, params ports.EnableAutoMergeParams) (domain.MergeRequest, error) {
-	if _, err := m.writable(ctx, p, name, domain.ScopeMRMerge); err != nil {
+	authorized, err := m.writable(ctx, p, name, domain.ScopeMRMerge)
+	if err != nil {
 		return domain.MergeRequest{}, err
 	}
 	if m.checks == nil {
@@ -91,7 +92,7 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 		} else if err != nil {
 			return domain.MergeRequest{}, err
 		}
-		recordActivity(ctx, m.meta, name, mr.UpdatedAt)
+		recordActivity(ctx, m.meta, authorized, mr.UpdatedAt)
 		m.bus.Publish(ctx, domain.MergeRequestAutoMergeEnabled{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if m.autoMerge != nil {
 			m.autoMerge.OnAutoMergeEnabled(ctx, name)
@@ -163,7 +164,7 @@ func (m *MergeRequests) cancelAutoLocked(ctx context.Context, expected domain.Me
 		} else if err != nil {
 			return domain.MergeRequest{}, err
 		}
-		recordActivity(ctx, m.meta, mr.Repo, mr.UpdatedAt)
+		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: reason, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return mr, nil
 	}

@@ -189,7 +189,7 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 	keys, err = repoDataKeys(ctx, snap, renamed)
 	require.NoError(t, err)
 	assert.Equal(t, inventory, existingKeys(ctx, snap, keys), "the inventory does not depend on the name")
-	require.NoError(t, s.Delete(ctx, renamed))
+	require.NoError(t, s.DeleteNamedForTest(ctx, renamed))
 	snap = s.db.Snapshot(ctx)
 	for _, k := range inventory {
 		_, ok := snap.Get(ctx, []byte(k))

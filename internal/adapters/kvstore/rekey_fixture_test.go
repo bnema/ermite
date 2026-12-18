@@ -157,7 +157,7 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	_, err = d.Mutate(ctx, repo, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })
 	require.NoError(t, err)
 	require.NoError(t, d.Ignore(ctx, repo, []domain.DepRef{{Ecosystem: domain.EcosystemGoMod, Name: "a/b", Version: "v1.0.0"}}))
-	require.NoError(t, s.Languages().Put(ctx, domain.RepoLanguages{
+	require.NoError(t, s.Languages().Put(ctx, scopeOfRepo(t, s, repo).id(), domain.RepoLanguages{
 		Repo: repo, RepoCreatedAt: at, Commit: oid("c"), Version: domain.LanguagesVersion, ComputedAt: at,
 		Languages: []domain.LanguageBytes{{Name: "Go", Bytes: 1}},
 	}))

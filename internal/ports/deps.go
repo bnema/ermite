@@ -94,7 +94,7 @@ type DepsStore interface {
 	Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, error)
 	// List returns every stored record, ordered by repository.
 	List(ctx context.Context) ([]domain.RepoDeps, error)
-	// Mutate applies fn under optimistic concurrency, like RepoMetaStore.Mutate:
+	// Mutate applies fn under optimistic concurrency, like RepoMetaStore.MutateForRepo:
 	// fn is pure and may run several times; changed=false writes nothing.
 	// It creates the record when absent. A write to a missing repository is
 	// domain.ErrNotFound; one whose repository is replaced under its name

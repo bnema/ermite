@@ -20,7 +20,7 @@ import (
 func (r *releaseRig) replaceRepo(t *testing.T) {
 	t.Helper()
 	ctx := context.WithoutCancel(r.ctx)
-	require.NoError(t, r.store.Delete(ctx, r.repo))
+	require.NoError(t, deleteNamed(ctx, r.store, r.repo))
 	require.NoError(t, r.store.Create(ctx, domain.Repo{ID: testRepoID("replacement"), Name: r.repo, Visibility: domain.VisibilityPublic, CreatedAt: now}))
 }
 
@@ -159,7 +159,7 @@ func TestTagDeletionUnpublishesWhenThePushRecordFails(t *testing.T) {
 	r := newReleaseRig(t, ports.ReleaseLimits{})
 	published := r.create(t, "v1", false)
 	meta := mocks.NewRepoMetaStore(t)
-	meta.EXPECT().Mutate(mock.Anything, r.repo, mock.Anything).RunAndReturn(func(ctx context.Context, name domain.RepoName, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
+	meta.EXPECT().MutateForRepo(mock.Anything, r.repo, r.repoID, mock.Anything).RunAndReturn(func(ctx context.Context, name domain.RepoName, _ domain.RepoID, fn func(*domain.Repo) (bool, error)) (domain.Repo, error) {
 		repo, err := r.store.Get(ctx, name)
 		require.NoError(t, err)
 		_, err = fn(&repo)

@@ -293,7 +293,7 @@ func TestRekeyMovesCIData(t *testing.T) {
 			before[string(key)] = true
 		}
 	}
-	require.NoError(t, s.Delete(ctx, repos[0]))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repos[0]))
 	for k := range before {
 		_, ok := s.db.Get(ctx, []byte(k))
 		switch {

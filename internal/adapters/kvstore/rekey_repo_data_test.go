@@ -50,7 +50,7 @@ func fillRepoData(t *testing.T, s *Store, repo domain.RepoName) {
 	require.NoError(t, d.Ignore(ctx, repo, []domain.DepRef{repoDataRef}))
 	commit, err := domain.ParseObjectID(strings.Repeat("c", 40))
 	require.NoError(t, err)
-	require.NoError(t, s.Languages().Put(ctx, domain.RepoLanguages{
+	require.NoError(t, s.Languages().Put(ctx, scopeOfRepo(t, s, repo).id(), domain.RepoLanguages{
 		Repo: repo, RepoCreatedAt: at, Commit: commit, Version: domain.LanguagesVersion, ComputedAt: at,
 		Languages: []domain.LanguageBytes{{Name: repo.String(), Bytes: 1}},
 	}))
@@ -165,7 +165,7 @@ func TestRekeyMovesRepoData(t *testing.T) {
 			before[string(key)] = true
 		}
 	}
-	require.NoError(t, s.Delete(ctx, repos[0]))
+	require.NoError(t, s.DeleteNamedForTest(ctx, repos[0]))
 	for k := range before {
 		_, ok := s.db.Get(ctx, []byte(k))
 		switch {

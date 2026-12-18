@@ -140,7 +140,7 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 		return domain.Repo{}, fmt.Errorf("store repository %q: %w", repo.Name, err)
 	}
 	if err := r.git.Publish(ctx, id, repo.Name); err != nil {
-		if derr := r.meta.Delete(cleanup, repo.Name); derr != nil {
+		if derr := r.meta.Delete(cleanup, repo.Name, repo.ID); derr != nil {
 			log.Error().Err(derr).Str("repo", repo.Name.String()).Msg("remove metadata after failed publish")
 		}
 		r.discard(cleanup, id)

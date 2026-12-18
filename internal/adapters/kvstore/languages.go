@@ -55,63 +55,48 @@ func (l *Languages) Get(ctx context.Context, repo domain.RepoName) (domain.RepoL
 	return rec, true, nil
 }
 
-// Put stores rec. It returns domain.ErrNotFound, and writes nothing, when the
-// repository does not exist or was created again (its created_at is not
-// rec.RepoCreatedAt).
-func (l *Languages) Put(ctx context.Context, rec domain.RepoLanguages) error {
+// Put stores rec for the repository of ID id named rec.Repo. Every attempt
+// guards that ID in its batch (writePinnedRepoID): it returns
+// domain.ErrNotFound, and writes nothing, when the name names no repository
+// of that ID (missing, being deleted, or deleted and created again).
+func (l *Languages) Put(ctx context.Context, id domain.RepoID, rec domain.RepoLanguages) error {
 	val, err := encodeRepoLanguages(rec)
 	if err != nil {
 		return err
 	}
-	for range repoMutationTries {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		item, ok := l.db.Get(ctx, repoKey(rec.Repo))
-		if !ok {
-			return domain.ErrNotFound
-		}
-		repo, err := decodeRepo(item.Value)
-		if err != nil {
-			return err
-		}
-		if !repo.CreatedAt.Equal(rec.RepoCreatedAt) {
-			return domain.ErrNotFound
-		}
-		if repo.ID == "" {
-			return fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, rec.Repo)
-		}
-		sc := scopeOf(repo.ID)
-		if repoFenced(ctx, l.db, sc) {
-			return domain.ErrNotFound // being deleted
-		}
-		// Guard the very item that was validated, not a fresh read.
-		var b kv.Batch
-		guardRepoItem(&b, rec.Repo, sc, item)
-		b.Put(languagesKey(sc), val)
-		if _, err := l.db.Apply(ctx, &b); err != nil {
-			if errors.Is(err, kv.ErrConflict) {
-				continue
-			}
-			return fmt.Errorf("store languages of %q: %w", rec.Repo, err)
-		}
-		return nil
-	}
-	return domain.ErrConflict
-}
-
-// Delete removes the record of repo; a missing record, or repository, is not
-// an error.
-func (l *Languages) Delete(ctx context.Context, repo domain.RepoName) error {
-	sc, found, err := lookupScope(ctx, l.db.Snapshot(ctx), repo)
-	if err != nil || !found {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var b kv.Batch
-	b.Delete(languagesKey(sc))
-	if _, err := l.db.Apply(ctx, &b); err != nil {
-		return fmt.Errorf("delete languages of %q: %w", repo, err)
+	return writePinnedRepoID(ctx, l.db, rec.Repo, id, repoMutationTries, "store languages", stagePutLanguages(val))
+}
+
+// stagePutLanguages stages the put of the encoded record val under the scope
+// of the batch.
+func stagePutLanguages(val []byte) func(b *kv.Batch, sc repoScope) error {
+	return func(b *kv.Batch, sc repoScope) error {
+		b.Put(languagesKey(sc), val)
+		return nil
 	}
+}
+
+// Delete removes the record of the repository of ID id named repo. A missing
+// record is not an error, nor is a name that names no repository of that ID:
+// the record of another repository created under the name is never removed.
+func (l *Languages) Delete(ctx context.Context, repo domain.RepoName, id domain.RepoID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	err := writePinnedRepoID(ctx, l.db, repo, id, repoMutationTries, "delete languages", stageDeleteLanguages)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// stageDeleteLanguages stages the delete of the record under the scope of the
+// batch.
+func stageDeleteLanguages(b *kv.Batch, sc repoScope) error {
+	b.Delete(languagesKey(sc))
 	return nil
 }
 
