@@ -151,7 +151,7 @@ func (d *Deps) MutateForRepo(ctx context.Context, repo domain.RepoName, id domai
 			return rd, err
 		}
 	}
-	return domain.RepoDeps{}, domain.ErrConflict
+	return domain.RepoDeps{}, fmt.Errorf("mutate deps of %q: %w", repo, domain.ErrConflict)
 }
 
 // mutateOnce is one attempt of MutateForRepo. A kv.ErrConflict from the batch

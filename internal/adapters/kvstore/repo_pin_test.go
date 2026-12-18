@@ -127,13 +127,13 @@ func TestMirrorWritesRefuseAReplacementBeforeTheFirstAttempt(t *testing.T) {
 	replaceRepo(t, s, n)
 	newID := repoIDOf(t, s, n)
 	kept := domain.MirrorRepoConfig{Repo: n, URL: "git@example.org:new", UpdatedAt: created}
-	require.NoError(t, s.PutRepoConfig(ctx, newID, kept))
+	require.NoError(t, s.PutRepoConfig(ctx, n, newID, kept))
 
-	require.ErrorIs(t, s.PutRepoConfig(ctx, id, domain.MirrorRepoConfig{Repo: n, URL: "git@example.org:old"}), domain.ErrNotFound)
-	require.ErrorIs(t, s.PutStatus(ctx, id, domain.MirrorStatus{Repo: n, State: domain.MirrorFailing}), domain.ErrNotFound)
+	require.ErrorIs(t, s.PutRepoConfig(ctx, n, id, domain.MirrorRepoConfig{Repo: n, URL: "git@example.org:old"}), domain.ErrNotFound)
+	require.ErrorIs(t, s.PutStatus(ctx, n, id, domain.MirrorStatus{Repo: n, State: domain.MirrorFailing}), domain.ErrNotFound)
 	require.ErrorIs(t, s.PutSnapshot(ctx, n, id, domain.MirrorSnapshot{URL: "git@example.org:old"}), domain.ErrNotFound)
 	require.ErrorIs(t, s.DeleteRepoConfig(ctx, n, id), domain.ErrNotFound)
-	require.ErrorIs(t, s.PutStatus(ctx, "", domain.MirrorStatus{Repo: n, State: domain.MirrorFailing}), domain.ErrNotFound)
+	require.ErrorIs(t, s.PutStatus(ctx, n, "", domain.MirrorStatus{Repo: n, State: domain.MirrorFailing}), domain.ErrNotFound)
 
 	got, err := s.GetRepoConfig(ctx, n)
 	require.NoError(t, err)
@@ -151,8 +151,8 @@ func TestMirrorRepoRecordsRefuseAZeroName(t *testing.T) {
 	s, _ := pinStore(t)
 	var zero domain.RepoName
 	id := domain.NewRepoID()
-	require.ErrorIs(t, s.PutRepoConfig(ctx, id, domain.MirrorRepoConfig{URL: "git@example.org:x"}), domain.ErrInvalidName)
-	require.ErrorIs(t, s.PutStatus(ctx, id, domain.MirrorStatus{State: domain.MirrorFailing}), domain.ErrInvalidName)
+	require.ErrorIs(t, s.PutRepoConfig(ctx, zero, id, domain.MirrorRepoConfig{URL: "git@example.org:x"}), domain.ErrInvalidName)
+	require.ErrorIs(t, s.PutStatus(ctx, zero, id, domain.MirrorStatus{State: domain.MirrorFailing}), domain.ErrInvalidName)
 	require.ErrorIs(t, s.PutSnapshot(ctx, zero, id, domain.MirrorSnapshot{URL: "git@example.org:x"}), domain.ErrInvalidName)
 	_, err := s.GetRepoConfig(ctx, zero)
 	require.ErrorIs(t, err, domain.ErrInvalidName)

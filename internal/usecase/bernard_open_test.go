@@ -18,6 +18,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/zerowrap"
+
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 	"bnema.dev/ermite/internal/ports/mocks"
@@ -783,4 +785,33 @@ func TestBernardPushWithUnreadableRepositoryChangesNothing(t *testing.T) {
 			assert.Equal(t, before, r.snapshot())
 		})
 	}
+}
+
+// A queue step whose write the store refuses because the repository was
+// replaced under its name (domain.ErrNotFound from MutateForRepo) treats the
+// record as moved: the batch is not marked failed on either repository and
+// nothing is logged as an error.
+func TestBernardQueueStepOnAReplacedRepositoryIsARecordMove(t *testing.T) {
+	r := newOpenRig(t, domain.EcosystemActions, true)
+	up := actionUpdate()
+	batch := r.rec.Base()
+	batch.Updates, batch.MR, batch.State = []domain.DepUpdate{up}, 4, domain.DepsDrafted // an automatic batch whose MR holds other versions: requeued
+	replacement := r.snapshot()
+	replacement.RepoID = domain.NewRepoID()
+	done := false
+	r.at = func(op string) {
+		if op == "Get" && !done { // after the step read the record
+			done = true
+			r.rec = cloneDeps(replacement)
+		}
+	}
+	var logs bytes.Buffer
+	ctx := zerowrap.WithCtx(t.Context(), zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &logs}))
+	err := r.b.QueueStepForTest(ctx, r.repo, "")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, replacement, r.snapshot(), "the replacement is neither requeued nor failed")
+	assert.NotContains(t, logs.String(), `"level":"error"`, "a moved record is not a failure")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	assert.Empty(t, r.changedEvents)
 }

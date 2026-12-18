@@ -112,6 +112,15 @@ func stageMirrorPut(prefix string, val []byte) func(b *kv.Batch, sc repoScope) e
 	}
 }
 
+// sameMirrorRepo refuses a record value that names another repository than
+// the one it is written for; a value without a name takes the repository's.
+func sameMirrorRepo(repo, named domain.RepoName) error {
+	if !named.IsZero() && named != repo {
+		return fmt.Errorf("%w: mirror record of %q written for %q", domain.ErrInvalid, named, repo)
+	}
+	return nil
+}
+
 // marshalMirror refuses what protobuf cannot encode: a status detail comes from remote output
 // and may hold invalid UTF-8, which would make mustMarshal panic.
 func marshalMirror(pb proto.Message) ([]byte, error) {
@@ -141,8 +150,11 @@ func (s *Store) GetRepoConfig(ctx context.Context, repo domain.RepoName) (domain
 	err := s.readMirrorRepo(ctx, mirrorRepoPrefix, repo, &pb)
 	return decodeMirrorRepo(repo, &pb), err
 }
-func (s *Store) PutRepoConfig(ctx context.Context, id domain.RepoID, c domain.MirrorRepoConfig) error {
-	return s.writeMirrorRepo(ctx, mirrorRepoPrefix, c.Repo, id, &storagepb.MirrorRepo{Url: c.URL, Cron: c.Cron, AllBranches: c.AllBranches, Excluded: c.Excluded, UpdatedAt: encodeTime(c.UpdatedAt)})
+func (s *Store) PutRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID, c domain.MirrorRepoConfig) error {
+	if err := sameMirrorRepo(repo, c.Repo); err != nil {
+		return err
+	}
+	return s.writeMirrorRepo(ctx, mirrorRepoPrefix, repo, id, &storagepb.MirrorRepo{Url: c.URL, Cron: c.Cron, AllBranches: c.AllBranches, Excluded: c.Excluded, UpdatedAt: encodeTime(c.UpdatedAt)})
 }
 
 // DeleteRepoConfig deletes the config of the repository of ID id; a missing
@@ -211,12 +223,15 @@ func (s *Store) GetStatus(ctx context.Context, repo domain.RepoName) (domain.Mir
 	err := s.readMirrorRepo(ctx, mirrorStatePrefix, repo, &pb)
 	return decodeMirrorStatus(repo, &pb), err
 }
-func (s *Store) PutStatus(ctx context.Context, id domain.RepoID, c domain.MirrorStatus) error {
+func (s *Store) PutStatus(ctx context.Context, repo domain.RepoName, id domain.RepoID, c domain.MirrorStatus) error {
+	if err := sameMirrorRepo(repo, c.Repo); err != nil {
+		return err
+	}
 	// Detail is the tail of a remote's stderr, whose bytes are not ours: repair rather than lose
 	// the status (which would stall the incident).
 	c.Detail = strings.ToValidUTF8(c.Detail, "?")
 	c.Reason = strings.ToValidUTF8(c.Reason, "?")
-	return s.writeMirrorRepo(ctx, mirrorStatePrefix, c.Repo, id, &storagepb.MirrorState{State: string(c.State), Class: string(c.Class), Reason: c.Reason, Detail: c.Detail, ConsecutiveFailures: int32(c.ConsecutiveFailures), LastAttemptAt: encodeTime(c.LastAttemptAt), LastSuccessAt: encodeTime(c.LastSuccessAt), NextRetryAt: encodeTime(c.NextRetryAt), PausedAt: encodeTime(c.PausedAt), UpdatedAt: encodeTime(c.UpdatedAt)})
+	return s.writeMirrorRepo(ctx, mirrorStatePrefix, repo, id, &storagepb.MirrorState{State: string(c.State), Class: string(c.Class), Reason: c.Reason, Detail: c.Detail, ConsecutiveFailures: int32(c.ConsecutiveFailures), LastAttemptAt: encodeTime(c.LastAttemptAt), LastSuccessAt: encodeTime(c.LastSuccessAt), NextRetryAt: encodeTime(c.NextRetryAt), PausedAt: encodeTime(c.PausedAt), UpdatedAt: encodeTime(c.UpdatedAt)})
 }
 func (s *Store) ListStatus(ctx context.Context) ([]domain.MirrorStatus, error) {
 	var out []domain.MirrorStatus

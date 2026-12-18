@@ -150,8 +150,8 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	}
 
 	// Mirror, dependencies, languages, traffic.
-	require.NoError(t, s.PutRepoConfig(ctx, repoID, domain.MirrorRepoConfig{Repo: repo, URL: "git@example.org:x", UpdatedAt: at}))
-	require.NoError(t, s.PutStatus(ctx, repoID, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, UpdatedAt: at}))
+	require.NoError(t, s.PutRepoConfig(ctx, repo, repoID, domain.MirrorRepoConfig{Repo: repo, URL: "git@example.org:x", UpdatedAt: at}))
+	require.NoError(t, s.PutStatus(ctx, repo, repoID, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, UpdatedAt: at}))
 	require.NoError(t, s.PutSnapshot(ctx, repo, repoID, domain.MirrorSnapshot{URL: "git@example.org:x", At: at}))
 	d := s.Deps()
 	_, err = d.MutateForRepo(ctx, repo, repoID, func(x *domain.RepoDeps) (bool, error) { x.Base().MR = 3; return true, nil })

@@ -102,7 +102,7 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		}
 		return domain.MirrorRepoConfig{}, domain.ErrNotFound
 	}).Maybe()
-	store.EXPECT().PutRepoConfig(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID, c domain.MirrorRepoConfig) error {
+	store.EXPECT().PutRepoConfig(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, id domain.RepoID, c domain.MirrorRepoConfig) error {
 		if f.onPutRepo != nil {
 			f.onPutRepo()
 		}
@@ -140,7 +140,7 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		}
 		return domain.MirrorStatus{}, domain.ErrNotFound
 	}).Maybe()
-	store.EXPECT().PutStatus(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID, s domain.MirrorStatus) error {
+	store.EXPECT().PutStatus(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, id domain.RepoID, s domain.MirrorStatus) error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if err := f.pinnedLocked(s.Repo, id); err != nil {

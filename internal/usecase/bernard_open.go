@@ -868,16 +868,13 @@ func (b *Bernard) publicationBranchHead(ctx context.Context, name domain.RepoNam
 	return old, nil
 }
 
-// mutateBranchRepo writes the record of the repository id: the store guards
-// that ID on every attempt, and the callback checks the record it is given.
-// A repository gone or replaced under the name is errRecordMoved wrapping
-// domain.ErrNotFound, whether the store or the callback finds it.
+// mutateBranchRepo writes the record of the repository id, which the store
+// guards on every attempt. A repository gone or replaced under the name is
+// errRecordMoved wrapping domain.ErrNotFound; an error of fn is returned as
+// is.
 func (b *Bernard) mutateBranchRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 	var fnErr error
 	rec, err := b.cfg.Store.MutateForRepo(ctx, name, id, func(r *domain.RepoDeps) (bool, error) {
-		if fnErr = sameRepo(*r, id); fnErr != nil {
-			return false, fnErr
-		}
 		var changed bool
 		changed, fnErr = fn(r)
 		return changed, fnErr

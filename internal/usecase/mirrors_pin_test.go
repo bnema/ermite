@@ -95,7 +95,8 @@ func TestMirrorsDisabledSyncDoesNotWriteAReplacement(t *testing.T) {
 }
 
 // A global policy change resets the status of each repository it listed;
-// one replaced under its name since the listing keeps its own status.
+// one replaced under its name since the listing keeps its own status, and
+// the saved policy is not reported as failed for it.
 func TestMirrorsGlobalResetDoesNotWriteARepositoryReplacedAfterTheListing(t *testing.T) {
 	f := newMirrorFixture(t)
 	other := name(t, "other")
@@ -104,8 +105,9 @@ func TestMirrorsGlobalResetDoesNotWriteARepositoryReplacedAfterTheListing(t *tes
 	f.setStatus(paused)
 	f.setStatus(domain.MirrorStatus{Repo: other, State: domain.MirrorPaused, Class: domain.MirrorClassDiverged})
 	f.afterList = func() { f.replaceRepo(f.repo) }
-	_, err := f.m.SetGlobalConfig(context.Background(), domain.Root(), ports.MirrorGlobalPatch{Cron: ptr("*/10 * * * *")})
-	require.ErrorIs(t, err, domain.ErrNotFound)
+	g, err := f.m.SetGlobalConfig(context.Background(), domain.Root(), ports.MirrorGlobalPatch{Cron: ptr("*/10 * * * *")})
+	require.NoError(t, err)
+	assert.Equal(t, "*/10 * * * *", g.Cron)
 	assert.Equal(t, paused, f.statusOf(f.repo), "the replacement keeps its status")
 	assert.Equal(t, domain.MirrorOK, f.statusOf(other).State, "the other repository is reset")
 }

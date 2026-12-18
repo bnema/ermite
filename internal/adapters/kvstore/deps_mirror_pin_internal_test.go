@@ -72,7 +72,7 @@ func TestDeleteRepoConfigRefusesAReplacementBetweenRetries(t *testing.T) {
 		if len(staged) == 1 {
 			replaceRepo(t, s, n)
 			kept = scopeOfRepo(t, s, n)
-			require.NoError(t, s.PutRepoConfig(ctx, kept.id(), domain.MirrorRepoConfig{Repo: n, URL: "git@example.org:new"}))
+			require.NoError(t, s.PutRepoConfig(ctx, n, kept.id(), domain.MirrorRepoConfig{Repo: n, URL: "git@example.org:new"}))
 		}
 		return err
 	})

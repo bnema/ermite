@@ -237,7 +237,7 @@ func (m *Mirrors) plan(ctx context.Context, repo domain.RepoName, req mirrorReq)
 	if !t.Enabled {
 		s := domain.MirrorDisable(prev, now)
 		if prev.State != domain.MirrorDisabled {
-			err = m.cfg.Store.PutStatus(ctx, meta.ID, s)
+			err = m.cfg.Store.PutStatus(ctx, repo, meta.ID, s)
 		}
 		return pl, ports.MirrorSyncResult{Status: s}, true, err
 	}
@@ -328,7 +328,7 @@ func (m *Mirrors) record(ctx context.Context, repo domain.RepoName, pl mirrorPla
 			return ports.MirrorSyncResult{}, err
 		}
 	}
-	if err := m.cfg.Store.PutStatus(ctx, pl.meta.ID, transition.Status); err != nil {
+	if err := m.cfg.Store.PutStatus(ctx, repo, pl.meta.ID, transition.Status); err != nil {
 		return ports.MirrorSyncResult{}, err
 	}
 	if failure == nil {

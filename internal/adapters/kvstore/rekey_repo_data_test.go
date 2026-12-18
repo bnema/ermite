@@ -42,8 +42,8 @@ func fillRepoData(t *testing.T, s *Store, repo domain.RepoName) {
 	at := rekeyCreated
 	url := "git@example.org:" + repo.String()
 	id := scopeOfRepo(t, s, repo).id()
-	require.NoError(t, s.PutRepoConfig(ctx, id, domain.MirrorRepoConfig{Repo: repo, URL: url, UpdatedAt: at}))
-	require.NoError(t, s.PutStatus(ctx, id, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, Reason: repo.String(), UpdatedAt: at}))
+	require.NoError(t, s.PutRepoConfig(ctx, repo, id, domain.MirrorRepoConfig{Repo: repo, URL: url, UpdatedAt: at}))
+	require.NoError(t, s.PutStatus(ctx, repo, id, domain.MirrorStatus{Repo: repo, State: domain.MirrorFailing, Class: domain.MirrorClassTransient, Reason: repo.String(), UpdatedAt: at}))
 	require.NoError(t, s.PutSnapshot(ctx, repo, id, domain.MirrorSnapshot{URL: url, At: at}))
 	d := s.Deps()
 	_, err := d.MutateForRepo(ctx, repo, id, func(x *domain.RepoDeps) (bool, error) { x.Base().Branch = repo.String(); return true, nil })

@@ -119,9 +119,11 @@ func (m *Mirrors) SetGlobalConfig(ctx context.Context, p domain.Principal, patch
 		return old, err
 	}
 	// One failing reset must not leave the others stale: the policy is saved.
+	// A repository deleted or replaced since the listing has no status of
+	// this policy to reset (the replacement keeps its own): it is skipped.
 	var errs []error
 	for _, r := range changed {
-		if err := m.reset(ctx, r.Name, r.ID); err != nil {
+		if err := m.reset(ctx, r.Name, r.ID); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			errs = append(errs, err)
 		}
 	}
@@ -162,7 +164,7 @@ func (m *Mirrors) reset(ctx context.Context, repo domain.RepoName, id domain.Rep
 	g.dirty++
 	m.gens[repo] = g
 	m.mu.Unlock()
-	return m.cfg.Store.PutStatus(ctx, id, s)
+	return m.cfg.Store.PutStatus(ctx, repo, id, s)
 }
 
 // resetIfChanged resets repo when its effective target is no longer before. configMu is held.
@@ -203,7 +205,7 @@ func (m *Mirrors) setRepoLocked(ctx context.Context, id domain.RepoID, c domain.
 	}
 	before, beforeErr := m.target(ctx, c.Repo)
 	c.UpdatedAt = m.cfg.Clock.Now().UTC()
-	if err := m.cfg.Store.PutRepoConfig(ctx, id, c); err != nil {
+	if err := m.cfg.Store.PutRepoConfig(ctx, c.Repo, id, c); err != nil {
 		return domain.MirrorTarget{}, err
 	}
 	return m.resetIfChanged(ctx, c.Repo, id, before, beforeErr)

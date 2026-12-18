@@ -15,13 +15,14 @@ type MirrorStore interface {
 	PutGlobal(ctx context.Context, g domain.MirrorGlobalConfig) error
 	GetRepoConfig(ctx context.Context, repo domain.RepoName) (domain.MirrorRepoConfig, error) // domain.ErrNotFound when none
 	// PutRepoConfig, DeleteRepoConfig, PutStatus and PutSnapshot write for the
-	// repository of ID id, read earlier (the authorization or the sync job):
-	// ErrNotFound when it is gone or the name names another repository.
-	PutRepoConfig(ctx context.Context, id domain.RepoID, c domain.MirrorRepoConfig) error
+	// repository repo of ID id, read earlier (the authorization or the sync
+	// job): ErrNotFound when it is gone or the name names another repository.
+	// A value naming another repository than repo is ErrInvalid.
+	PutRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID, c domain.MirrorRepoConfig) error
 	DeleteRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID) error // a missing config is not an error
 	ListRepoConfigs(ctx context.Context) ([]domain.MirrorRepoConfig, error)             // by repo name; with ListStatus, what ListStatus of the service reads
 	GetStatus(ctx context.Context, repo domain.RepoName) (domain.MirrorStatus, error)   // ErrNotFound when none
-	PutStatus(ctx context.Context, id domain.RepoID, s domain.MirrorStatus) error
+	PutStatus(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorStatus) error
 	ListStatus(ctx context.Context) ([]domain.MirrorStatus, error)                        // stored statuses only
 	GetSnapshot(ctx context.Context, repo domain.RepoName) (domain.MirrorSnapshot, error) // ErrNotFound when none
 	PutSnapshot(ctx context.Context, repo domain.RepoName, id domain.RepoID, s domain.MirrorSnapshot) error
