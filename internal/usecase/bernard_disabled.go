@@ -46,6 +46,12 @@ func (DisabledBernard) Ignore(_ context.Context, p domain.Principal, _ domain.Re
 	return disabledBernard(p)
 }
 
+// SetGenerate refuses: Bernard is disabled.
+func (DisabledBernard) SetGenerate(_ context.Context, p domain.Principal, _ domain.RepoName, _ domain.DependencyGenerate) error {
+	_, err := disabledBernard(p)
+	return err
+}
+
 // SetAutoOpen refuses: Bernard is disabled.
 func (DisabledBernard) SetAutoOpen(_ context.Context, p domain.Principal, _ domain.RepoName, _ bool) (domain.RepoDeps, error) {
 	return disabledBernard(p)

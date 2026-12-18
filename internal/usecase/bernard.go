@@ -787,7 +787,7 @@ func (b *Bernard) readDepsFile(ctx context.Context, name domain.RepoName, rev do
 	return data, true, nil
 }
 
-// List returns the records with pending updates, or only repo's.
+// List returns records with visible batches or a generator, optionally limited to repo.
 func (b *Bernard) List(ctx context.Context, p domain.Principal, repo domain.RepoName) ([]domain.RepoDeps, error) {
 	if !p.HasOwnerRights() {
 		return nil, domain.ErrNotFound
@@ -798,7 +798,7 @@ func (b *Bernard) List(ctx context.Context, p domain.Principal, repo domain.Repo
 	}
 	var out []domain.RepoDeps
 	for _, d := range all {
-		if !slices.ContainsFunc(d.Batches, domain.DepBatch.Visible) || (!repo.IsZero() && d.Repo != repo) {
+		if (d.Generate == nil && !slices.ContainsFunc(d.Batches, domain.DepBatch.Visible)) || (!repo.IsZero() && d.Repo != repo) {
 			continue
 		}
 		out = append(out, d)

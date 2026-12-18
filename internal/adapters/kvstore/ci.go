@@ -1465,6 +1465,9 @@ func encodeDepsJob(d *domain.CIDepsJob) *storagepb.CIDepsJob {
 		return nil
 	}
 	pb := &storagepb.CIDepsJob{GoVersion: d.GoVersion, NodeVersion: d.NodeVersion, Requires: d.Requires}
+	if g := d.Generate; g != nil {
+		pb.Generate = &storagepb.DependencyGenerate{Command: g.Command, Paths: g.Paths}
+	}
 	for _, u := range d.Details {
 		pb.Details = append(pb.Details, &storagepb.CIDepsUpdate{Ref: encodeDepRef(u.Ref), NewName: u.NewName, Range: u.Range, Manager: u.Manager, ManagerVersion: u.ManagerVersion, Root: u.Root})
 	}
@@ -1476,6 +1479,9 @@ func decodeDepsJob(pb *storagepb.CIDepsJob) *domain.CIDepsJob {
 		return nil
 	}
 	d := &domain.CIDepsJob{GoVersion: pb.GetGoVersion(), NodeVersion: pb.GetNodeVersion(), Requires: pb.GetRequires()}
+	if g := pb.GetGenerate(); g != nil {
+		d.Generate = &domain.DependencyGenerate{Command: g.GetCommand(), Paths: g.GetPaths()}
+	}
 	for _, u := range pb.GetDetails() {
 		d.Details = append(d.Details, domain.CIDepsUpdate{Ref: decodeDepRef(u.GetRef()), NewName: u.GetNewName(), Range: u.GetRange(), Manager: u.GetManager(), ManagerVersion: u.GetManagerVersion(), Root: u.GetRoot()})
 	}

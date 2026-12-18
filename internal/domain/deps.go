@@ -130,6 +130,7 @@ type RepoDeps struct {
 	AutoOpenWindowAt time.Time
 	// SplitOut holds majors pulled out of their family batch.
 	SplitOut []DepName
+	Generate *DependencyGenerate
 }
 
 // Base returns the base batch, installing it first when absent.

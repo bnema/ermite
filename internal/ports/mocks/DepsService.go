@@ -514,6 +514,75 @@ func (_c *DepsService_SetAutoOpen_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// SetGenerate provides a mock function for the type DepsService
+func (_mock *DepsService) SetGenerate(ctx context.Context, p domain.Principal, repo domain.RepoName, generate domain.DependencyGenerate) error {
+	ret := _mock.Called(ctx, p, repo, generate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SetGenerate")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName, domain.DependencyGenerate) error); ok {
+		r0 = returnFunc(ctx, p, repo, generate)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// DepsService_SetGenerate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetGenerate'
+type DepsService_SetGenerate_Call struct {
+	*mock.Call
+}
+
+// SetGenerate is a helper method to define mock.On call
+//   - ctx context.Context
+//   - p domain.Principal
+//   - repo domain.RepoName
+//   - generate domain.DependencyGenerate
+func (_e *DepsService_Expecter) SetGenerate(ctx any, p any, repo any, generate any) *DepsService_SetGenerate_Call {
+	return &DepsService_SetGenerate_Call{Call: _e.mock.On("SetGenerate", ctx, p, repo, generate)}
+}
+
+func (_c *DepsService_SetGenerate_Call) Run(run func(ctx context.Context, p domain.Principal, repo domain.RepoName, generate domain.DependencyGenerate)) *DepsService_SetGenerate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.Principal
+		if args[1] != nil {
+			arg1 = args[1].(domain.Principal)
+		}
+		var arg2 domain.RepoName
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoName)
+		}
+		var arg3 domain.DependencyGenerate
+		if args[3] != nil {
+			arg3 = args[3].(domain.DependencyGenerate)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *DepsService_SetGenerate_Call) Return(err error) *DepsService_SetGenerate_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *DepsService_SetGenerate_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, repo domain.RepoName, generate domain.DependencyGenerate) error) *DepsService_SetGenerate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Snooze provides a mock function for the type DepsService
 func (_mock *DepsService) Snooze(ctx context.Context, p domain.Principal, repo domain.RepoName) (domain.RepoDeps, error) {
 	ret := _mock.Called(ctx, p, repo)

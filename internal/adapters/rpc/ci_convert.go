@@ -246,6 +246,9 @@ func depsJobToPB(j *domain.CIDepsJob) *pb.DepsJob {
 		return nil
 	}
 	out := &pb.DepsJob{GoVersion: j.GoVersion, NodeVersion: j.NodeVersion, Updates: make([]*pb.DepsJobUpdate, 0, len(j.Details))}
+	if g := j.Generate; g != nil {
+		out.Generate = &pb.DependencyGenerate{Command: g.Command, Paths: g.Paths}
+	}
 	for _, d := range j.Details {
 		u := d.Ref
 		out.Updates = append(out.Updates, &pb.DepsJobUpdate{

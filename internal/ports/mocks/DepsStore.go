@@ -472,3 +472,81 @@ func (_c *DepsStore_Mutate_Call) RunAndReturn(run func(ctx context.Context, repo
 	_c.Call.Return(run)
 	return _c
 }
+
+// MutateForRepo provides a mock function for the type DepsStore
+func (_mock *DepsStore) MutateForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error) {
+	ret := _mock.Called(ctx, repo, id, fn)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MutateForRepo")
+	}
+
+	var r0 domain.RepoDeps
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)); ok {
+		return returnFunc(ctx, repo, id, fn)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID, func(*domain.RepoDeps) (changed bool, err error)) domain.RepoDeps); ok {
+		r0 = returnFunc(ctx, repo, id, fn)
+	} else {
+		r0 = ret.Get(0).(domain.RepoDeps)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.RepoID, func(*domain.RepoDeps) (changed bool, err error)) error); ok {
+		r1 = returnFunc(ctx, repo, id, fn)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// DepsStore_MutateForRepo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MutateForRepo'
+type DepsStore_MutateForRepo_Call struct {
+	*mock.Call
+}
+
+// MutateForRepo is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repo domain.RepoName
+//   - id domain.RepoID
+//   - fn func(*domain.RepoDeps) (changed bool, err error)
+func (_e *DepsStore_Expecter) MutateForRepo(ctx any, repo any, id any, fn any) *DepsStore_MutateForRepo_Call {
+	return &DepsStore_MutateForRepo_Call{Call: _e.mock.On("MutateForRepo", ctx, repo, id, fn)}
+}
+
+func (_c *DepsStore_MutateForRepo_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (changed bool, err error))) *DepsStore_MutateForRepo_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.RepoName
+		if args[1] != nil {
+			arg1 = args[1].(domain.RepoName)
+		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
+		var arg3 func(*domain.RepoDeps) (changed bool, err error)
+		if args[3] != nil {
+			arg3 = args[3].(func(*domain.RepoDeps) (changed bool, err error))
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *DepsStore_MutateForRepo_Call) Return(repoDeps domain.RepoDeps, err error) *DepsStore_MutateForRepo_Call {
+	_c.Call.Return(repoDeps, err)
+	return _c
+}
+
+func (_c *DepsStore_MutateForRepo_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)) *DepsStore_MutateForRepo_Call {
+	_c.Call.Return(run)
+	return _c
+}

@@ -102,7 +102,8 @@ func TestDepsListWithRepoFilter(t *testing.T) {
 	repo, err := domain.ParseRepoName("app")
 	require.NoError(t, err)
 	svc := mocks.NewDepsService(t)
-	svc.EXPECT().List(mock.Anything, mock.Anything, repo).Return([]domain.RepoDeps{{Repo: repo, Batches: []domain.DepBatch{{State: domain.DepsQueued}, {Key: "k"}}}}, nil).Once()
+	generate := &domain.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}}
+	svc.EXPECT().List(mock.Anything, mock.Anything, repo).Return([]domain.RepoDeps{{Repo: repo, Generate: generate, Batches: []domain.DepBatch{{State: domain.DepsQueued}, {Key: "k"}}}}, nil).Once()
 	svc.EXPECT().Queue(mock.Anything, mock.Anything).Return(ports.DepsQueue{Running: 1, Limit: 2, Queued: 3}, []domain.DepsQueueEntry{{Repo: repo, Key: "x"}, {Repo: repo, Key: ""}}, nil).Once()
 	r := "app"
 	res, err := (&depsService{svc}).ListDependencyUpdates(context.Background(), &pb.ListDependencyUpdatesRequest{Repo: &r})
@@ -113,6 +114,8 @@ func TestDepsListWithRepoFilter(t *testing.T) {
 	assert.EqualValues(t, 3, res.GetQueue().GetQueued())
 	assert.EqualValues(t, 2, res.Repos[0].Batches[0].GetQueuePosition())
 	assert.Zero(t, res.Repos[0].Batches[1].GetQueuePosition())
+	assert.Equal(t, generate.Command, res.Repos[0].GetGenerate().GetCommand())
+	assert.Equal(t, generate.Paths, res.Repos[0].GetGenerate().GetPaths())
 }
 
 func TestRepoDepsBatchesToPB(t *testing.T) {
@@ -185,10 +188,36 @@ func TestDepsSplitValidatesTheDependency(t *testing.T) {
 	}
 }
 
-// SetDependencyGenerate is in the contract but not served: the server does not
-// list "deps.generate".
-func TestDepsSetGenerateIsUnimplemented(t *testing.T) {
-	_, err := (&depsService{mocks.NewDepsService(t)}).SetDependencyGenerate(context.Background(), &pb.SetDependencyGenerateRequest{Repo: "app"})
-	assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
-	assert.NotContains(t, Features, "deps.generate")
+func TestDepsSetGenerate(t *testing.T) {
+	repo, err := domain.ParseRepoName("app")
+	require.NoError(t, err)
+	svc := mocks.NewDepsService(t)
+	s := &depsService{svc}
+	owner := domain.Owner()
+	ctx := domain.ContextWithPrincipal(t.Context(), owner)
+	for _, tc := range []struct {
+		name     string
+		generate *pb.DependencyGenerate
+		want     domain.DependencyGenerate
+		err      error
+		code     connect.Code
+	}{
+		{name: "set", generate: &pb.DependencyGenerate{Command: "make generate", Paths: []string{"**/*_templ.go"}}, want: domain.DependencyGenerate{Command: "make generate", Paths: []string{"**/*_templ.go"}}},
+		{name: "clear"},
+		{name: "invalid", generate: &pb.DependencyGenerate{Command: "make generate"}, want: domain.DependencyGenerate{Command: "make generate"}, err: domain.ErrInvalid, code: connect.CodeInvalidArgument},
+		{name: "missing", err: domain.ErrNotFound, code: connect.CodeNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc.EXPECT().SetGenerate(mock.Anything, owner, repo, tc.want).Return(tc.err).Once()
+			_, err := s.SetDependencyGenerate(ctx, &pb.SetDependencyGenerateRequest{Repo: "app", Generate: tc.generate})
+			if tc.err == nil {
+				require.NoError(t, err)
+			} else {
+				assert.Equal(t, tc.code, connect.CodeOf(err))
+			}
+		})
+	}
+	_, err = s.SetDependencyGenerate(ctx, &pb.SetDependencyGenerateRequest{Repo: "../app"})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Contains(t, Features, "deps.generate")
 }

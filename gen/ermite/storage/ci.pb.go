@@ -1490,11 +1490,12 @@ type CIDepsJob struct {
 	// Read only for jobs queued before schema 12.
 	//
 	// Deprecated: Marked as deprecated in ermite/storage/ci.proto.
-	Updates       []*DepRef       `protobuf:"bytes,1,rep,name=updates,proto3" json:"updates,omitempty"`
-	GoVersion     string          `protobuf:"bytes,2,opt,name=go_version,json=goVersion,proto3" json:"go_version,omitempty"`
-	Details       []*CIDepsUpdate `protobuf:"bytes,3,rep,name=details,proto3" json:"details,omitempty"`
-	NodeVersion   string          `protobuf:"bytes,4,opt,name=node_version,json=nodeVersion,proto3" json:"node_version,omitempty"`
-	Requires      []string        `protobuf:"bytes,5,rep,name=requires,proto3" json:"requires,omitempty"`
+	Updates       []*DepRef           `protobuf:"bytes,1,rep,name=updates,proto3" json:"updates,omitempty"`
+	GoVersion     string              `protobuf:"bytes,2,opt,name=go_version,json=goVersion,proto3" json:"go_version,omitempty"`
+	Details       []*CIDepsUpdate     `protobuf:"bytes,3,rep,name=details,proto3" json:"details,omitempty"`
+	NodeVersion   string              `protobuf:"bytes,4,opt,name=node_version,json=nodeVersion,proto3" json:"node_version,omitempty"`
+	Requires      []string            `protobuf:"bytes,5,rep,name=requires,proto3" json:"requires,omitempty"`
+	Generate      *DependencyGenerate `protobuf:"bytes,6,opt,name=generate,proto3" json:"generate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1561,6 +1562,13 @@ func (x *CIDepsJob) GetNodeVersion() string {
 func (x *CIDepsJob) GetRequires() []string {
 	if x != nil {
 		return x.Requires
+	}
+	return nil
+}
+
+func (x *CIDepsJob) GetGenerate() *DependencyGenerate {
+	if x != nil {
+		return x.Generate
 	}
 	return nil
 }
@@ -2997,14 +3005,15 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\x05range\x18\x03 \x01(\tR\x05range\x12\x18\n" +
 	"\amanager\x18\x04 \x01(\tR\amanager\x12'\n" +
 	"\x0fmanager_version\x18\x05 \x01(\tR\x0emanagerVersion\x12\x12\n" +
-	"\x04root\x18\x06 \x01(\tR\x04root\"\xd7\x01\n" +
+	"\x04root\x18\x06 \x01(\tR\x04root\"\x97\x02\n" +
 	"\tCIDepsJob\x124\n" +
 	"\aupdates\x18\x01 \x03(\v2\x16.ermite.storage.DepRefB\x02\x18\x01R\aupdates\x12\x1d\n" +
 	"\n" +
 	"go_version\x18\x02 \x01(\tR\tgoVersion\x126\n" +
 	"\adetails\x18\x03 \x03(\v2\x1c.ermite.storage.CIDepsUpdateR\adetails\x12!\n" +
 	"\fnode_version\x18\x04 \x01(\tR\vnodeVersion\x12\x1a\n" +
-	"\brequires\x18\x05 \x03(\tR\brequires\"\xec\x03\n" +
+	"\brequires\x18\x05 \x03(\tR\brequires\x12>\n" +
+	"\bgenerate\x18\x06 \x01(\v2\".ermite.storage.DependencyGenerateR\bgenerate\"\xec\x03\n" +
 	"\x06CICall\x12\x12\n" +
 	"\x04uses\x18\x01 \x01(\tR\x04uses\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1e\n" +
@@ -3235,6 +3244,7 @@ var file_ermite_storage_ci_proto_goTypes = []any{
 	nil,                           // 30: ermite.storage.CIRepoToken.PermissionsEntry
 	(*timestamppb.Timestamp)(nil), // 31: google.protobuf.Timestamp
 	(*DepRef)(nil),                // 32: ermite.storage.DepRef
+	(*DependencyGenerate)(nil),    // 33: ermite.storage.DependencyGenerate
 }
 var file_ermite_storage_ci_proto_depIdxs = []int32{
 	0,  // 0: ermite.storage.CIRun.status:type_name -> ermite.storage.CIStatus
@@ -3270,32 +3280,33 @@ var file_ermite_storage_ci_proto_depIdxs = []int32{
 	32, // 30: ermite.storage.CIDepsUpdate.ref:type_name -> ermite.storage.DepRef
 	32, // 31: ermite.storage.CIDepsJob.updates:type_name -> ermite.storage.DepRef
 	12, // 32: ermite.storage.CIDepsJob.details:type_name -> ermite.storage.CIDepsUpdate
-	29, // 33: ermite.storage.CICall.secrets:type_name -> ermite.storage.CICall.SecretsEntry
-	21, // 34: ermite.storage.CICall.concurrency:type_name -> ermite.storage.CIConcurrency
-	0,  // 35: ermite.storage.CICheck.status:type_name -> ermite.storage.CIStatus
-	1,  // 36: ermite.storage.CICheck.conclusion:type_name -> ermite.storage.CIConclusion
-	31, // 37: ermite.storage.CICheck.created_at:type_name -> google.protobuf.Timestamp
-	31, // 38: ermite.storage.CICheck.started_at:type_name -> google.protobuf.Timestamp
-	31, // 39: ermite.storage.CICheck.completed_at:type_name -> google.protobuf.Timestamp
-	4,  // 40: ermite.storage.CIRunner.isolation:type_name -> ermite.storage.CIIsolation
-	31, // 41: ermite.storage.CIRunner.registered_at:type_name -> google.protobuf.Timestamp
-	31, // 42: ermite.storage.CIRepoToken.expires_at:type_name -> google.protobuf.Timestamp
-	31, // 43: ermite.storage.CIRepoToken.created_at:type_name -> google.protobuf.Timestamp
-	30, // 44: ermite.storage.CIRepoToken.permissions:type_name -> ermite.storage.CIRepoToken.PermissionsEntry
-	6,  // 45: ermite.storage.CIAnnotation.level:type_name -> ermite.storage.CIAnnotationLevel
-	19, // 46: ermite.storage.CIStepAnnotations.annotations:type_name -> ermite.storage.CIAnnotation
-	7,  // 47: ermite.storage.CIConcurrency.state:type_name -> ermite.storage.CIConcurrencyState
-	22, // 48: ermite.storage.CIConcurrencyRecord.running:type_name -> ermite.storage.CIConcurrencyEntry
-	22, // 49: ermite.storage.CIConcurrencyRecord.pending:type_name -> ermite.storage.CIConcurrencyEntry
-	22, // 50: ermite.storage.CIConcurrencyRecord.queue:type_name -> ermite.storage.CIConcurrencyEntry
-	22, // 51: ermite.storage.CIConcurrencyMark.entry:type_name -> ermite.storage.CIConcurrencyEntry
-	7,  // 52: ermite.storage.CIConcurrencyMark.state:type_name -> ermite.storage.CIConcurrencyState
-	31, // 53: ermite.storage.CIWorkflowDisabled.disabled_at:type_name -> google.protobuf.Timestamp
-	54, // [54:54] is the sub-list for method output_type
-	54, // [54:54] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	33, // 33: ermite.storage.CIDepsJob.generate:type_name -> ermite.storage.DependencyGenerate
+	29, // 34: ermite.storage.CICall.secrets:type_name -> ermite.storage.CICall.SecretsEntry
+	21, // 35: ermite.storage.CICall.concurrency:type_name -> ermite.storage.CIConcurrency
+	0,  // 36: ermite.storage.CICheck.status:type_name -> ermite.storage.CIStatus
+	1,  // 37: ermite.storage.CICheck.conclusion:type_name -> ermite.storage.CIConclusion
+	31, // 38: ermite.storage.CICheck.created_at:type_name -> google.protobuf.Timestamp
+	31, // 39: ermite.storage.CICheck.started_at:type_name -> google.protobuf.Timestamp
+	31, // 40: ermite.storage.CICheck.completed_at:type_name -> google.protobuf.Timestamp
+	4,  // 41: ermite.storage.CIRunner.isolation:type_name -> ermite.storage.CIIsolation
+	31, // 42: ermite.storage.CIRunner.registered_at:type_name -> google.protobuf.Timestamp
+	31, // 43: ermite.storage.CIRepoToken.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 44: ermite.storage.CIRepoToken.created_at:type_name -> google.protobuf.Timestamp
+	30, // 45: ermite.storage.CIRepoToken.permissions:type_name -> ermite.storage.CIRepoToken.PermissionsEntry
+	6,  // 46: ermite.storage.CIAnnotation.level:type_name -> ermite.storage.CIAnnotationLevel
+	19, // 47: ermite.storage.CIStepAnnotations.annotations:type_name -> ermite.storage.CIAnnotation
+	7,  // 48: ermite.storage.CIConcurrency.state:type_name -> ermite.storage.CIConcurrencyState
+	22, // 49: ermite.storage.CIConcurrencyRecord.running:type_name -> ermite.storage.CIConcurrencyEntry
+	22, // 50: ermite.storage.CIConcurrencyRecord.pending:type_name -> ermite.storage.CIConcurrencyEntry
+	22, // 51: ermite.storage.CIConcurrencyRecord.queue:type_name -> ermite.storage.CIConcurrencyEntry
+	22, // 52: ermite.storage.CIConcurrencyMark.entry:type_name -> ermite.storage.CIConcurrencyEntry
+	7,  // 53: ermite.storage.CIConcurrencyMark.state:type_name -> ermite.storage.CIConcurrencyState
+	31, // 54: ermite.storage.CIWorkflowDisabled.disabled_at:type_name -> google.protobuf.Timestamp
+	55, // [55:55] is the sub-list for method output_type
+	55, // [55:55] is the sub-list for method input_type
+	55, // [55:55] is the sub-list for extension type_name
+	55, // [55:55] is the sub-list for extension extendee
+	0,  // [0:55] is the sub-list for field type_name
 }
 
 func init() { file_ermite_storage_ci_proto_init() }

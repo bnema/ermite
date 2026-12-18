@@ -101,6 +101,10 @@ type DepsStore interface {
 	// between two attempts is domain.ErrConflict, never retried onto it.
 	Mutate(ctx context.Context, repo domain.RepoName,
 		fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)
+	// MutateForRepo is Mutate pinned to the ID from an earlier repository read.
+	// If the name now identifies another repository, it returns ErrConflict.
+	MutateForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID,
+		fn func(*domain.RepoDeps) (changed bool, err error)) (domain.RepoDeps, error)
 	// Ignore records refs as ignored for repo (idempotent), with the same
 	// errors as Mutate for a missing or replaced repository.
 	Ignore(ctx context.Context, repo domain.RepoName, refs []domain.DepRef) error

@@ -74,7 +74,7 @@ func (b *Bernard) WriteDraftForTest(ctx context.Context, repo domain.RepoName, k
 		return domain.RepoDeps{}, err
 	}
 	batch, _, _ := d.Batch(key)
-	return b.writeDraft(ctx, repo, d.RepoID, batch, batch.Refs())
+	return b.writeDraft(ctx, repo, d.RepoID, batch, batch.Refs(), d.Generate)
 }
 
 // RestartWithAutoOpenAtForTest builds a fresh Bernard over the same ports.

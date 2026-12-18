@@ -43,18 +43,24 @@ type jsonDepsName struct {
 	Name      string `json:"name"`
 }
 
+type jsonDepsGenerate struct {
+	Command string   `json:"command"`
+	Paths   []string `json:"paths"`
+}
+
 type jsonDepsRepo struct {
-	Repo               string           `json:"repo"`
-	Updates            []jsonDepsUpdate `json:"updates" help:"base batch"`
-	CheckedAt          jsonInstant      `json:"checked_at"`
-	SnoozedUntil       jsonInstant      `json:"snoozed_until"`
-	MergeRequestNumber int64            `json:"merge_request_number" help:"0 = none"`
-	State              string           `json:"state" help:"idle, queued, drafted, applying or failed"`
-	Error              string           `json:"error"`
-	RunID              int64            `json:"run_id" help:"the run applying the updates, or the last one that tried; 0 = none"`
-	Batches            []jsonDepsBatch  `json:"batches"`
-	AutoOpen           bool             `json:"auto_open" help:"Bernard opens the base batch's merge request by itself"`
-	SplitOut           []jsonDepsName   `json:"split_out" help:"dependencies whose majors have their own batch"`
+	Repo               string            `json:"repo"`
+	Updates            []jsonDepsUpdate  `json:"updates" help:"base batch"`
+	CheckedAt          jsonInstant       `json:"checked_at"`
+	SnoozedUntil       jsonInstant       `json:"snoozed_until"`
+	MergeRequestNumber int64             `json:"merge_request_number" help:"0 = none"`
+	State              string            `json:"state" help:"idle, queued, drafted, applying or failed"`
+	Error              string            `json:"error"`
+	RunID              int64             `json:"run_id" help:"the run applying the updates, or the last one that tried; 0 = none"`
+	Batches            []jsonDepsBatch   `json:"batches"`
+	AutoOpen           bool              `json:"auto_open" help:"Bernard opens the base batch's merge request by itself"`
+	SplitOut           []jsonDepsName    `json:"split_out" help:"dependencies whose majors have their own batch"`
+	Generate           *jsonDepsGenerate `json:"generate,omitempty" help:"configured generator, if set"`
 }
 
 func toJSONDepsRepo(r *ermite.RepoDependencyUpdates) jsonDepsRepo {
@@ -76,6 +82,9 @@ func toJSONDepsRepo(r *ermite.RepoDependencyUpdates) jsonDepsRepo {
 			RunID: b.GetRunId(), MergeRequestNumber: b.GetMergeRequestNumber(), Outdated: b.GetOutdated(),
 			Adopted: b.GetAdopted(), QueuePosition: b.GetQueuePosition(), Branch: b.GetBranch(), Repro: append([]string{}, b.GetRepro()...),
 		})
+	}
+	if g := r.GetGenerate(); g != nil {
+		out.Generate = &jsonDepsGenerate{Command: g.GetCommand(), Paths: g.GetPaths()}
 	}
 	for _, n := range r.GetSplitOut() {
 		out.SplitOut = append(out.SplitOut, jsonDepsName{Ecosystem: n.GetEcosystem(), Name: n.GetName()})
@@ -103,7 +112,7 @@ func depsExpected(r *ermite.DependencyBatch) []*ermite.DependencyVersion {
 func newDepsCmd(env *cliEnv) *cobra.Command {
 	cmd := &cobra.Command{Use: "deps", Short: "Bernard: pending dependency updates (owner only)", Long: "Manage pending dependency updates (owner only).\n" +
 		jsonFieldsHelp("a repository", jsonDepsRepo{}) + " The log of a run, failed ones included: ermite run view <repo> <run> --log."}
-	cmd.AddCommand(newDepsListCmd(env), newDepsCheckCmd(env), newDepsAutoCmd(env), newDepsSplitCmd(env))
+	cmd.AddCommand(newDepsListCmd(env), newDepsCheckCmd(env), newDepsAutoCmd(env), newDepsSplitCmd(env), newDepsGenerateCmd(env))
 	for _, name := range []string{"open", "ignore", "snooze"} {
 		cmd.AddCommand(newDepsActionCmd(env, name))
 	}
@@ -343,6 +352,9 @@ func newDepsActionCmd(env *cliEnv, name string) *cobra.Command {
 			}
 			if selected == nil {
 				return fmt.Errorf("no dependency batch %q for %s", clean(depsBatchLabel(batchKey)), clean(repo))
+			}
+			if len(selected.GetUpdates()) == 0 {
+				return fmt.Errorf("no pending dependency updates for %s", clean(repo))
 			}
 			expected := depsExpected(selected)
 			if name == "open" {

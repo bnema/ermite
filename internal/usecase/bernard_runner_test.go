@@ -1548,3 +1548,13 @@ func TestBernardMoveBranchSettleRejectsAReplacement(t *testing.T) {
 	assert.Equal(t, head, want.Base().Pending, "the replacement was taken with the pending head")
 	assert.Equal(t, want, rr.snapshot(), "its pending head is not promoted")
 }
+
+func TestBernardStartsGeneratedJobWithoutKnownRunner(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.runners = nil
+	rr.rec.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"docs/*.md"}}
+	rr.open(goUpdate())
+	require.Equal(t, 1, rr.starts)
+	assert.Equal(t, rr.rec.Generate, rr.started.Job.Generate)
+	assert.Equal(t, domain.DepsApplying, rr.rec.Base().State)
+}
