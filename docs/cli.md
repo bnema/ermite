@@ -242,4 +242,4 @@ line, after a blank line. A missing file, a refused image or a server without th
 `ermite attach` uploads and prints one link per file, to paste into `issue edit` or
 `mr edit`; `--json` prints the attachments (`id`, `repo`, `name`, `content_type`, `size`,
 `created_at`, `url`, `markdown`). Uploads need `repo:write`, `mr:write` or `issue:write` on
-the repository. The server deletes an image no text references after 7 days.
+the repository.

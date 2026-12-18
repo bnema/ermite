@@ -115,7 +115,7 @@ func newAttachCmd(env *cliEnv) *cobra.Command {
 		Short: "Upload images and print their Markdown links",
 		Long: "Upload images (PNG, JPEG, GIF or WebP, checked by the server) to a repository and print one\n" +
 			"Markdown image link per file, in order, to paste into an issue, a merge request or a comment.\n" +
-			"An image no text references is deleted after 7 days. Stops at the first failure.\n" +
+			"Stops at the first failure.\n" +
 			"Needs repo:write, mr:write or issue:write on the repository and a server with the attachments\n" +
 			"feature. `--attach FILE` on issue create|comment and mr create|comment uploads and appends in one step.\n" +
 			jsonFieldsHelp("an attachment", jsonAttachment{}) + "\n--json prints an array of attachments.",

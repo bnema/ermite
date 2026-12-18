@@ -131,7 +131,7 @@ JSON: `repo`, `url`, `number`, `title`, `body`, `state`, `author`, `created_at`,
 
 Servers advertising `attachments` accept image uploads through `AttachmentService/UploadAttachment` and serve the returned `/-/attachments/{id}/{name}` URL under current repository visibility.
 - `--attach F` (repeatable) on `issue create`, `issue comment`, `mr create`, `mr comment`: uploads each PNG/JPEG/GIF/WebP first and appends its Markdown, one per line after a blank line; works with stdin text; a failed upload or a server without `attachments` creates nothing.
-- `attach <repo> <file>... [--json]` (`repo:write`, `mr:write` or `issue:write`): uploads and prints one Markdown link per file to paste into an edit; `--json` prints an array (`id`, `repo`, `name`, `content_type`, `size`, `created_at`, `url`, `markdown`). Unreferenced images are deleted after 7 days.
+- `attach <repo> <file>... [--json]` (`repo:write`, `mr:write` or `issue:write`): uploads and prints one Markdown link per file to paste into an edit; `--json` prints an array (`id`, `repo`, `name`, `content_type`, `size`, `created_at`, `url`, `markdown`).
 Discussion Markdown displays only this repository’s attachment images. Images in anonymous issue submissions are not displayed.
 
 ## Releases
