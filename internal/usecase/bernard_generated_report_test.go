@@ -3,6 +3,7 @@
 package usecase_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -116,5 +117,49 @@ func TestGeneratedReportRejectsBackslashes(t *testing.T) {
 		err := rr.b.CheckDepsReport(t.Context(), run, job, report)
 		require.ErrorIs(t, err, domain.ErrInvalid)
 		require.ErrorContains(t, err, "invalid report path")
+	}
+}
+
+func TestGeneratedReportLimits(t *testing.T) {
+	const mib = 1 << 20
+	for _, tc := range []struct {
+		name                   string
+		count, size, lastExtra int
+		wantError              string
+	}{
+		{"64 files", 64, 1, 0, ""},
+		{"65 files", 65, 1, 0, "the report has 65 files, at most 64"},
+		{"2 MiB file", 1, 2 * mib, 0, ""},
+		{"2 MiB plus one file", 1, 2 * mib, 1, `"generated-0.txt" is larger than 2097152 bytes`},
+		{"8 MiB total", 8, mib, 0, ""},
+		{"8 MiB plus one total", 8, mib, 1, "the report is larger than 8388608 bytes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+			rr.rec.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"generated-*.txt"}}
+			rr.open(goUpdate())
+			run, job := rr.endedRun(domain.CISuccess)
+			// The base already has the selected Go version; the report contains only generated files.
+			rr.files["go.mod"] = goModText("go 1.24", "", textNew)
+			if tc.wantError == "" {
+				rr.reader.EXPECT().GetTree(mock.Anything, rr.repo, domain.RevisionOf(oid("a")), domain.TreePath{}, false).
+					Return(domain.Tree{Entries: []domain.TreeEntry{{Name: "go.mod", Kind: domain.EntryFile}}}, nil).Once()
+			}
+			var report ports.DepsReport
+			for i := range tc.count {
+				n := tc.size
+				if i == tc.count-1 {
+					n += tc.lastExtra
+				}
+				report.Files = append(report.Files, ports.DepsFile{Path: fmt.Sprintf("generated-%d.txt", i), Content: make([]byte, n)})
+			}
+			err := rr.b.CheckDepsReport(t.Context(), run, job, report)
+			if tc.wantError == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, domain.ErrInvalid)
+				require.ErrorContains(t, err, tc.wantError)
+			}
+		})
 	}
 }
