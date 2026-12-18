@@ -391,6 +391,9 @@ func collectDepsReport(report ports.DepsReport, generate *domain.DependencyGener
 	after := map[domain.TreePath][]byte{}
 	total := 0
 	for _, f := range report.Files {
+		if strings.ContainsRune(f.Path, '\\') {
+			return nil, fmt.Errorf("%w: invalid report path %q", domain.ErrInvalid, f.Path)
+		}
 		tp, err := domain.ParseTreePath(f.Path)
 		if err != nil || tp.IsRoot() || tp.String() != f.Path || domain.ProtectedDepsPath(tp) {
 			return nil, fmt.Errorf("%w: invalid report path %q", domain.ErrInvalid, f.Path)

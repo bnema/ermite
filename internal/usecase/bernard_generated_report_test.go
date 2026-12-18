@@ -105,3 +105,16 @@ func TestGeneratedReportRejectsFileDirectoryConflict(t *testing.T) {
 		})
 	}
 }
+
+func TestGeneratedReportRejectsBackslashes(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.rec.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"**"}}
+	rr.open(goUpdate())
+	run, job := rr.endedRun(domain.CISuccess)
+	for _, file := range []string{`.github\workflows\x.yml`, `out\..\f`} {
+		report := ports.DepsReport{Files: []ports.DepsFile{{Path: file}}}
+		err := rr.b.CheckDepsReport(t.Context(), run, job, report)
+		require.ErrorIs(t, err, domain.ErrInvalid)
+		require.ErrorContains(t, err, "invalid report path")
+	}
+}
