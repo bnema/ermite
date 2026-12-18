@@ -59,14 +59,13 @@ func attachError(file string, err error) error {
 	return fmt.Errorf("attach %s: %w", clean(file), err)
 }
 
-// uploadAttachments checks the files and the server feature, then uploads
-// every file in order. It stops at the first failure, naming the file.
+// uploadAttachments checks the server feature, then uploads every file in
+// order. It stops at the first failure, naming the file. Callers run
+// checkAttachments first, before any call; the upload checks the opened file
+// again.
 func uploadAttachments(ctx context.Context, c *client.Client, repo string, files []string) ([]*ermite.Attachment, error) {
 	if len(files) == 0 {
 		return nil, nil
-	}
-	if err := checkAttachments(files); err != nil {
-		return nil, err
 	}
 	if err := requireFeature(ctx, c, client.FeatureAttachments, "cannot store image attachments"); err != nil {
 		return nil, err
