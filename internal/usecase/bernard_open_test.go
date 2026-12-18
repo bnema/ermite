@@ -593,3 +593,36 @@ func TestBernardExistingMRPreparationRejectsReplacement(t *testing.T) {
 	r.mrs.AssertNumberOfCalls(t, "Edit", 0)
 	r.mrs.AssertNumberOfCalls(t, "Create", 0)
 }
+
+// A push event delayed past the deletion of its repository does not adopt the
+// branch of the repository created under the same name since.
+func TestBernardStalePushDoesNotAdoptAReplacement(t *testing.T) {
+	created := time.Date(2026, 10, 24, 7, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name    string
+		pushed  time.Time // the creation time of the repository pushed to
+		adopted bool
+	}{
+		{"stale event", created.Add(-time.Hour), false},
+		{"current event", created, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newOpenRig(t, domain.EcosystemActions, true)
+			batch := r.rec.Base()
+			batch.Updates, batch.MR, batch.Head, batch.Branch = []domain.DepUpdate{actionUpdate()}, 4, oid("d"), "bernard/deps"
+			r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID, CreatedAt: created}, nil).Once()
+			r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil).Maybe()
+			before := r.snapshot()
+			r.b.PushForTest(domain.PushEvent{
+				Repo: r.repo, CreatedAt: c.pushed,
+				Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("d").String(), New: oid("5").String()}},
+			})
+			if !c.adopted {
+				assert.Equal(t, before, r.snapshot(), "the replacement is untouched")
+				return
+			}
+			snap := r.snapshot()
+			assert.True(t, snap.Base().Adopted)
+		})
+	}
+}

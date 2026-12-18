@@ -88,3 +88,6 @@ func (b *Bernard) MergeForTest(mr domain.MergeRequest) {
 	b.onMRDone(mr, true)
 	b.wg.Wait()
 }
+
+// PushForTest handles a push event as the event watcher does.
+func (b *Bernard) PushForTest(e domain.PushEvent) { b.onPush(e) }

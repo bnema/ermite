@@ -191,7 +191,9 @@ func (b *Bernard) Held(ctx context.Context, repo domain.RepoName, branch string,
 var _ ports.CIHold = (*Bernard)(nil)
 
 // onPush marks adopted the batches whose branch a human push moved away from
-// the head Bernard wrote. Bernard's own writes publish no PushEvent.
+// the head Bernard wrote. Bernard's own writes publish no PushEvent. An event
+// about a repository deleted since (one of the same name created after it) is
+// dropped: it must not act on the replacement.
 func (b *Bernard) onPush(e domain.PushEvent) {
 	ctx := b.ctx
 	defer logPanic(zerowrap.FromCtx(ctx), "bernard: push event panicked")
@@ -206,6 +208,9 @@ func (b *Bernard) onPush(e domain.PushEvent) {
 		return
 	}
 	defer b.repoLock(e.Repo)()
+	if !b.pushCurrent(ctx, e) {
+		return
+	}
 	d, err := b.cfg.Store.Get(ctx, e.Repo)
 	if err != nil {
 		ctxLog(ctx).Error().Err(err).Str("repo", e.Repo.String()).Msg("bernard: read the record")
@@ -230,6 +235,20 @@ func (b *Bernard) onPush(e domain.PushEvent) {
 			}
 		}
 	}
+}
+
+// pushCurrent reports whether the push event is about the repository that has
+// its name now: one created after the event is a replacement.
+func (b *Bernard) pushCurrent(ctx context.Context, e domain.PushEvent) bool {
+	repo, err := lookupRepo(ctx, b.cfg.Meta, e.Repo)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return false
+	case err != nil:
+		ctxLog(ctx).Error().Err(err).Str("repo", e.Repo.String()).Msg("bernard: read the repository of a push")
+		return false
+	}
+	return !repo.CreatedAt.After(e.CreatedAt)
 }
 
 // errRecordMoved marks a transition refused because the record changed since
