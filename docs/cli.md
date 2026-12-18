@@ -239,8 +239,9 @@ file (PNG, JPEG, GIF or WebP; the server checks the bytes) before anything is cr
 then appends its Markdown image link to the body, description or message: one link per
 line, after a blank line. The text is checked against its limit (10,000 characters for
 issue bodies and comments, 8,000 for merge request descriptions and comments) before the
-uploads, and again with the links. A missing file, a refused image or a server without the
-`attachments` feature fails the command with the file name. On any failure nothing is
+uploads, and again with the links. A missing file or a refused image fails the command
+with the file name. A server without the `attachments` feature fails it before any upload,
+with the usual missing-feature message. On any failure nothing is
 created except the images already uploaded: their links are printed on stderr after
 `ermite: uploaded images, reuse them:`, one per line, to paste into another command.
 `ermite attach` uploads and prints one link per file, to paste into `issue edit` or
