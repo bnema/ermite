@@ -117,9 +117,9 @@ func (b *Bernard) Open(ctx context.Context, p domain.Principal, repoName domain.
 // never rewrites it again, and its merge request body says so. idle ends a
 // draft in progress (a run still applying finishes and only refreshes the
 // body). The caller holds the repository lock.
-func (b *Bernard) markAdopted(ctx context.Context, name domain.RepoName, key domain.DepBatchKey, idle bool) {
+func (b *Bernard) markAdopted(ctx context.Context, name domain.RepoName, id domain.RepoID, key domain.DepBatchKey, idle bool) (domain.RepoDeps, error) {
 	ctx = context.WithoutCancel(ctx)
-	rec, err := b.cfg.Store.Mutate(ctx, name, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.mutateBranchRepo(ctx, name, id, func(d *domain.RepoDeps) (bool, error) {
 		_, i, ok := d.Batch(key)
 		if !ok {
 			return false, nil
@@ -134,12 +134,13 @@ func (b *Bernard) markAdopted(ctx context.Context, name domain.RepoName, key dom
 	})
 	if err != nil {
 		ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: record the adoption of the branch")
-		return
+		return domain.RepoDeps{}, err
 	}
 	if batch, _, ok := rec.Batch(key); ok {
 		b.noteAdopted(ctx, name, batch)
 	}
 	b.changed(ctx, name)
+	return rec, nil
 }
 
 // noteAdopted refreshes only the description of the merge request of an
@@ -221,11 +222,11 @@ func (b *Bernard) onPush(e domain.PushEvent) {
 			switch {
 			case err != nil:
 			case !batch.Pending.IsZero():
-				if _, err := b.settlePending(ctx, e.Repo, batch.Key, &sha, false); err != nil {
+				if _, err := b.settlePendingRecord(ctx, d, batch.Key, &sha, false); err != nil {
 					ctxLog(ctx).Error().Err(err).Str("repo", e.Repo.String()).Msg("bernard: settle the pending head")
 				}
 			case sha != batch.Head:
-				b.markAdopted(ctx, e.Repo, batch.Key, false)
+				b.markAdopted(ctx, e.Repo, d.RepoID, batch.Key, false)
 			}
 		}
 	}
@@ -935,8 +936,7 @@ func (b *Bernard) settlePendingRecord(ctx context.Context, d domain.RepoDeps, ke
 		return domain.RepoDeps{}, fmt.Errorf("settle the pending head: %w", err)
 	}
 	if human {
-		b.markAdopted(ctx, name, key, idle)
-		return b.cfg.Store.Get(ctx, name)
+		return b.markAdopted(ctx, name, d.RepoID, key, idle)
 	}
 	return d, nil
 }
@@ -955,7 +955,7 @@ func (b *Bernard) settleAllPending(ctx context.Context) {
 			}
 			func() {
 				defer b.repoLock(r.Repo)()
-				if _, err := b.settlePending(ctx, r.Repo, batch.Key, nil, true); err != nil {
+				if _, err := b.settlePendingRecord(ctx, r, batch.Key, nil, true); err != nil {
 					ctxLog(ctx).Error().Err(err).Str("repo", r.Repo.String()).Msg("bernard: settle the pending head")
 				}
 			}()

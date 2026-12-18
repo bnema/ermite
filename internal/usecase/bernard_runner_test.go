@@ -1188,3 +1188,23 @@ func TestBernardLegacyApplyingFinalHeadNotHeld(t *testing.T) {
 	assert.Equal(t, []domain.DepsState{domain.DepsApplying}, stateAtPush, "CI plans before the Idle write")
 	assert.Equal(t, []bool{false}, heldAtPush, "the final head is never held")
 }
+
+func TestBernardCompletedJobDoesNotAdoptAReplacement(t *testing.T) {
+	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
+	rr.open(goUpdate())
+	replacement := rr.snapshot()
+	replacement.RepoID = domain.NewRepoID()
+	rr.git.ExpectedCalls = slices.DeleteFunc(rr.git.ExpectedCalls, func(c *mock.Call) bool {
+		return c.Method == "BranchHead" && c.Arguments[2] != "main"
+	})
+	rr.git.EXPECT().BranchHead(mock.Anything, rr.repo, "bernard/deps").RunAndReturn(func(context.Context, domain.RepoName, string) (domain.ObjectID, error) {
+		rr.mu.Lock()
+		defer rr.mu.Unlock()
+		rr.rec = cloneDeps(replacement)
+		return oid("f"), nil
+	}).Once()
+	rr.end(goReport(goModText("go 1.24", "", textNew), rr.files["go.sum"]), domain.CISuccess)
+	assert.Equal(t, replacement, rr.snapshot())
+	assert.Len(t, rr.commits, 1, "only the original draft commit")
+	assert.True(t, rr.mr(7).IsDraft())
+}

@@ -130,10 +130,10 @@ func (b *Bernard) refreshDraft(ctx context.Context, repo domain.RepoName, batch 
 // adoptedRunEnded ends the run of a batch whose branch a human took: nothing is
 // pushed, the batch goes Idle and its merge request body is refreshed. The
 // caller holds the repository lock.
-func (b *Bernard) adoptedRunEnded(ctx context.Context, repo domain.RepoName, runID int64) {
+func (b *Bernard) adoptedRunEnded(ctx context.Context, repo domain.RepoName, id domain.RepoID, runID int64) {
 	ctx = context.WithoutCancel(ctx)
 	var key domain.DepBatchKey
-	rec, err := b.cfg.Store.Mutate(ctx, repo, func(d *domain.RepoDeps) (bool, error) {
+	rec, err := b.mutateBranchRepo(ctx, repo, id, func(d *domain.RepoDeps) (bool, error) {
 		batch := applyingBatch(d, runID)
 		if batch == nil {
 			return false, errJobSuperseded
@@ -322,14 +322,14 @@ func (b *Bernard) applyRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 		parent, old = current.Head, current.Head
 	}
 	if current.Adopted {
-		b.adoptedRunEnded(ctx, run.Repo, run.ID)
+		b.adoptedRunEnded(ctx, run.Repo, rec.RepoID, run.ID)
 		return nil
 	}
 	final := domain.DepBatch{Key: started.Key, Updates: started.RunUpdates, MR: current.MR, Branch: current.Branch, Head: current.Head}
 	_, err = b.publish(ctx, run.Repo, rec.RepoID, target, base, parent, old, changes, final, jobGuard, effects)
 	if errors.Is(err, errBranchAdopted) {
-		b.markAdopted(ctx, run.Repo, started.Key, false)
-		b.adoptedRunEnded(ctx, run.Repo, run.ID)
+		b.markAdopted(ctx, run.Repo, rec.RepoID, started.Key, false)
+		b.adoptedRunEnded(ctx, run.Repo, rec.RepoID, run.ID)
 		return nil
 	}
 	return err

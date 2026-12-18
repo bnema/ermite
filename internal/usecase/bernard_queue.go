@@ -142,7 +142,7 @@ func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, key domai
 	switch {
 	case err == nil, errors.Is(err, errRecordMoved):
 	case errors.Is(err, errBranchAdopted):
-		b.markAdopted(ctx, repo, key, true)
+		b.markAdopted(ctx, repo, d.RepoID, key, true)
 	default:
 		b.fail(ctx, repo, d.RepoID, key, err)
 	}
