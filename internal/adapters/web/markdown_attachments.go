@@ -14,8 +14,7 @@ import (
 
 const attachmentImageLimit = 50
 
-// attachmentImages memoizes lookups only for this document and repository.
-// A comment's two layouts share the same resolver and lookup budget.
+// attachmentImages memoizes lookups only for this page and repository.
 func (s *Server) attachmentImages(ctx context.Context, repoID domain.RepoID) func(string) string {
 	seen := make(map[string]string)
 	return func(dest string) string {
@@ -86,14 +85,14 @@ func renderAttachmentImage(w util.BufWriter, _ []byte, n ast.Node, entering bool
 	return ast.WalkSkipChildren, nil
 }
 
-// commentRepoKey carries the resolved identity into the shared MR comment presenter.
-type commentRepoKey struct{}
+// discussionImagesKey carries one repository-bound resolver through a page render.
+type discussionImagesKey struct{}
 
-func withCommentRepo(ctx context.Context, id domain.RepoID) context.Context {
-	return context.WithValue(ctx, commentRepoKey{}, id)
+func (s *Server) withDiscussionImages(ctx context.Context, id domain.RepoID) context.Context {
+	return context.WithValue(ctx, discussionImagesKey{}, s.attachmentImages(ctx, id))
 }
 
-func commentRepo(ctx context.Context) domain.RepoID {
-	id, _ := ctx.Value(commentRepoKey{}).(domain.RepoID)
-	return id
+func discussionImages(ctx context.Context) func(string) string {
+	resolve, _ := ctx.Value(discussionImagesKey{}).(func(string) string)
+	return resolve
 }

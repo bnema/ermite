@@ -3,6 +3,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -69,11 +70,11 @@ func TestDiscussionAttachmentImageBudget(t *testing.T) {
 
 func TestAttachmentImagesInDiscussionViews(t *testing.T) {
 	s, reader := attachmentMarkdownServer(t)
-	reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), "own").Return(domain.Attachment{RepoID: "repo", Name: "shot.gif"}, domain.VisibilityPublic, nil).Times(4)
+	reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), "own").Return(domain.Attachment{RepoID: "repo", Name: "shot.gif"}, domain.VisibilityPublic, nil).Twice()
 	d := &repoData{repo: ports.RepoView{Repo: domain.Repo{ID: "repo", Name: repoName(t, "demo")}}}
 	const src = "![x](/-/attachments/own/shot.gif)"
 	const img = `<img src="/-/attachments/own/shot.gif" alt="x">`
-	ctx := t.Context()
+	ctx := s.withDiscussionImages(t.Context(), d.repo.ID)
 	text, err := domain.ParsePlainText(src)
 	require.NoError(t, err)
 	body, err := domain.ParseIssueBody(src)
@@ -90,7 +91,7 @@ func TestAttachmentImagesInDiscussionViews(t *testing.T) {
 	comments := s.issueCommentViews(ctx, d, []domain.IssueComment{{ID: 1, Text: body}})
 	require.Len(t, comments, 1)
 	assert.Contains(t, string(comments[0].Body), img)
-	s.placeComments(withCommentRepo(ctx, d.repo.ID), &p, d.name(), 1, []domain.Comment{{ID: 1, Text: text}}, "", false, false, nil)
+	s.placeComments(s.withDiscussionImages(ctx, d.repo.ID), &p, d.name(), 1, []domain.Comment{{ID: 1, Text: text}}, "", false, false, nil)
 	require.Len(t, p.General, 1)
 	assert.Contains(t, string(p.General[0].Body), img)
 	assert.Contains(t, string(p.General[0].BodySplit), img)
@@ -111,5 +112,71 @@ func TestDiscussionVideoFallback(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotContains(t, string(untrusted), "<video")
 		})
+	}
+}
+
+func TestDiscussionAttachmentBudgetAcrossPage(t *testing.T) {
+	for _, page := range []string{"issue", "MR"} {
+		t.Run(page, func(t *testing.T) {
+			s, reader := attachmentMarkdownServer(t)
+			d := &repoData{repo: ports.RepoView{Repo: domain.Repo{ID: "repo", Name: repoName(t, "demo")}}}
+			ctx := s.withDiscussionImages(t.Context(), d.repo.ID)
+			reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), mock.Anything).
+				Return(domain.Attachment{RepoID: "repo", Name: "shot.gif"}, domain.VisibilityPublic, nil).Times(50)
+			documents := make([]string, 4)
+			for i := range documents {
+				var src strings.Builder
+				for n := range 20 {
+					fmt.Fprintf(&src, "![x](/-/attachments/id%d/shot.gif)\n", i*20+n)
+				}
+				documents[i] = src.String()
+			}
+			if page == "issue" {
+				assertIssueAttachmentBudget(t, s, ctx, d, documents)
+				return
+			}
+			assertMRAttachmentBudget(t, s, ctx, d, documents)
+		})
+	}
+}
+
+func assertIssueAttachmentBudget(t *testing.T, s *Server, ctx context.Context, d *repoData, docs []string) {
+	t.Helper()
+	body, err := domain.ParseIssueBody(docs[0])
+	require.NoError(t, err)
+	html, err := s.issueBody(ctx, d, domain.Issue{Body: body})
+	require.NoError(t, err)
+	assert.Equal(t, 20, strings.Count(string(html), "<img "))
+	var comments []domain.IssueComment
+	for i, doc := range docs[1:] {
+		text, err := domain.ParseIssueBody(doc)
+		require.NoError(t, err)
+		comments = append(comments, domain.IssueComment{ID: int64(i + 1), Text: text})
+	}
+	views := s.issueCommentViews(ctx, d, comments)
+	require.Len(t, views, 3)
+	for i, want := range []int{20, 10, 0} {
+		assert.Equal(t, want, strings.Count(string(views[i].Body), "<img "))
+	}
+}
+
+func assertMRAttachmentBudget(t *testing.T, s *Server, ctx context.Context, d *repoData, docs []string) {
+	t.Helper()
+	desc, err := domain.ParsePlainText(docs[0])
+	require.NoError(t, err)
+	var p MRPage
+	require.NoError(t, s.mrFacts(ctx, httptest.NewRequest("GET", "/", nil), d, &p, ports.MergeRequestDetail{MergeRequest: domain.MergeRequest{Description: desc}}))
+	assert.Equal(t, 20, strings.Count(string(p.Desc), "<img "))
+	var comments []domain.Comment
+	for i, doc := range docs[1:] {
+		text, err := domain.ParsePlainText(doc)
+		require.NoError(t, err)
+		comments = append(comments, domain.Comment{ID: int64(i + 1), Text: text})
+	}
+	s.placeComments(ctx, &p, d.name(), 1, comments, "", false, false, nil)
+	require.Len(t, p.General, 3)
+	for i, want := range []int{20, 10, 0} {
+		assert.Equal(t, want, strings.Count(string(p.General[i].Body), "<img "))
+		assert.Equal(t, want, strings.Count(string(p.General[i].BodySplit), "<img "))
 	}
 }
