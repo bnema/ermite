@@ -88,7 +88,7 @@ func (n *scopeNames) of(ctx context.Context, id domain.RepoID) (domain.RepoName,
 // repository has that ID (unknown, deleted, being deleted, or a reservation
 // whose name holds another repository). It is how the readers by ID name
 // their records: never by a name stored in a value.
-func liveScope(ctx context.Context, r kvReader, id domain.RepoID) (sc repoScope, name domain.RepoName, found bool, err error) {
+func liveScope(ctx context.Context, r *kv.Snapshot, id domain.RepoID) (sc repoScope, name domain.RepoName, found bool, err error) {
 	sc, name, _, err = repoRecordOf(ctx, r, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		return "", domain.RepoName{}, false, nil
@@ -100,14 +100,17 @@ func liveScope(ctx context.Context, r kvReader, id domain.RepoID) (sc repoScope,
 }
 
 // repoRecordOf finds the repository of ID id through its ID reservation
-// (nameOfScope), read from r: its scope, its current name and its
+// (nameOfScope), read from the snapshot r: its scope, its current name and its
 // repo/<name> record, which the writes bound to the ID guard
 // (guardRepoItem). It is domain.ErrNotFound when no repository has that ID:
 // an invalid ID, unknown, deleted, being deleted (fenced), or a reservation
 // whose name holds another repository. The name is only the index the record
 // is found under: a rename moves it, and a write that guarded the record of
-// the old name conflicts and reads it again under the new one.
-func repoRecordOf(ctx context.Context, r kvReader, id domain.RepoID) (repoScope, domain.RepoName, kv.Item, error) {
+// the old name conflicts and reads it again under the new one. Its three
+// reads (the fence, the reservation, the record) come from one snapshot, so
+// that a rename committed between them never reads as a missing repository:
+// it can only make the batch built on them conflict.
+func repoRecordOf(ctx context.Context, r *kv.Snapshot, id domain.RepoID) (repoScope, domain.RepoName, kv.Item, error) {
 	if !validRepoID(id) {
 		return "", domain.RepoName{}, kv.Item{}, domain.ErrNotFound
 	}
@@ -257,7 +260,7 @@ func (s *Store) MutateForRepo(ctx context.Context, name domain.RepoName, id doma
 		if err := ctx.Err(); err != nil {
 			return domain.Repo{}, err
 		}
-		sc, cur, item, err := repoRecordOf(ctx, s.db, id)
+		sc, cur, item, err := repoRecordOf(ctx, s.db.Snapshot(ctx), id)
 		if err != nil {
 			return domain.Repo{}, err
 		}
@@ -317,7 +320,7 @@ func (s *Store) MutateForRepo(ctx context.Context, name domain.RepoName, id doma
 // domain.ErrNotFound when no repository has that ID (an empty one included)
 // or it is being deleted.
 func guardRepoIDScope(ctx context.Context, db *kv.DB, b *kv.Batch, id domain.RepoID) (repoScope, error) {
-	sc, name, item, err := repoRecordOf(ctx, db, id)
+	sc, name, item, err := repoRecordOf(ctx, db.Snapshot(ctx), id)
 	if err != nil {
 		return "", err
 	}
@@ -341,7 +344,7 @@ const deleteChunk = 1000
 
 // deleteTries bounds the attempts of Delete to fence the repository, and its
 // listings: a listing is repeated when a metadata write to the repository got
-// in after it, or the name names another repository than the one fenced.
+// in after it, or its record moved (created again under the name, renamed).
 const deleteTries = 32
 
 // Delete removes the repository of ID id and everything keyed to it: its
@@ -822,7 +825,7 @@ func (r *repoScopes) scope(ctx context.Context, id domain.RepoID) (repoScope, er
 	if s, ok := r.got[id]; ok {
 		return s.sc, nil
 	}
-	sc, name, item, err := repoRecordOf(ctx, r.db, id)
+	sc, name, item, err := repoRecordOf(ctx, r.db.Snapshot(ctx), id)
 	if err != nil {
 		return "", err
 	}
@@ -905,12 +908,13 @@ func (r *repoScopes) guard(ctx context.Context, b *kv.Batch, id domain.RepoID) e
 // the batch.
 func (r *repoScopes) onlyRecordsMoved(ctx context.Context, ids map[domain.RepoID]bool) bool {
 	moved := false
+	snap := r.db.Snapshot(ctx)
 	for id := range ids {
 		was, ok := r.got[id]
 		if !ok {
 			return false
 		}
-		_, name, item, err := repoRecordOf(ctx, r.db, id)
+		_, name, item, err := repoRecordOf(ctx, snap, id)
 		if err != nil {
 			return false
 		}

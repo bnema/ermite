@@ -317,3 +317,80 @@ func TestARenameBetweenStagingAndBatchIsRetried(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, n, got.Repo)
 }
+
+// The reads that find a repository by its ID (the fence, the reservation, the
+// record) come from one snapshot: a rename committed after the snapshot, so
+// between any two of them, reads as the repository under its old name, never
+// as a missing one; the batch guarded on that record conflicts, and the next
+// attempt, on a new snapshot, finds it under the new name.
+func TestARenameBetweenTheReadsOfTheIDIsAConflict(t *testing.T) {
+	ctx := context.Background()
+	s, n := pinRepo(t)
+	id := scopeOfRepo(t, s, n).id()
+	renamed := mustRepoName(t, "proj-renamed")
+
+	before := s.db.Snapshot(ctx)
+	simulateRename(t, s, n, renamed)
+	// Read live, the reservation now names the new name and the old record is
+	// gone: mixed, the two reads would find no repository.
+	live, err := nameOfScope(ctx, s.db.Snapshot(ctx), scopeOf(id))
+	require.NoError(t, err)
+	require.Equal(t, renamed, live)
+	_, ok := s.db.Get(ctx, repoKey(n))
+	require.False(t, ok)
+
+	sc, name, item, err := repoRecordOf(ctx, before, id)
+	require.NoError(t, err, "the snapshot holds the repository whole, under its old name")
+	assert.Equal(t, n, name)
+	var b kv.Batch
+	guardRepoItem(&b, name, sc, item)
+	b.Put(sc.key("pin/"), []byte("x"))
+	_, err = s.db.Apply(ctx, &b)
+	require.ErrorIs(t, err, kv.ErrConflict, "the record it guards moved")
+	_, ok = s.db.Get(ctx, sc.key("pin/"))
+	assert.False(t, ok)
+	// The retry, on a new snapshot, finds the repository under the new name
+	// and lands.
+	sc, name, item, err = repoRecordOf(ctx, s.db.Snapshot(ctx), id)
+	require.NoError(t, err)
+	assert.Equal(t, renamed, name)
+	var retry kv.Batch
+	guardRepoItem(&retry, name, sc, item)
+	retry.Put(sc.key("pin/"), []byte("x"))
+	_, err = s.db.Apply(ctx, &retry)
+	require.NoError(t, err)
+	_, ok = s.db.Get(ctx, sc.key("pin/"))
+	assert.True(t, ok)
+
+	// MutateForRepo: a rename after its reads (fn runs on them) costs one
+	// attempt; the mutation lands on the renamed repository.
+	calls := 0
+	got, err := s.MutateForRepo(ctx, n, id, func(r *domain.Repo) (bool, error) {
+		calls++
+		if calls == 1 {
+			simulateRename(t, s, renamed, n)
+		}
+		r.ActiveAt = rekeyCreated.Add(time.Hour)
+		return true, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, calls)
+	assert.Equal(t, n, got.Name)
+	assert.True(t, got.ActiveAt.Equal(rekeyCreated.Add(time.Hour)))
+
+	// repoScopes: the scope read before the rename, guarded and applied after
+	// it, conflicts; onlyRecordsMoved and repoStill read the repository whole
+	// again and let the write retry.
+	scopes := newRepoScopes(s.db)
+	_, err = scopes.scope(ctx, id)
+	require.NoError(t, err)
+	simulateRename(t, s, n, renamed)
+	var b2 kv.Batch
+	require.NoError(t, scopes.guard(ctx, &b2, id))
+	scopes.fence(&b2)
+	_, err = s.db.Apply(ctx, &b2)
+	require.ErrorIs(t, err, kv.ErrConflict)
+	assert.False(t, scopes.fenced(ctx))
+	assert.True(t, repoStill(ctx, s.db, scopes, id))
+	assert.True(t, scopes.onlyRecordsMoved(ctx, map[domain.RepoID]bool{id: true}), "the rename is a move of the record")
+}

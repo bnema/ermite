@@ -76,7 +76,7 @@ func (c *CI) writeRefTipsWithApply(ctx context.Context, repo domain.RepoName, id
 	}
 	for range updateAttemptsTip {
 		var b kv.Batch
-		sc, err := c.guardAuthorizedRepo(ctx, &b, id)
+		sc, err := guardRepoIDScope(ctx, c.db, &b, id)
 		if err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func (c *CI) DeleteRefTipIf(ctx context.Context, repo domain.RepoName, id domain
 func (c *CI) deleteRefTipWithApply(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref, sha string, apply func(context.Context, *kv.Batch) (uint64, error)) error {
 	for range updateAttemptsTip {
 		var b kv.Batch
-		sc, err := c.guardAuthorizedRepo(ctx, &b, id)
+		sc, err := guardRepoIDScope(ctx, c.db, &b, id)
 		if err != nil {
 			return err
 		}

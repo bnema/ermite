@@ -520,12 +520,6 @@ func (c *CI) jobIndexes(b *kv.Batch, j domain.CIJob, old *domain.CIJob) {
 	}
 }
 
-// guardAuthorizedRepo guards the batch on the repository of ID id, the one the
-// write was authorized on (guardRepoIDScope).
-func (c *CI) guardAuthorizedRepo(ctx context.Context, b *kv.Batch, id domain.RepoID) (repoScope, error) {
-	return guardRepoIDScope(ctx, c.db, b, id)
-}
-
 // stageRecords stages the writes of w under the scope of w.RepoID, read
 // through scopes: the runs, jobs, checks and annotations of w are of the
 // repository the write is pinned to, whatever name they carry (a rename does
@@ -735,7 +729,7 @@ func repoStill(ctx context.Context, db *kv.DB, scopes *repoScopes, id domain.Rep
 	if _, read := scopes.got[id]; !read {
 		return true
 	}
-	_, _, _, err := repoRecordOf(ctx, db, id)
+	_, _, _, err := repoRecordOf(ctx, db.Snapshot(ctx), id)
 	return err == nil
 }
 

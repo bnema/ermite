@@ -97,7 +97,7 @@ func indexKey(prefix string, sc repoScope, branch string, n int64) []byte {
 // return carry the name the repository has now, never one stored with them.
 // It is domain.ErrNotFound when no repository has that ID (unknown, deleted,
 // being deleted, or replaced under its name).
-func scopeByID(ctx context.Context, r kvReader, id domain.RepoID) (repoScope, domain.RepoName, error) {
+func scopeByID(ctx context.Context, r *kv.Snapshot, id domain.RepoID) (repoScope, domain.RepoName, error) {
 	sc, name, found, err := liveScope(ctx, r, id)
 	if err != nil {
 		return "", domain.RepoName{}, err
@@ -244,7 +244,7 @@ func (m *MergeRequests) Create(ctx context.Context, repoID domain.RepoID, mr dom
 // shared by the merge requests and the issues, and lets add put the record
 // under it, in the scope of the repository it read, into a batch that requires the sequence to be unchanged since it was
 // read (absent for the first number) and the repository to be unchanged (see
-// guardRepoScope): two concurrent creations, of either kind, never share a
+// guardRepoIDScope): two concurrent creations, of either kind, never share a
 // number. It retries when the batch conflicts. Every attempt guards the ID
 // the write was authorized on (guardRepoIDScope): a missing repository, or one
 // deleted and created again under the name, gives domain.ErrNotFound.
@@ -492,7 +492,7 @@ func (m *MergeRequests) CountOpen(ctx context.Context, id domain.RepoID) (int, e
 }
 
 // Update replaces the merge request with a version precondition, in the
-// repository of ID repoID, found by its ID (pinnedScopeOf): the key is under
+// repository of ID repoID, found by its ID (repoRecordOf): the key is under
 // the scope of that ID, so the batch, which requires its version, never lands
 // on a repository created again under the name, and a rename does not stop
 // it.
@@ -504,7 +504,7 @@ func (m *MergeRequests) Update(ctx context.Context, repoID domain.RepoID, mr dom
 		return err
 	}
 	snap := m.db.Snapshot(ctx)
-	sc, _, _, err := pinnedScopeOf(ctx, snap, repoID)
+	sc, _, _, err := repoRecordOf(ctx, snap, repoID)
 	if err != nil {
 		return err
 	}
@@ -532,7 +532,7 @@ func (m *MergeRequests) Update(ctx context.Context, repoID domain.RepoID, mr dom
 	}
 	if _, err := m.db.Apply(ctx, &b); err != nil {
 		if errors.Is(err, kv.ErrConflict) {
-			if _, _, _, err := pinnedScopeOf(ctx, m.db.Snapshot(ctx), repoID); err != nil {
+			if _, _, _, err := repoRecordOf(ctx, m.db.Snapshot(ctx), repoID); err != nil {
 				return domain.ErrNotFound // being deleted, or deleted and replaced
 			}
 			return domain.ErrConflict

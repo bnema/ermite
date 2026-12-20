@@ -38,7 +38,7 @@ func (s *Store) Deps() *Deps { return &Deps{db: s.db} }
 //
 // <scope> is that of the repository (repoScope: its ID), so a rename leaves
 // the records where they are; it holds no "/". Every write under it guards the
-// repository record it was read from (guardRepoScope). Every free-form
+// repository record it found by the ID (guardRepoIDScope). Every free-form
 // component (eco, dir, name, version, sha) goes through escapeDepsPart, so a
 // "/" or "@" inside a module path, directory or version cannot move a boundary
 // and make two refs share a key.
@@ -219,8 +219,8 @@ func mutateDepsRecord(repo domain.RepoName, id domain.RepoID, item kv.Item, ok b
 
 // IgnoreForRepo records refs as ignored for the repository of ID id; writing
 // an existing marker again changes nothing. Every attempt guards the
-// repository record and its ID (writePinnedRepoID): domain.ErrNotFound when
-// the repository does not exist or the name names another one.
+// repository record it finds by the ID (writePinnedRepoID): domain.ErrNotFound
+// when no repository has the ID (missing, deleted, or being deleted).
 func (d *Deps) IgnoreForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, refs []domain.DepRef) error {
 	if len(refs) == 0 {
 		return nil
