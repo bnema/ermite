@@ -392,13 +392,13 @@ func (s *Store) Delete(ctx context.Context, name domain.RepoName, id domain.Repo
 	return fmt.Errorf("delete repository data of %q: %w", name, domain.ErrConflict)
 }
 
-// deleteTarget finds the repository of ID id for Delete, fenced or not: its
-// current name, read from its ID reservation (nameOfScope), and its
-// repo/<name> record. When no record under the reservation has that ID, name
-// decides, as it did before the reservation: found is false when no
+// deleteTarget finds the repository of ID id for Delete, fenced or not, in
+// one snapshot: its current name, read from its ID reservation (nameOfScope),
+// and its repo/<name> record. When no record under the reservation has that
+// ID, name decides, as it did before the reservation: found is false when no
 // repository has that name (gone already), and a repository of another ID
 // under it is domain.ErrNotFound.
-func deleteTarget(ctx context.Context, r kvReader, name domain.RepoName, id domain.RepoID) (cur domain.RepoName, item kv.Item, found bool, err error) {
+func deleteTarget(ctx context.Context, r *kv.Snapshot, name domain.RepoName, id domain.RepoID) (cur domain.RepoName, item kv.Item, found bool, err error) {
 	if validRepoID(id) {
 		cur, err = nameOfScope(ctx, r, scopeOf(id))
 		switch {
@@ -434,7 +434,7 @@ func deleteTarget(ctx context.Context, r kvReader, name domain.RepoName, id doma
 // another ID under name is not fenced either: domain.ErrNotFound.
 func (s *Store) fenceRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (repoScope, error) {
 	for range deleteTries {
-		cur, item, found, err := deleteTarget(ctx, s.db, name, id)
+		cur, item, found, err := deleteTarget(ctx, s.db.Snapshot(ctx), name, id)
 		if err != nil || !found {
 			return "", err
 		}
