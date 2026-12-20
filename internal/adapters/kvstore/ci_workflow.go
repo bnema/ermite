@@ -45,7 +45,7 @@ func (c *CI) DisableWorkflow(ctx context.Context, repo domain.RepoName, repoID d
 	}
 	for range updateAttemptsTip {
 		var b kv.Batch
-		sc, err := c.guardAuthorizedRepo(ctx, &b, repo, repoID)
+		sc, err := guardRepoIDScope(ctx, c.db, &b, repoID)
 		if err != nil {
 			return err
 		}
@@ -71,7 +71,7 @@ func (c *CI) DisableWorkflow(ctx context.Context, repo domain.RepoName, repoID d
 func (c *CI) EnableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string) error {
 	for range updateAttemptsTip {
 		var b kv.Batch
-		sc, err := c.guardAuthorizedRepo(ctx, &b, repo, repoID)
+		sc, err := guardRepoIDScope(ctx, c.db, &b, repoID)
 		if err != nil {
 			return err
 		}

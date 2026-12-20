@@ -107,12 +107,9 @@ func decodeSecretForRebind(key []byte, prefix string, id domain.RepoID, rest str
 // ReplaceSecretCiphertext rewrites only the sealed bytes at the version read.
 func (s *Settings) ReplaceSecretCiphertext(ctx context.Context, secret ports.SecretRebindRecord, sealed []byte) error {
 	var b kv.Batch
-	sc, err := guardRepoScope(ctx, s.db, &b, secret.Repo)
+	sc, err := guardRepoIDScope(ctx, s.db, &b, secret.RepoID)
 	if err != nil {
 		return err
-	}
-	if sc.id() != secret.RepoID {
-		return domain.ErrNotFound
 	}
 	key := rebindSecretKey(sc, secret)
 	item, ok := s.db.Get(ctx, key)

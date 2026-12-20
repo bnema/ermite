@@ -633,11 +633,13 @@ func TestStoredOldDefaultModesGainMerge(t *testing.T) {
 	require.NoError(t, s.Close(ctx))
 
 	put := func(db *kv.DB, repo string, modes ...storagepb.MergeMode) {
-		val, err := proto.Marshal(&storagepb.Repo{Name: repo, Id: string(domain.NewRepoID()), Visibility: storagepb.Visibility_VISIBILITY_PUBLIC,
+		id := domain.NewRepoID()
+		val, err := proto.Marshal(&storagepb.Repo{Name: repo, Id: string(id), Visibility: storagepb.Visibility_VISIBILITY_PUBLIC,
 			Settings: &storagepb.RepoSettings{AllowedMergeModes: modes}})
 		require.NoError(t, err)
 		var b kv.Batch
 		b.Put([]byte("repo/"+repo), val)
+		b.Put([]byte("repoid/"+id.Scope()), []byte(repo)) // its ID reservation, as Create writes it
 		_, err = db.Apply(ctx, &b)
 		require.NoError(t, err)
 	}

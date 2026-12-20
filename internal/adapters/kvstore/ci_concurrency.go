@@ -201,11 +201,11 @@ func encodeConcurrencyState(s domain.CIConcurrencyGroupState) []byte {
 // exist is empty: fn sees it so, and a change that leaves it non-empty is
 // domain.ErrNotFound.
 //
-// Every attempt reads the repository again and requires it to have the ID
-// repoID: a repository deleted and created again under its name, before the
-// first attempt or between two, is domain.ErrNotFound, and fn never sees the
-// groups of the new one (nor is called for it). An empty repoID is
-// domain.ErrInvalid.
+// Every attempt reads the repository by its ID repoID, whatever its name: a
+// repository deleted and created again under its name, before the first
+// attempt or between two, is domain.ErrNotFound, and fn never sees the groups
+// of the new one (nor is called for it); a rename does not stop the update.
+// An empty repoID is domain.ErrInvalid.
 func (c *CI) UpdateConcurrency(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, group string, fn func(*domain.CIConcurrencyGroupState) error) error {
 	return c.updateConcurrency(ctx, repo, repoID, group, fn, false)
 }
@@ -222,7 +222,10 @@ func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, repoID
 	}
 	for range updateConcurrencyTries {
 		scopes := newRepoScopes(c.db)
-		sc, err := scopes.scope(ctx, repo)
+		sc, err := scopes.scope(ctx, repoID)
+		if errors.Is(err, domain.ErrNotFound) && replacedUnder(ctx, c.db, repo, repoID) {
+			return err // fn never sees the groups of the repository now under the name
+		}
 		if errors.Is(err, domain.ErrNotFound) {
 			state := domain.CIConcurrencyGroupState{Marks: map[string]domain.CIConcurrencyMark{}}
 			if err := fn(&state); err != nil {
@@ -236,10 +239,7 @@ func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, repoID
 		if err != nil {
 			return err
 		}
-		if sc.id() != repoID {
-			return domain.ErrNotFound // replaced under its name
-		}
-		err = c.updateConcurrencyOnce(ctx, scopes, repo, sc, group, fn, implicit)
+		err = c.updateConcurrencyOnce(ctx, scopes, repoID, sc, group, fn, implicit)
 		if errors.Is(err, kv.ErrConflict) {
 			if scopes.fenced(ctx) {
 				return domain.ErrNotFound // being deleted
@@ -256,7 +256,7 @@ func (c *CI) updateConcurrency(ctx context.Context, repo domain.RepoName, repoID
 // batch lost to another write.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter one compare-and-swap attempt: the rule is fn, decided by the caller
-func (c *CI) updateConcurrencyOnce(ctx context.Context, scopes *repoScopes, repo domain.RepoName, sc repoScope, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit bool) error {
+func (c *CI) updateConcurrencyOnce(ctx context.Context, scopes *repoScopes, repoID domain.RepoID, sc repoScope, group string, fn func(*domain.CIConcurrencyGroupState) error, implicit bool) error {
 	key, mprefix := concurKeys(sc, group, implicit)
 	read, err := c.readConcurrency(ctx, key, mprefix)
 	if err != nil {
@@ -280,7 +280,7 @@ func (c *CI) updateConcurrencyOnce(ctx context.Context, scopes *repoScopes, repo
 	if !bytes.Equal(before, encodeConcurrencyState(state)) {
 		stageConcurrency(&b, key, mprefix, stored, state)
 		if !state.IsEmpty() {
-			if err := scopes.guard(ctx, &b, repo); err != nil {
+			if err := scopes.guard(ctx, &b, repoID); err != nil {
 				return err
 			}
 		}

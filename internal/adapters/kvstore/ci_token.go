@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -103,13 +104,15 @@ var afterRepoTokenSnapshot func()
 // stageRepoTokens stages the creation of the tokens, the deletion of the
 // tokens of the jobs to revoke, and the resolutions to keep.
 //
-// A new token is bound to the ID of its repository as read here (scopes). The
+// A new token is bound to the ID it carries, or to the repository of the
+// write (CIWrite.RepoID) when it carries none, and is written under the scope
+// of that ID, read here by ID (scopes): its name does not matter. The
 // batch guards the repository on that record like the other CI records
 // (guarded, then repoScopes.guard), so a concurrent metadata write (activity,
 // settings) fails the batch; Apply stages it again while the repository keeps
 // its ID, so it does not fail the flush. A token whose ID no longer matches
 // the current repository is also refused when read (liveCIRepoToken).
-func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite, guarded map[domain.RepoName]bool) error {
+func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite, guarded map[domain.RepoID]bool) error {
 	snap := c.db.Snapshot(ctx)
 	if afterRepoTokenSnapshot != nil {
 		afterRepoTokenSnapshot()
@@ -133,21 +136,25 @@ func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, scopes *repoScope
 		}
 	}
 	for _, t := range w.RepoTokens {
-		id, err := scopes.id(ctx, t.Repo)
-		if err != nil {
+		// A token bound to no ID is the job's own: of the repository of the
+		// write. One bound to an ID (the archive of another repository) is
+		// of that repository, whatever name it carries.
+		if t.RepoID == "" {
+			t.RepoID = w.RepoID
+		}
+		if _, err := scopes.scope(ctx, t.RepoID); err != nil {
+			if errors.Is(err, domain.ErrNotFound) && t.RepoID != w.RepoID && replacedUnder(ctx, c.db, t.Repo, t.RepoID) {
+				return domain.ErrConflict // the token's repository was replaced under its name
+			}
 			return err
 		}
-		if t.RepoID != "" && id != t.RepoID {
-			return domain.ErrConflict
-		}
-		t.RepoID = id
 		b.RequireAbsent(repoTokenKey(t.ID))
 		b.RequireAbsent(repoTokenHashKey(t.Hash))
 		b.Put(repoTokenKey(t.ID), encodeRepoToken(t))
 		b.Put(repoTokenHashKey(t.Hash), []byte(t.ID))
 		b.Put(repoTokenJobKey(t), []byte(t.ID))
 		b.Put(repoTokenRepoKeyOf(t), []byte(t.ID))
-		guarded[t.Repo] = true
+		guarded[t.RepoID] = true
 	}
 	if err := c.guardResolutionRuns(ctx, b, scopes, w); err != nil {
 		return err
@@ -182,7 +189,11 @@ func (c *CI) guardResolutionRuns(ctx context.Context, b *kv.Batch, scopes *repoS
 		if err != nil {
 			return err
 		}
-		sc, err := scopes.scope(ctx, src.Repo)
+		// The run of a resolution is of the repository of the write.
+		if src.RepoID != w.RepoID {
+			return fmt.Errorf("resolution of run %d: %w: of another repository than the write", r.RunID, domain.ErrNotFound)
+		}
+		sc, err := scopes.scope(ctx, src.RepoID)
 		if err != nil {
 			return err
 		}

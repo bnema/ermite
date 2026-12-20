@@ -31,7 +31,7 @@ import (
 //	env/<scope>/<environment>     EnvironmentRecord
 //	secretskey                    the key check of ERMITE_SECRETS_KEY
 //
-// Writes under a repository guard its key (guardRepoScope), like the merge
+// Writes under a repository guard its key (guardRepoIDScope), like the merge
 // requests and the CI runs, so a deleted repository leaves nothing behind.
 // Writes in an environment scope also require the environment record at the
 // version they read, so deleting the environment cannot leave a stray value.
@@ -108,10 +108,11 @@ func (s *Settings) BindSecretsKey(ctx context.Context, check []byte) error {
 	return errors.New("store the secrets key check: concurrent initialization did not settle")
 }
 
-// stage makes the batch depend on the scope: the repository key is guarded
-// and, for an environment, its record is required at the version read. It
-// returns the <where> of the keys of the scope, from the repository record it
-// guards on.
+// stage makes the batch depend on the scope: the repository of scope
+// expected, the one the write was authorized on, is guarded by its ID
+// (guardRepoIDScope; the name of the scope does not matter) and, for an
+// environment, its record is required at the version read. It returns the
+// <where> of the keys of the scope.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter validates a settings scope and adds repository and environment existence/version preconditions to a storage batch
 func (s *Settings) stage(ctx context.Context, b *kv.Batch, scope domain.SettingsScope, expected repoScope) (string, error) {
@@ -121,12 +122,9 @@ func (s *Settings) stage(ctx context.Context, b *kv.Batch, scope domain.Settings
 	if scope.Kind == domain.ScopeKindInstance {
 		return settingWhere(scope, ""), nil
 	}
-	sc, err := guardRepoScope(ctx, s.db, b, scope.Repo)
+	sc, err := guardRepoIDScope(ctx, s.db, b, expected.id())
 	if err != nil {
 		return "", err
-	}
-	if sc != expected {
-		return "", domain.ErrNotFound
 	}
 	if scope.Kind == domain.ScopeKindEnvironment {
 		item, ok := s.db.Get(ctx, envKey(sc, scope.Env))
@@ -240,10 +238,7 @@ func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain
 	if scope.Kind == domain.ScopeKindInstance {
 		return "", nil
 	}
-	sc, _, err := repoScopeOf(ctx, snap, scope.Repo)
-	if expected != "" && (errors.Is(err, domain.ErrNotFound) || (err == nil && (sc != expected || repoFenced(ctx, snap, sc)))) {
-		return "", ports.ErrStaleSettingsRepository
-	}
+	sc, err := s.scopeIn(ctx, snap, scope.Repo, expected)
 	if err != nil {
 		return "", err
 	}
@@ -253,6 +248,23 @@ func (s *Settings) existsIn(ctx context.Context, snap *kv.Snapshot, scope domain
 		}
 	}
 	return sc, nil
+}
+
+// scopeIn is the scope of the repository of a settings scope in snap: the
+// repository of scope expected, found by its ID (the name of the settings
+// scope does not matter), or ports.ErrStaleSettingsRepository when no
+// repository has that ID any more; with no expected scope, the repository
+// named repo.
+func (s *Settings) scopeIn(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, expected repoScope) (repoScope, error) {
+	if expected == "" {
+		sc, _, err := repoScopeOf(ctx, snap, repo)
+		return sc, err
+	}
+	sc, _, _, err := repoRecordOf(ctx, snap, expected.id())
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", ports.ErrStaleSettingsRepository
+	}
+	return sc, err
 }
 
 // DeleteSecret implements ports.CISettingsStore.
@@ -352,12 +364,9 @@ func decodeEnvironment(val []byte, repo domain.RepoName) (domain.Environment, er
 func (s *Settings) CreateEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string, at time.Time) (domain.Environment, error) {
 	for range updateAttempts {
 		var b kv.Batch
-		sc, err := guardRepoScope(ctx, s.db, &b, repo)
+		sc, err := guardRepoIDScope(ctx, s.db, &b, repoID)
 		if err != nil {
 			return domain.Environment{}, err
-		}
-		if sc.id() != repoID {
-			return domain.Environment{}, domain.ErrNotFound
 		}
 		key := envKey(sc, name)
 		if item, ok := s.db.Get(ctx, key); ok {
@@ -403,13 +412,10 @@ func (s *Settings) DeleteEnvironment(ctx context.Context, repo domain.RepoName, 
 		// The repository record is read from the same snapshot as the keys
 		// listed below, then required at that version and rewritten, as
 		// Store.Delete does: a value written after the snapshot rewrote the
-		// record (guardRepoScope), so this batch conflicts and lists again.
-		sc, repoItem, err := repoScopeOf(ctx, snap, repo)
+		// record (guardRepoIDScope), so this batch conflicts and lists again.
+		sc, cur, repoItem, err := repoRecordOf(ctx, snap, repoID)
 		if err != nil {
 			return err
-		}
-		if sc.id() != repoID || repoFenced(ctx, snap, sc) {
-			return domain.ErrNotFound
 		}
 		key := envKey(sc, name)
 		where := settingWhere(scope, sc)
@@ -421,7 +427,7 @@ func (s *Settings) DeleteEnvironment(ctx context.Context, repo domain.RepoName, 
 			afterSettingsSnapshot()
 		}
 		var b kv.Batch
-		guardRepoItem(&b, repo, sc, repoItem)
+		guardRepoItem(&b, cur, sc, repoItem)
 		b.RequireVersion(key, item.Version)
 		b.Delete(key)
 		for _, p := range []string{settingPrefix(secretPrefix, where), settingPrefix(variablePrefix, where)} {

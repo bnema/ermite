@@ -41,12 +41,14 @@ func issueRefKey(sc repoScope, issue, mr int64) []byte {
 
 // ReplaceLinks atomically replaces both directions of the index.
 func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, mr int64, issues, closes []int64, ref ports.ReferenceEvent) (added, removed []domain.IssueLink, err error) {
-	// The repository is read once, from the snapshot the references are
-	// read from: its scope names the keys and its version guards the batch
-	// (see guardRepoScope), so a repository that no longer has the ID repoID
-	// is not written to. A missing one is reported after the arguments.
+	// The repository is read once, by its ID, from the snapshot the
+	// references are read from: its scope names the keys and its record, at
+	// the version read, guards the batch (see guardRepoIDScope), so a
+	// repository deleted since is not written to, and one renamed since
+	// makes the batch conflict. A missing one is reported after the
+	// arguments.
 	snap := l.db.Snapshot(ctx)
-	sc, repoItem, repoErr := pinnedScopeOf(ctx, snap, repo, repoID)
+	sc, cur, repoItem, repoErr := repoRecordOf(ctx, snap, repoID)
 	if repoErr != nil && !errors.Is(repoErr, domain.ErrNotFound) {
 		return nil, nil, repoErr
 	}
@@ -72,7 +74,7 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, rep
 		return nil, nil, repoErr
 	}
 	var b kv.Batch
-	guardRepoItem(&b, repo, sc, repoItem)
+	guardRepoItem(&b, cur, sc, repoItem)
 	if exists {
 		b.RequireVersion(key, item.Version)
 	} else {
@@ -127,20 +129,6 @@ func normalizeLinks(issues, closes []int64) (sortedIssues, sortedCloses []int64,
 		}
 	}
 	return issues, closes, nil
-}
-
-// pinnedScopeOf is repoScopeOf for a write authorized on the repository of ID
-// id: domain.ErrNotFound when the name names another repository (deleted and
-// created again), or one being deleted.
-func pinnedScopeOf(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, id domain.RepoID) (repoScope, kv.Item, error) {
-	sc, item, err := repoScopeOf(ctx, snap, repo)
-	if err != nil {
-		return sc, item, err
-	}
-	if id == "" || sc.id() != id || repoFenced(ctx, snap, sc) {
-		return sc, item, domain.ErrNotFound
-	}
-	return sc, item, nil
 }
 
 // LinksOfIssue returns links ordered by merge request number.

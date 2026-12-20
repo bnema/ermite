@@ -86,10 +86,10 @@ func (s *Store) writeMirrorGlobal(ctx context.Context, pb proto.Message) error {
 }
 
 // writeMirrorRepo writes the record <prefix><scope> of the repository of ID
-// id, under the scope of the repository record the batch guards. Every
-// attempt checks that the name still names that ID (writePinnedRepoID): a
-// repository gone, or deleted and created again under the name, is
-// domain.ErrNotFound. A zero name is domain.ErrInvalidName.
+// id, under its scope. Every attempt finds the repository by that ID and
+// guards its record (writePinnedRepoID): a repository gone, or deleted and
+// created again under the name, is domain.ErrNotFound. A zero name is
+// domain.ErrInvalidName.
 func (s *Store) writeMirrorRepo(ctx context.Context, prefix string, repo domain.RepoName, id domain.RepoID, pb proto.Message) error {
 	if repo.IsZero() {
 		return fmt.Errorf("%w: empty name", domain.ErrInvalidName)

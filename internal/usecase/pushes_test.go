@@ -736,8 +736,9 @@ func TestPushCheckOfAReplacedRepositoryLeavesEveryTip(t *testing.T) {
 }
 
 // Check reads the repository by the ID Open authorized, never by name: a
-// missing ID, an ID no repository has any more, or one now under another
-// name refuses the push as not found, before any record is written.
+// missing ID, or an ID no repository has any more, refuses the push as not
+// found, before any record is written; the ID now under another name (a
+// rename since Open) is still the repository pushed to.
 func TestPushCheckReadsTheRepositoryByID(t *testing.T) {
 	n := name(t, "proj")
 	id := domain.RepoID("01JPROJID")
@@ -764,8 +765,10 @@ func TestPushCheckReadsTheRepositoryByID(t *testing.T) {
 	t.Run("the ID under another name", func(t *testing.T) {
 		f := newPushFixture(t)
 		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: name(t, "other")}, nil).Once()
-		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
-		require.ErrorIs(t, f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{}), domain.ErrNotFound)
+		tips := mocks.NewCIRefTipStore(t)
+		tips.EXPECT().WriteRefTips(mock.Anything, n, id, mock.Anything, []string(nil)).Return(nil).Once()
+		f.pushes.WithRefTips(tips)
+		require.NoError(t, f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{}))
 	})
 	t.Run("a metadata failure is not a refusal", func(t *testing.T) {
 		f := newPushFixture(t)

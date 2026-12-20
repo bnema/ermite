@@ -249,7 +249,7 @@ func foreignFlush(t *testing.T, s *Store, n domain.RepoName) (ports.CIWrite, dom
 
 // A flush with a foreign archive token: the foreign repository is held to the
 // token's own ID (a replaced one refuses the token, domain.ErrConflict as
-// before, and the flush is not written); the run's repository is held to the
+// before, a missing one domain.ErrNotFound, and the flush is not written); the run's repository is held to the
 // pin (replaced between two attempts: domain.ErrNotFound, nothing lands).
 func TestCIApplyWithAForeignArchiveToken(t *testing.T) {
 	t.Run("current", func(t *testing.T) {
@@ -267,6 +267,19 @@ func TestCIApplyWithAForeignArchiveToken(t *testing.T) {
 		replaceRepo(t, s, foreign)
 		_, err := s.CI().Apply(ctx, w)
 		require.ErrorIs(t, err, domain.ErrConflict, "the token is of another repository than the one now under the name")
+		assert.Zero(t, s.CountKeysForTest(ctx, repoTokenPrefix))
+		job, err := s.CI().GetJob(ctx, w.Jobs[0].RunID, 1, w.Jobs[0].ID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.CIPhaseWaiting, job.Phase, "the flush is not written")
+	})
+	t.Run("foreign missing", func(t *testing.T) {
+		ctx := context.Background()
+		s, n := pinRepo(t)
+		w, foreign := foreignFlush(t, s, n)
+		require.NoError(t, s.DeleteNamedForTest(ctx, foreign))
+		_, err := s.CI().Apply(ctx, w)
+		require.ErrorIs(t, err, domain.ErrNotFound, "the token's repository is gone, and nothing took its name")
+		require.NotErrorIs(t, err, domain.ErrConflict)
 		assert.Zero(t, s.CountKeysForTest(ctx, repoTokenPrefix))
 		job, err := s.CI().GetJob(ctx, w.Jobs[0].RunID, 1, w.Jobs[0].ID)
 		require.NoError(t, err)

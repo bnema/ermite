@@ -172,7 +172,9 @@ func TestReleasesOfARecreatedRepository(t *testing.T) {
 	list, err = rels.ListReleases(ctx, oldID)
 	require.NoError(t, err)
 	assert.Empty(t, list)
-	// The new repository writes its own usage gate from scratch.
+	// The new repository, once reserved as Create reserves it, writes its
+	// own usage gate from scratch.
+	require.NoError(t, s.PutRawForTest(ctx, string(repoIDKey(scopeOf(newID))), []byte(repo.String())))
 	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: newID, Used: 1}))
 
 	// A release left under a name: the rebuild of the latest index skips it.

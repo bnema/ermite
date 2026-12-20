@@ -56,10 +56,11 @@ func (l *Languages) Get(ctx context.Context, id domain.RepoID) (domain.RepoLangu
 	return rec, true, nil
 }
 
-// Put stores rec for the repository of ID id named rec.Repo. Every attempt
-// guards that ID in its batch (writePinnedRepoID): it returns
-// domain.ErrNotFound, and writes nothing, when the name names no repository
-// of that ID (missing, being deleted, or deleted and created again).
+// Put stores rec for the repository of ID id (rec.Repo only names it). Every
+// attempt finds the repository by that ID and guards it in its batch
+// (writePinnedRepoID): it returns domain.ErrNotFound, and writes nothing,
+// when no repository has the ID (missing, being deleted, or deleted, even
+// when created again under the name).
 func (l *Languages) Put(ctx context.Context, id domain.RepoID, rec domain.RepoLanguages) error {
 	val, err := encodeRepoLanguages(rec)
 	if err != nil {

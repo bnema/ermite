@@ -38,7 +38,7 @@ func (s *Store) Deps() *Deps { return &Deps{db: s.db} }
 //
 // <scope> is that of the repository (repoScope: its ID), so a rename leaves
 // the records where they are; it holds no "/". Every write under it guards the
-// repository record it was read from (guardRepoScope). Every free-form
+// repository record it found by the ID (guardRepoIDScope). Every free-form
 // component (eco, dir, name, version, sha) goes through escapeDepsPart, so a
 // "/" or "@" inside a module path, directory or version cannot move a boundary
 // and make two refs share a key.
@@ -134,10 +134,11 @@ func (d *Deps) List(ctx context.Context) ([]domain.RepoDeps, error) {
 
 // MutateForRepo applies fn under the version it read (or the absence of the
 // record, which it creates). changed=false writes nothing. The record is keyed
-// by the scope of id, and every attempt guards the repository record and
-// checks that it still has that ID: a change to a repository that does not
-// exist, was deleted meanwhile, or that the name no longer names (deleted and
-// created again) is domain.ErrNotFound, on the first attempt as on a retry.
+// by the scope of id, and every attempt finds the repository by that ID and
+// guards its record (repoRecordOf): a change to a repository that does not
+// exist, or was deleted meanwhile (even when created again under the name), is
+// domain.ErrNotFound, on the first attempt as on a retry; a rename does not
+// stop it. repo names the record returned.
 func (d *Deps) MutateForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 	for range repoMutationTries {
 		if err := ctx.Err(); err != nil {
@@ -159,12 +160,9 @@ func (d *Deps) MutateForRepo(ctx context.Context, repo domain.RepoName, id domai
 // write.
 func (d *Deps) mutateOnce(ctx context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, bool, error) {
 	snap := d.db.Snapshot(ctx)
-	sc, repoItem, err := repoScopeOf(ctx, snap, repo)
+	sc, cur, repoItem, err := repoRecordOf(ctx, snap, id) // by ID: missing, deleted or being deleted is domain.ErrNotFound
 	if err != nil {
 		return domain.RepoDeps{}, true, err
-	}
-	if id == "" || sc.id() != id || repoFenced(ctx, snap, sc) { // replaced, or being deleted
-		return domain.RepoDeps{}, true, domain.ErrNotFound
 	}
 	key := depsPendKey(sc)
 	item, ok := snap.Get(ctx, key)
@@ -184,7 +182,7 @@ func (d *Deps) mutateOnce(ctx context.Context, repo domain.RepoName, id domain.R
 		return domain.RepoDeps{}, true, err
 	}
 	var b kv.Batch
-	guardRepoItem(&b, repo, sc, repoItem)
+	guardRepoItem(&b, cur, sc, repoItem)
 	if ok {
 		b.RequireVersion(key, item.Version)
 	} else {
@@ -221,8 +219,8 @@ func mutateDepsRecord(repo domain.RepoName, id domain.RepoID, item kv.Item, ok b
 
 // IgnoreForRepo records refs as ignored for the repository of ID id; writing
 // an existing marker again changes nothing. Every attempt guards the
-// repository record and its ID (writePinnedRepoID): domain.ErrNotFound when
-// the repository does not exist or the name names another one.
+// repository record it finds by the ID (writePinnedRepoID): domain.ErrNotFound
+// when no repository has the ID (missing, deleted, or being deleted).
 func (d *Deps) IgnoreForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, refs []domain.DepRef) error {
 	if len(refs) == 0 {
 		return nil

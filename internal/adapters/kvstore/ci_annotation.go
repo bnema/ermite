@@ -99,9 +99,11 @@ func decodeAnnotations(val []byte, step int32) ([]domain.CIAnnotation, error) {
 // report. Only a batch without a job guards it. A report that races the
 // deletion of its repository can leave its annotation keys behind, under a run
 // id that is never reused: harmless, and a few kilobytes at most.
-func (c *CI) stageAnnotations(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite, guarded map[domain.RepoName]bool) error {
+func (c *CI) stageAnnotations(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite, guarded map[domain.RepoID]bool) error {
+	// The annotations are of the repository of the write, whatever name they
+	// carry.
 	for _, s := range w.Annotations {
-		if err := scopes.read(ctx, s.Repo, false); err != nil {
+		if err := scopes.read(ctx, w.RepoID, s.Repo, false); err != nil {
 			return err
 		}
 	}
@@ -121,7 +123,7 @@ func (c *CI) stageAnnotations(ctx context.Context, b *kv.Batch, scopes *repoScop
 		}
 		b.Put(key, encodeAnnotations(s.Items))
 		if len(w.Jobs) == 0 {
-			guarded[s.Repo] = true
+			guarded[w.RepoID] = true
 		}
 	}
 	return nil

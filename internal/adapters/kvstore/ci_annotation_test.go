@@ -94,8 +94,10 @@ func TestCIAnnotationsAreAtomicWithTheJob(t *testing.T) {
 	got, _ := ci.JobAnnotations(ctx, d.Run.ID, 1, job.ID)
 	assert.Empty(t, got)
 
+	// A write pinned to an ID no repository has: the annotations carry a name
+	// no repository has either.
 	ghost := name(t, "ghost")
-	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Annotations: []ports.CIStepAnnotations{
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: domain.NewRepoID(), Annotations: []ports.CIStepAnnotations{
 		replace(ghost, d.Run.ID, 1, job.ID, 1, note(domain.AnnotationNotice, 1, "no repository")),
 	}})
 	assert.ErrorIs(t, err, domain.ErrNotFound, "no key is created under a repository that is gone")

@@ -14,7 +14,7 @@ import (
 	"bnema.dev/ermite/internal/domain"
 )
 
-// pinRepo is the repository of the writePinnedRepo tests.
+// pinRepo is the repository of the writePinnedRepoID tests.
 func pinRepo(t *testing.T) (*Store, domain.RepoName) {
 	t.Helper()
 	s := openInternal(t)
@@ -24,14 +24,14 @@ func pinRepo(t *testing.T) (*Store, domain.RepoName) {
 }
 
 // A write whose repository is deleted and created again under its name after
-// its first attempt was staged is domain.ErrConflict: the retry is not staged
+// its first attempt was staged is domain.ErrNotFound: the retry is not staged
 // for the new repository, and nothing lands under either scope.
 func TestWritePinnedRepoDoesNotMoveToAReplacedRepository(t *testing.T) {
 	ctx := context.Background()
 	s, n := pinRepo(t)
 	first := scopeOfRepo(t, s, n)
 	var staged []repoScope
-	err := writePinnedRepo(ctx, s.db, n, 5, "test write", func(b *kv.Batch, sc repoScope) error {
+	err := writePinnedRepoID(ctx, s.db, n, first.id(), 5, "test write", func(b *kv.Batch, sc repoScope) error {
 		staged = append(staged, sc)
 		if len(staged) == 1 {
 			require.NoError(t, s.DeleteNamedForTest(ctx, n))
@@ -40,7 +40,7 @@ func TestWritePinnedRepoDoesNotMoveToAReplacedRepository(t *testing.T) {
 		b.Put(sc.key("pin/"), []byte("x"))
 		return nil
 	})
-	require.ErrorIs(t, err, domain.ErrConflict)
+	require.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Equal(t, []repoScope{first}, staged, "staged once, for the first repository only")
 	assert.Zero(t, s.CountKeysForTest(ctx, "pin/"))
 }
@@ -52,7 +52,7 @@ func TestWritePinnedRepoRetriesAMetadataWrite(t *testing.T) {
 	s, n := pinRepo(t)
 	sc0 := scopeOfRepo(t, s, n)
 	var staged []repoScope
-	err := writePinnedRepo(ctx, s.db, n, 5, "test write", func(b *kv.Batch, sc repoScope) error {
+	err := writePinnedRepoID(ctx, s.db, n, sc0.id(), 5, "test write", func(b *kv.Batch, sc repoScope) error {
 		staged = append(staged, sc)
 		if len(staged) == 1 {
 			_, err := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
@@ -76,8 +76,9 @@ func TestWritePinnedRepoRetriesAMetadataWrite(t *testing.T) {
 func TestWritePinnedRepoBudgetAndErrors(t *testing.T) {
 	ctx := context.Background()
 	s, n := pinRepo(t)
+	id := scopeOfRepo(t, s, n).id()
 	calls := 0
-	err := writePinnedRepo(ctx, s.db, n, 3, "test write", func(b *kv.Batch, sc repoScope) error {
+	err := writePinnedRepoID(ctx, s.db, n, id, 3, "test write", func(b *kv.Batch, sc repoScope) error {
 		calls++
 		_, err := s.MutateNamedForTest(ctx, n, func(r *domain.Repo) (bool, error) {
 			r.ActiveAt = r.ActiveAt.Add(time.Minute)
@@ -91,14 +92,14 @@ func TestWritePinnedRepoBudgetAndErrors(t *testing.T) {
 	assert.Equal(t, 3, calls)
 	assert.Zero(t, s.CountKeysForTest(ctx, "pin/"))
 
-	err = writePinnedRepo(ctx, s.db, mustRepoName(t, "missing"), 3, "test write", func(*kv.Batch, repoScope) error {
+	err = writePinnedRepoID(ctx, s.db, mustRepoName(t, "missing"), domain.NewRepoID(), 3, "test write", func(*kv.Batch, repoScope) error {
 		t.Error("staged for a missing repository")
 		return nil
 	})
 	require.ErrorIs(t, err, domain.ErrNotFound)
 
 	boom := domain.ErrInvalid
-	err = writePinnedRepo(ctx, s.db, n, 3, "test write", func(b *kv.Batch, sc repoScope) error {
+	err = writePinnedRepoID(ctx, s.db, n, id, 3, "test write", func(b *kv.Batch, sc repoScope) error {
 		b.Put(sc.key("pin/"), []byte("x"))
 		return boom
 	})
