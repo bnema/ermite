@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite/internal/adapters/githttp"
+	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 	"bnema.dev/ermite/internal/ports/mocks"
 )
@@ -46,14 +47,14 @@ func newGatedRig(t *testing.T, mut func(*githttp.Config)) *gatedRig {
 	g := &gatedRig{entered: make(chan struct{}, 64), served: make(chan struct{}, 64), gate: make(chan struct{})}
 	script := cgiScript(t)
 	be := mocks.NewGitBackend(t)
-	be.EXPECT().HTTPBackend(mock.Anything, mock.Anything).RunAndReturn(
-		func(ctx context.Context, _ bool) (ports.HTTPBackend, error) {
+	be.EXPECT().HTTPBackend(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, _ domain.RepoID, _ bool) (ports.HTTPBackend, error) {
 			g.entered <- struct{}{}
 			select {
 			case <-g.gate:
 			case <-ctx.Done():
 			}
-			return ports.HTTPBackend{Path: script, Dir: filepath.Dir(script), Env: []string{"PATH=/usr/bin:/bin"}}, nil
+			return ports.HTTPBackend{Path: script, Dir: filepath.Dir(script), Env: []string{"PATH=/usr/bin:/bin"}, RepoPath: "pub.git"}, nil
 		}).Maybe()
 	g.rig = newRig(t, func(c *githttp.Config) {
 		c.Backend = be

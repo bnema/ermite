@@ -88,7 +88,7 @@ func TestMirrorsWarningIsAdminOnly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f.setStatus(tc.status)
-			w := f.m.Warning(context.Background(), tc.p, f.repo)
+			w := f.m.Warning(context.Background(), tc.p, testRepoID(f.repo.String()))
 			if !tc.want {
 				require.Empty(t, w)
 				return
@@ -98,6 +98,14 @@ func TestMirrorsWarningIsAdminOnly(t *testing.T) {
 			require.Contains(t, w, "the remote has commits")
 		})
 	}
+}
+
+// Warning reads the repository by the ID pushed: an unknown ID warns nobody.
+func TestMirrorsWarningOfAnUnknownID(t *testing.T) {
+	f := newMirrorFixture(t)
+	f.setStatus(domain.MirrorStatus{Repo: f.repo, State: domain.MirrorPaused, Reason: "the remote has commits"})
+	require.NotEmpty(t, f.m.Warning(context.Background(), domain.Root(), testRepoID(f.repo.String())))
+	require.Empty(t, f.m.Warning(context.Background(), domain.Root(), domain.RepoID("01JUNKNOWN")))
 }
 
 func TestMirrorsBadge(t *testing.T) {

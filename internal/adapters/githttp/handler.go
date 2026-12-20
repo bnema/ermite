@@ -284,7 +284,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Only the first request of a push may create the repository.
 		repoID, err = h.cfg.Pushes.Open(ctx, principal, name, rt.suffix == "info/refs")
 	} else {
-		_, err = h.cfg.Repos.Get(ctx, principal, name)
+		var repo domain.Repo
+		repo, err = h.cfg.Repos.Get(ctx, principal, name)
+		repoID = repo.ID
 	}
 	if err != nil {
 		h.denied(ctx, w, principal, err)
@@ -419,7 +421,9 @@ func (h *Handler) acquire(ctx context.Context, w http.ResponseWriter, rt route, 
 	}
 }
 
-// serveBackend runs git http-backend for an authorized request.
+// serveBackend runs git http-backend for an authorized request on the
+// repository of ID id; name is for the logs and the traffic. A repository
+// whose ID or directory has gone meanwhile answers 404.
 func (h *Handler) serveBackend(w http.ResponseWriter, r *http.Request, rt route, name domain.RepoName, id domain.RepoID, p domain.Principal, client string) {
 	ctx := r.Context()
 	logger := zerowrap.FromCtx(ctx)
@@ -430,7 +434,11 @@ func (h *Handler) serveBackend(w http.ResponseWriter, r *http.Request, rt route,
 	}
 	defer release()
 
-	be, err := h.cfg.Backend.HTTPBackend(ctx, rt.push())
+	be, err := h.cfg.Backend.HTTPBackend(ctx, id, rt.push())
+	if errors.Is(err, domain.ErrNotFound) {
+		notFound(w)
+		return
+	}
 	if err != nil {
 		logger.Error().Err(err).Msg("prepare git http-backend")
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -443,7 +451,7 @@ func (h *Handler) serveBackend(w http.ResponseWriter, r *http.Request, rt route,
 		env = append(env, EnvHookSocket+"="+h.cfg.Hooks.Socket(), EnvHookToken+"="+token)
 	}
 
-	req, status := h.backendRequest(w, r, rt, name)
+	req, status := h.backendRequest(w, r, rt, be.RepoPath)
 	if status != 0 {
 		http.Error(w, http.StatusText(status), status)
 		return
@@ -471,21 +479,22 @@ func (h *Handler) bodyLimit(rt route) int64 {
 	return min(h.maxBody, uploadPackMaxBody)
 }
 
-// backendRequest builds the request handed to CGI. The path names the
-// directory of the repository, the query is rebuilt from the validated
+// backendRequest builds the request handed to CGI. The path is the
+// directory of the repository given by the backend (repoPath, relative to
+// GIT_PROJECT_ROOT) followed by the service, the query is rebuilt from the validated
 // service, and the headers are rebuilt from an allowlist: CGI turns every
 // header into an environment variable of Git and of its hooks, so nothing
 // else (credentials, cookies, forwarding headers, anything arbitrary) goes
 // through. The body is streamed and cut off at the limit; a body of unknown
 // length (chunked, which CGI refuses) is passed on with its length unknown.
 // status is non-zero when the request must be refused.
-func (h *Handler) backendRequest(w http.ResponseWriter, r *http.Request, rt route, name domain.RepoName) (req *http.Request, status int) {
+func (h *Handler) backendRequest(w http.ResponseWriter, r *http.Request, rt route, repoPath string) (req *http.Request, status int) {
 	limit := h.bodyLimit(rt)
 	if r.ContentLength > limit {
 		return nil, http.StatusRequestEntityTooLarge
 	}
 	req = r.Clone(r.Context())
-	req.URL.Path = "/" + name.String() + ".git/" + rt.suffix
+	req.URL.Path = "/" + repoPath + "/" + rt.suffix
 	req.URL.RawPath = ""
 	req.URL.RawQuery = ""
 	if rt.suffix == "info/refs" {

@@ -200,12 +200,9 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 		}
 		return fmt.Errorf("revalidate token: %w", err)
 	}
-	repo, err := lookupRepo(ctx, u.meta, name)
+	repo, err := u.authorizedRepo(ctx, name, id)
 	if err != nil {
 		return err
-	}
-	if id == "" || repo.ID != id {
-		return domain.ErrNotFound
 	}
 	if !canWrite(p, repo) {
 		return fmt.Errorf("%w: no write access to %s", domain.ErrRejected, name)
@@ -214,6 +211,24 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 		return fmt.Errorf("%w: %w", domain.ErrRejected, domain.ErrArchived)
 	}
 	return u.CheckRefRules(ctx, p, name, id, updates, objects)
+}
+
+// authorizedRepo reads the repository of ID id, the one Open authorized for
+// the push. It is domain.ErrNotFound when that repository is gone (deleted,
+// or being deleted) or no longer named name: the push and its records (the
+// ref tips, a bot's access) are about the repository of that name and ID.
+func (u *Pushes) authorizedRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (domain.Repo, error) {
+	if id == "" {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	repo, err := u.meta.GetByID(ctx, id)
+	if err != nil {
+		return domain.Repo{}, err
+	}
+	if repo.Name != name {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	return repo, nil
 }
 
 // CheckRefRules is the part of Check past access: the rules on the refs and

@@ -114,7 +114,8 @@ func (r *rig) hookedRepo() domain.RepoName {
 }
 
 // stubUseCases answers like the use cases behind the handler: a root and a
-// reader token, a public repository "pub" and a private one "priv".
+// reader token, a public repository "pub" (ID pub-id), a private one "priv"
+// (ID priv-id), and a public one "gone" whose ID the backend no longer knows.
 func (r *rig) stubUseCases(repos *mocks.RepoLookup) {
 	r.auth.EXPECT().Authenticate(mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, secret string) (domain.Principal, error) {
@@ -134,7 +135,9 @@ func (r *rig) stubUseCases(repos *mocks.RepoLookup) {
 		func(_ context.Context, p domain.Principal, n domain.RepoName) (domain.Repo, error) {
 			switch n.String() {
 			case "pub":
-				return domain.Repo{Name: n, Visibility: domain.VisibilityPublic}, nil
+				return domain.Repo{ID: "pub-id", Name: n, Visibility: domain.VisibilityPublic}, nil
+			case "gone":
+				return domain.Repo{ID: "gone-id", Name: n, Visibility: domain.VisibilityPublic}, nil
 			case "priv":
 				if p.Allows(domain.ScopeRepoRead, n, "priv-id") {
 					return domain.Repo{ID: "priv-id", Name: n, Visibility: domain.VisibilityPrivate}, nil
@@ -167,6 +170,13 @@ func (r *rig) stubUseCases(repos *mocks.RepoLookup) {
 	r.hooks.EXPECT().Socket().Return("/run/hook.sock").Maybe()
 }
 
+// backendDirs are the directories the backend of the rig knows, by
+// repository ID, named unlike the repositories: the handler must take the one
+// the backend gives.
+var backendDirs = map[domain.RepoID]string{
+	"pub-id": "@pub-id.git", "priv-id": "@priv-id.git", "hook-repo": "@hook-repo.git",
+}
+
 func newRig(t *testing.T, mut func(*githttp.Config)) *rig {
 	t.Helper()
 	r := &rig{
@@ -179,13 +189,17 @@ func newRig(t *testing.T, mut func(*githttp.Config)) *rig {
 		Auth: r.auth, Repos: repos, Pushes: r.pushes, Backend: r.backend, Hooks: r.hooks, Owner: "acme",
 	}
 	script := cgiScript(t)
-	r.backend.EXPECT().HTTPBackend(mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, push bool) (ports.HTTPBackend, error) {
+	r.backend.EXPECT().HTTPBackend(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, id domain.RepoID, push bool) (ports.HTTPBackend, error) {
 			r.pushFlags = append(r.pushFlags, push)
 			if r.backendErr != nil {
 				return ports.HTTPBackend{}, r.backendErr
 			}
-			return ports.HTTPBackend{Path: script, Dir: filepath.Dir(script), Env: []string{"PATH=/usr/bin:/bin", "GIT_PROJECT_ROOT=/x"}}, nil
+			dir, ok := backendDirs[id]
+			if !ok {
+				return ports.HTTPBackend{}, domain.ErrNotFound
+			}
+			return ports.HTTPBackend{Path: script, Dir: filepath.Dir(script), Env: []string{"PATH=/usr/bin:/bin", "GIT_PROJECT_ROOT=/x"}, RepoPath: dir}, nil
 		}).Maybe()
 	if mut != nil {
 		mut(&cfg)
@@ -327,7 +341,7 @@ func TestHandlerBackendEnvironment(t *testing.T) {
 	code, body, _ := r.do(t, "GET", "/pub.git/info/refs?service=git-upload-pack", "u", "root-secret", nil, hdr)
 	require.Equal(t, 200, code)
 	e := envOf(body)
-	assert.Equal(t, "/pub.git/info/refs", e["PATH_INFO"])
+	assert.Equal(t, "/@pub-id.git/info/refs", e["PATH_INFO"], "the directory of the ID")
 	assert.Equal(t, "service=git-upload-pack", e["QUERY_STRING"])
 	assert.Equal(t, "version=2", e["HTTP_GIT_PROTOCOL"])
 	assert.Equal(t, "/x", e["GIT_PROJECT_ROOT"], "the backend environment is used")
@@ -351,7 +365,7 @@ func TestHandlerBackendEnvironment(t *testing.T) {
 	e = envOf(body)
 	assert.Equal(t, "hook-token", e["ERMITE_HOOK_TOKEN"])
 	assert.Equal(t, "/run/hook.sock", e["ERMITE_HOOK_SOCKET"])
-	assert.Equal(t, "/pub.git/git-receive-pack", e["PATH_INFO"])
+	assert.Equal(t, "/@hook-repo.git/git-receive-pack", e["PATH_INFO"], "the directory of the ID Open returned")
 	assert.Equal(t, "8", e["CONTENT_LENGTH"])
 	assert.True(t, strings.HasSuffix(body, "\n--body--\nPACKDATA"), "the body reaches the backend")
 	assert.NotContains(t, body, "root-secret")
@@ -370,7 +384,22 @@ func TestHandlerNormalizesRepositoryPath(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, nil)
 	_, body, _ := r.do(t, "GET", "/pub/info/refs?service=git-upload-pack", "", "", nil, nil)
-	assert.Equal(t, "/pub.git/info/refs", envOf(body)["PATH_INFO"], "the backend always sees <name>.git")
+	assert.Equal(t, "/@pub-id.git/info/refs", envOf(body)["PATH_INFO"], "the backend sees the directory of the ID")
+}
+
+// A repository whose ID the backend no longer knows (deleted meanwhile)
+// answers 404 without running the backend.
+func TestHandlerUnknownIDIsNotFound(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	code, body, _ := r.do(t, "GET", "/gone.git/info/refs?service=git-upload-pack", "", "", nil, nil)
+	assert.Equal(t, 404, code)
+	assert.Equal(t, "not found\n", body, "the backend did not run")
+	assert.Equal(t, []bool{false}, r.pushFlags)
+
+	code, body, _ = r.do(t, "POST", "/gone.git/git-upload-pack", "", "", strings.NewReader("0000"), nil)
+	assert.Equal(t, 404, code)
+	assert.Equal(t, "not found\n", body)
 }
 
 func TestHandlerChunkedBodyIsStreamed(t *testing.T) {

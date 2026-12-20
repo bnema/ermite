@@ -80,9 +80,10 @@ type MirrorTrigger interface {
 
 // MirrorWarner is what the post-receive hook and the web ask. *usecase.Mirrors implements it.
 type MirrorWarner interface {
-	// Warning is non-empty when the mirror of repo is failing or paused ("mirror to github.com:x/y is paused: <reason>")
-	// and p has repo:admin on repo: the remote and the reason are for admins only.
-	Warning(ctx context.Context, p domain.Principal, repo domain.RepoName) string
+	// Warning is non-empty when the mirror of the repository of ID id is failing or paused
+	// ("mirror to github.com:x/y is paused: <reason>") and p has repo:admin on it: the remote
+	// and the reason are for admins only. An unknown ID gives "".
+	Warning(ctx context.Context, p domain.Principal, id domain.RepoID) string
 	// Badge is the state and reason for a viewer: reason is "" unless p may administer the repository.
 	Badge(ctx context.Context, p domain.Principal, repo domain.RepoName) (domain.MirrorState, string)
 }

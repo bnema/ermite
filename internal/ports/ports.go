@@ -219,14 +219,19 @@ type HTTPBackend struct {
 	// environment, GIT_PROJECT_ROOT and the Git configuration of the request
 	// (GIT_CONFIG_COUNT/KEY/VALUE). The caller may append to it.
 	Env []string
+	// RepoPath is the directory of the repository relative to
+	// GIT_PROJECT_ROOT, slash-separated: the request path given to the
+	// backend is "/" + RepoPath + "/" + the Git service path.
+	RepoPath string
 }
 
 // GitBackend provides the Git side of smart HTTP.
 type GitBackend interface {
-	// HTTPBackend returns how to run git http-backend. For a push it also
-	// enables http.receivepack and sets REMOTE_USER; a read request cannot
-	// reach receive-pack.
-	HTTPBackend(ctx context.Context, push bool) (HTTPBackend, error)
+	// HTTPBackend returns how to run git http-backend for the repository of
+	// ID repo. For a push it also enables http.receivepack and sets
+	// REMOTE_USER; a read request cannot reach receive-pack. It returns
+	// domain.ErrNotFound when the ID is unknown or its directory is missing.
+	HTTPBackend(ctx context.Context, repo domain.RepoID, push bool) (HTTPBackend, error)
 }
 
 // GitArchive writes the archive of a commit.

@@ -453,7 +453,7 @@ var mockAny = mock.Anything
 
 // check is Pushes.Check for a push with nothing in quarantine.
 func (f *pushFixture) check(ctx context.Context, p domain.Principal, n domain.RepoName, ups []domain.RefUpdate) error {
-	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n}, nil).Maybe()
+	f.meta.EXPECT().GetByID(ctx, testRepoID(n.String())).Return(domain.Repo{ID: testRepoID(n.String()), Name: n}, nil).Maybe()
 	return f.pushes.Check(ctx, p, n, testRepoID(n.String()), ups, ports.PushObjects{})
 }
 
@@ -508,7 +508,7 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 
 	build := func(t *testing.T, g *fakePushTrees) *pushFixture {
 		f := newPushFixture(t)
-		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil).Maybe()
+		f.meta.EXPECT().GetByID(ctx, testRepoID("tools")).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil).Maybe()
 		if g != nil {
 			f.pushes.WithPushTreeReader(g)
 		}
@@ -612,7 +612,7 @@ func TestPushArchivedAnyRef(t *testing.T) {
 		t.Run(ref, func(t *testing.T) {
 			f := newPushFixture(t)
 			n := name(t, "tools")
-			f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n, Archived: true}, nil).Once()
+			f.meta.EXPECT().GetByID(mock.Anything, testRepoID(n.String())).Return(domain.Repo{ID: testRepoID(n.String()), Name: n, Archived: true}, nil).Once()
 			err := f.pushes.Check(t.Context(), domain.Root(), n, testRepoID(n.String()), []domain.RefUpdate{{Ref: ref, Old: oidA, New: domain.ZeroOID}}, ports.PushObjects{})
 			require.ErrorIs(t, err, domain.ErrArchived)
 			require.ErrorIs(t, err, domain.ErrRejected)
@@ -633,7 +633,7 @@ func TestPushCheckRefusesARepositoryReplacedAfterOpen(t *testing.T) {
 	require.Equal(t, old.ID, id)
 	replacement := old
 	replacement.ID = replaceSettingsRepo(t, e, old)
-	f.meta.EXPECT().Get(ctx, e.repo).Return(replacement, nil).Once()
+	f.meta.EXPECT().GetByID(ctx, id).Return(domain.Repo{}, domain.ErrNotFound).Once() // the ID Open returned is gone
 	f.pushes.WithRefTips(e.store.CI())
 	const ref = "refs/heads/main"
 	updates := []domain.RefUpdate{{Ref: ref, Old: domain.ZeroOID, New: oidA}}
@@ -649,7 +649,7 @@ func TestPushCheckRecordsEveryTipInOneWrite(t *testing.T) {
 	f := newPushFixture(t)
 	n := name(t, "proj")
 	id := testRepoID(n.String())
-	f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: id, Name: n}, nil).Once()
+	f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: n}, nil).Once()
 	tips := mocks.NewCIRefTipStore(t)
 	f.pushes.WithRefTips(tips)
 	root := domain.Root()
@@ -675,7 +675,7 @@ func TestPushCheckRefusesWhenTheTipsCannotBeWritten(t *testing.T) {
 	setup := func(t *testing.T) (*pushFixture, *mocks.CIRefTipStore) {
 		t.Helper()
 		f := newPushFixture(t)
-		f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: id, Name: n}, nil).Once()
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: n}, nil).Once()
 		tips := mocks.NewCIRefTipStore(t)
 		f.pushes.WithRefTips(tips)
 		return f, tips
@@ -718,7 +718,7 @@ func TestPushCheckOfAReplacedRepositoryLeavesEveryTip(t *testing.T) {
 	}
 	require.NoError(t, e.store.CI().WriteRefTips(ctx, e.repo, newID, before, nil))
 	f := newPushFixture(t)
-	f.meta.EXPECT().Get(ctx, e.repo).Return(old, nil).Once() // read before the replacement
+	f.meta.EXPECT().GetByID(ctx, old.ID).Return(old, nil).Once() // read before the replacement
 	f.pushes.WithRefTips(e.store.CI())
 	updates := []domain.RefUpdate{
 		{Ref: "refs/heads/feat", Old: domain.ZeroOID, New: oidB},
@@ -733,4 +733,47 @@ func TestPushCheckOfAReplacedRepositoryLeavesEveryTip(t *testing.T) {
 	}
 	_, err = e.store.CI().GetRefTip(ctx, newID, "refs/heads/feat")
 	require.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+// Check reads the repository by the ID Open authorized, never by name: a
+// missing ID, an ID no repository has any more, or one now under another
+// name refuses the push as not found, before any record is written.
+func TestPushCheckReadsTheRepositoryByID(t *testing.T) {
+	n := name(t, "proj")
+	id := domain.RepoID("01JPROJID")
+	updates := []domain.RefUpdate{{Ref: "refs/heads/main", Old: domain.ZeroOID, New: oidA}}
+	t.Run("the repository of the ID", func(t *testing.T) {
+		f := newPushFixture(t)
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: n}, nil).Once()
+		tips := mocks.NewCIRefTipStore(t)
+		tips.EXPECT().WriteRefTips(mock.Anything, n, id, mock.Anything, []string(nil)).Return(nil).Once()
+		f.pushes.WithRefTips(tips)
+		require.NoError(t, f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{}))
+	})
+	t.Run("no ID", func(t *testing.T) {
+		f := newPushFixture(t) // the metadata mock expects no call
+		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
+		require.ErrorIs(t, f.pushes.Check(t.Context(), domain.Root(), n, "", updates, ports.PushObjects{}), domain.ErrNotFound)
+	})
+	t.Run("an ID no repository has", func(t *testing.T) {
+		f := newPushFixture(t)
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
+		require.ErrorIs(t, f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{}), domain.ErrNotFound)
+	})
+	t.Run("the ID under another name", func(t *testing.T) {
+		f := newPushFixture(t)
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: name(t, "other")}, nil).Once()
+		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
+		require.ErrorIs(t, f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{}), domain.ErrNotFound)
+	})
+	t.Run("a metadata failure is not a refusal", func(t *testing.T) {
+		f := newPushFixture(t)
+		boom := errors.New("kv down")
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{}, boom).Once()
+		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
+		err := f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{})
+		require.ErrorIs(t, err, boom)
+		require.NotErrorIs(t, err, domain.ErrRejected)
+	})
 }

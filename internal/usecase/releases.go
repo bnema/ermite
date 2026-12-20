@@ -182,17 +182,21 @@ func (r *Releases) resolveTarget(ctx context.Context, repo domain.RepoID, target
 	return oid, err
 }
 
-// authorizedRepo reads the repository named name and checks that it is still
-// the one of ID id, the one authorized: a repository deleted, or created again
-// under its name, is domain.ErrNotFound, like a release write (ApplyReleases).
-// A replaced repository answers the plain domain.ErrNotFound of a missing one,
-// so the caller cannot tell them apart; the detail is logged.
+// authorizedRepo reads the repository of ID id, the one authorized, and
+// checks that it is still named name: a repository deleted (even when created
+// again under its name) is domain.ErrNotFound, like a release write
+// (ApplyReleases). A repository no longer named name answers the plain
+// domain.ErrNotFound of a missing one, so the caller cannot tell them apart;
+// the detail is logged.
 func (r *Releases) authorizedRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (domain.Repo, error) {
-	repo, err := lookupRepo(ctx, r.repos, name)
-	if err != nil {
-		return repo, err
+	if id == "" {
+		return domain.Repo{}, domain.ErrNotFound
 	}
-	if repo.ID != id {
+	repo, err := r.repos.GetByID(ctx, id)
+	if err != nil {
+		return domain.Repo{}, err
+	}
+	if repo.Name != name {
 		ctxLog(ctx).Debug().Str("repo", name.String()).Msg("release write: repository replaced since its authorization")
 		return domain.Repo{}, domain.ErrNotFound
 	}

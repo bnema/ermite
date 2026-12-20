@@ -238,7 +238,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		return nil, fmt.Errorf("%s=%q: %w", config.EnvGit, cfg.Git, err)
 	}
 	log.Info().Str("git", gitVersion.String()).Msg("git checked")
-	if _, err := git.HTTPBackend(ctx, false); err != nil {
+	if err := git.CheckHTTPBackend(ctx); err != nil {
 		return nil, fmt.Errorf("%s=%q: %w", config.EnvGit, cfg.Git, err)
 	}
 

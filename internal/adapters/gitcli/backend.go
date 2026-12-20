@@ -39,8 +39,14 @@ func HooksDir(dataDir string) string { return filepath.Join(dataDir, "run", "hoo
 //	receive.hideRefs=refs/pull/      (push only: ermite writes them, git refuses updates)
 //	receive.maxInputSize=<max>       (push only, when configured)
 //
-// A push also gets REMOTE_USER=owner.
-func (g *Git) HTTPBackend(ctx context.Context, push bool) (ports.HTTPBackend, error) {
+// A push also gets REMOTE_USER=owner. RepoPath is the directory of the
+// repository of ID repo (Config.RepoDirOf) relative to GIT_PROJECT_ROOT; an
+// unknown ID or a missing directory is domain.ErrNotFound.
+func (g *Git) HTTPBackend(ctx context.Context, repo domain.RepoID, push bool) (ports.HTTPBackend, error) {
+	repoPath, err := g.backendRepoPath(ctx, repo)
+	if err != nil {
+		return ports.HTTPBackend{}, err
+	}
 	path, err := g.backendPath(ctx)
 	if err != nil {
 		return ports.HTTPBackend{}, err
@@ -77,7 +83,29 @@ func (g *Git) HTTPBackend(ctx context.Context, push bool) (ports.HTTPBackend, er
 	if push {
 		env = append(env, "REMOTE_USER="+backendOwner)
 	}
-	return ports.HTTPBackend{Path: path, Dir: g.reposDir(), Env: env}, nil
+	return ports.HTTPBackend{Path: path, Dir: g.reposDir(), Env: env, RepoPath: repoPath}, nil
+}
+
+// backendRepoPath returns the directory of repo relative to the repositories
+// directory (GIT_PROJECT_ROOT), slash-separated. A directory outside it is an
+// error: git-http-backend could not serve it.
+func (g *Git) backendRepoPath(ctx context.Context, repo domain.RepoID) (string, error) {
+	dir, err := g.repoDirOf(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(g.reposDir(), dir)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("repository %s: directory %s is not below %s", repo, dir, g.reposDir())
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+// CheckHTTPBackend finds git-http-backend, so that a missing one stops the
+// startup rather than the first clone.
+func (g *Git) CheckHTTPBackend(ctx context.Context) error {
+	_, err := g.backendPath(ctx)
+	return err
 }
 
 // backendPath returns <git --exec-path>/git-http-backend, cached after the

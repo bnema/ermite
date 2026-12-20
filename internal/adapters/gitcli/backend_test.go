@@ -47,18 +47,27 @@ func backendConf(e map[string]string) map[string]string {
 	return conf
 }
 
+// publish creates the repository of ID id (its directory from dirOf).
+func publish(t *testing.T, g *gitcli.Git, id domain.RepoID) {
+	t.Helper()
+	staged, err := g.Stage(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, g.Publish(context.Background(), staged, id))
+}
+
 func TestHTTPBackendReceiveMaxInputSize(t *testing.T) {
 	ctx := context.Background()
 	_, data := newGit(t)
 	bin, err := exec.LookPath("git")
 	require.NoError(t, err)
-	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), MaxReceiveBytes: 4 << 30})
+	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), MaxReceiveBytes: 4 << 30, RepoDirOf: dirOf(data)})
+	publish(t, g, idOf("tools"))
 
-	push, err := g.HTTPBackend(ctx, true)
+	push, err := g.HTTPBackend(ctx, idOf("tools"), true)
 	require.NoError(t, err)
 	assert.Equal(t, "4294967296", backendConf(envMap(push.Env))["receive.maxInputSize"])
 
-	read, err := g.HTTPBackend(ctx, false)
+	read, err := g.HTTPBackend(ctx, idOf("tools"), false)
 	require.NoError(t, err)
 	assert.NotContains(t, backendConf(envMap(read.Env)), "receive.maxInputSize", "a fetch does not receive a pack")
 }
@@ -66,13 +75,16 @@ func TestHTTPBackendReceiveMaxInputSize(t *testing.T) {
 func TestHTTPBackendEnvironment(t *testing.T) {
 	ctx := context.Background()
 	g, data := newGit(t)
+	tools := idOf("tools")
+	publish(t, g, tools)
 
-	read, err := g.HTTPBackend(ctx, false)
+	read, err := g.HTTPBackend(ctx, tools, false)
 	require.NoError(t, err)
 	execPath, err := exec.Command("git", "--exec-path").Output()
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend"), read.Path)
 	assert.Equal(t, filepath.Join(data, "repos"), read.Dir)
+	assert.Equal(t, "tools.git", read.RepoPath)
 
 	e := envMap(read.Env)
 	assert.Equal(t, "1", e["GIT_CONFIG_NOSYSTEM"])
@@ -90,7 +102,7 @@ func TestHTTPBackendEnvironment(t *testing.T) {
 		"pack.windowMemory":      "256m",
 	}, backendConf(e))
 
-	push, err := g.HTTPBackend(ctx, true)
+	push, err := g.HTTPBackend(ctx, tools, true)
 	require.NoError(t, err)
 	pe := envMap(push.Env)
 	assert.Equal(t, "owner", pe["REMOTE_USER"])
@@ -106,22 +118,24 @@ func TestHTTPBackendEnvironment(t *testing.T) {
 
 	// Nothing from the caller's environment leaks.
 	t.Setenv("GIT_DIR", "/leak")
-	again, err := g.HTTPBackend(ctx, true)
+	again, err := g.HTTPBackend(ctx, tools, true)
 	require.NoError(t, err)
 	assert.NotContains(t, envMap(again.Env), "GIT_DIR")
 
 	// The slice is the caller's: appending does not corrupt the next call.
 	_ = append(read.Env, "X=1")
-	third, err := g.HTTPBackend(ctx, false)
+	third, err := g.HTTPBackend(ctx, tools, false)
 	require.NoError(t, err)
 	assert.NotContains(t, envMap(third.Env), "X")
 }
 
 func TestHTTPBackendMissing(t *testing.T) {
 	data := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(data, "repos", "tools.git"), 0o755))
 	script := writeScript(t, `case "$1" in --exec-path) echo "`+data+`/nowhere";; *) echo "git version 2.50.0";; esac`)
-	g := gitcli.New(gitcli.Config{Bin: script, DataDir: data, Path: "/usr/bin:/bin"})
-	_, err := g.HTTPBackend(context.Background(), false)
+	g := gitcli.New(gitcli.Config{Bin: script, DataDir: data, Path: "/usr/bin:/bin", RepoDirOf: dirOf(data)})
+	require.Error(t, g.CheckHTTPBackend(context.Background()))
+	_, err := g.HTTPBackend(context.Background(), idOf("tools"), false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "git-http-backend")
 
@@ -129,10 +143,56 @@ func TestHTTPBackendMissing(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(data, "exec"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(data, "exec", "git-http-backend"), []byte("x"), 0o644))
 	script = writeScript(t, `echo "`+data+`/exec"`)
-	g = gitcli.New(gitcli.Config{Bin: script, DataDir: data, Path: "/usr/bin:/bin"})
-	_, err = g.HTTPBackend(context.Background(), false)
+	g = gitcli.New(gitcli.Config{Bin: script, DataDir: data, Path: "/usr/bin:/bin", RepoDirOf: dirOf(data)})
+	err = g.CheckHTTPBackend(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not an executable")
+	_, err = g.HTTPBackend(context.Background(), idOf("tools"), false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not an executable")
+}
+
+// The repository path of the backend is the directory the resolver gives for
+// the ID, whatever it is named; an unknown ID, a missing directory or one
+// outside the repositories directory is refused.
+func TestHTTPBackendRepoPathOfID(t *testing.T) {
+	ctx := context.Background()
+	bin, err := exec.LookPath("git")
+	if err != nil {
+		unusable(t, "git not found")
+	}
+	data := t.TempDir()
+	dirs := map[domain.RepoID]string{
+		"id-1":    filepath.Join(data, "repos", "elsewhere.git"),
+		"missing": filepath.Join(data, "repos", "gone.git"),
+		"outside": filepath.Join(data, "trash", "x.git"),
+		"root":    filepath.Join(data, "repos"),
+	}
+	for _, d := range []string{dirs["id-1"], dirs["outside"]} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"),
+		RepoDirOf: func(_ context.Context, id domain.RepoID) (string, error) {
+			if d, ok := dirs[id]; ok {
+				return d, nil
+			}
+			return "", domain.ErrNotFound
+		}})
+	t.Cleanup(func() { _ = g.Close(context.Background()) })
+
+	be, err := g.HTTPBackend(ctx, "id-1", true)
+	require.NoError(t, err)
+	assert.Equal(t, "elsewhere.git", be.RepoPath)
+
+	_, err = g.HTTPBackend(ctx, "unknown", false)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = g.HTTPBackend(ctx, "missing", false)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	for _, id := range []domain.RepoID{"outside", "root"} {
+		_, err = g.HTTPBackend(ctx, id, false)
+		require.Error(t, err, id)
+		assert.NotErrorIs(t, err, domain.ErrNotFound, id)
+	}
 }
 
 func TestDefaultBranchAndMaintain(t *testing.T) {
