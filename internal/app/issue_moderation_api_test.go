@@ -75,6 +75,8 @@ func TestIssueModerationOverTheAPI(t *testing.T) {
 	res, err := owner.issue.ListPendingIssues(ctx, &pb.ListPendingIssuesRequest{Repo: "priv"})
 	require.NoError(t, err)
 	assert.Empty(t, res.GetIssues())
+	_, err = owner.issue.ListPendingIssues(ctx, &pb.ListPendingIssuesRequest{Repo: "unknown"})
+	assert.Equal(t, "not_found", codeName(err), "an unknown repository")
 
 	// An owner does learn that a repository name is malformed.
 	_, err = owner.issue.ApproveIssue(ctx, &pb.ApproveIssueRequest{Repo: "Bad Repo!", Id: p1.ID.String()})

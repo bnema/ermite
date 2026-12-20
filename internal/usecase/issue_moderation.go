@@ -59,7 +59,7 @@ func (m *IssueModeration) ListPending(ctx context.Context, p domain.Principal, r
 	page.PageSize = size
 	var id domain.RepoID
 	if !repo.IsZero() {
-		r, err := m.meta.Get(ctx, repo)
+		r, err := lookupRepo(ctx, m.meta, repo)
 		if err != nil {
 			return ports.PendingIssuePage{}, err
 		}
