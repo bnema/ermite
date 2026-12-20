@@ -1655,8 +1655,55 @@ func TestLaggingRepoWatchEndsOnceAccessIsLost(t *testing.T) {
 		})
 	})
 
-	// Only y fails the check, whatever the order the watch reads them in.
-	t.Run("one of two repositories made private", func(t *testing.T) {
+	// A watch cancelled during the check of a feeder gap stops there: the
+	// events after the gap in the same batch are not processed.
+	t.Run("cancelled during the check of a feeder gap", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 8) // the gap and the pushes after it stay buffered
+			n := name(t, "x")
+			repo := domain.Repo{ID: eventRepoID(n), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now}
+			var failing atomic.Bool
+			var reads atomic.Int32
+			r.meta.EXPECT().Get(mock.Anything, n).Return(repo, nil).Once() // the topic
+			r.meta.EXPECT().GetByID(mock.Anything, repo.ID).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
+				if failing.Load() {
+					reads.Add(1)
+					cancel()
+					return domain.Repo{}, ctx.Err()
+				}
+				return repo, nil
+			})
+			w, blocked, release := r.laggingWatch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:x"}})
+			synctest.Wait()
+			require.Equal(t, 1, r.events.Watchers())
+			r.push(n, 1)
+			<-blocked
+			r.feed <- domain.EventGap{}
+			r.push(n, 2)
+			r.push(n, 3)
+			synctest.Wait()
+			failing.Store(true)
+			close(release)
+			synctest.Wait()
+			require.Len(t, w.got, 1, "the gap, then nothing")
+			assert.True(t, (<-w.got).Gap)
+			select {
+			case err := <-w.done:
+				require.NoError(t, err)
+			default:
+				t.Fatal("the watch did not end")
+			}
+			assert.Equal(t, int32(1), reads.Load(), "the pushes after the gap are not processed")
+		})
+	})
+
+	// A feeder gap (the EventGap event, not a watch that fell behind) with two
+	// repository topics: only y fails the check, whatever the order the watch
+	// reads them in.
+	t.Run("a feeder gap, one of two repositories made private", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())

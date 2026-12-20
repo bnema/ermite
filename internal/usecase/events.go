@@ -481,6 +481,9 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 			if err := e.deliver(ctx, w, be, send); err != nil {
 				return err
 			}
+			if ctx.Err() != nil {
+				return nil // cancelled while delivering (a feeder gap's check): stop here
+			}
 			next = be.seq + 1
 		}
 		if len(batch) > 0 {
