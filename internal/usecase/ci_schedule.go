@@ -306,13 +306,14 @@ func (c *CI) scheduleCurrent(ctx context.Context, repo domain.Repo) bool {
 	if e == nil {
 		return false
 	}
-	tip, ok := c.defaultTip(ctx, repo.Name)
+	tip, ok := c.defaultTip(ctx, repo.Name, repo.ID)
 	return ok && tip == e.tip
 }
 
-// defaultTip is the latest commit of the default branch.
-func (c *CI) defaultTip(ctx context.Context, repo domain.RepoName) (domain.ObjectID, bool) {
-	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, repo)
+// defaultTip is the latest commit of the default branch of the repository of
+// ID id, named repo.
+func (c *CI) defaultTip(ctx context.Context, repo domain.RepoName, id domain.RepoID) (domain.ObjectID, bool) {
+	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil || !exists {
 		return domain.ObjectID{}, false
 	}
@@ -326,8 +327,8 @@ func (c *CI) defaultTip(ctx context.Context, repo domain.RepoName) (domain.Objec
 // loadSchedules reads the cron entries of the workflows at the tip of the
 // default branch. A workflow that does not parse is skipped (the push of the
 // file reported it).
-func (c *CI) loadSchedules(ctx context.Context, repo domain.RepoName) (*scheduleEntry, error) {
-	tip, ok := c.defaultTip(ctx, repo)
+func (c *CI) loadSchedules(ctx context.Context, repo domain.RepoName, id domain.RepoID) (*scheduleEntry, error) {
+	tip, ok := c.defaultTip(ctx, repo, id)
 	if !ok {
 		return &scheduleEntry{}, nil // no repository, no default branch, nothing to schedule
 	}
@@ -391,7 +392,7 @@ func (c *CI) scheduleRepo(ctx context.Context, repo domain.Repo, minute time.Tim
 	name, id := repo.Name, repo.ID
 	// The cache is of the commit the run will be on: it is read again when the
 	// default branch moved (a push marked it, or the default branch was changed).
-	tip, ok := c.defaultTip(ctx, name)
+	tip, ok := c.defaultTip(ctx, name, id)
 	if !ok {
 		c.sched.drop(id)
 		return nil
@@ -399,7 +400,7 @@ func (c *CI) scheduleRepo(ctx context.Context, repo domain.Repo, minute time.Tim
 	e := c.sched.get(id)
 	if e == nil || e.tip != tip {
 		var err error
-		if e, err = c.loadSchedules(ctx, name); err != nil {
+		if e, err = c.loadSchedules(ctx, name, id); err != nil {
 			return fmt.Errorf("read the schedules: %w", err)
 		}
 		if c.cfg.ScheduleLoaded != nil {
@@ -427,7 +428,7 @@ func (c *CI) scheduleRepo(ctx context.Context, repo domain.Repo, minute time.Tim
 		c.sched.drop(id)
 		return nil
 	}
-	def, _, err := c.cfg.Repos.DefaultBranch(ctx, name)
+	def, _, err := c.cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil {
 		return nil
 	}

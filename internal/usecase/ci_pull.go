@@ -146,7 +146,7 @@ type defaultTip struct {
 // has no default branch (no pull_request_target run), and not trusted on any
 // error or without a record (refTrusted).
 func (c *CI) defaultTipOf(ctx context.Context, repo domain.RepoName, id domain.RepoID) defaultTip {
-	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, repo)
+	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil || !exists {
 		return defaultTip{}
 	}
@@ -992,7 +992,7 @@ func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeR
 		return err
 	})
 	if changed && c.cfg.Fresh != nil {
-		c.cfg.Fresh.Refresh(ctx, mr.Repo)
+		c.cfg.Fresh.Refresh(ctx, id)
 	}
 	return err
 }
@@ -1103,7 +1103,7 @@ func (c *CI) startPullRuns(ctx context.Context, e pullEvent, mr domain.MergeRequ
 	f := pushFacts{
 		update: domain.RefUpdate{Ref: ref, Old: domain.ZeroOID, New: sha.String()}, commit: sha, pull: pf,
 	}
-	if def, _, err := c.cfg.Repos.DefaultBranch(ctx, e.repo); err == nil {
+	if def, _, err := c.cfg.Repos.DefaultBranch(ctx, e.repoID); err == nil {
 		f.defaultBranch = def
 	}
 	head, _, err := c.cfg.Git.ListRange(ctx, e.repo, domain.ObjectID{}, st.head, 1)

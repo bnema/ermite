@@ -70,10 +70,10 @@ type GitRepos interface {
 	// Stage creates an empty bare repository outside the public directory
 	// and returns its identifier.
 	Stage(ctx context.Context) (StagedID, error)
-	// Publish moves a staged repository to its final place under name. It
-	// returns domain.ErrAlreadyExists if a directory for name exists; the
-	// staged repository is left in place for Discard.
-	Publish(ctx context.Context, id StagedID, name domain.RepoName) error
+	// Publish moves a staged repository to the final place of the repository
+	// repo. It returns domain.ErrAlreadyExists if a directory for it exists;
+	// the staged repository is left in place for Discard.
+	Publish(ctx context.Context, id StagedID, repo domain.RepoID) error
 	// Discard removes a staged repository. A missing one is not an error.
 	Discard(ctx context.Context, id StagedID) error
 	// PurgeStaging removes every staged repository left by a previous run.
@@ -82,24 +82,24 @@ type GitRepos interface {
 	List(ctx context.Context) (RepoDirs, error)
 	// Trash moves the repository directory to the trash, where it can be
 	// recovered by hand. It returns domain.ErrNotFound if there is none.
-	Trash(ctx context.Context, name domain.RepoName) error
+	Trash(ctx context.Context, repo domain.RepoID) error
 	// DefaultBranch returns the branch HEAD points to (without refs/heads/)
 	// and whether that branch exists. It returns domain.ErrNotFound if there
 	// is no such repository.
-	DefaultBranch(ctx context.Context, name domain.RepoName) (branch string, exists bool, err error)
+	DefaultBranch(ctx context.Context, repo domain.RepoID) (branch string, exists bool, err error)
 	// HasBranch reports whether refs/heads/<branch> exists. A name that
 	// cannot be a branch does not exist. It returns domain.ErrNotFound if
 	// there is no such repository.
-	HasBranch(ctx context.Context, name domain.RepoName, branch string) (bool, error)
+	HasBranch(ctx context.Context, repo domain.RepoID, branch string) (bool, error)
 	// HeadBranch returns the short name of the branch HEAD points to, whether
 	// or not that branch exists, and "" when HEAD is detached. It reads no
 	// refs, so it is cheap enough for a listing. It returns
 	// domain.ErrNotFound if there is no such repository.
-	HeadBranch(ctx context.Context, name domain.RepoName) (string, error)
+	HeadBranch(ctx context.Context, repo domain.RepoID) (string, error)
 	// SetDefaultBranch points HEAD to the branch, which need not exist yet.
-	SetDefaultBranch(ctx context.Context, name domain.RepoName, branch string) error
+	SetDefaultBranch(ctx context.Context, repo domain.RepoID, branch string) error
 	// Maintain refreshes the commit-graph of the repository.
-	Maintain(ctx context.Context, name domain.RepoName) error
+	Maintain(ctx context.Context, repo domain.RepoID) error
 }
 
 // RepoFreshener is implemented by a RepoReader that keeps repositories open
@@ -110,7 +110,7 @@ type GitRepos interface {
 type RepoFreshener interface {
 	// Refresh tells the reader that the repository changed on disk. It does
 	// not fail: a reader that cannot refresh finds out on its next read.
-	Refresh(ctx context.Context, name domain.RepoName)
+	Refresh(ctx context.Context, repo domain.RepoID)
 }
 
 // CommitQuery selects a page of history.

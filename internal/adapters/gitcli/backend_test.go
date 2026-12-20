@@ -138,7 +138,7 @@ func TestHTTPBackendMissing(t *testing.T) {
 func TestDefaultBranchAndMaintain(t *testing.T) {
 	ctx := context.Background()
 	g, data := newGit(t)
-	n := name(t, "tools")
+	n := idOf("tools")
 	id, err := g.Stage(ctx)
 	require.NoError(t, err)
 	require.NoError(t, g.Publish(ctx, id, n))
@@ -149,7 +149,7 @@ func TestDefaultBranchAndMaintain(t *testing.T) {
 	assert.Equal(t, "main", branch)
 	assert.False(t, exists, "no commit yet")
 
-	_, _, err = g.DefaultBranch(ctx, name(t, "ghost"))
+	_, _, err = g.DefaultBranch(ctx, idOf("ghost"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Put a commit on "dev" through a work tree.
@@ -182,11 +182,11 @@ func TestDefaultBranchAndMaintain(t *testing.T) {
 	for _, bad := range []string{"", "-x", "a b", "a..b"} {
 		assert.Error(t, g.SetDefaultBranch(ctx, n, bad), bad)
 	}
-	assert.ErrorIs(t, g.SetDefaultBranch(ctx, name(t, "ghost"), "dev"), domain.ErrNotFound)
+	assert.ErrorIs(t, g.SetDefaultBranch(ctx, idOf("ghost"), "dev"), domain.ErrNotFound)
 
 	require.NoError(t, g.Maintain(ctx, n))
 	assert.FileExists(t, filepath.Join(dir, "objects", "info", "commit-graphs", "commit-graph-chain"))
-	assert.ErrorIs(t, g.Maintain(ctx, name(t, "ghost")), domain.ErrNotFound)
+	assert.ErrorIs(t, g.Maintain(ctx, idOf("ghost")), domain.ErrNotFound)
 }
 
 // bloomVersions returns the Bloom filter hash version (BDAT chunk) of every
@@ -221,7 +221,7 @@ func bloomVersions(t *testing.T, dir string) []uint32 {
 func TestMaintainWritesBloomFiltersV2(t *testing.T) {
 	ctx := context.Background()
 	g, data := newGit(t)
-	n := name(t, "bloom")
+	n := idOf("bloom")
 	id, err := g.Stage(ctx)
 	require.NoError(t, err)
 	require.NoError(t, g.Publish(ctx, id, n))

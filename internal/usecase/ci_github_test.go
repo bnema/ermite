@@ -118,11 +118,11 @@ func TestGitHubRepoReportsAllowAutoMergeAndArchived(t *testing.T) {
 		t.Run(strconv.FormatBool(allow), func(t *testing.T) {
 			repos := mocks.NewGitRepos(t)
 			u := newCIUnit(t, func(cfg *usecase.CIConfig) { cfg.Repos = repos })
-			repo := domain.Repo{Name: name(t, "proj"), Visibility: domain.VisibilityPublic, Settings: domain.DefaultRepoSettings()}
+			repo := domain.Repo{ID: testRepoID("proj"), Name: name(t, "proj"), Visibility: domain.VisibilityPublic, Settings: domain.DefaultRepoSettings()}
 			repo.Settings.AllowAutoMerge = allow
 			repo.Archived = allow
 			u.meta.EXPECT().Get(mock.Anything, repo.Name).Return(repo, nil)
-			repos.EXPECT().HeadBranch(mock.Anything, repo.Name).Return("main", nil)
+			repos.EXPECT().HeadBranch(mock.Anything, testRepoID(repo.Name.String())).Return("main", nil)
 			data, err := u.ci.GetRepo(context.Background(), domain.Root(), "owner", "proj")
 			require.NoError(t, err)
 			var obj map[string]any

@@ -60,7 +60,7 @@ func TestCreateGeneratesDistinctRepoIDs(t *testing.T) {
 	ids := make(map[domain.RepoID]bool)
 	for _, n := range []domain.RepoName{name(t, "tools"), name(t, "docs")} {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil).Once()
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil).Once()
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), mock.Anything).Return(nil).Once()
 		var stored domain.RepoID
 		f.meta.EXPECT().Create(ctx, mock.Anything).Run(func(_ context.Context, repo domain.Repo) {
 			stored = repo.ID
@@ -88,7 +88,7 @@ func TestCreate(t *testing.T) {
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Description: "d", Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
 
 		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n, Description: "d"})
@@ -103,7 +103,7 @@ func TestCreate(t *testing.T) {
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Topics: []string{"cli", "go"}, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 
 		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n, Topics: []string{"Go", "cli", "go"}})
@@ -154,7 +154,7 @@ func TestCreate(t *testing.T) {
 		n := name(t, "tools")
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 		_, err := f.repos.Create(ctx, tokenPrincipal(domain.ScopeRepoWrite), ports.CreateRepoParams{Name: n})
 		require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestCreate(t *testing.T) {
 		n := name(t, "tools")
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(domain.ErrAlreadyExists)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(domain.ErrAlreadyExists)
 		f.meta.EXPECT().Delete(mock.Anything, n, mock.Anything).Return(nil)
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).Return(nil)
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
@@ -211,7 +211,7 @@ func TestCreate(t *testing.T) {
 		n := name(t, "tools")
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(errBoom)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(errBoom)
 		f.meta.EXPECT().Delete(mock.Anything, n, mock.Anything).Return(nil)
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).Return(nil)
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
@@ -225,8 +225,8 @@ func TestCreate(t *testing.T) {
 		cctx, cancel := context.WithCancel(ctx)
 		f.git.EXPECT().Stage(cctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(cctx, mock.Anything).Return(nil)
-		f.git.EXPECT().Publish(cctx, ports.StagedID("s1"), n).
-			RunAndReturn(func(context.Context, ports.StagedID, domain.RepoName) error {
+		f.git.EXPECT().Publish(cctx, ports.StagedID("s1"), fixtureRepoID).
+			RunAndReturn(func(context.Context, ports.StagedID, domain.RepoID) error {
 				cancel()
 				return errBoom
 			})

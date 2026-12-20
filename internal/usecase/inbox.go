@@ -382,7 +382,7 @@ func (in *Inbox) ListUnreleased(ctx context.Context, p domain.Principal, repo do
 func (in *Inbox) unreleased(ctx context.Context, repo domain.Repo) (ports.UnreleasedRepo, bool, error) {
 	name := repo.Name
 	gen := in.warnings.generation(repo.ID)
-	branch, err := in.repos.HeadBranch(ctx, name)
+	branch, err := in.repos.HeadBranch(ctx, repo.ID)
 	if errors.Is(err, domain.ErrNotFound) || (err == nil && branch == "") {
 		return ports.UnreleasedRepo{}, false, nil // gone, or a detached HEAD
 	}

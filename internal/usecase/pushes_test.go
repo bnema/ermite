@@ -112,7 +112,7 @@ func TestPushesOpen(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return()
 
 		_, err := f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true)
@@ -306,10 +306,10 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("sets pushed_at, publishes the exact updates, schedules maintenance", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		repo := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-time.Hour)}
 		expectRepoMutation(t, f.meta, repo, domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, PushedAt: now, ActiveAt: now}).Once()
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, domain.PushEvent{Repo: n, RepoID: repo.ID, Updates: ups, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return()
 
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
@@ -318,12 +318,12 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("tells the reader that the repository changed", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		fresh := mocks.NewRepoFreshener(t)
-		fresh.EXPECT().Refresh(ctx, n).Return().Once()
+		fresh.EXPECT().Refresh(ctx, testRepoID(n.String())).Return().Once()
 		f.pushes.WithFreshener(fresh)
 		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n}, nil)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -331,12 +331,12 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("tells the refs observer before publishing", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		refs := mocks.NewRefsObserver(t)
 		told := refs.EXPECT().RefsChanged(testRepoID(n.String())).Return().Once()
 		f.pushes.WithRefsObserver(refs)
 		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n}, nil)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().NotBefore(told)
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -344,10 +344,10 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("pushed_at preserves a later push", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		later := domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now.Add(time.Second), ActiveAt: now.Add(time.Second)}
 		expectPushMutation(t, f.meta, later, nil) // a later push recorded meanwhile
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -355,9 +355,9 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("a deleted repository is not an error", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		expectPushMutation(t, f.meta, domain.Repo{}, domain.ErrNotFound)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -365,9 +365,9 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("a repository deleted before the default branch step is not an error", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		expectPushMutation(t, f.meta, domain.Repo{}, domain.ErrNotFound)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("", false, domain.ErrNotFound)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("", false, domain.ErrNotFound)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -375,10 +375,10 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("a repository deleted before HEAD is set is not an error", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		expectPushMutation(t, f.meta, domain.Repo{}, domain.ErrNotFound)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("trunk", false, nil)
-		f.git.EXPECT().SetDefaultBranch(ctx, n, "main").Return(domain.ErrNotFound)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("trunk", false, nil)
+		f.git.EXPECT().SetDefaultBranch(ctx, testRepoID(n.String()), "main").Return(domain.ErrNotFound)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -386,10 +386,10 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("every step runs when one fails", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		boom := errors.New("boom")
 		expectPushMutation(t, f.meta, domain.Repo{}, boom)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("", false, boom)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("", false, boom)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		err := f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups)
 		assert.ErrorIs(t, err, boom)
@@ -424,11 +424,11 @@ func TestPushesDefaultBranchRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newPushFixture(t)
-			f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+			f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 			expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now, ActiveAt: now}, nil)
-			f.git.EXPECT().DefaultBranch(ctx, n).Return(tt.head, tt.exists, nil)
+			f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return(tt.head, tt.exists, nil)
 			if tt.want != "" {
-				f.git.EXPECT().SetDefaultBranch(ctx, n, tt.want).Return(nil)
+				f.git.EXPECT().SetDefaultBranch(ctx, testRepoID(n.String()), tt.want).Return(nil)
 			}
 			f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 			require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), tt.updates))
@@ -438,11 +438,11 @@ func TestPushesDefaultBranchRule(t *testing.T) {
 	t.Run("set failure is reported", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		boom := errors.New("boom")
 		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now, ActiveAt: now}, nil)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", false, nil)
-		f.git.EXPECT().SetDefaultBranch(ctx, n, "dev").Return(boom)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", false, nil)
+		f.git.EXPECT().SetDefaultBranch(ctx, testRepoID(n.String()), "dev").Return(boom)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		assert.ErrorIs(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), []domain.RefUpdate{up("refs/heads/dev")}), boom)
 	})

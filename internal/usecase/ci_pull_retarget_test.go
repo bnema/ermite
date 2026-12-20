@@ -213,7 +213,7 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	git.EXPECT().BranchHead(mock.Anything, repo, "sub").Return(base, nil).Once()
 	store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil).Once()
 	meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: repo}, nil).Once()
-	repos.EXPECT().DefaultBranch(mock.Anything, repo).Return("main", true, nil).Once()
+	repos.EXPECT().DefaultBranch(mock.Anything, id).Return("main", true, nil).Once()
 	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, head, 1).Return([]domain.Commit{{ID: head, Message: "change"}}, false, nil).Once()
 	git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(domain.ObjectID{}, errors.New("unavailable")).Once()
 	reader.EXPECT().GetTree(mock.Anything, repo, domain.RevisionOf(merge), mock.Anything, false).

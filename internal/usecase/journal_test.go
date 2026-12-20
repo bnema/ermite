@@ -54,7 +54,7 @@ func TestJournalOnPushRecordsTagsAndTheDefaultBranch(t *testing.T) {
 	r := newJournalRig(t)
 	ctx := context.Background()
 	repo := name(t, "proj")
-	r.git.EXPECT().HeadBranch(mock.Anything, repo).Return("main", nil).Once()
+	r.git.EXPECT().HeadBranch(mock.Anything, testRepoID(repo.String())).Return("main", nil).Once()
 	r.commits.EXPECT().ListRange(mock.Anything, repo, oid("1"), oid("2"), domain.MaxJournalCommits).
 		Return([]domain.Commit{{ID: oid("2"), Summary: "fix the build"}, {ID: oid("3")}}, false, nil).Once()
 	r.bus.EXPECT().Publish(mock.Anything, domain.JournalUpdated{Repo: repo, RepoID: testRepoID(repo.String()), At: r.at}).Once()
@@ -81,7 +81,7 @@ func TestJournalOnPushIgnoresOtherBranches(t *testing.T) {
 	t.Parallel()
 	r := newJournalRig(t) // the bus is never told
 	repo := name(t, "proj")
-	r.git.EXPECT().HeadBranch(mock.Anything, repo).Return("main", nil).Once()
+	r.git.EXPECT().HeadBranch(mock.Anything, testRepoID(repo.String())).Return("main", nil).Once()
 	r.j.OnPush(context.Background(), "owner", repo, testRepoID(repo.String()), []domain.RefUpdate{
 		{Old: hexOID("1"), New: hexOID("2"), Ref: "refs/heads/feature"},
 		{Old: hexOID("1"), New: domain.ZeroOID, Ref: "refs/heads/main"}, // a deleted branch brings nothing
@@ -94,7 +94,7 @@ func TestJournalOnPushCountsANewDefaultBranchAndSkipsARewind(t *testing.T) {
 	r := newJournalRig(t)
 	ctx := context.Background()
 	repo := name(t, "proj")
-	r.git.EXPECT().HeadBranch(mock.Anything, repo).Return("main", nil)
+	r.git.EXPECT().HeadBranch(mock.Anything, testRepoID(repo.String())).Return("main", nil)
 	many := make([]domain.Commit, domain.MaxJournalCommits)
 	r.commits.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, oid("2"), domain.MaxJournalCommits).Return(many, true, nil).Once()
 	r.bus.EXPECT().Publish(mock.Anything, mock.AnythingOfType("domain.JournalUpdated")).Once()

@@ -22,9 +22,9 @@ func TestMirrorsPushRecordNotification(t *testing.T) {
 	trigger := mocks.NewMirrorTrigger(t)
 	updates := []domain.RefUpdate{}
 	f.meta.EXPECT().MutateForRepo(mock.Anything, n, testRepoID("tools"), mock.Anything).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil)
-	f.git.On("DefaultBranch", mock.Anything, n).Return("main", true, nil)
+	f.git.On("DefaultBranch", mock.Anything, testRepoID("tools")).Return("main", true, nil)
 	f.bus.On("Publish", mock.Anything, mock.Anything).Return()
-	f.sched.On("Schedule", mock.Anything, n).Return()
+	f.sched.On("Schedule", mock.Anything, testRepoID("tools")).Return()
 	trigger.EXPECT().OnPush(mock.Anything, testRepoID("tools"), updates).Return().Once() // synchronous: verified when Record returns
 	require.NoError(t, f.pushes.WithMirror(trigger).Record(context.Background(), domain.Root(), n, testRepoID("tools"), updates))
 }
@@ -58,8 +58,8 @@ func TestMirrorsDefaultBranchChangeNotifiesMirror(t *testing.T) {
 	trigger.EXPECT().OnPush(mock.Anything, repo.ID, mock.Anything).Return().Once()
 	f.repos.WithMirror(trigger)
 	f.meta.EXPECT().Get(ctx, n).Return(repo, nil)
-	f.git.EXPECT().HasBranch(ctx, n, "dev").Return(true, nil)
-	f.git.EXPECT().SetDefaultBranch(ctx, n, "dev").Return(nil)
+	f.git.EXPECT().HasBranch(ctx, testRepoID(n.String()), "dev").Return(true, nil)
+	f.git.EXPECT().SetDefaultBranch(ctx, testRepoID(n.String()), "dev").Return(nil)
 	f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 	_, err := f.repos.Update(ctx, tokenPrincipal(domain.ScopeRepoAdmin, "tools"), n, ports.UpdateRepoParams{DefaultBranch: ptr("dev")})
 	require.NoError(t, err)

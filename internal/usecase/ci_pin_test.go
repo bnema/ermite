@@ -87,8 +87,8 @@ func newPinRig(t *testing.T, o pinOpts) *pinRig {
 	require.NoError(t, store.Create(ctx, domain.Repo{ID: r.old, Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
 
 	repos := mocks.NewGitRepos(t)
-	repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil).Maybe()
-	repos.EXPECT().HeadBranch(mock.Anything, r.repo).Return("main", nil).Maybe()
+	repos.EXPECT().DefaultBranch(mock.Anything, mock.Anything).Return("main", true, nil).Maybe() // the old repository or its replacement
+	repos.EXPECT().HeadBranch(mock.Anything, mock.Anything).Return("main", nil).Maybe()
 	git := mocks.NewMergeGit(t)
 	git.EXPECT().BranchHead(mock.Anything, r.repo, mock.Anything).Return(r.tip, nil).Maybe()
 	git.EXPECT().IsAncestor(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(true, nil).Maybe()

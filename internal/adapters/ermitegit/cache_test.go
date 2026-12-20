@@ -270,7 +270,7 @@ func TestRefreshIsNotAUse(t *testing.T) {
 		// A push every 30 seconds, until the sweep that follows the TTL.
 		for elapsed := time.Duration(0); elapsed < idleTTL+idleTTL/4; elapsed += 30 * time.Second {
 			require.Equal(t, 1, a.OpenRepos(), "open after %v", elapsed)
-			a.Refresh(ctx, f.Name)
+			a.Refresh(ctx, f.ID)
 			synctest.Sleep(30 * time.Second)
 		}
 		assert.Equal(t, 0, a.OpenRepos(), "refreshes kept an unread repository open")
@@ -379,13 +379,13 @@ func TestRefreshAfterAWrite(t *testing.T) {
 	a, g, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), func(c *ermitegit.Config) { c.RefreshEvery = time.Hour })
 	h := readertest.NewHistory(t, data)
 
-	a.Refresh(ctx, h.Name) // not open: nothing to do
+	a.Refresh(ctx, h.ID) // not open: nothing to do
 	assert.Equal(t, 0, a.OpenRepos())
 	_, err := a.ListRefs(ctx, h.Name)
 	require.NoError(t, err)
 
 	h.Git("replace", h.C2, h.C3) // the repository stops being readable by the library
-	a.Refresh(ctx, h.Name)
+	a.Refresh(ctx, h.ID)
 	assert.Contains(t, logs.String(), "served by git", "Refresh noticed the replace ref")
 	want, err := g.ListRefs(ctx, h.Name)
 	require.NoError(t, err)
@@ -394,5 +394,5 @@ func TestRefreshAfterAWrite(t *testing.T) {
 	assert.Equal(t, want, got)
 
 	a.Close()
-	a.Refresh(ctx, h.Name) // after Close: no-op
+	a.Refresh(ctx, h.ID) // after Close: no-op
 }

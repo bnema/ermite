@@ -299,7 +299,7 @@ func missingRunnerKind(runners []domain.CIRunner, label string, requires []strin
 
 // runParams checks that a runner can take the runner-side updates of batch and
 // returns the parameters of their run at the tip of the default branch.
-func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch domain.DepBatch, generate *domain.DependencyGenerate) (ports.DepsRunParams, error) {
+func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, generate *domain.DependencyGenerate) (ports.DepsRunParams, error) {
 	cfg := b.cfg
 	var err error
 	var runnerUps []domain.DepUpdate
@@ -325,7 +325,7 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch dom
 			return ports.DepsRunParams{}, err
 		}
 	}
-	target, exists, err := cfg.Repos.DefaultBranch(ctx, name)
+	target, exists, err := cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil {
 		return ports.DepsRunParams{}, err
 	}
@@ -414,7 +414,7 @@ func (b *Bernard) checkDepsRunners(ctx context.Context, requires []string) error
 // queue calls once a slot is free. Every write is pinned to id, the repository
 // the batch was read from. The caller holds the repository lock.
 func (b *Bernard) startRun(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, generate *domain.DependencyGenerate) (domain.RepoDeps, error) {
-	params, err := b.runParams(ctx, name, batch, generate)
+	params, err := b.runParams(ctx, name, id, batch, generate)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -463,7 +463,7 @@ func (b *Bernard) startRunWith(ctx context.Context, name domain.RepoName, id dom
 // batch is Drafted, waiting for a run slot (runStep). The caller holds the
 // repository lock.
 func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, expected []domain.DepRef, generate *domain.DependencyGenerate) (domain.RepoDeps, error) {
-	params, err := b.runParams(ctx, name, batch, generate)
+	params, err := b.runParams(ctx, name, id, batch, generate)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -646,7 +646,7 @@ func (b *Bernard) fail(ctx context.Context, name domain.RepoName, id domain.Repo
 // transition.
 func (b *Bernard) apply(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, guard func(domain.RepoDeps) error) (domain.RepoDeps, error) {
 	cfg := b.cfg
-	target, exists, err := cfg.Repos.DefaultBranch(ctx, name)
+	target, exists, err := cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}

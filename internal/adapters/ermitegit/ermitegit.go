@@ -130,6 +130,14 @@ type Config struct {
 	// RepoDir returns the directory of a repository. It does not check that it
 	// exists. Required.
 	RepoDir func(domain.RepoName) string
+	// RepoDirOf returns the directory of the repository of an ID, or
+	// domain.ErrNotFound when no repository has that ID; Refresh finds the
+	// directory through it. Required.
+	//
+	// Transitional: it is the resolver of gitcli.Config.RepoDirOf, which looks
+	// the name up while the directories are named by name; the switch to
+	// ID-named directories (MR 2, T5) replaces it with gitcli.RepoDir.
+	RepoDirOf func(ctx context.Context, id domain.RepoID) (string, error)
 	// RefreshEvery is the longest a repository goes without a Refresh of the
 	// library while it is read. Zero means DefaultRefreshEvery; a negative
 	// value refreshes before every read. It does not affect what a read
@@ -159,6 +167,7 @@ type Config struct {
 type Adapter struct {
 	cli    ports.RepoReader
 	dirOf  func(domain.RepoName) string
+	dirID  func(context.Context, domain.RepoID) (string, error)
 	routes Routes
 	cache  *cache
 
@@ -187,7 +196,7 @@ func New(cfg Config) *Adapter {
 	if maxObject == 0 {
 		maxObject = DefaultMaxObjectSize
 	}
-	a := &Adapter{cli: cfg.Fallback, dirOf: cfg.RepoDir, routes: routes}
+	a := &Adapter{cli: cfg.Fallback, dirOf: cfg.RepoDir, dirID: cfg.RepoDirOf, routes: routes}
 	a.cache = newCache(cacheConfig{
 		max: cfg.MaxRepos, refreshEvery: refreshEvery, idleTTL: idleTTL,
 		openOpts:    []git.Option{git.WithDeltaCacheSize(deltaCache), git.WithMaxObjectSize(maxObject)},
@@ -210,11 +219,20 @@ func (a *Adapter) Forget(dir string) {
 // Refresh tells the adapter that ermite wrote to the repository (a push, the
 // maintenance): the library refreshes it now, if it is open, instead of at the
 // next read after RefreshEvery. A repository that is not open has nothing to
-// refresh. A failure is logged, not returned: reads do not depend on it.
-func (a *Adapter) Refresh(ctx context.Context, repo domain.RepoName) {
-	if err := a.cache.refreshNow(ctx, repo, a.dirOf(repo)); err != nil {
-		log := zerowrap.FromCtx(ctx)
-		log.Warn().Err(err).Str("repo", repo.String()).Msg("refresh of the open repository failed")
+// refresh. A failure is logged, not returned: reads do not depend on it. The
+// directory comes from Config.RepoDirOf; an ID it does not know (a repository
+// deleted meanwhile) has nothing to refresh.
+func (a *Adapter) Refresh(ctx context.Context, repo domain.RepoID) {
+	log := zerowrap.FromCtx(ctx)
+	dir, err := a.dirID(ctx, repo)
+	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			log.Warn().Err(err).Str("repo_id", string(repo)).Msg("resolve the repository to refresh")
+		}
+		return
+	}
+	if err := a.cache.refreshNow(ctx, string(repo), dir); err != nil {
+		log.Warn().Err(err).Str("repo_id", string(repo)).Msg("refresh of the open repository failed")
 	}
 }
 
@@ -222,12 +240,12 @@ func (a *Adapter) Refresh(ctx context.Context, repo domain.RepoName) {
 func (a *Adapter) OpenRepos() int { return a.cache.size() }
 
 // logUnsupported logs, once per directory, that a repository is served by git.
-func (a *Adapter) logUnsupported(ctx context.Context, dir string, name domain.RepoName, cause error) {
+func (a *Adapter) logUnsupported(ctx context.Context, dir, repo string, cause error) {
 	if _, seen := a.logged.LoadOrStore(dir, struct{}{}); seen {
 		return
 	}
 	log := zerowrap.FromCtx(ctx)
-	log.Info().Str("repo", name.String()).Str("reason", cause.Error()).Msg("repository is not readable by ermite-git, served by git")
+	log.Info().Str("repo", repo).Str("reason", cause.Error()).Msg("repository is not readable by ermite-git, served by git")
 }
 
 // errFallback makes serve hand the call to the wrapped reader.
@@ -240,7 +258,7 @@ func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoName, fn func
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
-	h, err := a.cache.get(ctx, repo, a.dirOf(repo))
+	h, err := a.cache.get(ctx, repo.String(), a.dirOf(repo))
 	if err != nil {
 		return zero, err
 	}
@@ -255,7 +273,7 @@ func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoName, fn func
 	case errors.Is(err, errFallback), errors.Is(err, git.ErrTooLarge):
 		return cli()
 	case errors.Is(err, git.ErrUnsupported):
-		h.fallBack(ctx, repo, err)
+		h.fallBack(ctx, repo.String(), err)
 		return cli()
 	}
 	return zero, mapErr(ctx, err)

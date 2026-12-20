@@ -49,8 +49,8 @@ func (_m *GitRepos) EXPECT() *GitRepos_Expecter {
 }
 
 // DefaultBranch provides a mock function for the type GitRepos
-func (_mock *GitRepos) DefaultBranch(ctx context.Context, name domain.RepoName) (string, bool, error) {
-	ret := _mock.Called(ctx, name)
+func (_mock *GitRepos) DefaultBranch(ctx context.Context, repo domain.RepoID) (string, bool, error) {
+	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DefaultBranch")
@@ -59,21 +59,21 @@ func (_mock *GitRepos) DefaultBranch(ctx context.Context, name domain.RepoName) 
 	var r0 string
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (string, bool, error)); ok {
-		return returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (string, bool, error)); ok {
+		return returnFunc(ctx, repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) string); ok {
-		r0 = returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) string); ok {
+		r0 = returnFunc(ctx, repo)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) bool); ok {
-		r1 = returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) bool); ok {
+		r1 = returnFunc(ctx, repo)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName) error); ok {
-		r2 = returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID) error); ok {
+		r2 = returnFunc(ctx, repo)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -87,20 +87,20 @@ type GitRepos_DefaultBranch_Call struct {
 
 // DefaultBranch is a helper method to define mock.On call
 //   - ctx context.Context
-//   - name domain.RepoName
-func (_e *GitRepos_Expecter) DefaultBranch(ctx any, name any) *GitRepos_DefaultBranch_Call {
-	return &GitRepos_DefaultBranch_Call{Call: _e.mock.On("DefaultBranch", ctx, name)}
+//   - repo domain.RepoID
+func (_e *GitRepos_Expecter) DefaultBranch(ctx any, repo any) *GitRepos_DefaultBranch_Call {
+	return &GitRepos_DefaultBranch_Call{Call: _e.mock.On("DefaultBranch", ctx, repo)}
 }
 
-func (_c *GitRepos_DefaultBranch_Call) Run(run func(ctx context.Context, name domain.RepoName)) *GitRepos_DefaultBranch_Call {
+func (_c *GitRepos_DefaultBranch_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *GitRepos_DefaultBranch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -115,7 +115,7 @@ func (_c *GitRepos_DefaultBranch_Call) Return(branch string, exists bool, err er
 	return _c
 }
 
-func (_c *GitRepos_DefaultBranch_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName) (string, bool, error)) *GitRepos_DefaultBranch_Call {
+func (_c *GitRepos_DefaultBranch_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) (string, bool, error)) *GitRepos_DefaultBranch_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -178,8 +178,8 @@ func (_c *GitRepos_Discard_Call) RunAndReturn(run func(ctx context.Context, id p
 }
 
 // HasBranch provides a mock function for the type GitRepos
-func (_mock *GitRepos) HasBranch(ctx context.Context, name domain.RepoName, branch string) (bool, error) {
-	ret := _mock.Called(ctx, name, branch)
+func (_mock *GitRepos) HasBranch(ctx context.Context, repo domain.RepoID, branch string) (bool, error) {
+	ret := _mock.Called(ctx, repo, branch)
 
 	if len(ret) == 0 {
 		panic("no return value specified for HasBranch")
@@ -187,16 +187,16 @@ func (_mock *GitRepos) HasBranch(ctx context.Context, name domain.RepoName, bran
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) (bool, error)); ok {
-		return returnFunc(ctx, name, branch)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) (bool, error)); ok {
+		return returnFunc(ctx, repo, branch)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) bool); ok {
-		r0 = returnFunc(ctx, name, branch)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) bool); ok {
+		r0 = returnFunc(ctx, repo, branch)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string) error); ok {
-		r1 = returnFunc(ctx, name, branch)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, string) error); ok {
+		r1 = returnFunc(ctx, repo, branch)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -210,21 +210,21 @@ type GitRepos_HasBranch_Call struct {
 
 // HasBranch is a helper method to define mock.On call
 //   - ctx context.Context
-//   - name domain.RepoName
+//   - repo domain.RepoID
 //   - branch string
-func (_e *GitRepos_Expecter) HasBranch(ctx any, name any, branch any) *GitRepos_HasBranch_Call {
-	return &GitRepos_HasBranch_Call{Call: _e.mock.On("HasBranch", ctx, name, branch)}
+func (_e *GitRepos_Expecter) HasBranch(ctx any, repo any, branch any) *GitRepos_HasBranch_Call {
+	return &GitRepos_HasBranch_Call{Call: _e.mock.On("HasBranch", ctx, repo, branch)}
 }
 
-func (_c *GitRepos_HasBranch_Call) Run(run func(ctx context.Context, name domain.RepoName, branch string)) *GitRepos_HasBranch_Call {
+func (_c *GitRepos_HasBranch_Call) Run(run func(ctx context.Context, repo domain.RepoID, branch string)) *GitRepos_HasBranch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -244,14 +244,14 @@ func (_c *GitRepos_HasBranch_Call) Return(b bool, err error) *GitRepos_HasBranch
 	return _c
 }
 
-func (_c *GitRepos_HasBranch_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName, branch string) (bool, error)) *GitRepos_HasBranch_Call {
+func (_c *GitRepos_HasBranch_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, branch string) (bool, error)) *GitRepos_HasBranch_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // HeadBranch provides a mock function for the type GitRepos
-func (_mock *GitRepos) HeadBranch(ctx context.Context, name domain.RepoName) (string, error) {
-	ret := _mock.Called(ctx, name)
+func (_mock *GitRepos) HeadBranch(ctx context.Context, repo domain.RepoID) (string, error) {
+	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for HeadBranch")
@@ -259,16 +259,16 @@ func (_mock *GitRepos) HeadBranch(ctx context.Context, name domain.RepoName) (st
 
 	var r0 string
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (string, error)); ok {
-		return returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (string, error)); ok {
+		return returnFunc(ctx, repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) string); ok {
-		r0 = returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) string); ok {
+		r0 = returnFunc(ctx, repo)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, repo)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -282,20 +282,20 @@ type GitRepos_HeadBranch_Call struct {
 
 // HeadBranch is a helper method to define mock.On call
 //   - ctx context.Context
-//   - name domain.RepoName
-func (_e *GitRepos_Expecter) HeadBranch(ctx any, name any) *GitRepos_HeadBranch_Call {
-	return &GitRepos_HeadBranch_Call{Call: _e.mock.On("HeadBranch", ctx, name)}
+//   - repo domain.RepoID
+func (_e *GitRepos_Expecter) HeadBranch(ctx any, repo any) *GitRepos_HeadBranch_Call {
+	return &GitRepos_HeadBranch_Call{Call: _e.mock.On("HeadBranch", ctx, repo)}
 }
 
-func (_c *GitRepos_HeadBranch_Call) Run(run func(ctx context.Context, name domain.RepoName)) *GitRepos_HeadBranch_Call {
+func (_c *GitRepos_HeadBranch_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *GitRepos_HeadBranch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -310,7 +310,7 @@ func (_c *GitRepos_HeadBranch_Call) Return(s string, err error) *GitRepos_HeadBr
 	return _c
 }
 
-func (_c *GitRepos_HeadBranch_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName) (string, error)) *GitRepos_HeadBranch_Call {
+func (_c *GitRepos_HeadBranch_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) (string, error)) *GitRepos_HeadBranch_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -376,16 +376,16 @@ func (_c *GitRepos_List_Call) RunAndReturn(run func(ctx context.Context) (ports.
 }
 
 // Maintain provides a mock function for the type GitRepos
-func (_mock *GitRepos) Maintain(ctx context.Context, name domain.RepoName) error {
-	ret := _mock.Called(ctx, name)
+func (_mock *GitRepos) Maintain(ctx context.Context, repo domain.RepoID) error {
+	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Maintain")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) error); ok {
-		r0 = returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) error); ok {
+		r0 = returnFunc(ctx, repo)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -399,20 +399,20 @@ type GitRepos_Maintain_Call struct {
 
 // Maintain is a helper method to define mock.On call
 //   - ctx context.Context
-//   - name domain.RepoName
-func (_e *GitRepos_Expecter) Maintain(ctx any, name any) *GitRepos_Maintain_Call {
-	return &GitRepos_Maintain_Call{Call: _e.mock.On("Maintain", ctx, name)}
+//   - repo domain.RepoID
+func (_e *GitRepos_Expecter) Maintain(ctx any, repo any) *GitRepos_Maintain_Call {
+	return &GitRepos_Maintain_Call{Call: _e.mock.On("Maintain", ctx, repo)}
 }
 
-func (_c *GitRepos_Maintain_Call) Run(run func(ctx context.Context, name domain.RepoName)) *GitRepos_Maintain_Call {
+func (_c *GitRepos_Maintain_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *GitRepos_Maintain_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -427,22 +427,22 @@ func (_c *GitRepos_Maintain_Call) Return(err error) *GitRepos_Maintain_Call {
 	return _c
 }
 
-func (_c *GitRepos_Maintain_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName) error) *GitRepos_Maintain_Call {
+func (_c *GitRepos_Maintain_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) error) *GitRepos_Maintain_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Publish provides a mock function for the type GitRepos
-func (_mock *GitRepos) Publish(ctx context.Context, id ports.StagedID, name domain.RepoName) error {
-	ret := _mock.Called(ctx, id, name)
+func (_mock *GitRepos) Publish(ctx context.Context, id ports.StagedID, repo domain.RepoID) error {
+	ret := _mock.Called(ctx, id, repo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Publish")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, ports.StagedID, domain.RepoName) error); ok {
-		r0 = returnFunc(ctx, id, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, ports.StagedID, domain.RepoID) error); ok {
+		r0 = returnFunc(ctx, id, repo)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -457,12 +457,12 @@ type GitRepos_Publish_Call struct {
 // Publish is a helper method to define mock.On call
 //   - ctx context.Context
 //   - id ports.StagedID
-//   - name domain.RepoName
-func (_e *GitRepos_Expecter) Publish(ctx any, id any, name any) *GitRepos_Publish_Call {
-	return &GitRepos_Publish_Call{Call: _e.mock.On("Publish", ctx, id, name)}
+//   - repo domain.RepoID
+func (_e *GitRepos_Expecter) Publish(ctx any, id any, repo any) *GitRepos_Publish_Call {
+	return &GitRepos_Publish_Call{Call: _e.mock.On("Publish", ctx, id, repo)}
 }
 
-func (_c *GitRepos_Publish_Call) Run(run func(ctx context.Context, id ports.StagedID, name domain.RepoName)) *GitRepos_Publish_Call {
+func (_c *GitRepos_Publish_Call) Run(run func(ctx context.Context, id ports.StagedID, repo domain.RepoID)) *GitRepos_Publish_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -472,9 +472,9 @@ func (_c *GitRepos_Publish_Call) Run(run func(ctx context.Context, id ports.Stag
 		if args[1] != nil {
 			arg1 = args[1].(ports.StagedID)
 		}
-		var arg2 domain.RepoName
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(domain.RepoName)
+			arg2 = args[2].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -490,7 +490,7 @@ func (_c *GitRepos_Publish_Call) Return(err error) *GitRepos_Publish_Call {
 	return _c
 }
 
-func (_c *GitRepos_Publish_Call) RunAndReturn(run func(ctx context.Context, id ports.StagedID, name domain.RepoName) error) *GitRepos_Publish_Call {
+func (_c *GitRepos_Publish_Call) RunAndReturn(run func(ctx context.Context, id ports.StagedID, repo domain.RepoID) error) *GitRepos_Publish_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -547,16 +547,16 @@ func (_c *GitRepos_PurgeStaging_Call) RunAndReturn(run func(ctx context.Context)
 }
 
 // SetDefaultBranch provides a mock function for the type GitRepos
-func (_mock *GitRepos) SetDefaultBranch(ctx context.Context, name domain.RepoName, branch string) error {
-	ret := _mock.Called(ctx, name, branch)
+func (_mock *GitRepos) SetDefaultBranch(ctx context.Context, repo domain.RepoID, branch string) error {
+	ret := _mock.Called(ctx, repo, branch)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SetDefaultBranch")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) error); ok {
-		r0 = returnFunc(ctx, name, branch)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) error); ok {
+		r0 = returnFunc(ctx, repo, branch)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -570,21 +570,21 @@ type GitRepos_SetDefaultBranch_Call struct {
 
 // SetDefaultBranch is a helper method to define mock.On call
 //   - ctx context.Context
-//   - name domain.RepoName
+//   - repo domain.RepoID
 //   - branch string
-func (_e *GitRepos_Expecter) SetDefaultBranch(ctx any, name any, branch any) *GitRepos_SetDefaultBranch_Call {
-	return &GitRepos_SetDefaultBranch_Call{Call: _e.mock.On("SetDefaultBranch", ctx, name, branch)}
+func (_e *GitRepos_Expecter) SetDefaultBranch(ctx any, repo any, branch any) *GitRepos_SetDefaultBranch_Call {
+	return &GitRepos_SetDefaultBranch_Call{Call: _e.mock.On("SetDefaultBranch", ctx, repo, branch)}
 }
 
-func (_c *GitRepos_SetDefaultBranch_Call) Run(run func(ctx context.Context, name domain.RepoName, branch string)) *GitRepos_SetDefaultBranch_Call {
+func (_c *GitRepos_SetDefaultBranch_Call) Run(run func(ctx context.Context, repo domain.RepoID, branch string)) *GitRepos_SetDefaultBranch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -604,7 +604,7 @@ func (_c *GitRepos_SetDefaultBranch_Call) Return(err error) *GitRepos_SetDefault
 	return _c
 }
 
-func (_c *GitRepos_SetDefaultBranch_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName, branch string) error) *GitRepos_SetDefaultBranch_Call {
+func (_c *GitRepos_SetDefaultBranch_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, branch string) error) *GitRepos_SetDefaultBranch_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -670,16 +670,16 @@ func (_c *GitRepos_Stage_Call) RunAndReturn(run func(ctx context.Context) (ports
 }
 
 // Trash provides a mock function for the type GitRepos
-func (_mock *GitRepos) Trash(ctx context.Context, name domain.RepoName) error {
-	ret := _mock.Called(ctx, name)
+func (_mock *GitRepos) Trash(ctx context.Context, repo domain.RepoID) error {
+	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Trash")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) error); ok {
-		r0 = returnFunc(ctx, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) error); ok {
+		r0 = returnFunc(ctx, repo)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -693,20 +693,20 @@ type GitRepos_Trash_Call struct {
 
 // Trash is a helper method to define mock.On call
 //   - ctx context.Context
-//   - name domain.RepoName
-func (_e *GitRepos_Expecter) Trash(ctx any, name any) *GitRepos_Trash_Call {
-	return &GitRepos_Trash_Call{Call: _e.mock.On("Trash", ctx, name)}
+//   - repo domain.RepoID
+func (_e *GitRepos_Expecter) Trash(ctx any, repo any) *GitRepos_Trash_Call {
+	return &GitRepos_Trash_Call{Call: _e.mock.On("Trash", ctx, repo)}
 }
 
-func (_c *GitRepos_Trash_Call) Run(run func(ctx context.Context, name domain.RepoName)) *GitRepos_Trash_Call {
+func (_c *GitRepos_Trash_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *GitRepos_Trash_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -721,7 +721,7 @@ func (_c *GitRepos_Trash_Call) Return(err error) *GitRepos_Trash_Call {
 	return _c
 }
 
-func (_c *GitRepos_Trash_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName) error) *GitRepos_Trash_Call {
+func (_c *GitRepos_Trash_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) error) *GitRepos_Trash_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -207,7 +207,7 @@ func (r *openRig) happyGit(oldBranch domain.ObjectID, changes map[domain.TreePat
 	tip, tree, head := oid("a"), oid("b"), oid("c")
 	r.branchOld, r.branchNew = oldBranch, head
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
-	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
+	r.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("main", true, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(tip, nil)
 	if oldBranch.IsZero() {
 		r.git.EXPECT().BranchHead(mock.Anything, r.repo, "bernard/deps").Return(domain.ObjectID{}, domain.ErrNotFound)
@@ -375,7 +375,7 @@ func TestBernardOpenFailureSetsFailed(t *testing.T) {
 	up := actionUpdate()
 	r.rec.Base().Updates = []domain.DepUpdate{up}
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
-	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
+	r.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("main", true, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(oid("a"), nil)
 	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(domain.BlobInfo{}, nil, errors.New(strings.Repeat("x", 5000)))
 
@@ -601,7 +601,7 @@ func TestBernardOpenFailurePublishesTheChange(t *testing.T) {
 	up := actionUpdate()
 	r.rec.Base().Updates = []domain.DepUpdate{up}
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
-	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("", false, nil)
+	r.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("", false, nil)
 	_, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 	require.Error(t, err)
 	r.mu.Lock()
@@ -617,7 +617,7 @@ func TestBernardDoesNotPublishToAReplacementRepository(t *testing.T) {
 	require.NoError(t, err)
 	changes := map[domain.TreePath][]byte{tp: []byte("new")}
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
-	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
+	r.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("main", true, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(oid("a"), nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "bernard/deps").Return(domain.ObjectID{}, domain.ErrNotFound)
 	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, domain.RevisionOf(oid("a")), tp).Return(domain.BlobInfo{Size: 3}, io.NopCloser(strings.NewReader("old")), nil)
@@ -647,7 +647,7 @@ func TestBernardExistingMRPreparationRejectsReplacement(t *testing.T) {
 	tp, err := domain.ParseTreePath(botWorkflow)
 	require.NoError(t, err)
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
-	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
+	r.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("main", true, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(oid("a"), nil)
 	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, domain.RevisionOf(oid("a")), tp).Return(domain.BlobInfo{Size: 3}, io.NopCloser(strings.NewReader("old")), nil)
 	r.eco.EXPECT().Apply(mock.Anything, mock.Anything).Return(map[domain.TreePath][]byte{tp: []byte("new")}, nil)

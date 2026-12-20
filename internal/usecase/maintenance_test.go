@@ -28,10 +28,10 @@ func TestMaintainerDebounces(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx := context.Background()
-		n := name(t, "tools")
+		n := domain.RepoID("tools-id")
 		git := mocks.NewGitRepos(t)
 		var runs atomic.Int32
-		git.EXPECT().Maintain(mockAny, n).RunAndReturn(func(context.Context, domain.RepoName) error {
+		git.EXPECT().Maintain(mockAny, n).RunAndReturn(func(context.Context, domain.RepoID) error {
 			runs.Add(1)
 			return nil
 		})
@@ -56,16 +56,52 @@ func TestMaintainerDebounces(t *testing.T) {
 	})
 }
 
+// The debounce is per repository ID: a repository deleted and created again
+// under the same name is another one, with its own timer.
+func TestMaintainerDebouncesEachIDSeparately(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		first, second := domain.RepoID("first-id"), domain.RepoID("second-id")
+		git := mocks.NewGitRepos(t)
+		var firstRuns, secondRuns atomic.Int32
+		git.EXPECT().Maintain(mockAny, first).RunAndReturn(func(context.Context, domain.RepoID) error {
+			firstRuns.Add(1)
+			return nil
+		}).Once()
+		git.EXPECT().Maintain(mockAny, second).RunAndReturn(func(context.Context, domain.RepoID) error {
+			secondRuns.Add(1)
+			return nil
+		}).Once()
+		const d = usecase.MaintenanceDelay
+		m := usecase.NewMaintainer(ctx, git, d)
+		defer m.Close(ctx)
+
+		m.Schedule(ctx, first)
+		synctest.Sleep(d / 2)
+		m.Schedule(ctx, second) // does not join the pending run of first
+		m.Schedule(ctx, first)  // joins it
+		synctest.Sleep(d / 2)
+		assert.Equal(t, int32(1), firstRuns.Load(), "first runs after its own delay")
+		assert.Equal(t, int32(0), secondRuns.Load(), "second waits for its own delay")
+		synctest.Sleep(d / 2)
+		assert.Equal(t, int32(1), secondRuns.Load(), "second runs once its delay is over")
+		synctest.Sleep(time.Hour)
+		assert.Equal(t, int32(1), firstRuns.Load())
+		assert.Equal(t, int32(1), secondRuns.Load())
+	})
+}
+
 func TestMaintainerOneRunAtATimePerRepo(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx := context.Background()
-		n, other := name(t, "tools"), name(t, "other")
+		n, other := domain.RepoID("tools-id"), domain.RepoID("other-id")
 		git := mocks.NewGitRepos(t)
 		var concurrent, maxConcurrent, runs atomic.Int32
 		release := make(chan struct{})
 		var otherRan atomic.Bool
-		git.EXPECT().Maintain(mockAny, n).RunAndReturn(func(context.Context, domain.RepoName) error {
+		git.EXPECT().Maintain(mockAny, n).RunAndReturn(func(context.Context, domain.RepoID) error {
 			c := concurrent.Add(1)
 			for {
 				m := maxConcurrent.Load()
@@ -78,7 +114,7 @@ func TestMaintainerOneRunAtATimePerRepo(t *testing.T) {
 			concurrent.Add(-1)
 			return nil
 		})
-		git.EXPECT().Maintain(mockAny, other).RunAndReturn(func(context.Context, domain.RepoName) error {
+		git.EXPECT().Maintain(mockAny, other).RunAndReturn(func(context.Context, domain.RepoID) error {
 			otherRan.Store(true)
 			return nil
 		})
@@ -115,12 +151,12 @@ func TestMaintainerTellsTheReaderAfterARun(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ctx := context.Background()
-				n := name(t, "tools")
+				n := domain.RepoID("tools-id")
 				git := mocks.NewGitRepos(t)
 				git.EXPECT().Maintain(mockAny, n).Return(failure)
 				told := make(chan struct{}, 2)
 				fresh := mocks.NewRepoFreshener(t)
-				fresh.EXPECT().Refresh(mockAny, n).Run(func(context.Context, domain.RepoName) { told <- struct{}{} }).Return().Once()
+				fresh.EXPECT().Refresh(mockAny, n).Run(func(context.Context, domain.RepoID) { told <- struct{}{} }).Return().Once()
 				m := usecase.NewMaintainer(ctx, git, usecase.MaintenanceDelay).WithFreshener(fresh)
 				m.Schedule(ctx, n)
 				synctest.Sleep(usecase.MaintenanceDelay - time.Nanosecond)
@@ -139,10 +175,10 @@ func TestMaintainerFailureIsLoggedNotFatal(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx := context.Background()
-		n := name(t, "tools")
+		n := domain.RepoID("tools-id")
 		git := mocks.NewGitRepos(t)
 		var runs atomic.Int32
-		git.EXPECT().Maintain(mockAny, n).RunAndReturn(func(context.Context, domain.RepoName) error {
+		git.EXPECT().Maintain(mockAny, n).RunAndReturn(func(context.Context, domain.RepoID) error {
 			runs.Add(1)
 			return errors.New("boom")
 		})
@@ -160,7 +196,7 @@ func TestMaintainerFailureIsLoggedNotFatal(t *testing.T) {
 func TestMaintainerClose(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	n := name(t, "tools")
+	n := domain.RepoID("tools-id")
 
 	t.Run("pending runs are dropped", func(t *testing.T) {
 		t.Parallel()
@@ -180,7 +216,7 @@ func TestMaintainerClose(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			git := mocks.NewGitRepos(t)
 			var cancelled atomic.Bool
-			git.EXPECT().Maintain(mockAny, n).RunAndReturn(func(ctx context.Context, _ domain.RepoName) error {
+			git.EXPECT().Maintain(mockAny, n).RunAndReturn(func(ctx context.Context, _ domain.RepoID) error {
 				<-ctx.Done()
 				cancelled.Store(true)
 				return ctx.Err()
@@ -208,7 +244,7 @@ func TestMaintainerConcurrentSchedule(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				for range 50 {
-					m.Schedule(ctx, name(t, string(rune('a'+i%3))))
+					m.Schedule(ctx, domain.RepoID(string(rune('a'+i%3))))
 					runtime.Gosched()
 				}
 			}()

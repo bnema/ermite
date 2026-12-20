@@ -13,6 +13,7 @@ import (
 
 	"bnema.dev/ermite/internal/adapters/gitcli"
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/readertest"
 )
 
 // EnvBenchRepo names a real repository (its .git directory) for the
@@ -52,6 +53,6 @@ func cloneBench(tb testing.TB, g *gitcli.Git, data string) bigRepo {
 		run("-C", dir, "config", "--local", kv[0], kv[1])
 	}
 	run("-C", dir, "gc", "--quiet", "--prune=now")
-	require.NoError(tb, g.Maintain(context.Background(), name))
+	require.NoError(tb, g.Maintain(context.Background(), readertest.IDOf(name.String())))
 	return bigRepo{name: name, dir: dir}
 }

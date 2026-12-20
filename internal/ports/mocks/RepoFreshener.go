@@ -48,8 +48,8 @@ func (_m *RepoFreshener) EXPECT() *RepoFreshener_Expecter {
 }
 
 // Refresh provides a mock function for the type RepoFreshener
-func (_mock *RepoFreshener) Refresh(ctx context.Context, name domain.RepoName) {
-	_mock.Called(ctx, name)
+func (_mock *RepoFreshener) Refresh(ctx context.Context, repo domain.RepoID) {
+	_mock.Called(ctx, repo)
 	return
 }
 
@@ -60,20 +60,20 @@ type RepoFreshener_Refresh_Call struct {
 
 // Refresh is a helper method to define mock.On call
 //   - ctx context.Context
-//   - name domain.RepoName
-func (_e *RepoFreshener_Expecter) Refresh(ctx any, name any) *RepoFreshener_Refresh_Call {
-	return &RepoFreshener_Refresh_Call{Call: _e.mock.On("Refresh", ctx, name)}
+//   - repo domain.RepoID
+func (_e *RepoFreshener_Expecter) Refresh(ctx any, repo any) *RepoFreshener_Refresh_Call {
+	return &RepoFreshener_Refresh_Call{Call: _e.mock.On("Refresh", ctx, repo)}
 }
 
-func (_c *RepoFreshener_Refresh_Call) Run(run func(ctx context.Context, name domain.RepoName)) *RepoFreshener_Refresh_Call {
+func (_c *RepoFreshener_Refresh_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *RepoFreshener_Refresh_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -88,7 +88,7 @@ func (_c *RepoFreshener_Refresh_Call) Return() *RepoFreshener_Refresh_Call {
 	return _c
 }
 
-func (_c *RepoFreshener_Refresh_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName)) *RepoFreshener_Refresh_Call {
+func (_c *RepoFreshener_Refresh_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID)) *RepoFreshener_Refresh_Call {
 	_c.Run(run)
 	return _c
 }

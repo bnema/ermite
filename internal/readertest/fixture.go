@@ -6,6 +6,7 @@
 package readertest
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -25,6 +26,7 @@ import (
 type Fixture struct {
 	T    testing.TB
 	Name domain.RepoName
+	ID   domain.RepoID // IDOf(Name): what DirResolver resolves to Bare
 	Bare string
 	Work string
 	When time.Time
@@ -37,6 +39,7 @@ func NewFixture(t testing.TB, data, repo string) *Fixture {
 	f := &Fixture{
 		T:    t,
 		Name: RepoName(t, repo),
+		ID:   IDOf(repo),
 		Bare: filepath.Join(data, "repos", repo+".git"),
 		Work: t.TempDir(),
 		When: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
@@ -179,4 +182,29 @@ func RepoName(t testing.TB, s string) domain.RepoName {
 	n, err := domain.ParseRepoName(s)
 	require.NoError(t, err)
 	return n
+}
+
+// testIDPrefix starts the IDs that DirResolver knows.
+const testIDPrefix = "id-"
+
+// IDOf is the ID of the fixture repository named name: the one DirResolver
+// resolves to its directory.
+func IDOf(name string) domain.RepoID { return domain.RepoID(testIDPrefix + name) }
+
+// DirResolver is the ID-to-directory resolver of the tests, in the shape of
+// gitcli.Config.RepoDirOf: an ID of IDOf resolves to dir(name), any other ID
+// is domain.ErrNotFound, as an ID the metadata does not know. dir is the path
+// builder of the adapter (gitcli.RepoDir).
+func DirResolver(dir func(domain.RepoName) string) func(context.Context, domain.RepoID) (string, error) {
+	return func(_ context.Context, id domain.RepoID) (string, error) {
+		s, ok := strings.CutPrefix(string(id), testIDPrefix)
+		if !ok {
+			return "", domain.ErrNotFound
+		}
+		n, err := domain.ParseRepoName(s)
+		if err != nil {
+			return "", domain.ErrNotFound
+		}
+		return dir(n), nil
+	}
 }

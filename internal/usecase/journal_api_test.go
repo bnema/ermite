@@ -177,7 +177,7 @@ func TestJournalAPIListUnreleased(t *testing.T) {
 	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{ID: testRepoID("aaa"), Name: a}, {ID: testRepoID("bbb"), Name: b}}, nil)
 	four := domain.TagDistance{Commits: 4, Tag: domain.TagInfo{Name: "v1"}}
 	for _, n := range []domain.RepoName{a, b} {
-		r.repos.EXPECT().HeadBranch(mock.Anything, n).Return("main", nil)
+		r.repos.EXPECT().HeadBranch(mock.Anything, testRepoID(n.String())).Return("main", nil)
 		r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
 		r.reader.EXPECT().TagDistance(mock.Anything, n, oid("a"), domain.MaxTagDistance).Return(four, true, nil).Once()
 	}

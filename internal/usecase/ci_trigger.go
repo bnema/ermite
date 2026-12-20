@@ -305,7 +305,7 @@ func (c *CI) handleRef(ctx context.Context, t ciTrigger, u domain.RefUpdate, tag
 	if !ok {
 		return nil
 	}
-	facts, err := c.collect(ctx, t.repo, u, isTag, tagCount)
+	facts, err := c.collect(ctx, t.repo, t.repoID, u, isTag, tagCount)
 	if err != nil {
 		return err
 	}
@@ -366,14 +366,15 @@ func (c *CI) triggerRepo(ctx context.Context, t ciTrigger) (domain.Repo, bool) {
 	return repo, true
 }
 
-// collect reads what the payload and the filters need from Git.
-func (c *CI) collect(ctx context.Context, repo domain.RepoName, u domain.RefUpdate, isTag bool, tagCount int) (pushFacts, error) {
+// collect reads what the payload and the filters need from Git, in the
+// repository of ID id named repo.
+func (c *CI) collect(ctx context.Context, repo domain.RepoName, id domain.RepoID, u domain.RefUpdate, isTag bool, tagCount int) (pushFacts, error) {
 	newID, err := domain.ParseObjectID(u.New)
 	if err != nil {
 		return pushFacts{}, err
 	}
 	f := pushFacts{update: u, created: u.IsCreate(), isTag: isTag, tagCount: tagCount}
-	if def, _, err := c.cfg.Repos.DefaultBranch(ctx, repo); err == nil {
+	if def, _, err := c.cfg.Repos.DefaultBranch(ctx, id); err == nil {
 		f.defaultBranch = def
 	}
 	res, err := c.cfg.Reader.ResolveRevision(ctx, repo, domain.RevisionOf(newID))
@@ -382,32 +383,7 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, u domain.RefUpda
 	}
 	f.commit = res.CommitID
 	if isTag {
-		// Recorded (push-tag, skip-directive-tag, push-tags-limit): the event of
-		// a tag carries the commits that no branch has, newest as head_commit
-		// ("compare" is then that commit's page, or "<first>^...<head>" for
-		// several). Not the range from the previous push, and not the commits
-		// the default branch lacks: in push-tag the branch commit under the
-		// tagged one is not listed, in skip-directive-tag, which has no branch,
-		// both commits are. A tag on a commit that a branch has lists that
-		// commit alone (not recorded). No file list: paths filters are not
-		// evaluated for tags.
-		cs, _, err := c.cfg.Diff.CommitsOffBranches(ctx, repo, f.commit, ports.MaxCommitLimit)
-		if err != nil {
-			return f, fmt.Errorf("read the commits of the tag: %w", err)
-		}
-		if len(cs) == 0 {
-			cs, _, err = c.cfg.Git.ListRange(ctx, repo, domain.ObjectID{}, f.commit, 1)
-			if err != nil {
-				return f, fmt.Errorf("read the commit of the tag: %w", err)
-			}
-			if len(cs) == 0 {
-				return f, fmt.Errorf("read the commit of the tag: %w", domain.ErrNotFound)
-			}
-		}
-		f.head = cs[0]
-		f.commits = slices.Clone(cs[:min(len(cs), maxPushCommits)])
-		slices.Reverse(f.commits)
-		return f, nil
+		return c.collectTag(ctx, repo, f)
 	}
 
 	var exclude domain.ObjectID
@@ -421,7 +397,7 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, u domain.RefUpda
 	}
 	base := exclude
 	if f.created {
-		base = c.defaultBase(ctx, repo, strings.TrimPrefix(u.Ref, "refs/heads/"), f.commit)
+		base = c.defaultBase(ctx, repo, id, strings.TrimPrefix(u.Ref, "refs/heads/"), f.commit)
 		exclude = base
 	}
 	cs, more, err := c.cfg.Git.ListRange(ctx, repo, exclude, f.commit, ports.MaxCommitLimit)
@@ -461,10 +437,40 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, u domain.RefUpda
 	return f, nil
 }
 
+// collectTag fills the commits of the event of a tag pushed at f.commit.
+//
+// Recorded (push-tag, skip-directive-tag, push-tags-limit): the event of a tag
+// carries the commits that no branch has, newest as head_commit ("compare" is
+// then that commit's page, or "<first>^...<head>" for several). Not the range
+// from the previous push, and not the commits the default branch lacks: in
+// push-tag the branch commit under the tagged one is not listed, in
+// skip-directive-tag, which has no branch, both commits are. A tag on a commit
+// that a branch has lists that commit alone (not recorded). No file list:
+// paths filters are not evaluated for tags.
+func (c *CI) collectTag(ctx context.Context, repo domain.RepoName, f pushFacts) (pushFacts, error) {
+	cs, _, err := c.cfg.Diff.CommitsOffBranches(ctx, repo, f.commit, ports.MaxCommitLimit)
+	if err != nil {
+		return f, fmt.Errorf("read the commits of the tag: %w", err)
+	}
+	if len(cs) == 0 {
+		cs, _, err = c.cfg.Git.ListRange(ctx, repo, domain.ObjectID{}, f.commit, 1)
+		if err != nil {
+			return f, fmt.Errorf("read the commit of the tag: %w", err)
+		}
+		if len(cs) == 0 {
+			return f, fmt.Errorf("read the commit of the tag: %w", domain.ErrNotFound)
+		}
+	}
+	f.head = cs[0]
+	f.commits = slices.Clone(cs[:min(len(cs), maxPushCommits)])
+	slices.Reverse(f.commits)
+	return f, nil
+}
+
 // defaultBase is the merge base of a new branch with the default branch, the
 // zero id when there is none (every file of the branch counts).
-func (c *CI) defaultBase(ctx context.Context, repo domain.RepoName, branch string, head domain.ObjectID) domain.ObjectID {
-	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, repo)
+func (c *CI) defaultBase(ctx context.Context, repo domain.RepoName, id domain.RepoID, branch string, head domain.ObjectID) domain.ObjectID {
+	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil || !exists || def == branch {
 		return domain.ObjectID{}
 	}
@@ -631,7 +637,7 @@ func (c *CI) launchRun(ctx context.Context, repo domain.Repo, t ciTrigger, f pus
 	// is the same file in the recording and cannot be told apart.
 	title := f.runTitle()
 	if f.isTag {
-		title = c.registeredName(ctx, repo.Name, wfPath, name)
+		title = c.registeredName(ctx, repo.Name, repo.ID, wfPath, name)
 	}
 	vars, err := c.varsContext(ctx, repo.Name)
 	if err != nil {
@@ -694,8 +700,8 @@ func workflowName(wf *workflow.Workflow, path string) string {
 // the name of the workflow of the run, when the default branch has no such
 // file, the file does not parse, or anything cannot be read; a failure other
 // than a missing file is logged at debug.
-func (c *CI) registeredName(ctx context.Context, repo domain.RepoName, wfPath, own string) string {
-	name, err := c.registeredNameOf(ctx, repo, wfPath)
+func (c *CI) registeredName(ctx context.Context, repo domain.RepoName, id domain.RepoID, wfPath, own string) string {
+	name, err := c.registeredNameOf(ctx, repo, id, wfPath)
 	if err != nil {
 		if !errors.Is(err, domain.ErrNotFound) {
 			log := zerowrap.FromCtx(ctx)
@@ -708,8 +714,8 @@ func (c *CI) registeredName(ctx context.Context, repo domain.RepoName, wfPath, o
 
 // registeredNameOf is registeredName without the fallback; a missing default
 // branch or file is domain.ErrNotFound.
-func (c *CI) registeredNameOf(ctx context.Context, repo domain.RepoName, wfPath string) (string, error) {
-	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, repo)
+func (c *CI) registeredNameOf(ctx context.Context, repo domain.RepoName, id domain.RepoID, wfPath string) (string, error) {
+	def, exists, err := c.cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil {
 		return "", err
 	}

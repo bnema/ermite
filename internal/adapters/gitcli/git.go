@@ -19,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"bnema.dev/ermite/internal/domain"
 )
 
 // Config configures a Git adapter. The adapter never reads the process
@@ -50,6 +52,15 @@ type Config struct {
 	// domain.ErrResourceExhausted rather than queued: a slow reader could hold
 	// a slot for long. Zero means 32.
 	MaxBlobStreams int
+	// RepoDirOf returns the directory of the repository of an ID, or
+	// domain.ErrNotFound when no repository has that ID. The methods of
+	// ports.GitRepos that take a domain.RepoID find the directory through it.
+	// It must build the path with RepoDir.
+	//
+	// Transitional: the directories are still named by repository name, so
+	// the resolver looks the name up. The switch to ID-named directories
+	// (MR 2, T5) replaces it with the pure repos/@<id>.git of RepoDir.
+	RepoDirOf func(ctx context.Context, id domain.RepoID) (string, error)
 }
 
 // Git is the git CLI adapter for ports.GitRepos.
@@ -65,6 +76,8 @@ type Git struct {
 	cat *catPool // long-lived cat-file processes of the read side
 
 	onTrash atomic.Pointer[func(dir string)] // see OnTrash
+
+	dirOf func(context.Context, domain.RepoID) (string, error) // see Config.RepoDirOf
 
 	exec  chan struct{} // slots of the one-shot processes, see Config.MaxExec
 	blobs chan struct{} // slots of the blob streams, see Config.MaxBlobStreams
@@ -86,7 +99,7 @@ func New(cfg Config) *Git {
 		maxBlobs = defaultMaxBlobStreams
 	}
 	return &Git{
-		bin: cfg.Bin, dataDir: cfg.DataDir, env: env, maxRecv: cfg.MaxReceiveBytes,
+		bin: cfg.Bin, dataDir: cfg.DataDir, env: env, maxRecv: cfg.MaxReceiveBytes, dirOf: cfg.RepoDirOf,
 		cat:   newCatPool(cfg.Bin, env, cfg.CatFileIdle, cfg.MaxCatFiles),
 		exec:  make(chan struct{}, maxExec),
 		blobs: make(chan struct{}, maxBlobs),

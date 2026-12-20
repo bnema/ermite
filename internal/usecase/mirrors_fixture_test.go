@@ -198,7 +198,7 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		f.listRefs++
 		return f.refs, f.refsErr
 	}).Maybe()
-	git.EXPECT().DefaultBranch(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName) (string, bool, error) {
+	git.EXPECT().DefaultBranch(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID) (string, bool, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return "main", true, f.branchErr

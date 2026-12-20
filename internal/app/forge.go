@@ -230,7 +230,8 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	if opts.maxBodyBytes > 0 {
 		maxBody = opts.maxBodyBytes
 	}
-	git := gitcli.New(gitcli.Config{Bin: cfg.Git, DataDir: cfg.DataDir, Path: path, MaxReceiveBytes: maxBody})
+	dirOf := repoDirResolver(store, cfg.DataDir)
+	git := gitcli.New(gitcli.Config{Bin: cfg.Git, DataDir: cfg.DataDir, Path: path, MaxReceiveBytes: maxBody, RepoDirOf: dirOf})
 	f.git = git
 	gitVersion, err := git.CheckVersion(ctx)
 	if err != nil {
@@ -290,8 +291,9 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	var reader ports.RepoReader = git
 	if cfg.GitReader == config.GitReaderErmiteGit {
 		f.reader = ermitegit.New(ermitegit.Config{
-			Fallback: git,
-			RepoDir:  func(name domain.RepoName) string { return gitcli.RepoDir(cfg.DataDir, name) },
+			Fallback:  git,
+			RepoDir:   func(name domain.RepoName) string { return gitcli.RepoDir(cfg.DataDir, name) },
+			RepoDirOf: dirOf,
 		})
 		git.OnTrash(f.reader.Forget)
 		f.maint.WithFreshener(f.reader)
@@ -720,6 +722,23 @@ func artifacts(ci *usecase.CIConfig, cfg config.Config, store *kvstore.Store) {
 }
 
 // blobStore selects and probes the content backend before any engine starts.
+// repoDirResolver returns the directory of the repository of an ID for the Git
+// adapters: the metadata gives its current name, gitcli.RepoDir the path. An
+// unknown ID is domain.ErrNotFound.
+//
+// Transitional: the directories are still named by repository name. The
+// switch to ID-named directories (MR 2, T5) replaces this resolver with the
+// pure repos/@<id>.git of gitcli.RepoDir, which needs no lookup.
+func repoDirResolver(meta ports.RepoMetaStore, dataDir string) func(context.Context, domain.RepoID) (string, error) {
+	return func(ctx context.Context, id domain.RepoID) (string, error) {
+		repo, err := meta.GetByID(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		return gitcli.RepoDir(dataDir, repo.Name), nil
+	}
+}
+
 func blobStore(ctx context.Context, cfg config.Config) (ports.BlobStore, error) {
 	var blobs ports.BlobStore
 	backend, location := "disk", blobdisk.Dir(cfg.DataDir)

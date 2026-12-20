@@ -53,7 +53,7 @@ func testBernardPNPM(t *testing.T, lock string) {
 	checked, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
 	require.Len(t, checked.Base().Updates, 1)
-	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
+	r.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("main", true, nil)
 	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(oid("a"), nil)
 	(&runnerRig{openRig: r}).fakeForge() // the draft merge request with the manifest bump
 	var job domain.CIDepsJob

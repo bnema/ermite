@@ -70,7 +70,7 @@ func TestCreateReturnsGitFailuresAsErrors(t *testing.T) {
 		t.Parallel()
 		u := newMRUnit(t)
 		u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-		u.repos.EXPECT().DefaultBranch(mock.Anything, u.repo.Name).Return("", false, boom)
+		u.repos.EXPECT().DefaultBranch(mock.Anything, u.repo.ID).Return("", false, boom)
 		_, err := u.mrs.Create(context.Background(), domain.Root(), u.repo.Name, ports.CreateMergeRequestParams{Title: "t", Source: "feat"})
 		require.ErrorIs(t, err, boom)
 		var fe *domain.InvalidFieldsError

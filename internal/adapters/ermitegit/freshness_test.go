@@ -147,7 +147,7 @@ func TestFreshness(t *testing.T) {
 	})
 
 	t.Run("the repository is deleted and recreated", func(t *testing.T) {
-		require.NoError(t, g.Trash(ctx, f.Name))
+		require.NoError(t, g.Trash(ctx, f.ID))
 		_, err := a.ListRefs(ctx, f.Name)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 		assert.Equal(t, 0, a.OpenRepos(), "the trash hook dropped the repository")

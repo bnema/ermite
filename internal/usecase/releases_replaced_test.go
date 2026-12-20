@@ -97,14 +97,14 @@ func TestTagDeletionSparesAReplacedRepository(t *testing.T) {
 	bus := mocks.NewEventBus(t)
 	bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
 	sched := mocks.NewMaintenanceScheduler(t)
-	sched.EXPECT().Schedule(mock.Anything, r.repo).Return().Once()
+	sched.EXPECT().Schedule(mock.Anything, testRepoID(r.repo.String())).Return().Once()
 	repos := usecase.NewRepos(r.store, git, bus, r.clock)
 	pushes := usecase.NewPushes(r.store, repos, git, bus, r.clock, sched, mocks.NewRevalidator(t)).WithReleases(r.svc)
 	var published domain.Release
 	// The default branch is read after the push is recorded on the repository
 	// and before the release hook: the repository is replaced there, and the
 	// replacement publishes its own v1.
-	git.EXPECT().DefaultBranch(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (string, bool, error) {
+	git.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).RunAndReturn(func(context.Context, domain.RepoID) (string, bool, error) {
 		r.replaceRepo(t)
 		var err error
 		published, err = r.svc.CreateRelease(context.WithoutCancel(r.ctx), domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1"})
@@ -167,11 +167,11 @@ func TestTagDeletionUnpublishesWhenThePushRecordFails(t *testing.T) {
 		return domain.Repo{}, domain.ErrConflict
 	}).Once()
 	git := mocks.NewGitRepos(t)
-	git.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil).Once()
+	git.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("main", true, nil).Once()
 	bus := mocks.NewEventBus(t)
 	bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
 	sched := mocks.NewMaintenanceScheduler(t)
-	sched.EXPECT().Schedule(mock.Anything, r.repo).Return().Once()
+	sched.EXPECT().Schedule(mock.Anything, testRepoID(r.repo.String())).Return().Once()
 	repos := usecase.NewRepos(meta, git, bus, r.clock)
 	pushes := usecase.NewPushes(meta, repos, git, bus, r.clock, sched, mocks.NewRevalidator(t)).WithReleases(r.svc)
 	err := pushes.Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})

@@ -86,7 +86,7 @@ func TestWorkflowRunOnADefaultBranchAnAgentSetIsNotTrusted(t *testing.T) {
 	c.mustGit(c.wt, "checkout", "-q", "-b", "agent/y")
 	c.writeFile(c.wt, ".github/workflows/follow.yml", []byte(workflowRunSecretWorkflow))
 	c.mustGit(c.wt, "push", "-q", c.urlAuth(secret, "/proj.git"), "agent/y")
-	def, _, err := c.forge.git.DefaultBranch(c.ctx, c.name("proj"))
+	def, _, err := c.forge.git.DefaultBranch(c.ctx, c.repoIDOf("proj"))
 	require.NoError(t, err)
 	require.Equal(t, "agent/y", def, "the agent's branch is the default branch")
 

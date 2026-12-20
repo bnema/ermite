@@ -302,14 +302,14 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 	if err != nil {
 		errs = append(errs, err)
 	}
-	if err := u.fixDefaultBranch(ctx, name, updates); err != nil {
+	if err := u.fixDefaultBranch(ctx, name, id, updates); err != nil {
 		errs = append(errs, err)
 	}
 	if u.langs != nil {
 		u.langs.OnRepoChanged(ctx, id) // marks only: the worker skips a head that did not move
 	}
 	if u.fresh != nil {
-		u.fresh.Refresh(ctx, name)
+		u.fresh.Refresh(ctx, id)
 	}
 	if u.refs != nil {
 		u.refs.RefsChanged(id)
@@ -336,7 +336,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 	if u.mirror != nil {
 		u.mirror.OnPush(ctx, id, updates) // marks only: never blocks
 	}
-	u.maint.Schedule(ctx, name)
+	u.maint.Schedule(ctx, id)
 	log.Info().
 		Str("repo", name.String()).Int("refs", len(updates)).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).
@@ -375,9 +375,10 @@ func touchPushedAt(ctx context.Context, meta ports.RepoMetaStore, name domain.Re
 }
 
 // fixDefaultBranch points HEAD to a branch that exists when it points to a
-// missing one: main when it was pushed, else the first pushed branch.
-func (u *Pushes) fixDefaultBranch(ctx context.Context, name domain.RepoName, updates []domain.RefUpdate) error {
-	branch, exists, err := u.git.DefaultBranch(ctx, name)
+// missing one: main when it was pushed, else the first pushed branch. name is
+// for the messages; the repository is the one of ID id.
+func (u *Pushes) fixDefaultBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) error {
+	branch, exists, err := u.git.DefaultBranch(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil // deleted meanwhile
 	}
@@ -404,7 +405,7 @@ func (u *Pushes) fixDefaultBranch(ctx context.Context, name domain.RepoName, upd
 	if target == "" || target == branch {
 		return nil
 	}
-	err = u.git.SetDefaultBranch(ctx, name, target)
+	err = u.git.SetDefaultBranch(ctx, id, target)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil // deleted meanwhile
 	}

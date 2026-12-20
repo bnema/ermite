@@ -96,7 +96,7 @@ type cache struct {
 	refreshEvery time.Duration
 	idleTTL      time.Duration // <= 0: never
 	openOpts     []git.Option
-	onUnsupport  func(ctx context.Context, dir string, name domain.RepoName, cause error)
+	onUnsupport  func(ctx context.Context, dir, repo string, cause error)
 
 	mu      sync.Mutex
 	entries map[string]*entry
@@ -115,7 +115,7 @@ type cacheConfig struct {
 	refreshEvery time.Duration
 	idleTTL      time.Duration
 	openOpts     []git.Option
-	onUnsupport  func(context.Context, string, domain.RepoName, error)
+	onUnsupport  func(context.Context, string, string, error)
 }
 
 func newCache(cfg cacheConfig) *cache {
@@ -185,7 +185,7 @@ func (c *cache) unlock() {
 // get returns the entry of dir, opened and refreshed, or a nil repo when
 // ermite-git does not read the repository. A missing directory is
 // domain.ErrNotFound.
-func (c *cache) get(ctx context.Context, name domain.RepoName, dir string) (*handle, error) {
+func (c *cache) get(ctx context.Context, name, dir string) (*handle, error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -275,7 +275,7 @@ func (e *entry) stale() bool {
 }
 
 // open runs git.Open once per entry; concurrent users wait in Once.Do.
-func (c *cache) open(ctx context.Context, name domain.RepoName, e *entry) {
+func (c *cache) open(ctx context.Context, name string, e *entry) {
 	op := &opened{at: time.Now()}
 	repo, err := git.Open(e.dir, c.openOpts...)
 	switch {
@@ -301,7 +301,7 @@ func mapOpenErr(err error) error {
 
 // markUnsupported turns a repository that stopped being readable (a replace
 // ref was pushed, say) into an unsupported one: git serves it from now on.
-func (c *cache) markUnsupported(ctx context.Context, name domain.RepoName, e *entry, cause error) {
+func (c *cache) markUnsupported(ctx context.Context, name string, e *entry, cause error) {
 	c.onUnsupport(ctx, e.dir, name, cause)
 	c.mu.Lock()
 	defer c.unlock()
@@ -317,7 +317,7 @@ func (c *cache) markUnsupported(ctx context.Context, name domain.RepoName, e *en
 // fallBack records that the repository stopped being readable by ermite-git
 // (a replace ref was pushed, a feature appeared midway): git serves it from
 // now on, and this read too.
-func (h *handle) fallBack(ctx context.Context, name domain.RepoName, cause error) {
+func (h *handle) fallBack(ctx context.Context, name string, cause error) {
 	h.repo = nil
 	h.c.markUnsupported(ctx, name, h.e, cause)
 }
@@ -340,7 +340,7 @@ func (c *cache) peek(dir string) *handle {
 
 // refreshNow runs Refresh on the open repository of dir, if the cache has it,
 // whatever the time of the last one.
-func (c *cache) refreshNow(ctx context.Context, name domain.RepoName, dir string) error {
+func (c *cache) refreshNow(ctx context.Context, name, dir string) error {
 	h := c.peek(dir)
 	if h == nil {
 		return nil

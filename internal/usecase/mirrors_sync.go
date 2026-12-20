@@ -277,7 +277,7 @@ func (m *Mirrors) attempt(ctx context.Context, id domain.RepoID, req mirrorReq) 
 	}
 	if runErr == nil {
 		var branch string
-		branch, _, runErr = m.cfg.Git.DefaultBranch(ctx, repo)
+		branch, _, runErr = m.cfg.Git.DefaultBranch(ctx, id)
 		if runErr == nil {
 			selected = domain.MirrorRefspecs(refs, branch, t.AllBranches)
 		}

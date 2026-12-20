@@ -120,7 +120,7 @@ func (j *Journal) OnPush(ctx context.Context, actor string, repo domain.RepoName
 			continue
 		}
 		if !read {
-			b, err := j.git.HeadBranch(ctx, repo)
+			b, err := j.git.HeadBranch(ctx, id)
 			if err != nil {
 				if !errors.Is(err, domain.ErrNotFound) {
 					log.Error().Err(err).Str("repo", repo.String()).Msg("journal: read the default branch")

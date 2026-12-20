@@ -48,7 +48,7 @@ func (c *CI) DispatchWorkflow(ctx context.Context, p domain.Principal, name doma
 	} else if off {
 		return domain.CIRun{}, fmt.Errorf("%w: %s is disabled (`ermite workflow enable`)", domain.ErrPreconditionFailed, wfPath)
 	}
-	pin, err := c.dispatchRef(ctx, name, params.Ref)
+	pin, err := c.dispatchRef(ctx, name, repo.ID, params.Ref)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -84,7 +84,7 @@ func (c *CI) DispatchWorkflow(ctx context.Context, p domain.Principal, name doma
 		update: domain.RefUpdate{Ref: ref, Old: domain.ZeroOID, New: commit.String()}, commit: commit,
 		custom: &customEvent{name: eventDispatch, title: workflowName(wf, wfPath), inputs: values},
 	}
-	if def, _, err := c.cfg.Repos.DefaultBranch(ctx, name); err == nil {
+	if def, _, err := c.cfg.Repos.DefaultBranch(ctx, repo.ID); err == nil {
 		f.defaultBranch = def
 	}
 	// The run executes the code of the ref, which the caller did not necessarily
@@ -160,10 +160,10 @@ type pinnedRef struct {
 // full name; the default branch when empty. A tag is resolved to its commit and
 // its own object together; a tag that moves between the two reads is refused,
 // so the commit and the object always belong to one state of the ref.
-func (c *CI) dispatchRef(ctx context.Context, name domain.RepoName, given string) (pinnedRef, error) {
+func (c *CI) dispatchRef(ctx context.Context, name domain.RepoName, id domain.RepoID, given string) (pinnedRef, error) {
 	given = strings.TrimSpace(given)
 	if given == "" {
-		def, exists, err := c.cfg.Repos.DefaultBranch(ctx, name)
+		def, exists, err := c.cfg.Repos.DefaultBranch(ctx, id)
 		if err != nil {
 			return pinnedRef{}, err
 		}

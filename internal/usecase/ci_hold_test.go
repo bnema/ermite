@@ -84,7 +84,7 @@ func TestReleaseHoldReplaysTheCreation(t *testing.T) {
 	git.EXPECT().BranchHead(mock.Anything, repo, "deps").Return(heldSHA, nil)
 	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, heldSHA, 1).
 		Return([]domain.Commit{{ID: heldSHA, Parents: []domain.ObjectID{parentSH}}}, false, nil).Maybe()
-	repos.EXPECT().DefaultBranch(mock.Anything, repo).Return("main", true, nil).Maybe()
+	repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(repo.String())).Return("main", true, nil).Maybe()
 	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(parentSH, nil).Maybe()
 	mrs.EXPECT().OpenByTarget(mock.Anything, domain.RepoID(""), mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
 	mrs.EXPECT().OpenBySource(mock.Anything, domain.RepoID(""), mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
@@ -128,7 +128,7 @@ func TestReleaseHoldStartsPushAndSynchronizeRuns(t *testing.T) {
 	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(parentSH, nil)
 	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, heldSHA, 1).
 		Return([]domain.Commit{{ID: heldSHA, Parents: []domain.ObjectID{parentSH}}}, false, nil)
-	repos.EXPECT().DefaultBranch(mock.Anything, repo).Return("main", true, nil)
+	repos.EXPECT().DefaultBranch(mock.Anything, domain.RepoID("")).Return("main", true, nil)
 	mrs.EXPECT().OpenByTarget(mock.Anything, domain.RepoID(""), []string{"deps"}, mock.Anything).Return(nil, false, nil)
 	mrs.EXPECT().OpenBySource(mock.Anything, domain.RepoID(""), []string{"deps"}, mock.Anything).Return([]int64{1}, false, nil)
 	mrs.EXPECT().Get(mock.Anything, domain.RepoID(""), int64(1)).Return(mr, nil)

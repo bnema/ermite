@@ -18,6 +18,7 @@ import (
 	"bnema.dev/ermite/internal/adapters/gitcli"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/readertest"
 )
 
 func TestParseVersion(t *testing.T) {
@@ -80,7 +81,7 @@ func newGit(t *testing.T) (*gitcli.Git, string) {
 	for _, d := range []string{"repos/.staging", "trash", "run/git-home", "kv"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(data, d), 0o700))
 	}
-	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH")})
+	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), RepoDirOf: dirOf(data)})
 	if _, err := g.CheckVersion(context.Background()); err != nil {
 		unusable(t, "git is not usable by ermite: %v", err)
 	}
@@ -92,6 +93,14 @@ func name(t *testing.T, s string) domain.RepoName {
 	n, err := domain.ParseRepoName(s)
 	require.NoError(t, err)
 	return n
+}
+
+// idOf is the ID dirOf resolves to the directory of the repository named s.
+func idOf(s string) domain.RepoID { return readertest.IDOf(s) }
+
+// dirOf is the Config.RepoDirOf of the tests (readertest.DirResolver).
+func dirOf(data string) func(context.Context, domain.RepoID) (string, error) {
+	return readertest.DirResolver(func(n domain.RepoName) string { return gitcli.RepoDir(data, n) })
 }
 
 func TestCheckVersion(t *testing.T) {
@@ -197,7 +206,7 @@ func TestStagePublish(t *testing.T) {
 		"v2 Bloom filters: no signed/unsigned char ambiguity")
 	assert.Equal(t, "refs/heads/main", gitOut(t, staged, "symbolic-ref", "HEAD"))
 
-	n := name(t, "tools")
+	n := idOf("tools")
 	require.NoError(t, g.Publish(ctx, id, n))
 	assert.NoDirExists(t, staged)
 	assert.Equal(t, "true", gitOut(t, filepath.Join(data, "repos", "tools.git"), "rev-parse", "--is-bare-repository"))
@@ -219,7 +228,7 @@ func TestPublishOverEmptyDirectoryDoesNotReplace(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(data, "repos", "taken.git"), 0o700))
 	id, err := g.Stage(ctx)
 	require.NoError(t, err)
-	assert.ErrorIs(t, g.Publish(ctx, id, name(t, "taken")), domain.ErrAlreadyExists)
+	assert.ErrorIs(t, g.Publish(ctx, id, idOf("taken")), domain.ErrAlreadyExists)
 }
 
 func TestInvalidStagedID(t *testing.T) {
@@ -227,7 +236,7 @@ func TestInvalidStagedID(t *testing.T) {
 	g, data := newGit(t)
 	for _, id := range []ports.StagedID{"", "../../trash", "zz", ports.StagedID(strings.Repeat("g", 32))} {
 		assert.Error(t, g.Discard(ctx, id), string(id))
-		assert.Error(t, g.Publish(ctx, id, name(t, "x")), string(id))
+		assert.Error(t, g.Publish(ctx, id, idOf("x")), string(id))
 	}
 	assert.DirExists(t, filepath.Join(data, "trash"))
 }
@@ -235,7 +244,7 @@ func TestInvalidStagedID(t *testing.T) {
 func TestConcurrentPublishSameName(t *testing.T) {
 	ctx := context.Background()
 	g, data := newGit(t)
-	n := name(t, "race")
+	n := idOf("race")
 
 	const workers = 6
 	ids := make([]ports.StagedID, workers)
@@ -318,7 +327,7 @@ func TestPurgeStagingAndList(t *testing.T) {
 func TestTrash(t *testing.T) {
 	ctx := context.Background()
 	g, data := newGit(t)
-	n := name(t, "old")
+	n := idOf("old")
 
 	assert.ErrorIs(t, g.Trash(ctx, n), domain.ErrNotFound)
 
@@ -335,4 +344,35 @@ func TestTrash(t *testing.T) {
 	for _, e := range entries {
 		assert.True(t, strings.HasPrefix(e.Name(), "old-") && strings.HasSuffix(e.Name(), ".git"), e.Name())
 	}
+}
+
+// The ID-taking methods find the directory through Config.RepoDirOf: an ID it
+// does not know is domain.ErrNotFound, and nothing on disk moves, even when a
+// directory of the same spelling exists.
+func TestUnknownIDIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	g, data := newGit(t)
+	id, err := g.Stage(ctx)
+	require.NoError(t, err)
+	require.NoError(t, g.Publish(ctx, id, idOf("kept")))
+	unknown := domain.RepoID("kept")
+
+	assert.ErrorIs(t, g.Trash(ctx, unknown), domain.ErrNotFound)
+	_, _, err = g.DefaultBranch(ctx, unknown)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = g.HasBranch(ctx, unknown, "main")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = g.HeadBranch(ctx, unknown)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	assert.ErrorIs(t, g.SetDefaultBranch(ctx, unknown, "dev"), domain.ErrNotFound)
+	assert.ErrorIs(t, g.Maintain(ctx, unknown), domain.ErrNotFound)
+	staged, err := g.Stage(ctx)
+	require.NoError(t, err)
+	assert.ErrorIs(t, g.Publish(ctx, staged, unknown), domain.ErrNotFound)
+	assert.DirExists(t, filepath.Join(data, "repos", ".staging", string(staged)), "left for Discard")
+
+	assert.DirExists(t, filepath.Join(data, "repos", "kept.git"))
+	entries, err := os.ReadDir(filepath.Join(data, "trash"))
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }

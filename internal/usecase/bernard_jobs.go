@@ -311,7 +311,7 @@ func (b *Bernard) applyRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 	if current == nil {
 		return nil // the owner closed the merge request meanwhile: drop the report
 	}
-	target, exists, err := b.cfg.Repos.DefaultBranch(ctx, run.Repo)
+	target, exists, err := b.cfg.Repos.DefaultBranch(ctx, rec.RepoID)
 	if err != nil {
 		return err
 	}

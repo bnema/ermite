@@ -288,7 +288,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 		return domain.MergeRequest{}, err
 	}
 	defer unlock()
-	source, target, err := m.checkBranches(ctx, name, params, &v)
+	source, target, err := m.checkBranches(ctx, name, repo.ID, params, &v)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -344,7 +344,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 // Only a branch that does not exist is a violation. Any other failure to read
 // Git is returned as an error, so that it is logged and masked, not shown in
 // the field violations.
-func (m *MergeRequests) checkBranches(ctx context.Context, name domain.RepoName, params ports.CreateMergeRequestParams, v *domain.Violations) (source, target string, err error) {
+func (m *MergeRequests) checkBranches(ctx context.Context, name domain.RepoName, id domain.RepoID, params ports.CreateMergeRequestParams, v *domain.Violations) (source, target string, err error) {
 	source, target = params.Source, params.Target
 	if source == "" {
 		v.Add("source_branch", "is required")
@@ -353,7 +353,7 @@ func (m *MergeRequests) checkBranches(ctx context.Context, name domain.RepoName,
 		source = ""
 	}
 	if target == "" {
-		def, exists, err := m.repos.DefaultBranch(ctx, name)
+		def, exists, err := m.repos.DefaultBranch(ctx, id)
 		switch {
 		case err != nil: // includes domain.ErrNotFound: the repository is gone
 			return "", "", fmt.Errorf("read the default branch of %q: %w", name, err)
@@ -1491,7 +1491,7 @@ func checksPolicy(checks []domain.CICheck) error {
 // merge, retargetable children do not count as users of the source branch.
 // It runs under the merge lock, which Create also holds.
 func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName, id domain.RepoID, mr domain.MergeRequest, plan *childPlan) error {
-	def, _, err := m.repos.DefaultBranch(ctx, name)
+	def, _, err := m.repos.DefaultBranch(ctx, id)
 	if err != nil {
 		return fmt.Errorf("default branch of %q: %w", name, err)
 	}
@@ -1527,7 +1527,7 @@ func (m *MergeRequests) recordPush(ctx context.Context, name domain.RepoName, id
 		log := zerowrap.FromCtx(ctx)
 		log.Error().Err(err).Str("repo", name.String()).Msg("record pushed_at after a merge")
 	}
-	m.maint.Schedule(ctx, name)
+	m.maint.Schedule(ctx, id)
 }
 
 // moveTarget moves the target branch from tip to the head (fast-forward) or to

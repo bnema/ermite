@@ -47,7 +47,7 @@ func (c *CI) GetRepo(ctx context.Context, p domain.Principal, owner, name string
 	if err != nil {
 		return nil, err
 	}
-	branch, err := c.cfg.Repos.HeadBranch(ctx, repo.Name)
+	branch, err := c.cfg.Repos.HeadBranch(ctx, repo.ID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, domain.ErrNotFound
 	}
