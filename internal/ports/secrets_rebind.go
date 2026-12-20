@@ -20,6 +20,14 @@ type SecretRebindRecord struct {
 	Version uint64
 }
 
+// SecretsBinding tells whether the CI secrets are bound to repository IDs:
+// until they are, a rename would leave the name-sealed ones unreadable.
+// *kvstore.Settings implements it.
+type SecretsBinding interface {
+	// SecretsBoundToID reports that the startup re-seal pass completed.
+	SecretsBoundToID(ctx context.Context) (bool, error)
+}
+
 // SecretsRebindStore supports rebinding name-sealed CI secrets at startup,
 // before requests can read or write them.
 type SecretsRebindStore interface {

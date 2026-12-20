@@ -270,7 +270,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		return nil, err
 	}
 	f.Bus = eventbus.New()
-	f.Repos = usecase.NewRepos(store, git, f.Bus, clock)
+	f.Repos = usecase.NewRepos(store, git, f.Bus, clock).WithSecretsBinding(store.Settings())
 	if err := moveRepoDirs(ctx, store, f.Repos); err != nil {
 		return nil, err
 	}
