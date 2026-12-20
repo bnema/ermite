@@ -10,9 +10,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -213,16 +215,25 @@ func (p *Pusher) repoDir(ctx context.Context, id domain.RepoID) (string, error) 
 		return "", fmt.Errorf("mirror push of repository %s: %w", id, err)
 	}
 	if err != nil {
-		// A failed push is a classified MirrorError (ports.MirrorPusher), which
-		// carries no cause: the cause is logged.
-		log := zerowrap.FromCtx(ctx)
-		log.Error().Err(fmt.Errorf("resolve repository %s: %w", id, err)).Msg("mirror push")
-		return "", &domain.MirrorError{Class: domain.MirrorClassInternal, Detail: "resolve the repository directory"}
+		return "", internalDirError(ctx, fmt.Errorf("resolve repository %s: %w", id, err), "resolve the repository directory")
 	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+	fi, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR), err == nil && !fi.IsDir():
 		return "", fmt.Errorf("mirror push of repository %s: directory gone: %w", id, domain.ErrNotFound)
+	case err != nil:
+		return "", internalDirError(ctx, fmt.Errorf("read the directory of repository %s: %w", id, err), "read the repository directory")
 	}
 	return dir, nil
+}
+
+// internalDirError logs cause and returns the classified internal failure
+// with detail: a failed push is a MirrorError (ports.MirrorPusher), which
+// carries no cause.
+func internalDirError(ctx context.Context, cause error, detail string) error {
+	log := zerowrap.FromCtx(ctx)
+	log.Error().Err(cause).Msg("mirror push")
+	return &domain.MirrorError{Class: domain.MirrorClassInternal, Detail: detail}
 }
 
 // withoutRemoteLines drops the lines the remote sent through git ("remote: ...").

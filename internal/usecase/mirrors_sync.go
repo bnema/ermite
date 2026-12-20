@@ -302,6 +302,12 @@ func (m *Mirrors) attempt(ctx context.Context, id domain.RepoID, req mirrorReq) 
 	if ctx.Err() != nil {
 		return ports.MirrorSyncResult{}, ctx.Err()
 	}
+	// The repository is being deleted: Delete moves the directory to the trash
+	// before it removes the metadata, so its refs or its directory are gone.
+	// Nothing is recorded nor announced for it.
+	if errors.Is(runErr, domain.ErrNotFound) {
+		return ports.MirrorSyncResult{}, runErr
+	}
 	var failure *domain.MirrorError
 	if runErr != nil && !errors.As(runErr, &failure) {
 		failure = &domain.MirrorError{Class: domain.MirrorClassInternal, Detail: "local mirror operation failed"}

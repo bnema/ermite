@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -405,6 +406,38 @@ func TestMirrorsLocalFailuresAreInternalAndNeverPush(t *testing.T) {
 			require.Equal(t, domain.MirrorClassInternal, me.Class)
 			require.NotContains(t, me.Detail, "boom")
 			require.Equal(t, domain.MirrorFailing, v.Status.State)
+		})
+	}
+}
+
+// A repository being deleted (its directory already in the trash, its
+// metadata not yet removed) answers domain.ErrNotFound from Git: the sync
+// stops there and records and announces nothing.
+func TestMirrorsSyncOfARepositoryBeingDeletedRecordsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*mirrorFixture)
+	}{
+		{"push", func(f *mirrorFixture) {
+			f.push.EXPECT().Push(mock.Anything, mock.Anything).Return(ports.MirrorPushResult{}, fmt.Errorf("mirror push: %w", domain.ErrNotFound)).Once()
+		}},
+		{"ListRefs", func(f *mirrorFixture) { f.mu.Lock(); f.refsErr = domain.ErrNotFound; f.mu.Unlock() }},
+		{"DefaultBranch", func(f *mirrorFixture) { f.mu.Lock(); f.branchErr = domain.ErrNotFound; f.mu.Unlock() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMirrorFixture(t)
+			tc.set(f)
+			f.mu.Lock()
+			before := f.status[f.repo]
+			f.mu.Unlock()
+			_, err := f.m.Sync(context.Background(), domain.Root(), f.repo, true)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			require.Zero(t, f.statusPuts, "no status written")
+			require.Equal(t, before, f.status[f.repo])
+			require.Empty(t, f.snaps, "no snapshot")
+			require.Empty(t, f.events, "no MirrorFailed")
 		})
 	}
 }

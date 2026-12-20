@@ -223,6 +223,14 @@ func TestPushOfAMissingRepositoryRunsNoGit(t *testing.T) {
 		{name: "directory gone", repo: sourceID, dirOf: func(context.Context, domain.RepoID) (string, error) {
 			return filepath.Join(t.TempDir(), "gone.git"), nil
 		}},
+		{name: "a file in its place", repo: sourceID, dirOf: func(context.Context, domain.RepoID) (string, error) {
+			file := filepath.Join(t.TempDir(), "file.git")
+			return file, os.WriteFile(file, nil, 0o600)
+		}},
+		{name: "a path under a file", repo: sourceID, dirOf: func(context.Context, domain.RepoID) (string, error) {
+			file := filepath.Join(t.TempDir(), "file")
+			return filepath.Join(file, "repo.git"), os.WriteFile(file, nil, 0o600)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, req := setup(t)
@@ -242,4 +250,24 @@ func TestPushOfAMissingRepositoryRunsNoGit(t *testing.T) {
 			require.NoDirExists(t, cfg.TempDir, "no key was written")
 		})
 	}
+}
+
+// A directory that cannot be read for another reason than its absence is an
+// internal failure of the push, not a repository deleted meanwhile.
+func TestPushOfAnUnreadableDirectoryIsInternal(t *testing.T) {
+	cfg, req := setup(t)
+	req.URL = "file:///unused"
+	cfg.RepoDirOf = func(context.Context, domain.RepoID) (string, error) {
+		return filepath.Join(t.TempDir(), strings.Repeat("x", 300)), nil // ENAMETOOLONG
+	}
+	ran := filepath.Join(t.TempDir(), "ran")
+	script := filepath.Join(t.TempDir(), "git")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0700))
+	cfg.Bin = script
+	_, err := New(cfg).Push(context.Background(), req)
+	require.NotErrorIs(t, err, domain.ErrNotFound)
+	var me *domain.MirrorError
+	require.ErrorAs(t, err, &me)
+	require.Equal(t, domain.MirrorClassInternal, me.Class)
+	require.NoFileExists(t, ran, "git ran")
 }
