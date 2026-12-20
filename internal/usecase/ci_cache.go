@@ -37,7 +37,11 @@ import (
 //
 // Every runner that serves a cache (ermite-runner v0.3.0 and later) honours
 // Job.cache, which the server always sends; entries saved before it did were
-// saved under the plain refs whatever the trust of the run.
+// saved under the plain refs whatever the trust of the run. Runners that know
+// Job.cache.repository_id key the cache by the repository ID, so a renamed
+// repository keeps its cache and a new repository under an old name starts
+// empty; older runners key it by Job.cache.repository ("owner/name"), which
+// the server keeps sending.
 
 // untrustedPrefix starts the refs the entries of untrusted runs are saved
 // under. No run is ever on such a ref: runs are on refs/heads, refs/tags and
@@ -62,16 +66,17 @@ type cacheLinks struct {
 func (c *CI) repoFullName(repo domain.RepoName) string { return c.cfg.Owner + "/" + repo.String() }
 
 // cacheScope is the scope of the jobs of a run (an attempt: a re-run that
-// lowers the trust lowers the scope); githubJSON is the github context the run
-// was created with (domain.CIRunSource), so the default branch is the one of
-// that moment.
-func (c *CI) cacheScope(run domain.CIRun, githubJSON string) ports.JobCache {
+// lowers the trust lowers the scope); src is what the run was created from: its
+// github context gives the default branch of that moment, its RepoID the
+// repository the cache is keyed by. A job of a workflow called from another
+// repository keeps the scope of the run's repository.
+func (c *CI) cacheScope(run domain.CIRun, src *domain.CIRunSource) ports.JobCache {
 	if run.IsDeps() {
-		return ports.JobCache{Repository: c.repoFullName(run.Repo), WriteRef: domain.DepsCacheRef, ReadRefs: []string{domain.DepsCacheRef}}
+		return ports.JobCache{Repository: c.repoFullName(run.Repo), RepositoryID: src.RepoID, WriteRef: domain.DepsCacheRef, ReadRefs: []string{domain.DepsCacheRef}}
 	}
 	var l cacheLinks
-	_ = json.Unmarshal([]byte(githubJSON), &l) // a context that does not read: no default branch known
-	sc := ports.JobCache{Repository: c.repoFullName(run.Repo)}
+	_ = json.Unmarshal([]byte(src.GithubJSON), &l) // a context that does not read: no default branch known
+	sc := ports.JobCache{Repository: c.repoFullName(run.Repo), RepositoryID: src.RepoID}
 	def := ""
 	if l.Event.Repository.DefaultBranch != "" {
 		def = "refs/heads/" + l.Event.Repository.DefaultBranch

@@ -223,6 +223,20 @@ func TestRepoToPBAlwaysHasSettings(t *testing.T) {
 	assert.False(t, r.GetSettings().GetAllowAutoMerge())
 }
 
+// The cache scope carries the repository ID runners key the cache by and the
+// name older runners key it by.
+func TestRunnerJobToPBCacheScope(t *testing.T) {
+	t.Parallel()
+	id := domain.NewRepoID()
+	j := runnerJobToPB(&ports.RunnerJob{Cache: ports.JobCache{
+		Repository: "owner/proj", RepositoryID: id, WriteRef: "refs/heads/dev", ReadRefs: []string{"refs/heads/dev", "refs/heads/main"},
+	}})
+	assert.Equal(t, "owner/proj", j.GetCache().GetRepository())
+	assert.Equal(t, string(id), j.GetCache().GetRepositoryId())
+	assert.Equal(t, "refs/heads/dev", j.GetCache().GetWriteRef())
+	assert.Equal(t, []string{"refs/heads/dev", "refs/heads/main"}, j.GetCache().GetReadRefs())
+}
+
 func mustName(t *testing.T, s string) domain.RepoName {
 	t.Helper()
 	n, err := domain.ParseRepoName(s)

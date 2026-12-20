@@ -585,11 +585,14 @@ type RunnerJob struct {
 
 // JobCache is what a job may do in the cache the runner serves: save entries
 // under WriteRef only ("" for none) and restore those of ReadRefs, most
-// specific first. Repository is "owner/name".
+// specific first. Repository is "owner/name"; RepositoryID is the ID of the
+// same repository, which runners key the cache by when it is set ("" for a run
+// created before runs recorded it).
 type JobCache struct {
-	Repository string
-	WriteRef   string
-	ReadRefs   []string
+	Repository   string
+	RepositoryID domain.RepoID
+	WriteRef     string
+	ReadRefs     []string
 }
 
 // String describes the job without its secrets and tokens, so that a job

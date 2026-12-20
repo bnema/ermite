@@ -376,7 +376,7 @@ func (c *CI) runnerJob(rs *runState, j domain.CIJob, sec jobSecrets, settings po
 		WorkflowPath: path, WorkflowYAML: yaml,
 		Environment: j.Environment, Vars: settings.Vars, Secrets: settings.Secrets, Trusted: rs.run.TrustedNow(),
 		Permissions: domain.TokenPermissions(j.Permissions, rs.run.TrustedNow()),
-		Cache:       c.cacheScope(rs.run, rs.src.GithubJSON),
+		Cache:       c.cacheScope(rs.run, rs.src),
 	}
 	if sec.idToken != "" && c.cfg.OIDC.Enabled() {
 		out.IDTokenURL, out.IDTokenRequestToken = c.cfg.OIDC.TokenURL(), sec.idToken
@@ -401,7 +401,7 @@ func (c *CI) depsRunnerJob(rs *runState, j domain.CIJob, sec jobSecrets) *ports.
 	}{c.repoFullName(rs.run.Repo)}})
 	j.ContextsJSON = string(contexts)
 	return &ports.RunnerJob{
-		Cache: c.cacheScope(rs.run, rs.src.GithubJSON),
+		Cache: c.cacheScope(rs.run, rs.src),
 		Job:   j, Deps: j.Deps, Token: sec.token, GithubToken: sec.ghToken, Repo: rs.run.Repo, Sha: rs.run.Sha, Ref: rs.run.Ref,
 		Trusted: false, Permissions: domain.TokenPermissions(nil, false),
 	}
