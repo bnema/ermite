@@ -19,24 +19,17 @@ import (
 	"bnema.dev/ermite/internal/usecase"
 )
 
-// simulateRename renames the repository from → to as a rename would: only
-// its repo/<name> record and the name in its ID reservation (the reverse
-// index) change; no other key is rewritten.
+// simulateRename renames the repository from → to with Store.Rename: only
+// its repo/<name> record, the name in its ID reservation and its rename
+// records change; no other key is rewritten.
 func simulateRename(t *testing.T, s *Store, from, to domain.RepoName) {
 	t.Helper()
 	ctx := context.Background()
 	rec, err := s.Get(ctx, from)
 	require.NoError(t, err)
-	rec.Name = to
-	val, err := encodeRepo(rec)
+	got, err := s.Rename(ctx, rec.ID, to)
 	require.NoError(t, err)
-	var b kv.Batch
-	b.Delete(repoKey(from))
-	b.RequireAbsent(repoKey(to))
-	b.Put(repoKey(to), val)
-	b.Put(repoIDKey(scopeOf(rec.ID)), []byte(to.String()))
-	_, err = s.db.Apply(ctx, &b)
-	require.NoError(t, err)
+	require.Equal(t, to, got.Name)
 }
 
 // existingKeys is the subset of keys that snap holds, as strings.
@@ -205,6 +198,7 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 		assert.False(t, ok, "Delete leaves %q", k)
 	}
 	assert.Equal(t, inventory2, existingKeys(ctx, snap, keys2), "proj-2 keeps every key")
+	assert.Zero(t, s.CountKeysForTest(ctx, formerNamePrefix), "Delete leaves a rename record")
 }
 
 // A repository whose ID reservation names no repository is skipped by the
