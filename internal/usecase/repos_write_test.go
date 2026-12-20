@@ -511,7 +511,7 @@ func TestDeleteRefusesAReplacedRepository(t *testing.T) {
 	f.meta.EXPECT().Get(ctx, n).Return(authorized, nil).Once()
 	f.git.EXPECT().Trash(ctx, authorized.ID).Return(nil).Once()
 	ci.EXPECT().RunIDs(ctx, authorized.ID).Return([]int64{7}, nil).Once()
-	rel.EXPECT().AssetsOf(ctx, n).Return([]domain.ReleaseAsset{{ID: 1, Repo: n}}, nil).Once()
+	rel.EXPECT().AssetsOf(ctx, authorized.ID).Return([]domain.ReleaseAsset{{ID: 1, Repo: n}}, nil).Once()
 	f.meta.EXPECT().Delete(ctx, n, authorized.ID).Return(domain.ErrNotFound).Once()
 	err := f.repos.Delete(ctx, domain.Root(), n)
 	require.ErrorIs(t, err, domain.ErrNotFound)

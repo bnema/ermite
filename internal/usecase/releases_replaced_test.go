@@ -267,3 +267,30 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 		})
 	}
 }
+
+// The assets listed for the deletion of a repository are those of its ID: a
+// repository deleted and created again under the same name is another ID, and
+// the assets still stored for the old one are not the new one's.
+func TestAssetsOfARecreatedRepositoryAreByID(t *testing.T) {
+	ctx := context.Background()
+	n := name(t, "tools")
+	old, fresh := testRepoID("old"), testRepoID("fresh")
+	store := mocks.NewReleaseStore(t)
+	// Each read is a new slice, like the store's.
+	store.EXPECT().AllAssets(mock.Anything).RunAndReturn(func(context.Context) ([]domain.ReleaseAsset, error) {
+		return []domain.ReleaseAsset{
+			{ID: 1, RepoID: old, Repo: n},
+			{ID: 2, RepoID: fresh, Repo: n},
+			{ID: 3, RepoID: old, Repo: n},
+		}, nil
+	}).Twice()
+	svc := usecase.NewReleases(store, nil, nil, nil, nil, nil, nil, nil, ports.ReleaseLimits{})
+
+	got, err := svc.AssetsOf(ctx, fresh)
+	require.NoError(t, err)
+	require.Equal(t, []domain.ReleaseAsset{{ID: 2, RepoID: fresh, Repo: n}}, got)
+	got, err = svc.AssetsOf(ctx, old)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	require.Equal(t, []int64{1, 3}, []int64{got[0].ID, got[1].ID})
+}

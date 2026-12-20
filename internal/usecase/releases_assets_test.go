@@ -262,7 +262,7 @@ func TestReleaseAssetDraftAccessAndRenameCollision(t *testing.T) {
 	got, err := r.svc.GetAsset(r.ctx, domain.Root(), r.repo, ports.AssetRef{Tag: rel.Tag, Name: a.Name})
 	require.NoError(t, err)
 	require.Equal(t, a.ID, got.ID)
-	assets, err := r.svc.AssetsOf(r.ctx, r.repo)
+	assets, err := r.svc.AssetsOf(r.ctx, r.repoID)
 	require.NoError(t, err)
 	require.Len(t, assets, 2)
 	require.NoError(t, deleteNamed(r.ctx, r.store, r.repo))

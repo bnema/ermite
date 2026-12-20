@@ -651,13 +651,15 @@ func (r *Releases) OnRefsMoved(ctx context.Context, name domain.RepoName, id dom
 	}
 }
 
-// AssetsOf snapshots assets before the repository's metadata is removed.
-func (r *Releases) AssetsOf(ctx context.Context, name domain.RepoName) ([]domain.ReleaseAsset, error) {
+// AssetsOf snapshots the assets of the repository of ID id before its
+// metadata is removed. A repository created again under its name is another
+// ID: its assets are not listed.
+func (r *Releases) AssetsOf(ctx context.Context, id domain.RepoID) ([]domain.ReleaseAsset, error) {
 	all, err := r.store.AllAssets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(all, func(a domain.ReleaseAsset) bool { return a.Repo != name }), nil
+	return slices.DeleteFunc(all, func(a domain.ReleaseAsset) bool { return a.RepoID != id }), nil
 }
 
 // OnRepoDeleted removes contents after repository metadata has been deleted.

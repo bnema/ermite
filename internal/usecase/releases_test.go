@@ -38,7 +38,7 @@ func TestReleaseRepositoryDeletionHook(t *testing.T) {
 			assets := []domain.ReleaseAsset{{ID: 42, Repo: n, ReleaseID: 1}}
 			f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil)
 			f.git.EXPECT().Trash(ctx, testRepoID(n.String())).Return(nil)
-			cleaner.EXPECT().AssetsOf(ctx, n).Return(assets, nil).Once()
+			cleaner.EXPECT().AssetsOf(ctx, testRepoID("tools")).Return(assets, nil).Once()
 			if failed {
 				f.meta.EXPECT().Delete(ctx, n, testRepoID("tools")).Return(domain.ErrUnavailable).Once()
 				require.ErrorIs(t, f.repos.Delete(ctx, domain.Root(), n), domain.ErrUnavailable)

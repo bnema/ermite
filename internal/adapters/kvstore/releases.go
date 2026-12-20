@@ -152,9 +152,9 @@ func encodeReleaseAsset(r domain.ReleaseAsset, repoID domain.RepoID) []byte {
 	})
 }
 
-// decodeReleaseAsset decodes an asset and names its repository by its
-// current name (names). An asset whose repository no longer exists is
-// domain.ErrNotFound.
+// decodeReleaseAsset decodes an asset, with the ID of its repository, and
+// names that repository by its current name (names). An asset whose
+// repository no longer exists is domain.ErrNotFound.
 func decodeReleaseAsset(ctx context.Context, names *scopeNames, item kv.Item) (domain.ReleaseAsset, error) {
 	a, repoID, err := decodeReleaseAssetRecord(item)
 	if err != nil {
@@ -163,6 +163,7 @@ func decodeReleaseAsset(ctx context.Context, names *scopeNames, item kv.Item) (d
 	if a.Repo, err = names.of(ctx, repoID); err != nil {
 		return domain.ReleaseAsset{}, err
 	}
+	a.RepoID = repoID
 	return a, nil
 }
 

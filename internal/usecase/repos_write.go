@@ -287,7 +287,7 @@ func (r *Repos) repoContents(ctx context.Context, repo domain.Repo) ([]int64, []
 	var assets []domain.ReleaseAsset
 	if r.releases != nil {
 		var err error
-		assets, err = r.releases.AssetsOf(ctx, name)
+		assets, err = r.releases.AssetsOf(ctx, repo.ID)
 		if err != nil {
 			log.Warn().Err(err).Str("repo", name.String()).Msg("list release assets; orphan sweep will remove their blobs")
 		}
