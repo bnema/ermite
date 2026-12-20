@@ -140,8 +140,8 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 		return domain.Repo{}, fmt.Errorf("store repository %q: %w", repo.Name, err)
 	}
 	if err := r.git.Publish(ctx, id, repo.ID); err != nil {
-		// ErrNotFound: the metadata is gone already, or another repository
-		// holds the name now; there is nothing of this one to remove.
+		// The metadata goes back with the staged directory; ErrNotFound means
+		// a concurrent Delete removed it already.
 		if derr := r.meta.Delete(cleanup, repo.Name, repo.ID); derr != nil && !errors.Is(derr, domain.ErrNotFound) {
 			log.Error().Err(derr).Str("repo", repo.Name.String()).Msg("remove metadata after failed publish")
 		}
@@ -150,6 +150,21 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 			return domain.Repo{}, fmt.Errorf("repository %q: directory %w", repo.Name, domain.ErrAlreadyExists)
 		}
 		return domain.Repo{}, fmt.Errorf("publish repository %q: %w", repo.Name, err)
+	}
+	// Publish does not read the metadata: a Delete that ran between
+	// meta.Create and Publish found no directory to trash and left this one
+	// without metadata. Trash it and announce nothing, so no RepoCreated
+	// follows the RepoDeleted.
+	switch _, err := r.meta.GetByID(cleanup, repo.ID); {
+	case errors.Is(err, domain.ErrNotFound):
+		if terr := r.git.Trash(cleanup, repo.ID); terr != nil {
+			log.Error().Err(terr).Str("repo", repo.Name.String()).Msg("trash repository deleted while being created")
+		}
+		return domain.Repo{}, fmt.Errorf("repository %q deleted while being created: %w", repo.Name, domain.ErrConflict)
+	case err != nil:
+		// The directory is published and the metadata was stored: the
+		// repository exists, only this check could not run.
+		log.Warn().Err(err).Str("repo", repo.Name.String()).Msg("check repository metadata after publish")
 	}
 	log.Info().Str("repo", repo.Name.String()).Str("visibility", vis.String()).Msg("repository created")
 	r.bus.Publish(ctx, domain.RepoCreated{Repo: repo.Name, RepoID: repo.ID, Visibility: repo.Visibility, At: repo.CreatedAt})
