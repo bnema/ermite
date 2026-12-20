@@ -36,10 +36,14 @@ type JournalEntry struct {
 	// ID identifies a stored entry: 32 lowercase hexadecimal digits that sort
 	// like the entries (time, then append order). The store sets it; it is
 	// empty before the entry is stored.
-	ID   string
-	At   time.Time
+	ID string
+	At time.Time
+	// Repo is the name the repository had when the entry was written.
 	Repo RepoName
-	Kind JournalKind
+	// RepoID is the ID of the repository; empty in the entries written
+	// before it was recorded, which only their Repo names.
+	RepoID RepoID
+	Kind   JournalKind
 	// Actor is who did it ("owner", "root", a token label); empty when unknown.
 	Actor string
 	// Number is the merge request or the issue; zero for the other kinds.

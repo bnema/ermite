@@ -191,22 +191,26 @@ func (in *Inbox) Journal(ctx context.Context, p domain.Principal, window time.Du
 	if err != nil {
 		return out, err
 	}
-	listed, err := in.journal.ListSince(ctx, in.clock.Now().Add(-window), "", domain.RepoName{}, repos.eligible(p, nil), ports.MaxJournalEntries)
+	listed, err := in.journal.ListSince(ctx, in.clock.Now().Add(-window), "", domain.RepoName{}, repos.eligible(p, domain.RepoName{}, nil), ports.MaxJournalEntries)
 	if err != nil {
 		return out, fmt.Errorf("read the journal: %w", err)
 	}
-	out.Entries, out.Truncated = listed.Entries, listed.Truncated
+	out.Entries, out.Truncated = repos.current(listed.Entries), listed.Truncated
 	out.Unreleased, err = in.unreleasedOf(ctx, repos, func(r domain.Repo) bool { return true })
 	return out, err
 }
 
-// journalRepos is what the journal is filtered with: the repositories, by
-// name, as they are now.
+// journalRepos is what the journal is filtered with: the repositories as
+// they are now, by name and by ID, and the former names already resolved.
 type journalRepos struct {
-	all     []domain.Repo
-	created map[domain.RepoName]time.Time
-	ids     map[domain.RepoName]domain.RepoID
-	issues  map[domain.RepoName]bool
+	ctx    context.Context
+	meta   ports.RepoMetaStore
+	all    []domain.Repo
+	byName map[domain.RepoName]domain.Repo
+	byID   map[domain.RepoID]domain.Repo
+	// former caches LookupFormerName for the entries written without an ID
+	// (the zero ID: no live repository had that name).
+	former map[domain.RepoName]domain.RepoID
 }
 
 func (in *Inbox) journalRepos(ctx context.Context) (journalRepos, error) {
@@ -214,34 +218,83 @@ func (in *Inbox) journalRepos(ctx context.Context) (journalRepos, error) {
 	if err != nil {
 		return journalRepos{}, fmt.Errorf("list repositories: %w", err)
 	}
-	r := journalRepos{all: all, ids: make(map[domain.RepoName]domain.RepoID, len(all)), created: make(map[domain.RepoName]time.Time, len(all)), issues: make(map[domain.RepoName]bool, len(all))}
+	r := journalRepos{
+		ctx: ctx, meta: in.meta, all: all,
+		byName: make(map[domain.RepoName]domain.Repo, len(all)), byID: make(map[domain.RepoID]domain.Repo, len(all)),
+		former: make(map[domain.RepoName]domain.RepoID),
+	}
 	for _, repo := range all {
-		r.created[repo.Name] = repo.CreatedAt
-		r.ids[repo.Name] = repo.ID
-		r.issues[repo.Name] = repo.Settings.IssuesEnabled()
+		r.byName[repo.Name] = repo
+		r.byID[repo.ID] = repo
 	}
 	return r, nil
 }
 
+// repoOf is the live repository an entry is about. An entry with an ID is
+// about the repository of that ID, whatever its name now. One written before
+// the entries recorded the ID names the repository by the name it had then:
+// the repository of that name now, unless it was created after the entry
+// (created again since), else the repository that name is a former name of
+// (renamed since). A former name taken again by another repository leads to
+// it, so those older entries of the renamed repository are left out.
+func (r journalRepos) repoOf(e domain.JournalEntry) (domain.Repo, bool) {
+	if e.RepoID != "" {
+		repo, ok := r.byID[e.RepoID]
+		return repo, ok && !repo.CreatedAt.After(e.At)
+	}
+	if repo, ok := r.byName[e.Repo]; ok {
+		return repo, !repo.CreatedAt.After(e.At)
+	}
+	id, seen := r.former[e.Repo]
+	if !seen && r.meta != nil {
+		var err error
+		if id, err = r.meta.LookupFormerName(r.ctx, e.Repo); err != nil {
+			if !errors.Is(err, domain.ErrNotFound) && r.ctx.Err() == nil {
+				ctxLog(r.ctx).Warn().Err(err).Str("repo", e.Repo.String()).Msg("journal: resolve a former repository name")
+			}
+			id = ""
+		}
+		r.former[e.Repo] = id
+	}
+	repo, ok := r.byID[id]
+	return repo, ok && id != "" && !repo.CreatedAt.After(e.At)
+}
+
 // eligible is the predicate of the journal scan: the entries of the
 // repositories p reads the journal of that still exist (not created again
-// since), without the issues of a repository whose issues are off, and of
-// the kinds when there are some.
-func (r journalRepos) eligible(p domain.Principal, kinds []domain.JournalKind) func(domain.JournalEntry) bool {
+// since), of the repository only when it is not zero, without the issues of
+// a repository whose issues are off, and of the kinds when there are some.
+// The repository of an entry is found by repoOf: a rename keeps its entries.
+func (r journalRepos) eligible(p domain.Principal, only domain.RepoName, kinds []domain.JournalKind) func(domain.JournalEntry) bool {
 	owner := p.HasOwnerRights()
 	return func(e domain.JournalEntry) bool {
-		at, ok := r.created[e.Repo]
-		if !ok || at.After(e.At) {
+		repo, ok := r.repoOf(e)
+		if !ok {
 			return false // a repository deleted, or created again, since
 		}
-		if !owner && !p.ReadsJournalOf(e.Repo, r.ids[e.Repo]) {
+		if !only.IsZero() && repo.Name != only {
+			return false
+		}
+		if !owner && !p.ReadsJournalOf(repo.Name, repo.ID) {
 			return false
 		}
 		if len(kinds) > 0 && !slices.Contains(kinds, e.Kind) {
 			return false
 		}
-		return (e.Kind != domain.JournalIssueOpened && e.Kind != domain.JournalIssueClosed) || r.issues[e.Repo]
+		return (e.Kind != domain.JournalIssueOpened && e.Kind != domain.JournalIssueClosed) || repo.Settings.IssuesEnabled()
 	}
+}
+
+// current names the entries, all eligible, by the current name of their
+// repository: entries written before a rename show under the name the
+// repository has now.
+func (r journalRepos) current(entries []domain.JournalEntry) []domain.JournalEntry {
+	for i, e := range entries {
+		if repo, ok := r.repoOf(e); ok {
+			entries[i].Repo = repo.Name
+		}
+	}
+	return entries
 }
 
 // unreleasedOf measures the non-archived repositories that want accepts. It
@@ -286,7 +339,7 @@ func journalAccess(p domain.Principal, repos journalRepos, repo domain.RepoName)
 	if repo.IsZero() {
 		return nil
 	}
-	if _, ok := repos.created[repo]; !ok || !p.ReadsJournalOf(repo, repos.ids[repo]) {
+	if r, ok := repos.byName[repo]; !ok || !p.ReadsJournalOf(repo, r.ID) {
 		return domain.ErrNotFound
 	}
 	return nil
@@ -344,11 +397,13 @@ func (in *Inbox) ListActivity(ctx context.Context, p domain.Principal, q ports.A
 	if err := journalAccess(p, repos, q.Repo); err != nil {
 		return out, err
 	}
-	listed, err := in.journal.ListSince(ctx, q.Since, before, q.Repo, repos.eligible(p, q.Kinds), size)
+	// The repository is matched by the predicate, not by the name in the
+	// store's keys: its entries written under a former name are its own.
+	listed, err := in.journal.ListSince(ctx, q.Since, before, domain.RepoName{}, repos.eligible(p, q.Repo, q.Kinds), size)
 	if err != nil {
 		return out, fmt.Errorf("read the journal: %w", err)
 	}
-	out.Entries = listed.Entries
+	out.Entries = repos.current(listed.Entries)
 	if listed.Truncated && len(listed.Entries) > 0 {
 		last := listed.Entries[len(listed.Entries)-1]
 		out.NextPageToken = base64.RawURLEncoding.EncodeToString([]byte(journalTokenPrefix + last.ID))

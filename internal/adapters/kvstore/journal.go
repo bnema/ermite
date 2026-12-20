@@ -269,7 +269,7 @@ func encodeJournalEntry(e domain.JournalEntry) ([]byte, error) {
 		At: encodeTime(e.At), Repo: e.Repo.String(), Kind: string(e.Kind),
 		Actor: domain.ValidGitText(e.Actor), Number: e.Number, Title: domain.ValidGitText(e.Title),
 		Ref: domain.ValidGitText(e.Ref), Commits: int32(min(e.Commits, domain.MaxJournalCommits)), More: e.More,
-		Summary: domain.ValidGitText(e.Summary),
+		Summary: domain.ValidGitText(e.Summary), RepoId: string(e.RepoID),
 	}
 	if !e.Commit.IsZero() {
 		pb.Commit = e.Commit.String()
@@ -308,6 +308,7 @@ func decodeJournalEntry(val []byte) (domain.JournalEntry, error) {
 		At: decodeTime(pb.GetAt()), Repo: repo, Kind: domain.JournalKind(pb.GetKind()),
 		Actor: pb.GetActor(), Number: pb.GetNumber(), Title: pb.GetTitle(), Ref: pb.GetRef(),
 		Commits: int(pb.GetCommits()), More: pb.GetMore(), Summary: pb.GetSummary(),
+		RepoID: domain.RepoID(pb.GetRepoId()),
 	}
 	if c := pb.GetCommit(); c != "" {
 		if e.Commit, err = domain.ParseObjectID(c); err != nil {

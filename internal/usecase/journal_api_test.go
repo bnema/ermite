@@ -85,7 +85,9 @@ func TestJournalAPIPaging(t *testing.T) {
 	assert.Equal(t, first, page.Entries)
 	require.NotEmpty(t, page.NextPageToken)
 
-	r.journal.EXPECT().ListSince(mock.Anything, since, journalID(2), proj, mock.Anything, ports.MaxActivityPageSize).
+	// The repository is matched by the predicate (its entries under a former
+	// name are its own), not by the name of the store's keys.
+	r.journal.EXPECT().ListSince(mock.Anything, since, journalID(2), domain.RepoName{}, mock.Anything, ports.MaxActivityPageSize).
 		Return(ports.JournalList{Entries: first[:0]}, nil).Once()
 	page, err = r.in.ListActivity(ctx, domain.Owner(), ports.ActivityQuery{Since: since, Repo: proj, PageSize: 5000, PageToken: page.NextPageToken})
 	require.NoError(t, err)

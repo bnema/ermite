@@ -322,7 +322,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 		return domain.MergeRequest{}, err
 	}
 	recordActivity(ctx, m.meta, repo, now)
-	record(ctx, m.journal, journalMR(domain.JournalMergeRequestOpened, domain.AuthorName(p), mr, now))
+	record(ctx, m.journal, journalMR(domain.JournalMergeRequestOpened, domain.AuthorName(p), repo.ID, mr, now))
 	m.bus.Publish(ctx, domain.MergeRequestOpened{MergeRequest: mr, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	if m.links != nil {
 		m.links.OnMergeRequestChanged(ctx, p, repo, mr.Number)
@@ -1006,7 +1006,7 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 		log.Info().Str("repo", name.String()).Int64("number", number).
 			Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request closed")
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
-		record(ctx, m.journal, journalMR(domain.JournalMergeRequestClosed, domain.AuthorName(p), mr, mr.UpdatedAt))
+		record(ctx, m.journal, journalMR(domain.JournalMergeRequestClosed, domain.AuthorName(p), repo.ID, mr, mr.UpdatedAt))
 		m.bus.Publish(ctx, domain.MergeRequestClosed{MergeRequest: mr, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if hadAutoMerge {
 			m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: "closed", At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
@@ -1360,7 +1360,7 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 	}
 	at := mr.UpdatedAt
 	recordActivity(ctx, m.meta, repo, at)
-	record(ctx, m.journal, journalMR(domain.JournalMergeRequestMerged, domain.AuthorName(p), mr, at))
+	record(ctx, m.journal, journalMR(domain.JournalMergeRequestMerged, domain.AuthorName(p), repo.ID, mr, at))
 	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	for _, child := range children {
 		m.notifyEdit(ctx, p, repo, child)

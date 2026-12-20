@@ -40,8 +40,11 @@ type JournalEntry struct {
 	Commits int32                  `protobuf:"varint,8,opt,name=commits,proto3" json:"commits,omitempty"`
 	More    bool                   `protobuf:"varint,9,opt,name=more,proto3" json:"more,omitempty"`
 	// Hexadecimal object id, empty when unknown.
-	Commit        string `protobuf:"bytes,10,opt,name=commit,proto3" json:"commit,omitempty"`
-	Summary       string `protobuf:"bytes,11,opt,name=summary,proto3" json:"summary,omitempty"`
+	Commit  string `protobuf:"bytes,10,opt,name=commit,proto3" json:"commit,omitempty"`
+	Summary string `protobuf:"bytes,11,opt,name=summary,proto3" json:"summary,omitempty"`
+	// ID of the repository; empty in entries written before it was recorded,
+	// which are matched by repo, the name the repository had then.
+	RepoId        string `protobuf:"bytes,12,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -153,11 +156,18 @@ func (x *JournalEntry) GetSummary() string {
 	return ""
 }
 
+func (x *JournalEntry) GetRepoId() string {
+	if x != nil {
+		return x.RepoId
+	}
+	return ""
+}
+
 var File_ermite_storage_journal_proto protoreflect.FileDescriptor
 
 const file_ermite_storage_journal_proto_rawDesc = "" +
 	"\n" +
-	"\x1cermite/storage/journal.proto\x12\x0eermite.storage\x1a\x1fgoogle/protobuf/timestamp.proto\"\x98\x02\n" +
+	"\x1cermite/storage/journal.proto\x12\x0eermite.storage\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb1\x02\n" +
 	"\fJournalEntry\x12*\n" +
 	"\x02at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x12\n" +
 	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x12\n" +
@@ -170,7 +180,8 @@ const file_ermite_storage_journal_proto_rawDesc = "" +
 	"\x04more\x18\t \x01(\bR\x04more\x12\x16\n" +
 	"\x06commit\x18\n" +
 	" \x01(\tR\x06commit\x12\x18\n" +
-	"\asummary\x18\v \x01(\tR\asummaryB/Z-bnema.dev/ermite/gen/ermite/storage;storagepbb\x06proto3"
+	"\asummary\x18\v \x01(\tR\asummary\x12\x17\n" +
+	"\arepo_id\x18\f \x01(\tR\x06repoIdB/Z-bnema.dev/ermite/gen/ermite/storage;storagepbb\x06proto3"
 
 var (
 	file_ermite_storage_journal_proto_rawDescOnce sync.Once

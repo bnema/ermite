@@ -302,7 +302,7 @@ func (r *Releases) emit(ctx context.Context, repo domain.Repo, rel domain.Releas
 	switch kind {
 	case "published":
 		record(ctx, r.journal, domain.JournalEntry{
-			At: at, Repo: rel.Repo, Kind: domain.JournalReleasePublished, Actor: rel.Author, Title: rel.Title, Ref: rel.Tag,
+			At: at, Repo: rel.Repo, RepoID: repo.ID, Kind: domain.JournalReleasePublished, Actor: rel.Author, Title: rel.Title, Ref: rel.Tag,
 		})
 		ev = domain.ReleasePublished{Release: rel, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
 	case "updated":

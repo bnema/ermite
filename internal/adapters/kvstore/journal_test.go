@@ -212,3 +212,18 @@ func TestJournalCancelled(t *testing.T) {
 	_, err = j.Prune(ctx, time.Unix(10, 0))
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+// An entry keeps the ID of its repository; one written without it reads back
+// without it.
+func TestJournalKeepsTheRepositoryID(t *testing.T) {
+	ctx := context.Background()
+	j := openStore(t, t.TempDir()).Journal()
+	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	a := name(t, "alpha")
+	require.NoError(t, j.Append(ctx, domain.JournalEntry{At: at, Repo: a, RepoID: "rid", Kind: domain.JournalTagCreated, Ref: "v1"}))
+	require.NoError(t, j.Append(ctx, domain.JournalEntry{At: at.Add(time.Second), Repo: a, Kind: domain.JournalTagCreated, Ref: "v2"}))
+	got := list(t, j, at, domain.RepoName{}, 10)
+	require.Len(t, got, 2)
+	assert.Equal(t, domain.RepoID(""), got[0].RepoID)
+	assert.Equal(t, domain.RepoID("rid"), got[1].RepoID)
+}

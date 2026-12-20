@@ -35,6 +35,8 @@ func newInboxJournalRig(t *testing.T) *inboxJournalRig {
 	}
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(r.now).Maybe()
+	// An entry of a repository gone (none renamed here) is no former name.
+	r.meta.EXPECT().LookupFormerName(mock.Anything, mock.Anything).Return("", domain.ErrNotFound).Maybe()
 	r.in = usecase.NewInbox(usecase.InboxConfig{
 		Meta: r.meta, MergeRequests: mocks.NewMergeRequestStore(t), Issues: mocks.NewIssueStore(t),
 		Clock: clock, Journal: r.journal, Repos: r.repos, Reader: r.reader,
