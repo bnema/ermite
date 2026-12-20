@@ -90,7 +90,7 @@ func (c *CI) EnableWorkflow(ctx context.Context, repo domain.RepoName, repoID do
 // sorted.
 func (c *CI) DisabledWorkflows(ctx context.Context, id domain.RepoID) ([]string, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, _, err := liveScopeOf(ctx, snap, id)
+	sc, _, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return nil, err
 	}

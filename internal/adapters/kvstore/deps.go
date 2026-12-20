@@ -93,7 +93,7 @@ func escapeDepsPart(s string) string {
 // name, with an empty base batch when absent.
 func (d *Deps) Get(ctx context.Context, id domain.RepoID) (domain.RepoDeps, error) {
 	snap := d.db.Snapshot(ctx)
-	sc, repo, err := liveScopeOf(ctx, snap, id)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -247,7 +247,7 @@ func (d *Deps) IsIgnored(ctx context.Context, id domain.RepoID, ref domain.DepRe
 		return false, err
 	}
 	snap := d.db.Snapshot(ctx)
-	sc, _, err := liveScopeOf(ctx, snap, id)
+	sc, _, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return false, err
 	}

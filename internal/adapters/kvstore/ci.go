@@ -941,31 +941,11 @@ func draftAt(draft ports.CIRunDraft, v uint64) ports.CIRunDraft {
 
 // --- reads ---
 
-// liveScopeOf returns the scope of the repository of ID id and its current
-// name, read from its ID reservation (nameOfScope) in snap: the reads of the
-// records of one repository go by its ID, never through a name. An ID no
-// repository has (unknown, deleted, even when its name was taken again) or
-// that of a repository being deleted (fenced) is domain.ErrNotFound.
-func liveScopeOf(ctx context.Context, snap *kv.Snapshot, id domain.RepoID) (repoScope, domain.RepoName, error) {
-	if !validRepoID(id) {
-		return "", domain.RepoName{}, domain.ErrNotFound
-	}
-	sc := scopeOf(id)
-	if repoFenced(ctx, snap, sc) {
-		return "", domain.RepoName{}, domain.ErrNotFound
-	}
-	name, err := nameOfScope(ctx, snap, sc)
-	if err != nil {
-		return "", domain.RepoName{}, err
-	}
-	return sc, name, nil
-}
-
 // GetRun reads run/<scope>/<id> of the repository of ID repoID, named by its
 // current name.
 func (c *CI) GetRun(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, repo, err := liveScopeOf(ctx, snap, repoID)
+	sc, repo, err := scopeByID(ctx, snap, repoID)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -1003,7 +983,7 @@ func (c *CI) GetRunSource(ctx context.Context, runID int64) (domain.CIRunSource,
 // ListRuns returns the runs of the repository of ID id, newest first.
 func (c *CI) ListRuns(ctx context.Context, id domain.RepoID, before int64, limit int) ([]domain.CIRun, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, repo, err := liveScopeOf(ctx, snap, id)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1044,7 +1024,7 @@ func (c *CI) ListRuns(ctx context.Context, id domain.RepoID, before int64, limit
 // RunIDs returns the ids of the runs of the repository of ID id.
 func (c *CI) RunIDs(ctx context.Context, id domain.RepoID) ([]int64, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, _, err := liveScopeOf(ctx, snap, id)
+	sc, _, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1205,7 +1185,7 @@ func (c *CI) ListActiveJobs(ctx context.Context) ([]domain.CIJob, error) {
 // by creation time then name.
 func (c *CI) ListChecks(ctx context.Context, id domain.RepoID, sha string, limit int) ([]domain.CICheck, bool, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, repo, err := liveScopeOf(ctx, snap, id)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return nil, false, err
 	}

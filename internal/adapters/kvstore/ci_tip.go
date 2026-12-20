@@ -104,7 +104,7 @@ func (c *CI) writeRefTipsWithApply(ctx context.Context, repo domain.RepoName, id
 // domain.ErrNotFound.
 func (c *CI) GetRefTip(ctx context.Context, id domain.RepoID, ref string) (domain.CIRefTip, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, repo, err := liveScopeOf(ctx, snap, id)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return domain.CIRefTip{}, err
 	}

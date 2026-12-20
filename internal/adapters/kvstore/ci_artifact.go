@@ -168,7 +168,7 @@ func (c *CIArtifacts) NextArtifactID(ctx context.Context) (int64, error) {
 // ArtifactUsage reads artifactuse/<scope> of the repository of ID id.
 func (c *CIArtifacts) ArtifactUsage(ctx context.Context, id domain.RepoID) (int64, uint64, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, _, err := liveScopeOf(ctx, snap, id)
+	sc, _, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -235,7 +235,7 @@ func decodeArtifactIndex(val []byte) (repoScope, int64, error) {
 // RunArtifacts lists artifact/<scope>/<run>/, which is in id order.
 func (c *CIArtifacts) RunArtifacts(ctx context.Context, id domain.RepoID, runID int64) ([]domain.CIArtifact, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, repo, err := liveScopeOf(ctx, snap, id)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return nil, err
 	}

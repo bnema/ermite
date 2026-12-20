@@ -380,7 +380,7 @@ func (s *Settings) CreateEnvironment(ctx context.Context, repo domain.RepoName, 
 // ListEnvironments implements ports.CISettingsStore.
 func (s *Settings) ListEnvironments(ctx context.Context, id domain.RepoID) ([]domain.Environment, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, repo, err := liveScopeOf(ctx, snap, id)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return nil, err
 	}
