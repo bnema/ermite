@@ -127,13 +127,13 @@ func parseTrafficAggKey(key string) (repoScope, string, time.Time, error) {
 	return repoScope(parts[0]), parts[1], start, nil
 }
 
-// Record merges hits into UTC daily and hourly buckets. Hits for missing
-// repositories are discarded, and so are hits admitted before the current
-// repository record was created (At before its CreatedAt): they belong to a
-// deleted repository of the same name. Hits carry no repository ID (the
-// recorders count them by name), so the admission time against the creation
-// time is the fence against a replacement: a repository created again after
-// a hit was admitted has a later CreatedAt. Each sub-batch guards the record
+// Record merges hits into UTC daily and hourly buckets. A hit with a
+// repository ID is counted for the repository of that ID, under whatever name
+// it has now (renamed since the hit was admitted), and discarded when it is
+// gone. A hit without one is counted for the repository of its name: it is
+// discarded when there is none, and when it was admitted before the current
+// repository record was created (At before its CreatedAt), for it belongs to
+// a deleted repository of the same name. Each sub-batch guards the record
 // it checked that on (guardRepoItem). Invalid hits reject the whole call
 // before any write. Hits are written in order in sub-batches of at most about
 // trafficBatchBudget bytes; each sub-batch is atomic, keeps both buckets of a
@@ -202,8 +202,9 @@ func (t *Traffic) recordPrefix(ctx context.Context, hits []domain.TrafficHit, fe
 }
 
 // trafficRepo caches one repository read of a sub-batch: its keys are named
-// by the scope of that record, which the sub-batch guards.
+// by the scope of that record, which the sub-batch guards under its name.
 type trafficRepo struct {
+	name      domain.RepoName
 	item      kv.Item
 	exists    bool
 	sc        repoScope
@@ -220,24 +221,24 @@ type trafficWrite struct {
 	fence   bool
 	b       kv.Batch
 	bytes   int
-	repos   map[domain.RepoName]*trafficRepo
+	repos   map[string]*trafficRepo // by "id:<ID>" or "name:<name>"
 	aggs    map[string]*trafficAggregate
 	uniques map[string]bool
 }
 
 func newTrafficWrite(snap *kv.Snapshot, fence bool) *trafficWrite {
-	return &trafficWrite{snap: snap, fence: fence, repos: map[domain.RepoName]*trafficRepo{}, aggs: map[string]*trafficAggregate{}, uniques: map[string]bool{}}
+	return &trafficWrite{snap: snap, fence: fence, repos: map[string]*trafficRepo{}, aggs: map[string]*trafficAggregate{}, uniques: map[string]bool{}}
 }
 
 // addHits adds hits until the next one could overflow the budget and returns
 // how many were consumed. The first hit is always taken so Record progresses.
 func (w *trafficWrite) addHits(ctx context.Context, hits []domain.TrafficHit) (int, error) {
 	for i, h := range hits {
-		r, err := w.repo(ctx, h.Repo)
+		r, err := w.repo(ctx, h)
 		if err != nil {
 			return 0, err
 		}
-		if !r.exists || (w.fence && h.At.Before(r.createdAt)) {
+		if !r.exists || (w.fence && h.RepoID == "" && h.At.Before(r.createdAt)) {
 			continue
 		}
 		cost := w.cost(h, r)
@@ -246,7 +247,7 @@ func (w *trafficWrite) addHits(ctx context.Context, hits []domain.TrafficHit) (i
 		}
 		w.bytes += cost
 		if !r.guarded {
-			guardRepoItem(&w.b, h.Repo, r.sc, r.item)
+			guardRepoItem(&w.b, r.name, r.sc, r.item)
 			r.guarded = true
 		}
 		if err := w.add(ctx, r.sc, h); err != nil {
@@ -256,13 +257,19 @@ func (w *trafficWrite) addHits(ctx context.Context, hits []domain.TrafficHit) (i
 	return len(hits), nil
 }
 
-// repo reads and caches the repository record of name from the snapshot.
-func (w *trafficWrite) repo(ctx context.Context, name domain.RepoName) (*trafficRepo, error) {
-	if r := w.repos[name]; r != nil {
+// repo reads and caches the repository record of the hit from the snapshot:
+// by its ID when it has one, else by its name.
+func (w *trafficWrite) repo(ctx context.Context, h domain.TrafficHit) (*trafficRepo, error) {
+	if h.RepoID != "" {
+		return w.repoByID(ctx, h.RepoID)
+	}
+	name := h.Repo
+	cacheKey := "name:" + name.String()
+	if r := w.repos[cacheKey]; r != nil {
 		return r, nil
 	}
 	item, ok := w.snap.Get(ctx, repoKey(name))
-	r := &trafficRepo{item: item, exists: ok}
+	r := &trafficRepo{name: name, item: item, exists: ok}
 	if ok {
 		repo, err := decodeRepo(item.Value)
 		if err != nil {
@@ -274,7 +281,27 @@ func (w *trafficWrite) repo(ctx context.Context, name domain.RepoName) (*traffic
 		r.createdAt, r.sc = repo.CreatedAt, scopeOf(repo.ID)
 		r.exists = !repoFenced(ctx, w.snap, r.sc) // being deleted: its hits are dropped
 	}
-	w.repos[name] = r
+	w.repos[cacheKey] = r
+	return r, nil
+}
+
+// repoByID reads and caches the repository record of ID id: missing, or being
+// deleted, its hits are dropped.
+func (w *trafficWrite) repoByID(ctx context.Context, id domain.RepoID) (*trafficRepo, error) {
+	cacheKey := "id:" + string(id)
+	if r := w.repos[cacheKey]; r != nil {
+		return r, nil
+	}
+	r := &trafficRepo{}
+	sc, name, item, err := repoRecordOf(ctx, w.snap, id)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+	case err != nil:
+		return nil, fmt.Errorf("traffic repository %s: %w", id, err)
+	default:
+		*r = trafficRepo{name: name, item: item, exists: true, sc: sc}
+	}
+	w.repos[cacheKey] = r
 	return r, nil
 }
 
@@ -284,7 +311,7 @@ func (w *trafficWrite) repo(ctx context.Context, name domain.RepoName) (*traffic
 func (w *trafficWrite) cost(h domain.TrafficHit, r *trafficRepo) int {
 	n := 0
 	if !r.guarded {
-		n += putSize(len(repoKey(h.Repo)), len(r.item.Value))
+		n += putSize(len(repoKey(r.name)), len(r.item.Value))
 	}
 	for _, width := range []string{trafficDaily, trafficHourly} {
 		start := trafficStart(h.At, width)

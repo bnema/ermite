@@ -70,11 +70,11 @@ func TestJournalOnPushRecordsTagsAndTheDefaultBranch(t *testing.T) {
 
 	require.Len(t, r.got, 3)
 	assert.Equal(t, domain.JournalEntry{
-		At: r.at, Repo: repo, Kind: domain.JournalDefaultBranchPush, Actor: "owner", Ref: "main",
+		At: r.at, Repo: repo, RepoID: testRepoID(repo.String()), Kind: domain.JournalDefaultBranchPush, Actor: "owner", Ref: "main",
 		Commits: 2, Commit: oid("2"), Summary: "fix the build",
 	}, r.got[0])
-	assert.Equal(t, domain.JournalEntry{At: r.at, Repo: repo, Kind: domain.JournalTagCreated, Actor: "owner", Ref: "v1.0.0", Commit: oid("6")}, r.got[1])
-	assert.Equal(t, domain.JournalEntry{At: r.at, Repo: repo, Kind: domain.JournalTagDeleted, Actor: "owner", Ref: "v0.9.0"}, r.got[2])
+	assert.Equal(t, domain.JournalEntry{At: r.at, Repo: repo, RepoID: testRepoID(repo.String()), Kind: domain.JournalTagCreated, Actor: "owner", Ref: "v1.0.0", Commit: oid("6")}, r.got[1])
+	assert.Equal(t, domain.JournalEntry{At: r.at, Repo: repo, RepoID: testRepoID(repo.String()), Kind: domain.JournalTagDeleted, Actor: "owner", Ref: "v0.9.0"}, r.got[2])
 }
 
 func TestJournalOnPushIgnoresOtherBranches(t *testing.T) {

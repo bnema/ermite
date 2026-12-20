@@ -462,3 +462,24 @@ func TestResolvedIssueContract(t *testing.T) {
 	require.NotNil(t, ev.GetIssueResolved())
 	assert.Equal(t, pb.IssueState_ISSUE_STATE_RESOLVED, ev.GetIssueResolved().GetIssue().GetState())
 }
+
+func TestWatchEventToPBRepoRenamed(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	ev := domain.RepoRenamed{RepoID: "rid", OldName: mustName(t, "old"), Repo: mustName(t, "new"), At: at, Visibility: domain.VisibilityPublic}
+	view := ports.RepoView{Repo: domain.Repo{ID: "rid", Name: mustName(t, "new"), Visibility: domain.VisibilityPublic}}
+	got := watchEventToPB(ports.WatchEvent{ID: "e1", Event: ev, Repo: &view})
+	require.NotNil(t, got)
+	assert.Equal(t, "e1", got.GetId())
+	assert.Equal(t, at, got.GetTime().AsTime())
+	assert.Equal(t, "old", got.GetRepoRenamed().GetOldName())
+	assert.Equal(t, "new", got.GetRepoRenamed().GetRepo().GetName())
+	assert.Equal(t, "rid", got.GetRepoRenamed().GetRepo().GetId())
+
+	// A watcher who could not read the old name gets the event without it.
+	ev.OldName = domain.RepoName{}
+	got = watchEventToPB(ports.WatchEvent{ID: "e2", Event: ev, Repo: &view})
+	require.NotNil(t, got)
+	assert.Empty(t, got.GetRepoRenamed().GetOldName())
+	assert.Equal(t, "new", got.GetRepoRenamed().GetRepo().GetName())
+}

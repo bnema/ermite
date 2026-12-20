@@ -60,6 +60,8 @@ type UpdateRepoParams struct {
 	CIAutoCancel *bool
 	// Archived replaces the read-only state.
 	Archived *bool
+	// NewName renames the repository; its current name changes nothing.
+	NewName *domain.RepoName
 }
 
 // EnableAutoMergeParams are the settings of EnableAutoMerge.

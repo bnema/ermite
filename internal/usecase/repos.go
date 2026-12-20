@@ -30,6 +30,7 @@ type Repos struct {
 	langStore       ports.LanguageStore      // nil: no languages in views
 	releases        ports.ReleaseRepoCleaner // nil: no release blobs to remove
 	attachmentBlobs ports.BlobStore
+	renameReady     ports.RenameReadiness // nil: no rename
 }
 
 var _ ports.RepoService = (*Repos)(nil)
@@ -71,6 +72,14 @@ func (r *Repos) WithReleases(c ports.ReleaseRepoCleaner) *Repos {
 // Call it before the first request.
 func (r *Repos) WithAttachmentBlobs(blobs ports.BlobStore) *Repos {
 	r.attachmentBlobs = blobs
+	return r
+}
+
+// WithRenameReadiness lets Update rename repositories once the CI secrets are
+// bound to repository IDs and the journal entries carry them; without it
+// every rename is refused. Call it before the first request; it returns r.
+func (r *Repos) WithRenameReadiness(ready ports.RenameReadiness) *Repos {
+	r.renameReady = ready
 	return r
 }
 

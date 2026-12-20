@@ -107,8 +107,8 @@ func (_c *JournalStore_Append_Call) RunAndReturn(run func(ctx context.Context, e
 }
 
 // ListSince provides a mock function for the type JournalStore
-func (_mock *JournalStore) ListSince(ctx context.Context, since time.Time, before string, repo domain.RepoName, keep func(domain.JournalEntry) bool, limit int) (ports.JournalList, error) {
-	ret := _mock.Called(ctx, since, before, repo, keep, limit)
+func (_mock *JournalStore) ListSince(ctx context.Context, since time.Time, before string, keep func(domain.JournalEntry) bool, limit int) (ports.JournalList, error) {
+	ret := _mock.Called(ctx, since, before, keep, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListSince")
@@ -116,16 +116,16 @@ func (_mock *JournalStore) ListSince(ctx context.Context, since time.Time, befor
 
 	var r0 ports.JournalList
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, time.Time, string, domain.RepoName, func(domain.JournalEntry) bool, int) (ports.JournalList, error)); ok {
-		return returnFunc(ctx, since, before, repo, keep, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, time.Time, string, func(domain.JournalEntry) bool, int) (ports.JournalList, error)); ok {
+		return returnFunc(ctx, since, before, keep, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, time.Time, string, domain.RepoName, func(domain.JournalEntry) bool, int) ports.JournalList); ok {
-		r0 = returnFunc(ctx, since, before, repo, keep, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, time.Time, string, func(domain.JournalEntry) bool, int) ports.JournalList); ok {
+		r0 = returnFunc(ctx, since, before, keep, limit)
 	} else {
 		r0 = ret.Get(0).(ports.JournalList)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, time.Time, string, domain.RepoName, func(domain.JournalEntry) bool, int) error); ok {
-		r1 = returnFunc(ctx, since, before, repo, keep, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, time.Time, string, func(domain.JournalEntry) bool, int) error); ok {
+		r1 = returnFunc(ctx, since, before, keep, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -141,14 +141,13 @@ type JournalStore_ListSince_Call struct {
 //   - ctx context.Context
 //   - since time.Time
 //   - before string
-//   - repo domain.RepoName
 //   - keep func(domain.JournalEntry) bool
 //   - limit int
-func (_e *JournalStore_Expecter) ListSince(ctx any, since any, before any, repo any, keep any, limit any) *JournalStore_ListSince_Call {
-	return &JournalStore_ListSince_Call{Call: _e.mock.On("ListSince", ctx, since, before, repo, keep, limit)}
+func (_e *JournalStore_Expecter) ListSince(ctx any, since any, before any, keep any, limit any) *JournalStore_ListSince_Call {
+	return &JournalStore_ListSince_Call{Call: _e.mock.On("ListSince", ctx, since, before, keep, limit)}
 }
 
-func (_c *JournalStore_ListSince_Call) Run(run func(ctx context.Context, since time.Time, before string, repo domain.RepoName, keep func(domain.JournalEntry) bool, limit int)) *JournalStore_ListSince_Call {
+func (_c *JournalStore_ListSince_Call) Run(run func(ctx context.Context, since time.Time, before string, keep func(domain.JournalEntry) bool, limit int)) *JournalStore_ListSince_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -162,17 +161,13 @@ func (_c *JournalStore_ListSince_Call) Run(run func(ctx context.Context, since t
 		if args[2] != nil {
 			arg2 = args[2].(string)
 		}
-		var arg3 domain.RepoName
+		var arg3 func(domain.JournalEntry) bool
 		if args[3] != nil {
-			arg3 = args[3].(domain.RepoName)
+			arg3 = args[3].(func(domain.JournalEntry) bool)
 		}
-		var arg4 func(domain.JournalEntry) bool
+		var arg4 int
 		if args[4] != nil {
-			arg4 = args[4].(func(domain.JournalEntry) bool)
-		}
-		var arg5 int
-		if args[5] != nil {
-			arg5 = args[5].(int)
+			arg4 = args[4].(int)
 		}
 		run(
 			arg0,
@@ -180,7 +175,6 @@ func (_c *JournalStore_ListSince_Call) Run(run func(ctx context.Context, since t
 			arg2,
 			arg3,
 			arg4,
-			arg5,
 		)
 	})
 	return _c
@@ -191,7 +185,7 @@ func (_c *JournalStore_ListSince_Call) Return(journalList ports.JournalList, err
 	return _c
 }
 
-func (_c *JournalStore_ListSince_Call) RunAndReturn(run func(ctx context.Context, since time.Time, before string, repo domain.RepoName, keep func(domain.JournalEntry) bool, limit int) (ports.JournalList, error)) *JournalStore_ListSince_Call {
+func (_c *JournalStore_ListSince_Call) RunAndReturn(run func(ctx context.Context, since time.Time, before string, keep func(domain.JournalEntry) bool, limit int) (ports.JournalList, error)) *JournalStore_ListSince_Call {
 	_c.Call.Return(run)
 	return _c
 }

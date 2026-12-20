@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	kv "bnema.dev/ermite-kv"
 	"google.golang.org/protobuf/proto"
@@ -140,11 +141,10 @@ func (j *Journal) Append(ctx context.Context, e domain.JournalEntry) error {
 
 // ListSince reads the keys from since to before (the end of the journal when
 // before is empty) once and keeps the newest limit accepted entries in a
-// ring: the cost in memory does not grow with the range. The repository is
-// read from the key. Without keep, the ring holds raw items, decoded at the
-// end; with it, each entry of the repository is decoded to be weighed, and
-// only the accepted ones stay.
-func (j *Journal) ListSince(ctx context.Context, since time.Time, before string, repo domain.RepoName, keep func(domain.JournalEntry) bool, limit int) (ports.JournalList, error) {
+// ring: the cost in memory does not grow with the range. Without keep, the
+// ring holds raw items, decoded at the end; with it, each entry is decoded to
+// be weighed, and only the accepted ones stay.
+func (j *Journal) ListSince(ctx context.Context, since time.Time, before string, keep func(domain.JournalEntry) bool, limit int) (ports.JournalList, error) {
 	var out ports.JournalList
 	if limit < 1 {
 		return out, fmt.Errorf("list journal: %w: limit %d", domain.ErrInvalidPageSize, limit)
@@ -165,15 +165,11 @@ func (j *Journal) ListSince(ctx context.Context, since time.Time, before string,
 	}
 	ring := make([]slot, 0, min(limit, 64))
 	next, accepted, read := 0, 0, 0
-	want := repo.String()
 	for key, item := range j.db.Snapshot(ctx).Range(ctx, start, end) {
 		if read++; read%journalCheckEvery == 0 {
 			if err := ctx.Err(); err != nil {
 				return out, fmt.Errorf("list journal: %w", err)
 			}
-		}
-		if want != "" && (len(key) <= journalRepoAt || string(key[journalRepoAt:]) != want) {
-			continue
 		}
 		s := slot{key: key, item: item}
 		if keep != nil {
@@ -267,9 +263,9 @@ func (j *Journal) Prune(ctx context.Context, before time.Time) (int, error) {
 func encodeJournalEntry(e domain.JournalEntry) ([]byte, error) {
 	pb := &storagepb.JournalEntry{
 		At: encodeTime(e.At), Repo: e.Repo.String(), Kind: string(e.Kind),
-		Actor: domain.ValidGitText(e.Actor), Number: e.Number, Title: domain.ValidGitText(e.Title),
-		Ref: domain.ValidGitText(e.Ref), Commits: int32(min(e.Commits, domain.MaxJournalCommits)), More: e.More,
-		Summary: domain.ValidGitText(e.Summary),
+		Actor: journalText(e.Actor), Number: e.Number, Title: journalText(e.Title),
+		Ref: journalText(e.Ref), Commits: int32(min(e.Commits, domain.MaxJournalCommits)), More: e.More,
+		Summary: journalText(e.Summary), RepoId: string(e.RepoID),
 	}
 	if !e.Commit.IsZero() {
 		pb.Commit = e.Commit.String()
@@ -279,6 +275,20 @@ func encodeJournalEntry(e domain.JournalEntry) ([]byte, error) {
 		return nil, fmt.Errorf("encode journal entry: %w", err)
 	}
 	return val, nil
+}
+
+// journalText is s as valid UTF-8, cut to domain.MaxJournalTextBytes at a
+// character boundary: an entry stays small whatever a commit subject holds.
+func journalText(s string) string {
+	s = domain.ValidGitText(s)
+	if len(s) <= domain.MaxJournalTextBytes {
+		return s
+	}
+	n := domain.MaxJournalTextBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // decodeJournalKey decodes the entry stored under key, its ID taken from the
@@ -308,6 +318,7 @@ func decodeJournalEntry(val []byte) (domain.JournalEntry, error) {
 		At: decodeTime(pb.GetAt()), Repo: repo, Kind: domain.JournalKind(pb.GetKind()),
 		Actor: pb.GetActor(), Number: pb.GetNumber(), Title: pb.GetTitle(), Ref: pb.GetRef(),
 		Commits: int(pb.GetCommits()), More: pb.GetMore(), Summary: pb.GetSummary(),
+		RepoID: domain.RepoID(pb.GetRepoId()),
 	}
 	if c := pb.GetCommit(); c != "" {
 		if e.Commit, err = domain.ParseObjectID(c); err != nil {

@@ -176,6 +176,8 @@ func (e *Events) snapshot(ctx context.Context, ev domain.Event) bufferedEvent {
 		return bufferedEvent{known: true, vis: ev.Visibility, created: ev.CreatedAt}
 	case domain.RepoDeleted:
 		return bufferedEvent{known: true, vis: ev.Visibility, created: ev.CreatedAt}
+	case domain.RepoRenamed:
+		return repoSnapshot(ev.Visibility, ev.CreatedAt)
 	case domain.MirrorFailed:
 		return repoSnapshot(ev.Visibility, ev.CreatedAt)
 	case domain.MirrorRecovered:
@@ -317,16 +319,18 @@ type watch struct {
 	home  bool
 	owner bool // the owner topic: merge request, issue, repo update and deletion events of every repository
 	// repos are the IDs of the repositories of the repository topics,
-	// resolved once when the watch starts: a repository deleted and created
-	// again under the same name is another repository, not followed.
-	repos map[domain.RepoID]bool
+	// resolved once when the watch starts, with the name of their topic: a
+	// repository deleted and created again under the same name is another
+	// repository, not followed, and a rename from that name ends the watch.
+	repos map[domain.RepoID]domain.RepoName
 
 	checked time.Time // when the token store last confirmed the principal
 }
 
 // follows reports whether the watch has the topic of the repository of ID id.
 func (w *watch) follows(id domain.RepoID) bool {
-	return w.repos[id]
+	_, ok := w.repos[id]
+	return ok
 }
 
 func (w *watch) wants(id domain.RepoID) bool {
@@ -346,7 +350,7 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 	if len(topics) > MaxWatchTopics {
 		return nil, fmt.Errorf("%w: %d topics, at most %d", domain.ErrInvalid, len(topics), MaxWatchTopics)
 	}
-	w := &watch{p: p, repos: make(map[domain.RepoID]bool), checked: time.Now()}
+	w := &watch{p: p, repos: make(map[domain.RepoID]domain.RepoName), checked: time.Now()}
 	if len(topics) == 0 {
 		w.home = true
 	}
@@ -373,7 +377,7 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 		if err != nil {
 			return nil, err
 		}
-		w.repos[repo.ID] = true
+		w.repos[repo.ID] = name
 	}
 	return w, nil
 }
@@ -383,7 +387,10 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 // When a repository of a repository topic is deleted, or an update makes it
 // unreadable for the principal, the watch sends the deletion or the notice of
 // the new visibility, then ends with domain.ErrNotFound, whatever its other
-// topics. A watch that lost events checks after the gap that it may still
+// topics. A rename of the repository of a repository topic, from the name of
+// the topic, is delivered as RepoRenamed, then ends the watch the same way:
+// the topic names the old name, which RPCs never resolve, and the client
+// watches the new one. A watch that lost events checks after the gap that it may still
 // read those repositories (see sendGap). A topic follows the repository the
 // name had when the watch started: a watch resumed after the repository was
 // created again follows the new one, and is not told of the deletion of the
@@ -501,15 +508,16 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 
 // sendGap sends a gap, then checks the repositories of the repository topics
 // of the watch, each once: the events lost may be the update that made one
-// unreadable for the principal, or its deletion, which would have ended the
-// watch. One that is gone or that the principal may no longer read ends the
-// watch with the bare domain.ErrNotFound: whether the principal could read
-// the deletion is not known any more.
+// unreadable for the principal, its deletion or its rename from the name of
+// the topic, which would have ended the watch. One that is gone, that the
+// principal may no longer read or that has another name than its topic ends
+// the watch with the bare domain.ErrNotFound: whether the principal could
+// read what happened is not known any more.
 func (e *Events) sendGap(ctx context.Context, w *watch, send func(ports.WatchEvent) error) error {
 	if err := send(ports.WatchEvent{Gap: true}); err != nil {
 		return err
 	}
-	for id := range w.repos {
+	for id, topic := range w.repos {
 		repo, err := e.repos.meta.GetByID(ctx, id)
 		switch {
 		case ctx.Err() != nil:
@@ -518,7 +526,8 @@ func (e *Events) sendGap(ctx context.Context, w *watch, send func(ports.WatchEve
 			return domain.ErrNotFound
 		case err != nil:
 			return fmt.Errorf("check access to a watched repository: %w", err)
-		case !canRead(w.p, repo):
+		case !canRead(w.p, repo), repo.Name != topic:
+			// A rename lost in the gap ends the topic of the old name too.
 			return domain.ErrNotFound
 		}
 	}
@@ -625,6 +634,8 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, true, be, out, send)
 	case domain.RepoUpdated:
 		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, true, be, out, send)
+	case domain.RepoRenamed:
+		return e.deliverRenamed(ctx, w, ev, be, out, send)
 	case domain.MirrorFailed:
 		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.MirrorRecovered:
@@ -714,6 +725,43 @@ func deliverDeleted(w *watch, ev domain.RepoDeleted, out ports.WatchEvent, send 
 	return domain.ErrNotFound
 }
 
+// deliverRenamed sends the rename of a repository like an update of it, to
+// the watchers who may read it. A rename from the name of the repository
+// topic of the watch then ends the whole watch, whatever its other topics,
+// with domain.ErrNotFound: a watch of the old name opened now gets the same
+// answer, and the client watches the new name. A watcher who may not read
+// the repository is told nothing of the rename and gets the bare
+// domain.ErrNotFound. A rename replayed to a watch that followed the
+// repository by its new name already ends nothing. A watcher who could not
+// read the repository under its old name (a private repository made public
+// and renamed in one update) gets the rename without the old name.
+func (e *Events) deliverRenamed(ctx context.Context, w *watch, ev domain.RepoRenamed, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+	if !w.wantsEvent(ev.RepoID, ev) || !be.known {
+		return nil
+	}
+	if !canReadAs(w.p, ev.OldName, ev.Previous, ev.RepoID) {
+		withheld := ev
+		withheld.OldName = domain.RepoName{}
+		out.Event = withheld
+	}
+	repo, ok, err := e.currentRepo(ctx, ev.RepoID, ev.Repo)
+	if err != nil {
+		return err
+	}
+	if ok {
+		if err := e.deliverRepoAs(ctx, w, repo, true, be, out, send); err != nil {
+			return err
+		}
+	}
+	if topic, follows := w.repos[ev.RepoID]; !follows || topic != ev.OldName {
+		return nil
+	}
+	if ok && canRead(w.p, repo) && canReadAs(w.p, ev.OldName, ev.Previous, repo.ID) {
+		return fmt.Errorf("%w: repository %q was renamed to %q", domain.ErrNotFound, ev.OldName, repo.Name)
+	}
+	return domain.ErrNotFound
+}
+
 // deliverOwnerOnly sends an owner-topic event: never home, never a repository
 // topic, not even to an owner who watches the repository. No content travels.
 func (e *Events) deliverOwnerOnly(ctx context.Context, w *watch, id domain.RepoID, name domain.RepoName, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
@@ -791,6 +839,9 @@ func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, 
 // deliverHidden handles an event of a repository the watcher may not read as
 // it was then. A repository that became private tells the watchers who could
 // read it before, once, with its ID, its name and its new visibility only.
+// The name is the one the update carries, which those watchers could read:
+// never the current one, which a rename in the same update or after it may
+// have changed to a name they may not know.
 // An update that leaves the repository of a repository topic unreadable then
 // ends the whole watch with the bare domain.ErrNotFound: the answer a watch
 // opened now would get, which says nothing of what happened to it. A replayed
@@ -800,8 +851,8 @@ func deliverHidden(w *watch, repo domain.Repo, be bufferedEvent, out ports.Watch
 	if !ok {
 		return nil
 	}
-	if canReadAs(w.p, repo.Name, up.Previous, repo.ID) {
-		out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: repo.Name, Visibility: up.Visibility}}
+	if canReadAs(w.p, up.Repo, up.Previous, repo.ID) {
+		out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: up.Repo, Visibility: up.Visibility}}
 		if err := send(out); err != nil {
 			return err
 		}
@@ -837,11 +888,11 @@ func isIssueEvent(ev domain.Event) bool {
 	return false
 }
 
-// isRepoLifecycleEvent reports whether ev is a repository update or deletion:
+// isRepoLifecycleEvent reports whether ev is a repository update, rename or deletion:
 // the owner topic follows them, for they change what the inbox lists.
 func isRepoLifecycleEvent(ev domain.Event) bool {
 	switch ev.(type) {
-	case domain.RepoUpdated, domain.RepoDeleted:
+	case domain.RepoUpdated, domain.RepoDeleted, domain.RepoRenamed:
 		return true
 	}
 	return false

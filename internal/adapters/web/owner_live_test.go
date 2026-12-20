@@ -130,6 +130,7 @@ func TestOwnerLiveSets(t *testing.T) {
 		{"deps changed", domain.DependencyUpdatesChanged{Repo: alpha}, []string{"inbox", "deps"}, true},
 		{"repo updated", domain.RepoUpdated{Repo: alpha}, []string{"inbox", "work", "activity", "deps"}, true},
 		{"repo deleted", domain.RepoDeleted{Repo: alpha}, []string{"inbox", "work", "activity", "deps"}, true},
+		{"repo renamed", domain.RepoRenamed{OldName: alpha, Repo: repoName(t, "beta")}, []string{"inbox", "work", "activity", "deps"}, false},
 	} {
 		for view, ids := range sections {
 			t.Run(tc.name+"/"+view, func(t *testing.T) {

@@ -269,8 +269,11 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	if err != nil {
 		return nil, err
 	}
+	if err := fillJournalRepoIDs(ctx, store.Journal(), store); err != nil {
+		return nil, fmt.Errorf("bind journal entries to repository IDs: %w", err)
+	}
 	f.Bus = eventbus.New()
-	f.Repos = usecase.NewRepos(store, git, f.Bus, clock)
+	f.Repos = usecase.NewRepos(store, git, f.Bus, clock).WithRenameReadiness(store)
 	if err := moveRepoDirs(ctx, store, f.Repos); err != nil {
 		return nil, err
 	}
@@ -292,7 +295,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	if err != nil {
 		return nil, fmt.Errorf("parse traffic public URL: %w", err)
 	}
-	f.Traffic = usecase.NewTraffic(usecase.TrafficConfig{Store: store.Traffic(), Clock: clock, SelfHost: publicURL.Host})
+	f.Traffic = usecase.NewTraffic(usecase.TrafficConfig{Store: store.Traffic(), Meta: store, Clock: clock, SelfHost: publicURL.Host})
 	// The activity journal of the inbox, written where the events are
 	// published (the bus may drop them).
 	journalStore := store.Journal()

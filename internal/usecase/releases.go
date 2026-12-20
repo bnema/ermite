@@ -182,34 +182,30 @@ func (r *Releases) resolveTarget(ctx context.Context, repo domain.RepoID, target
 	return oid, err
 }
 
-// authorizedRepo reads the repository of ID id, the one authorized, and
-// checks that it is still named name: a repository deleted (even when created
-// again under its name) is domain.ErrNotFound, like a release write
-// (ApplyReleases). A repository no longer named name answers the plain
-// domain.ErrNotFound of a missing one, so the caller cannot tell them apart;
-// the detail is logged.
+// authorizedRepo reads the repository of ID id, the one authorized, by that
+// ID only: the release write is bound to the repository, not to the name it
+// was authorized under (name only names it in the logs), so a repository
+// renamed since is still the one written to. A repository deleted (even when
+// created again under its name) is domain.ErrNotFound, like a release write
+// (ApplyReleases).
 func (r *Releases) authorizedRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (domain.Repo, error) {
 	if id == "" {
 		return domain.Repo{}, domain.ErrNotFound
 	}
 	repo, err := r.repos.GetByID(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
+		ctxLog(ctx).Debug().Str("repo", name.String()).Msg("release write: repository deleted since its authorization")
 		return domain.Repo{}, err
 	}
 	if err != nil {
 		return domain.Repo{}, fmt.Errorf("get repository %s: %w", id, err)
 	}
-	if repo.Name != name {
-		ctxLog(ctx).Debug().Str("repo", name.String()).Msg("release write: repository replaced since its authorization")
-		return domain.Repo{}, domain.ErrNotFound
-	}
 	return repo, nil
 }
 
-// stillAuthorized returns err, a result read from the repository named name
-// (a validation failure), unless that repository is no longer the one of ID
-// id: then the result belongs to another repository and the caller gets
-// domain.ErrNotFound, as for any write to a replaced repository.
+// stillAuthorized returns err, a result read from the repository of ID id (a
+// validation failure), unless that repository is gone: then the caller gets
+// domain.ErrNotFound, as for any write to a deleted repository.
 func (r *Releases) stillAuthorized(ctx context.Context, name domain.RepoName, id domain.RepoID, err error) error {
 	if _, e := r.authorizedRepo(ctx, name, id); e != nil {
 		return e
@@ -306,7 +302,7 @@ func (r *Releases) emit(ctx context.Context, repo domain.Repo, rel domain.Releas
 	switch kind {
 	case "published":
 		record(ctx, r.journal, domain.JournalEntry{
-			At: at, Repo: rel.Repo, Kind: domain.JournalReleasePublished, Actor: rel.Author, Title: rel.Title, Ref: rel.Tag,
+			At: at, Repo: rel.Repo, RepoID: repo.ID, Kind: domain.JournalReleasePublished, Actor: rel.Author, Title: rel.Title, Ref: rel.Tag,
 		})
 		ev = domain.ReleasePublished{Release: rel, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
 	case "updated":

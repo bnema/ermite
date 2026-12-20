@@ -143,7 +143,7 @@ func (i *Issues) Create(ctx context.Context, p domain.Principal, name domain.Rep
 	log.Info().Str("repo", name.String()).Int64("number", issue.Number).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue opened")
 	recordActivity(ctx, i.meta, repo, now)
-	record(ctx, i.journal, journalIssue(domain.JournalIssueOpened, domain.AuthorName(p), issue, now))
+	record(ctx, i.journal, journalIssue(domain.JournalIssueOpened, domain.AuthorName(p), repo.ID, issue, now))
 	i.bus.Publish(ctx, domain.IssueOpened{Issue: issue, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	return issue, nil
 }
@@ -342,7 +342,7 @@ func (i *Issues) transition(ctx context.Context, p domain.Principal, name domain
 			Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("issue " + verb + "d")
 		recordActivity(ctx, i.meta, repo, issue.UpdatedAt)
 		if to != domain.IssueStateOpen {
-			record(ctx, i.journal, journalIssue(domain.JournalIssueClosed, domain.AuthorName(p), issue, issue.UpdatedAt))
+			record(ctx, i.journal, journalIssue(domain.JournalIssueClosed, domain.AuthorName(p), repo.ID, issue, issue.UpdatedAt))
 		}
 		switch to {
 		case domain.IssueStateOpen:

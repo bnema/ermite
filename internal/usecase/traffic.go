@@ -20,7 +20,11 @@ import (
 // TrafficConfig supplies storage, time and optional queue/batch tuning.
 // Nonpositive sizes and intervals use 4096 hits, 512 hits and five seconds.
 type TrafficConfig struct {
-	Store      ports.TrafficStore
+	Store ports.TrafficStore
+	// Meta resolves the repository of a hit when it is admitted, so that a
+	// rename before the hit is stored does not lose it. Optional: without it
+	// the hit is counted for the repository of its name when it is stored.
+	Meta       ports.RepoMetaStore
 	Clock      ports.Clock
 	SelfHost   string
 	QueueSize  int
@@ -63,12 +67,21 @@ func NewTraffic(cfg TrafficConfig) *Traffic {
 // Hit queues a hit without waiting for storage or queue space. Invalid input,
 // entropy failures, closed admission and a full queue increment Dropped.
 // The hit names the repository: the web view recorder has the name of the
-// request only. Its admission time fences it: the store drops a hit admitted
-// before the repository now under the name was created.
+// request only. With Meta, the name is resolved to the repository's ID now,
+// and the hit is stored for that ID even when the repository is renamed
+// before the flush. Without an ID, its admission time fences it: the store
+// drops a hit admitted before the repository now under the name was created.
 func (t *Traffic) Hit(repo domain.RepoName, kind domain.TrafficKind, ip netip.Addr, userAgent, referer string) {
 	if repo.IsZero() || !ip.IsValid() || (kind != domain.TrafficView && kind != domain.TrafficClone) {
 		t.dropped.Add(1)
 		return
+	}
+	var id domain.RepoID
+	if t.cfg.Meta != nil {
+		// A read of the in-memory index; the hit has no request context.
+		if r, err := t.cfg.Meta.Get(context.Background(), repo); err == nil {
+			id = r.ID
+		}
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -91,7 +104,7 @@ func (t *Traffic) Hit(repo domain.RepoName, kind domain.TrafficKind, ip netip.Ad
 	}
 	input := append(t.salt[:len(t.salt):len(t.salt)], ip.AsSlice()...)
 	hash := sha256.Sum256(input)
-	h := domain.TrafficHit{Repo: repo, Kind: kind, At: now, Bot: kind == domain.TrafficView && domain.IsBotUserAgent(userAgent), ReferrerDomain: domain.ReferrerDomain(referer, t.cfg.SelfHost)}
+	h := domain.TrafficHit{Repo: repo, RepoID: id, Kind: kind, At: now, Bot: kind == domain.TrafficView && domain.IsBotUserAgent(userAgent), ReferrerDomain: domain.ReferrerDomain(referer, t.cfg.SelfHost)}
 	copy(h.VisitorHash[:], hash[:16])
 	select {
 	case t.queue <- h:

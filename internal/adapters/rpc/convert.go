@@ -491,6 +491,9 @@ func watchEventToPB(we ports.WatchEvent) *pb.Event {
 	case domain.RepoUpdated:
 		out.Time = timestamp(ev.At)
 		out.Kind = &pb.Event_RepoUpdated{RepoUpdated: &pb.RepoUpdated{Repo: repoOrName(we, ev.Repo, "")}}
+	case domain.RepoRenamed:
+		out.Time = timestamp(ev.At)
+		out.Kind = &pb.Event_RepoRenamed{RepoRenamed: &pb.RepoRenamed{OldName: ev.OldName.String(), Repo: repoOrName(we, ev.Repo, "")}}
 	case domain.RepoDeleted:
 		out.Time = timestamp(ev.At)
 		out.Kind = &pb.Event_RepoDeleted{RepoDeleted: &pb.RepoDeleted{Repo: ev.Repo.String()}}

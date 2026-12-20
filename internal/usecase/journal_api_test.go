@@ -75,17 +75,19 @@ func TestJournalAPIPaging(t *testing.T) {
 	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: proj, CreatedAt: r.now.Add(-48 * time.Hour)}}, nil)
 	since := r.now.Add(-40 * 24 * time.Hour) // beyond the retention: accepted
 	first := []domain.JournalEntry{
-		{ID: journalID(3), At: r.now.Add(-time.Minute), Repo: proj, Kind: domain.JournalTagCreated, Ref: "v2"},
-		{ID: journalID(2), At: r.now.Add(-2 * time.Minute), Repo: proj, Kind: domain.JournalTagCreated, Ref: "v1"},
+		{ID: journalID(3), At: r.now.Add(-time.Minute), Repo: proj, RepoID: testRepoID(proj.String()), Kind: domain.JournalTagCreated, Ref: "v2"},
+		{ID: journalID(2), At: r.now.Add(-2 * time.Minute), Repo: proj, RepoID: testRepoID(proj.String()), Kind: domain.JournalTagCreated, Ref: "v1"},
 	}
-	r.journal.EXPECT().ListSince(mock.Anything, since, "", domain.RepoName{}, mock.Anything, ports.DefaultActivityPageSize).
+	r.journal.EXPECT().ListSince(mock.Anything, since, "", mock.Anything, ports.DefaultActivityPageSize).
 		Return(ports.JournalList{Entries: first, Truncated: true}, nil).Once()
 	page, err := r.in.ListActivity(ctx, domain.Owner(), ports.ActivityQuery{Since: since})
 	require.NoError(t, err)
 	assert.Equal(t, first, page.Entries)
 	require.NotEmpty(t, page.NextPageToken)
 
-	r.journal.EXPECT().ListSince(mock.Anything, since, journalID(2), proj, mock.Anything, ports.MaxActivityPageSize).
+	// The repository is matched by the predicate (its entries under a former
+	// name are its own), not by the name of the store's keys.
+	r.journal.EXPECT().ListSince(mock.Anything, since, journalID(2), mock.Anything, ports.MaxActivityPageSize).
 		Return(ports.JournalList{Entries: first[:0]}, nil).Once()
 	page, err = r.in.ListActivity(ctx, domain.Owner(), ports.ActivityQuery{Since: since, Repo: proj, PageSize: 5000, PageToken: page.NextPageToken})
 	require.NoError(t, err)
@@ -107,10 +109,10 @@ func TestJournalAPISinceBeforeUnixEpochOverStore(t *testing.T) {
 	in := usecase.NewInbox(usecase.InboxConfig{
 		Meta: s, MergeRequests: mocks.NewMergeRequestStore(t), Issues: mocks.NewIssueStore(t), Clock: clock, Journal: s.Journal(),
 	})
-	proj := name(t, "proj")
-	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: proj, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-48 * time.Hour)}))
+	proj, id := name(t, "proj"), domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: proj, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-48 * time.Hour)}))
 	for i, ref := range []string{"v1", "v2"} {
-		require.NoError(t, s.Journal().Append(ctx, domain.JournalEntry{At: now.Add(time.Duration(i-2) * time.Hour), Repo: proj, Kind: domain.JournalTagCreated, Ref: ref}))
+		require.NoError(t, s.Journal().Append(ctx, domain.JournalEntry{At: now.Add(time.Duration(i-2) * time.Hour), Repo: proj, RepoID: id, Kind: domain.JournalTagCreated, Ref: ref}))
 	}
 
 	page, err := in.ListActivity(ctx, domain.Owner(), ports.ActivityQuery{Since: time.Date(1600, 1, 1, 0, 0, 0, 0, time.UTC)})
@@ -135,13 +137,13 @@ func TestJournalAPIFilters(t *testing.T) {
 	}
 	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{mine, other, quiet}, nil)
 	entries := []domain.JournalEntry{
-		{ID: journalID(6), At: r.now.Add(-1 * time.Minute), Repo: mine.Name, Kind: domain.JournalMergeRequestMerged, Number: 4},
-		{ID: journalID(5), At: r.now.Add(-2 * time.Minute), Repo: other.Name, Kind: domain.JournalMergeRequestMerged, Number: 5},
-		{ID: journalID(4), At: r.now.Add(-3 * time.Minute), Repo: mine.Name, Kind: domain.JournalIssueOpened, Number: 6},
-		{ID: journalID(3), At: r.now.Add(-4 * time.Minute), Repo: quiet.Name, Kind: domain.JournalIssueOpened, Number: 7},
-		{ID: journalID(2), At: r.now.Add(-5 * time.Minute), Repo: quiet.Name, Kind: domain.JournalTagCreated, Ref: "v1"},
+		{ID: journalID(6), At: r.now.Add(-1 * time.Minute), Repo: mine.Name, RepoID: mine.ID, Kind: domain.JournalMergeRequestMerged, Number: 4},
+		{ID: journalID(5), At: r.now.Add(-2 * time.Minute), Repo: other.Name, RepoID: other.ID, Kind: domain.JournalMergeRequestMerged, Number: 5},
+		{ID: journalID(4), At: r.now.Add(-3 * time.Minute), Repo: mine.Name, RepoID: mine.ID, Kind: domain.JournalIssueOpened, Number: 6},
+		{ID: journalID(3), At: r.now.Add(-4 * time.Minute), Repo: quiet.Name, RepoID: quiet.ID, Kind: domain.JournalIssueOpened, Number: 7},
+		{ID: journalID(2), At: r.now.Add(-5 * time.Minute), Repo: quiet.Name, RepoID: quiet.ID, Kind: domain.JournalTagCreated, Ref: "v1"},
 	}
-	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything, mock.Anything).RunAndReturn(scan(entries))
+	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything).RunAndReturn(scan(entries))
 
 	page, err := r.in.ListActivity(ctx, domain.Owner(), ports.ActivityQuery{Since: r.now.Add(-time.Hour)})
 	require.NoError(t, err)

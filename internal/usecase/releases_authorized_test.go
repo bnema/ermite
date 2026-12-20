@@ -15,8 +15,8 @@ import (
 	"bnema.dev/ermite/internal/ports/mocks"
 )
 
-// The repository authorized for a release write is read by its ID and must
-// still be named as authorized: an ID now under another name is the plain
+// The repository authorized for a release write is read by its ID only: one
+// renamed since is still the one written to, one deleted is the plain
 // domain.ErrNotFound of a missing repository, and a failed read names the ID.
 func TestReleasesAuthorizedRepo(t *testing.T) {
 	ctx := context.Background()
@@ -29,8 +29,9 @@ func TestReleasesAuthorizedRepo(t *testing.T) {
 	r := NewReleases(nil, nil, meta, nil, nil, nil, nil, nil, ports.ReleaseLimits{})
 
 	meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: other}, nil).Once()
-	_, err = r.authorizedRepo(ctx, name, id)
-	assert.Equal(t, domain.ErrNotFound, err, "another name answers like a missing repository")
+	got, err := r.authorizedRepo(ctx, name, id)
+	require.NoError(t, err, "a renamed repository is still the one authorized")
+	assert.Equal(t, other, got.Name, "under its current name")
 
 	meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{}, domain.ErrNotFound).Once()
 	_, err = r.authorizedRepo(ctx, name, id)
@@ -42,7 +43,7 @@ func TestReleasesAuthorizedRepo(t *testing.T) {
 	assert.Contains(t, err.Error(), "get repository proj-id")
 
 	meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: name}, nil).Once()
-	got, err := r.authorizedRepo(ctx, name, id)
+	got, err = r.authorizedRepo(ctx, name, id)
 	require.NoError(t, err)
 	assert.Equal(t, id, got.ID)
 }

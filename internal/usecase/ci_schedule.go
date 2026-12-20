@@ -418,12 +418,8 @@ func (c *CI) scheduleRepo(ctx context.Context, repo domain.Repo, minute time.Tim
 		c.sched.drop(id)
 		return nil // deleted meanwhile
 	}
-	if meta.Name != name {
-		// Renamed since the pass listed it: the Git reads go by the listed
-		// name, which may now be another repository's.
-		c.sched.drop(id)
-		return nil
-	}
+	// Renamed since the pass listed it, it is still the repository of ID id,
+	// which every read below goes by: the run takes its current name.
 	if meta.Archived {
 		c.sched.drop(id)
 		return nil

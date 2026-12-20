@@ -103,7 +103,7 @@ func (j *Journal) OnPush(ctx context.Context, actor string, repo domain.RepoName
 	}()
 	for _, u := range updates {
 		if tag, ok := strings.CutPrefix(u.Ref, "refs/tags/"); ok {
-			e := domain.JournalEntry{At: now, Repo: repo, Kind: domain.JournalTagCreated, Actor: actor, Ref: tag}
+			e := domain.JournalEntry{At: now, Repo: repo, RepoID: id, Kind: domain.JournalTagCreated, Actor: actor, Ref: tag}
 			switch {
 			case u.IsDelete():
 				e.Kind = domain.JournalTagDeleted
@@ -150,7 +150,7 @@ func (j *Journal) recordDefaultPush(ctx context.Context, now time.Time, actor st
 			return false
 		}
 	}
-	e := domain.JournalEntry{At: now, Repo: repo, Kind: domain.JournalDefaultBranchPush, Actor: actor, Ref: branch, Commit: head}
+	e := domain.JournalEntry{At: now, Repo: repo, RepoID: id, Kind: domain.JournalDefaultBranchPush, Actor: actor, Ref: branch, Commit: head}
 	commits, more, err := j.commits.ListRange(ctx, id, old, head, domain.MaxJournalCommits)
 	switch {
 	case err != nil:
@@ -163,18 +163,18 @@ func (j *Journal) recordDefaultPush(ctx context.Context, now time.Time, actor st
 	return j.append(ctx, e)
 }
 
-// journalMR is the entry of a merge request event.
-func journalMR(kind domain.JournalKind, actor string, mr domain.MergeRequest, at time.Time) domain.JournalEntry {
-	e := domain.JournalEntry{At: at, Repo: mr.Repo, Kind: kind, Actor: actor, Number: mr.Number, Title: mr.Title.String(), Ref: mr.Target}
+// journalMR is the entry of a merge request event of the repository of ID id.
+func journalMR(kind domain.JournalKind, actor string, id domain.RepoID, mr domain.MergeRequest, at time.Time) domain.JournalEntry {
+	e := domain.JournalEntry{At: at, Repo: mr.Repo, RepoID: id, Kind: kind, Actor: actor, Number: mr.Number, Title: mr.Title.String(), Ref: mr.Target}
 	if kind == domain.JournalMergeRequestMerged {
 		e.Commit = mr.MergedCommitID
 	}
 	return e
 }
 
-// journalIssue is the entry of an issue event.
-func journalIssue(kind domain.JournalKind, actor string, issue domain.Issue, at time.Time) domain.JournalEntry {
-	return domain.JournalEntry{At: at, Repo: issue.Repo, Kind: kind, Actor: actor, Number: issue.Number, Title: issue.Title.String()}
+// journalIssue is the entry of an issue event of the repository of ID id.
+func journalIssue(kind domain.JournalKind, actor string, id domain.RepoID, issue domain.Issue, at time.Time) domain.JournalEntry {
+	return domain.JournalEntry{At: at, Repo: issue.Repo, RepoID: id, Kind: kind, Actor: actor, Number: issue.Number, Title: issue.Title.String()}
 }
 
 // record is Record on an optional recorder.

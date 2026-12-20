@@ -83,6 +83,26 @@ type RepoUpdated struct {
 // EventKind implements Event.
 func (RepoUpdated) EventKind() string { return "repo.updated" }
 
+// RepoRenamed is published after a repository was renamed. Repo is the new
+// name, OldName the one it had; like RepoUpdated, it carries the visibility
+// and the creation time of the repository, which decide who may be told.
+// Previous decides who may be told OldName: a watcher who could not read the
+// repository under its old name gets the event without it.
+type RepoRenamed struct {
+	RepoID  RepoID
+	OldName RepoName
+	Repo    RepoName
+	At      time.Time
+	// Visibility is that of the repository when it was renamed; Previous the
+	// one it had under OldName, before the update that renamed it.
+	Visibility, Previous Visibility
+	// CreatedAt is the creation time of the repository.
+	CreatedAt time.Time
+}
+
+// EventKind implements Event.
+func (RepoRenamed) EventKind() string { return "repo.renamed" }
+
 // RepoDeleted is published after a repository was deleted. It records the
 // visibility the repository had, which decides who may be told.
 type RepoDeleted struct {

@@ -61,13 +61,22 @@ func (r *Repos) View(ctx context.Context, repo domain.Repo) (ports.RepoView, err
 }
 
 // Update changes the description, the topics, the visibility, the default branch and the
-// merge settings and archived state of a repository, and publishes RepoUpdated. The principal needs repo:admin on it
-// (see adminAccess for what the others learn) and no branch prefixes. At least one field must be set,
-// else domain.ErrInvalid. A default branch that does not exist gives
-// domain.ErrPreconditionFailed; nothing is written before every check passed.
-// The metadata is written first, then HEAD, and RepoUpdated is published after
-// both. When only the HEAD move fails, RepoUpdated is still published for the
-// stored metadata and the HEAD error is returned.
+// merge settings and archived state of a repository, renames it, and publishes RepoUpdated
+// and RepoRenamed. The principal needs repo:admin on it (see adminAccess for what the others
+// learn) and no branch prefixes. At least one field must be set, else domain.ErrInvalid. A
+// default branch that does not exist gives domain.ErrPreconditionFailed; nothing is written
+// before every check passed (see validateUpdate, and validateRename for a new name).
+//
+// The metadata is written first, then HEAD, then the name. The writes are not
+// one batch: the store renames in a batch of its own (RepoMetaStore.Rename),
+// and the rename comes last so that every other field is applied under the
+// repository's ID before its name moves. When HEAD or the rename fails after
+// the metadata was stored, RepoUpdated is still published for the stored
+// metadata and the error is returned; a rename that fails leaves the old name.
+// A HEAD failure after the metadata was stored prevents the rename: the error
+// is returned and the repository keeps its name.
+// RepoUpdated, when something besides the name changed, comes before
+// RepoRenamed.
 func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.RepoName, params ports.UpdateRepoParams) (domain.Repo, error) {
 	repo, err := lookupRepo(ctx, r.meta, name)
 	if err != nil {
@@ -80,62 +89,24 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		return domain.Repo{}, domain.ErrArchived
 	}
 	before := repo
-	if params.Description == nil && params.Topics == nil && params.Visibility == nil && params.DefaultBranch == nil &&
-		params.AllowedMergeModes == nil && params.AllowAutoMerge == nil && params.CIAutoCancel == nil && params.Issues == nil && params.Archived == nil {
-		return domain.Repo{}, fmt.Errorf("%w: nothing to update", domain.ErrInvalid)
+	if err := r.validateUpdate(ctx, p, before, &params); err != nil {
+		return domain.Repo{}, err
 	}
-	if params.AllowedMergeModes != nil {
-		modes, err := domain.NormalizeMergeModes(*params.AllowedMergeModes)
-		if err != nil {
-			return domain.Repo{}, err
-		}
-		params.AllowedMergeModes = &modes
-	}
-	if params.Issues != nil {
-		mode, err := domain.ParseIssuesMode(params.Issues.String())
-		if err != nil {
-			return domain.Repo{}, err
-		}
-		params.Issues = &mode
-	}
-	if params.Description != nil {
-		if err := validateDescription(*params.Description); err != nil {
-			return domain.Repo{}, err
-		}
-	}
-	if params.Topics != nil {
-		topics, err := domain.NormalizeTopics(*params.Topics)
-		if err != nil {
-			return domain.Repo{}, err
-		}
-		params.Topics = &topics
-	}
-	if params.Visibility != nil {
-		if _, err := domain.ParseVisibility(params.Visibility.String()); err != nil {
-			return domain.Repo{}, err
-		}
-	}
-	if params.DefaultBranch != nil {
-		if *params.DefaultBranch == "" {
-			return domain.Repo{}, fmt.Errorf("%w: default branch is empty", domain.ErrInvalid)
-		}
-		ok, err := r.git.HasBranch(ctx, before.ID, *params.DefaultBranch)
-		if err != nil {
-			return domain.Repo{}, fmt.Errorf("check branch %q of %q: %w", *params.DefaultBranch, name, err)
-		}
-		if !ok {
-			return domain.Repo{}, fmt.Errorf("%w: branch %q does not exist", domain.ErrPreconditionFailed, *params.DefaultBranch)
-		}
+	rename := params.NewName != nil && *params.NewName != name
+	metaFields := params.Description != nil || params.Topics != nil || params.Visibility != nil || params.AllowedMergeModes != nil ||
+		params.AllowAutoMerge != nil || params.CIAutoCancel != nil || params.Issues != nil || params.Archived != nil
+	if !metaFields && params.DefaultBranch == nil && !rename {
+		return repo, nil // the current name alone: nothing to do
 	}
 
-	// Metadata first, then HEAD. The two writes are not atomic: when moving
-	// HEAD fails after the metadata was stored, the stored change is still
+	// Metadata first, then HEAD, then the name. When moving HEAD or renaming
+	// fails after the metadata was stored, the stored change is still
 	// published as RepoUpdated (a repository made private must be withdrawn
-	// from the watchers) and the call then fails with the HEAD error. The
-	// branch was checked above, so the remaining causes are a vanished
-	// repository or an I/O failure.
+	// from the watchers) and the call then fails with that error. The branch
+	// and the new name were checked above, so the remaining causes are a
+	// vanished repository, a name taken meanwhile or an I/O failure.
 	metaDone := false
-	if params.Description != nil || params.Topics != nil || params.Visibility != nil || params.AllowedMergeModes != nil || params.AllowAutoMerge != nil || params.CIAutoCancel != nil || params.Issues != nil || params.Archived != nil {
+	if metaFields {
 		update := func() error {
 			repo, err = r.updateMeta(ctx, name, repo.ID, params)
 			return err
@@ -155,19 +126,17 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 			r.autoMerge.OnRepoChanged(ctx, before.ID)
 		}
 	}
-	var headErr error
-	if params.DefaultBranch != nil {
-		if err := r.git.SetDefaultBranch(ctx, before.ID, *params.DefaultBranch); err != nil {
-			headErr = fmt.Errorf("set default branch of %q: %w", name, err)
-			if !metaDone {
-				return domain.Repo{}, headErr
-			}
-		} else if r.mirror != nil {
-			// The default branch decides which refs are mirrored.
-			r.mirror.OnPush(ctx, repo.ID, []domain.RefUpdate{{Ref: "HEAD"}})
-		}
-		if headErr == nil && r.langs != nil {
-			r.langs.OnRepoChanged(ctx, repo.ID) // the count follows the default branch
+	headErr := r.moveHead(ctx, name, repo.ID, params.DefaultBranch)
+	if headErr != nil && !metaDone {
+		return domain.Repo{}, headErr
+	}
+	changed := metaDone || (params.DefaultBranch != nil && headErr == nil)
+	var renameErr error
+	renamed := repo
+	if rename && headErr == nil {
+		renamed, renameErr = r.renameStored(ctx, name, before.ID, *params.NewName)
+		if renameErr != nil && !changed {
+			return domain.Repo{}, renameErr
 		}
 	}
 
@@ -179,14 +148,176 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		Bool("visibility", params.Visibility != nil).
 		Bool("default_branch", params.DefaultBranch != nil).
 		Bool("settings", params.AllowedMergeModes != nil || params.AllowAutoMerge != nil || params.CIAutoCancel != nil || params.Issues != nil).
+		Bool("renamed", rename && headErr == nil && renameErr == nil).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).
 		Msg("repository updated")
-	r.bus.Publish(ctx, domain.RepoUpdated{
-		Repo: name, At: r.clock.Now().UTC(),
-		RepoID: repo.ID, Visibility: repo.Visibility, Previous: before.Visibility, CreatedAt: repo.CreatedAt,
-	})
-	if headErr != nil {
-		return domain.Repo{}, headErr
+	if changed {
+		r.bus.Publish(ctx, domain.RepoUpdated{
+			Repo: name, At: r.clock.Now().UTC(),
+			RepoID: repo.ID, Visibility: repo.Visibility, Previous: before.Visibility, CreatedAt: repo.CreatedAt,
+		})
+	}
+	if err := errors.Join(headErr, renameErr); err != nil {
+		return domain.Repo{}, err
+	}
+	if rename {
+		r.bus.Publish(ctx, domain.RepoRenamed{
+			RepoID: renamed.ID, OldName: name, Repo: renamed.Name, At: r.clock.Now().UTC(),
+			Visibility: renamed.Visibility, Previous: before.Visibility, CreatedAt: renamed.CreatedAt,
+		})
+	}
+	return renamed, nil
+}
+
+// validateUpdate checks every field of params against the repository before,
+// normalizing them in place; it writes nothing.
+func (r *Repos) validateUpdate(ctx context.Context, p domain.Principal, before domain.Repo, params *ports.UpdateRepoParams) error {
+	if params.Description == nil && params.Topics == nil && params.Visibility == nil && params.DefaultBranch == nil &&
+		params.AllowedMergeModes == nil && params.AllowAutoMerge == nil && params.CIAutoCancel == nil && params.Issues == nil &&
+		params.Archived == nil && params.NewName == nil {
+		return fmt.Errorf("%w: nothing to update", domain.ErrInvalid)
+	}
+	if params.AllowedMergeModes != nil {
+		modes, err := domain.NormalizeMergeModes(*params.AllowedMergeModes)
+		if err != nil {
+			return err
+		}
+		params.AllowedMergeModes = &modes
+	}
+	if params.Issues != nil {
+		mode, err := domain.ParseIssuesMode(params.Issues.String())
+		if err != nil {
+			return err
+		}
+		params.Issues = &mode
+	}
+	if params.Description != nil {
+		if err := validateDescription(*params.Description); err != nil {
+			return err
+		}
+	}
+	if params.Topics != nil {
+		topics, err := domain.NormalizeTopics(*params.Topics)
+		if err != nil {
+			return err
+		}
+		params.Topics = &topics
+	}
+	if params.Visibility != nil {
+		if _, err := domain.ParseVisibility(params.Visibility.String()); err != nil {
+			return err
+		}
+	}
+	if params.NewName != nil {
+		if err := r.validateRename(ctx, p, before, *params); err != nil {
+			return err
+		}
+	}
+	if params.DefaultBranch != nil {
+		if *params.DefaultBranch == "" {
+			return fmt.Errorf("%w: default branch is empty", domain.ErrInvalid)
+		}
+		ok, err := r.git.HasBranch(ctx, before.ID, *params.DefaultBranch)
+		if err != nil {
+			return fmt.Errorf("check branch %q of %q: %w", *params.DefaultBranch, before.Name, err)
+		}
+		if !ok {
+			return fmt.Errorf("%w: branch %q does not exist", domain.ErrPreconditionFailed, *params.DefaultBranch)
+		}
+	}
+	return nil
+}
+
+// validateRename checks the new name of params for the repository before:
+// a valid name (domain.ErrInvalidName), a principal without a repository
+// limit (domain.ErrForbidden; adminAccess refused branch prefixes already),
+// and, for another name than the current one (which changes nothing), a
+// repository that is not archived after the request (domain.ErrArchived; one
+// archived before is refused by Update unless the request unarchives it), the
+// startup passes a rename needs completed (domain.ErrPreconditionFailed, see
+// checkRenameReady) and a name no other repository has (domain.ErrAlreadyExists).
+// The store checks the name again when it renames.
+func (r *Repos) validateRename(ctx context.Context, p domain.Principal, before domain.Repo, params ports.UpdateRepoParams) error {
+	newName := *params.NewName
+	if _, err := domain.ParseRepoName(newName.String()); err != nil {
+		return err
+	}
+	if p.IsRepoRestricted() || p.IsBranchLimited() {
+		return fmt.Errorf("%w: a token limited to repositories or branches may not rename a repository", domain.ErrForbidden)
+	}
+	if newName == before.Name {
+		return nil
+	}
+	if params.Archived != nil && *params.Archived {
+		return fmt.Errorf("%w: an archived repository cannot be renamed", domain.ErrArchived)
+	}
+	if err := r.checkRenameReady(ctx); err != nil {
+		return err
+	}
+	switch other, err := r.meta.Get(ctx, newName); {
+	case err == nil && other.ID != before.ID:
+		return fmt.Errorf("repository %q: %w", newName, domain.ErrAlreadyExists)
+	case err != nil && !errors.Is(err, domain.ErrNotFound):
+		return fmt.Errorf("check the name %q: %w", newName, err)
+	}
+	return nil
+}
+
+// checkRenameReady refuses a rename (domain.ErrPreconditionFailed) until the
+// one-time startup passes completed: the CI secrets bound to the repository
+// IDs, else a secret sealed with the old name would no longer open, and the
+// journal entries filled with them, else an older entry written under the
+// old name would go to the repository that takes it.
+func (r *Repos) checkRenameReady(ctx context.Context) error {
+	if r.renameReady == nil {
+		return fmt.Errorf("%w: repositories cannot be renamed here", domain.ErrPreconditionFailed)
+	}
+	bound, err := r.renameReady.SecretsBoundToID(ctx)
+	if err != nil {
+		return fmt.Errorf("check that the CI secrets are bound to repository IDs: %w", err)
+	}
+	if !bound {
+		return fmt.Errorf("%w: repositories cannot be renamed until the CI secrets are bound to repository IDs (configure the secrets key and restart)", domain.ErrPreconditionFailed)
+	}
+	filled, err := r.renameReady.JournalIDsFilled(ctx)
+	if err != nil {
+		return fmt.Errorf("check that the journal entries carry repository IDs: %w", err)
+	}
+	if !filled {
+		return fmt.Errorf("%w: repositories cannot be renamed until the journal entries carry repository IDs (restart to complete it)", domain.ErrPreconditionFailed)
+	}
+	return nil
+}
+
+// moveHead points HEAD of the repository of ID id, named name, to branch when
+// it is not nil, and tells the mirrors and the language count.
+func (r *Repos) moveHead(ctx context.Context, name domain.RepoName, id domain.RepoID, branch *string) error {
+	if branch == nil {
+		return nil
+	}
+	if err := r.git.SetDefaultBranch(ctx, id, *branch); err != nil {
+		return fmt.Errorf("set default branch of %q: %w", name, err)
+	}
+	if r.mirror != nil {
+		// The default branch decides which refs are mirrored.
+		r.mirror.OnPush(ctx, id, []domain.RefUpdate{{Ref: "HEAD"}})
+	}
+	if r.langs != nil {
+		r.langs.OnRepoChanged(ctx, id) // the count follows the default branch
+	}
+	return nil
+}
+
+// renameStored gives the repository of ID id, named name, the name newName in
+// the store. Nothing else moves: the keys and the Git directory of the
+// repository are named by its ID.
+func (r *Repos) renameStored(ctx context.Context, name domain.RepoName, id domain.RepoID, newName domain.RepoName) (domain.Repo, error) {
+	repo, err := r.meta.Rename(ctx, id, newName)
+	if errors.Is(err, domain.ErrAlreadyExists) {
+		return domain.Repo{}, fmt.Errorf("repository %q: %w", newName, domain.ErrAlreadyExists)
+	}
+	if err != nil {
+		return domain.Repo{}, fmt.Errorf("rename repository %q to %q: %w", name, newName, err)
 	}
 	return repo, nil
 }
