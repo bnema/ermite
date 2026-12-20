@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -56,6 +57,23 @@ func (l *lockedBuffer) entries(t *testing.T, msg string) []map[string]any {
 	return out
 }
 
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// assertKeysOnce fails when a line of the log has a key of keys more than
+// once: JSON decoding keeps the last and would hide the duplicate.
+func (l *lockedBuffer) assertKeysOnce(t *testing.T, keys ...string) {
+	t.Helper()
+	for _, line := range strings.Split(strings.TrimSpace(l.String()), "\n") {
+		for _, k := range keys {
+			assert.LessOrEqual(t, strings.Count(line, `"`+k+`":`), 1, "%s twice in %s", k, line)
+		}
+	}
+}
+
 // logServer serves cfg with a JSON logger writing to logs in the context of
 // every request; a nil logs serves with no logger at all.
 func logServer(t *testing.T, cfg Config, logs *lockedBuffer) *httptest.Server {
@@ -72,14 +90,13 @@ func logServer(t *testing.T, cfg Config, logs *lockedBuffer) *httptest.Server {
 	return srv
 }
 
-func gitClient(srv *httptest.Server) ermiteconnect.GitServiceClient {
-	return ermiteconnect.NewGitServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL, connecthttp.WithReadMaxBytes(0))))
+// connectClient is a Connect client of srv.
+func connectClient(srv *httptest.Server) *connect.Client {
+	return connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL, connecthttp.WithReadMaxBytes(0)))
 }
 
-func (l *lockedBuffer) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
+func gitClient(srv *httptest.Server) ermiteconnect.GitServiceClient {
+	return ermiteconnect.NewGitServiceClient(connectClient(srv))
 }
 
 // An internal error is logged with the procedure of the call and the
@@ -91,7 +108,12 @@ func TestInternalErrorLogNamesTheCallAndRepository(t *testing.T) {
 	browse := mocks.NewBrowseService(t)
 	demo := mustRepoName(t, "demo")
 	browse.EXPECT().GetTree(mock.Anything, domain.Anonymous(), demo, mock.Anything, mock.Anything, false).
-		Return(domain.Tree{}, errors.New("disk on fire")).Once()
+		RunAndReturn(func(ctx context.Context, _ domain.Principal, n domain.RepoName, _ domain.Revision, _ domain.TreePath, _ bool) (domain.Tree, error) {
+			// A use case names the repository on its own lines.
+			log := zerowrap.FromCtx(ctx)
+			log.Info().Str("repo", n.String()).Msg("use case line")
+			return domain.Tree{}, errors.New("disk on fire")
+		}).Once()
 	browse.EXPECT().OpenBlob(mock.Anything, domain.Anonymous(), demo, mock.Anything, mock.Anything).
 		Return(domain.BlobInfo{}, nil, errors.New("disk on fire")).Once()
 	c := gitClient(logServer(t, Config{Browse: browse}, &logs))
@@ -119,9 +141,14 @@ func TestInternalErrorLogNamesTheCallAndRepository(t *testing.T) {
 	calls := logs.entries(t, "api call")
 	require.Len(t, calls, 2)
 	for i, e := range calls {
-		assert.Equal(t, procedures[i], e["procedure"], "the call log names the procedure once")
+		assert.Equal(t, procedures[i], e["procedure"])
 		assert.Equal(t, "demo", e["repo"])
 	}
+	uc := logs.entries(t, "use case line")
+	require.Len(t, uc, 1)
+	assert.Equal(t, ermiteconnect.GitServiceGetTreeProcedure, uc[0]["procedure"], "a use case line names the call")
+	assert.Equal(t, "demo", uc[0]["repo"])
+	logs.assertKeysOnce(t, "procedure", "repo")
 	assert.NotContains(t, logs.String(), "secret-path", "nothing of the request but its repository")
 }
 
@@ -150,7 +177,7 @@ func TestCallLogOfAClientStreamHasNoRepository(t *testing.T) {
 	rel.EXPECT().UploadAsset(mock.Anything, domain.Anonymous(), mustRepoName(t, "demo"), mock.Anything, mock.Anything).
 		Return(domain.ReleaseAsset{}, errors.New("disk on fire")).Once()
 	srv := logServer(t, Config{Releases: rel}, &logs)
-	c := ermiteconnect.NewReleaseServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL, connecthttp.WithReadMaxBytes(0))))
+	c := ermiteconnect.NewReleaseServiceClient(connectClient(srv))
 
 	stream, err := c.UploadReleaseAsset(context.Background())
 	require.NoError(t, err)
@@ -164,6 +191,7 @@ func TestCallLogOfAClientStreamHasNoRepository(t *testing.T) {
 		assert.Equal(t, ermiteconnect.ReleaseServiceUploadReleaseAssetProcedure, e[0]["procedure"], msg)
 		assert.NotContains(t, e[0], "repo", msg)
 	}
+	logs.assertKeysOnce(t, "procedure", "repo")
 }
 
 // A panic is logged with the procedure and the repository of the call.
@@ -183,6 +211,7 @@ func TestPanicLogNamesTheCall(t *testing.T) {
 	require.Len(t, e, 1)
 	assert.Equal(t, ermiteconnect.GitServiceGetTreeProcedure, e[0]["procedure"])
 	assert.Equal(t, "demo", e[0]["repo"])
+	logs.assertKeysOnce(t, "procedure", "repo")
 }
 
 // A server whose context carries no logger serves the calls all the same.
