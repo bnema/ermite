@@ -122,8 +122,9 @@ func isCallFailure(err error) (string, bool) {
 type calledFile struct {
 	repository, path, ref, sha string
 	// repoID is the repository of this server the file is read from, when the
-	// resolution found it already; zero: readCallee looks repository up (a
-	// call stored before CICall.RepoID existed) and sets it.
+	// resolution found it already; zero (a call stored before CICall.RepoID
+	// existed, or a run source without a repository ID): readCallee looks
+	// repository up by name and sets it.
 	repoID domain.RepoID
 	yaml   []byte
 }

@@ -101,4 +101,17 @@ func TestLocalReusableWorkflowIsReadByTheCallsRepoID(t *testing.T) {
 		require.True(t, ok, "%v", err)
 		require.Equal(t, "Unable to find reusable workflow '"+tp.String()+"' in 'lib' at '"+sha+"'", text)
 	})
+
+	t.Run("a call stored without its repository ID", func(t *testing.T) {
+		meta, reader := mocks.NewRepoMetaStore(t), mocks.NewRepoReader(t)
+		meta.EXPECT().Get(mock.Anything, lib).Return(domain.Repo{ID: libID, Name: lib}, nil).Once()
+		reader.EXPECT().OpenBlob(mock.Anything, libID, domain.RevisionOf(commit), tp).
+			Return(domain.BlobInfo{Size: int64(len(yaml))}, io.NopCloser(strings.NewReader(yaml)), nil).Once()
+		c := &CI{cfg: CIConfig{Meta: meta, Reader: reader}}
+		old := &domain.CICall{Repository: lib.String(), Sha: sha}
+		f, err := c.loadCallee(t.Context(), rs, old, domain.CIJob{}, ref)
+		require.NoError(t, err)
+		require.Equal(t, yaml, string(f.yaml))
+		require.Equal(t, libID, f.repoID, "the ID the name found is kept for the call planned from the file")
+	})
 }
