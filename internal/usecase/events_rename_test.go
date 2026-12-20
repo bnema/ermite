@@ -25,7 +25,7 @@ func (r *eventRig) renameLive(l *liveRepo, old, newName domain.RepoName) {
 		return l.repo, nil
 	}).Maybe()
 	repo := l.repo
-	r.feed <- domain.RepoRenamed{RepoID: repo.ID, OldName: old, Repo: newName, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
+	r.feed <- domain.RepoRenamed{RepoID: repo.ID, OldName: old, Repo: newName, At: now, Visibility: repo.Visibility, Previous: repo.Visibility, CreatedAt: repo.CreatedAt}
 }
 
 // pushLive feeds a push to the live repository l under its current name; a
@@ -267,6 +267,113 @@ func TestWatchHiddenAndRenamedNeverTellsTheNewName(t *testing.T) {
 			close(release)
 			requireHiddenNotice(t, w, old)
 			w.quiet(t, r, other)
+		})
+	})
+}
+
+// renameWithVisibility renames the live repository l from old to newName and
+// sets its visibility to vis in one update, and feeds what Repos.Update
+// publishes: RepoUpdated under the old name, then RepoRenamed.
+func (r *eventRig) renameWithVisibility(l *liveRepo, old, newName domain.RepoName, vis domain.Visibility) {
+	before := l.repo.Visibility
+	l.set(func(repo *domain.Repo) { repo.Visibility, repo.Name = vis, newName })
+	r.meta.EXPECT().Get(mock.Anything, newName).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.repo, nil
+	}).Maybe()
+	if vis != before {
+		r.feed <- domain.RepoUpdated{Repo: old, RepoID: l.repo.ID, At: now, Visibility: vis, Previous: before, CreatedAt: l.repo.CreatedAt}
+	}
+	r.feed <- domain.RepoRenamed{
+		RepoID: l.repo.ID, OldName: old, Repo: newName, At: now,
+		Visibility: vis, Previous: before, CreatedAt: l.repo.CreatedAt,
+	}
+}
+
+// nextRenamed requires the next event of w to be the rename to newName and
+// returns it.
+func nextRenamed(t *testing.T, w *watcher, newName domain.RepoName) domain.RepoRenamed {
+	t.Helper()
+	e := w.next(t)
+	ev, ok := e.Event.(domain.RepoRenamed)
+	require.True(t, ok, "the rename: %+v", e.Event)
+	assert.Equal(t, newName, ev.Repo)
+	require.NotNil(t, e.Repo)
+	assert.Equal(t, newName, e.Repo.Name)
+	return ev
+}
+
+// RepoRenamed tells the old name only to the watchers who could read the
+// repository under it: a private repository made public and renamed in one
+// update reaches anonymous watchers without its former, private, name.
+func TestWatchRenameTellsTheOldNameToWhoCouldReadIt(t *testing.T) {
+	t.Parallel()
+	t.Run("public to public: the old name is told", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 0)
+			l, old := r.liveRepo("old", domain.VisibilityPublic, now)
+			newName := name(t, "new")
+			anon := r.watch(ctx, domain.Anonymous(), ports.WatchParams{})
+			owner := r.watch(ctx, domain.Owner(), ports.WatchParams{Topics: []string{"home"}})
+			synctest.Wait()
+			require.Equal(t, 2, r.events.Watchers())
+
+			r.renameWithVisibility(l, old, newName, domain.VisibilityPublic)
+			assert.Equal(t, old, nextRenamed(t, anon, newName).OldName)
+			assert.Equal(t, old, nextRenamed(t, owner, newName).OldName)
+			anon.quietLive(t, r, l)
+		})
+	})
+
+	t.Run("private to public: the old name is told to the owner only", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 0)
+			l, old := r.liveRepo("old", domain.VisibilityPrivate, now)
+			newName := name(t, "new")
+			anon := r.watch(ctx, domain.Anonymous(), ports.WatchParams{})
+			owner := r.watch(ctx, domain.Owner(), ports.WatchParams{Topics: []string{"home"}})
+			synctest.Wait()
+			require.Equal(t, 2, r.events.Watchers())
+
+			r.renameWithVisibility(l, old, newName, domain.VisibilityPublic)
+			// The update is replayed as the repository is now: public, under
+			// its new name, which anyone may read.
+			for _, w := range []*watcher{anon, owner} {
+				e := w.next(t)
+				require.IsType(t, domain.RepoUpdated{}, e.Event)
+				require.NotNil(t, e.Repo)
+				assert.Equal(t, newName, e.Repo.Name)
+			}
+			assert.True(t, nextRenamed(t, anon, newName).OldName.IsZero(), "the private former name is withheld")
+			assert.Equal(t, old, nextRenamed(t, owner, newName).OldName)
+			anon.quietLive(t, r, l)
+		})
+	})
+
+	t.Run("private to private: anonymous watchers get nothing", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 0)
+			l, old := r.liveRepo("old", domain.VisibilityPrivate, now)
+			newName := name(t, "new")
+			other := r.repo("other", domain.VisibilityPublic)
+			anon := r.watch(ctx, domain.Anonymous(), ports.WatchParams{})
+			owner := r.watch(ctx, domain.Owner(), ports.WatchParams{Topics: []string{"home"}})
+			synctest.Wait()
+			require.Equal(t, 2, r.events.Watchers())
+
+			r.renameWithVisibility(l, old, newName, domain.VisibilityPrivate)
+			assert.Equal(t, old, nextRenamed(t, owner, newName).OldName)
+			anon.quiet(t, r, other)
 		})
 	})
 }

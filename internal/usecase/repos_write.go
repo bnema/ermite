@@ -163,7 +163,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 	if rename {
 		r.bus.Publish(ctx, domain.RepoRenamed{
 			RepoID: renamed.ID, OldName: name, Repo: renamed.Name, At: r.clock.Now().UTC(),
-			Visibility: renamed.Visibility, CreatedAt: renamed.CreatedAt,
+			Visibility: renamed.Visibility, Previous: before.Visibility, CreatedAt: renamed.CreatedAt,
 		})
 	}
 	return renamed, nil

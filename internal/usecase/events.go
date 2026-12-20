@@ -732,10 +732,17 @@ func deliverDeleted(w *watch, ev domain.RepoDeleted, out ports.WatchEvent, send 
 // answer, and the client watches the new name. A watcher who may not read
 // the repository is told nothing of the rename and gets the bare
 // domain.ErrNotFound. A rename replayed to a watch that followed the
-// repository by its new name already ends nothing.
+// repository by its new name already ends nothing. A watcher who could not
+// read the repository under its old name (a private repository made public
+// and renamed in one update) gets the rename without the old name.
 func (e *Events) deliverRenamed(ctx context.Context, w *watch, ev domain.RepoRenamed, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
 	if !w.wantsEvent(ev.RepoID, ev) || !be.known {
 		return nil
+	}
+	if !canReadAs(w.p, ev.OldName, ev.Previous, ev.RepoID) {
+		withheld := ev
+		withheld.OldName = domain.RepoName{}
+		out.Event = withheld
 	}
 	repo, ok, err := e.currentRepo(ctx, ev.RepoID, ev.Repo)
 	if err != nil {
@@ -749,7 +756,7 @@ func (e *Events) deliverRenamed(ctx context.Context, w *watch, ev domain.RepoRen
 	if topic, follows := w.repos[ev.RepoID]; !follows || topic != ev.OldName {
 		return nil
 	}
-	if ok && canRead(w.p, repo) && canReadAs(w.p, ev.OldName, be.vis, repo.ID) {
+	if ok && canRead(w.p, repo) && canReadAs(w.p, ev.OldName, ev.Previous, repo.ID) {
 		return fmt.Errorf("%w: repository %q was renamed to %q", domain.ErrNotFound, ev.OldName, repo.Name)
 	}
 	return domain.ErrNotFound

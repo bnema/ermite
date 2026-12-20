@@ -475,4 +475,11 @@ func TestWatchEventToPBRepoRenamed(t *testing.T) {
 	assert.Equal(t, "old", got.GetRepoRenamed().GetOldName())
 	assert.Equal(t, "new", got.GetRepoRenamed().GetRepo().GetName())
 	assert.Equal(t, "rid", got.GetRepoRenamed().GetRepo().GetId())
+
+	// A watcher who could not read the old name gets the event without it.
+	ev.OldName = domain.RepoName{}
+	got = watchEventToPB(ports.WatchEvent{ID: "e2", Event: ev, Repo: &view})
+	require.NotNil(t, got)
+	assert.Empty(t, got.GetRepoRenamed().GetOldName())
+	assert.Equal(t, "new", got.GetRepoRenamed().GetRepo().GetName())
 }

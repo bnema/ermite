@@ -37,7 +37,7 @@ func TestUpdateRenames(t *testing.T) {
 	renamed := repo
 	renamed.Name = newName
 	admin := tokenPrincipal(domain.ScopeRepoAdmin) // no repository or branch limit
-	event := domain.RepoRenamed{RepoID: repo.ID, OldName: old, Repo: newName, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}
+	event := domain.RepoRenamed{RepoID: repo.ID, OldName: old, Repo: newName, At: now, Visibility: repo.Visibility, Previous: repo.Visibility, CreatedAt: repo.CreatedAt}
 
 	t.Run("a free valid name renames by ID and publishes RepoRenamed", func(t *testing.T) {
 		t.Parallel()
