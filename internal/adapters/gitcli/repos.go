@@ -308,7 +308,7 @@ func (g *Git) OnTrash(fn func(id domain.RepoID)) { g.onTrash.Store(&fn) }
 func (g *Git) pathOf(repo domain.RepoID) (string, error) {
 	dir, err := RepoDir(g.dataDir, repo)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", domain.ErrNotFound, err)
+		return "", fmt.Errorf("%w: %v", domain.ErrNotFound, err)
 	}
 	return dir, nil
 }

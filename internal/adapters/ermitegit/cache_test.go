@@ -407,6 +407,7 @@ func TestInvalidIDOpensNothing(t *testing.T) {
 	for _, id := range []domain.RepoID{"", "shared", "../repos/@" + readertest.IDOf("shared")} {
 		_, err := a.ResolveRevision(ctx, id, domain.Revision{})
 		require.ErrorIs(t, err, domain.ErrNotFound, id)
+		require.NotErrorIs(t, err, domain.ErrInvalid, id)
 	}
 	assert.Equal(t, 0, a.OpenRepos())
 }

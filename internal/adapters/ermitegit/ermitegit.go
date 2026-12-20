@@ -245,7 +245,7 @@ func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoID, fn func(*
 	}
 	dir, err := a.dirOf(repo)
 	if err != nil {
-		return zero, fmt.Errorf("%w: %w", domain.ErrNotFound, err)
+		return zero, fmt.Errorf("%w: %v", domain.ErrNotFound, err)
 	}
 	h, err := a.cache.get(ctx, repo, dir)
 	if err != nil {

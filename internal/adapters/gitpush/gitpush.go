@@ -213,7 +213,7 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 func (p *Pusher) repoDir(ctx context.Context, id domain.RepoID) (string, error) {
 	dir, err := p.cfg.RepoDir(id)
 	if err != nil {
-		return "", fmt.Errorf("mirror push: %w: %w", domain.ErrNotFound, err)
+		return "", fmt.Errorf("mirror push: %w: %v", domain.ErrNotFound, err)
 	}
 	fi, err := os.Stat(dir)
 	switch {

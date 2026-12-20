@@ -45,7 +45,7 @@ func setup(t *testing.T) (Config, ports.MirrorPush) {
 }
 
 // sourceID is the ID of the repository of setup.
-const sourceID domain.RepoID = "id-source"
+const sourceID domain.RepoID = "0123456789abcdef0123456789abcdef"
 
 // dirOf is the Config.RepoDir of the tests: source for sourceID; any other
 // ID is invalid, as gitcli.RepoDir answers for an ID it names no directory for.
@@ -245,6 +245,7 @@ func TestPushOfAMissingRepositoryRunsNoGit(t *testing.T) {
 			cfg.Bin = script
 			_, err := New(cfg).Push(context.Background(), req)
 			require.ErrorIs(t, err, domain.ErrNotFound)
+			require.NotErrorIs(t, err, domain.ErrInvalid)
 			var me *domain.MirrorError
 			require.NotErrorAs(t, err, &me, "not a mirror failure")
 			require.NoFileExists(t, ran, "git ran")

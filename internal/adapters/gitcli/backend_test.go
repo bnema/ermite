@@ -170,6 +170,7 @@ func TestHTTPBackendRepoPathOfID(t *testing.T) {
 	for _, id := range []domain.RepoID{idOf("missing"), file, "", "tools", "../trash", domain.RepoID(strings.Repeat("A", 32))} {
 		_, err = g.HTTPBackend(ctx, id, false)
 		assert.ErrorIs(t, err, domain.ErrNotFound, id)
+		assert.NotErrorIs(t, err, domain.ErrInvalid, id)
 	}
 }
 
