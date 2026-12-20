@@ -193,3 +193,80 @@ func TestWatchRenameReplayAndGap(t *testing.T) {
 		})
 	})
 }
+
+// hideAndRename makes the public live repository l private and renames it
+// from old to newName in one update, and feeds what Repos.Update publishes:
+// RepoUpdated under the old name, then RepoRenamed.
+func (r *eventRig) hideAndRename(l *liveRepo, old, newName domain.RepoName) {
+	l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPrivate })
+	r.feed <- domain.RepoUpdated{
+		Repo: old, RepoID: l.repo.ID, At: now,
+		Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic, CreatedAt: l.repo.CreatedAt,
+	}
+	r.renameLive(l, old, newName)
+}
+
+// requireHiddenNotice requires the next event of w to be the notice that the
+// repository became private, under the name the watcher could read.
+func requireHiddenNotice(t *testing.T, w *watcher, old domain.RepoName) {
+	t.Helper()
+	e := w.next(t)
+	up, ok := e.Event.(domain.RepoUpdated)
+	require.True(t, ok, "the notice: %+v", e.Event)
+	assert.Equal(t, old, up.Repo)
+	require.NotNil(t, e.Repo)
+	assert.Equal(t, old, e.Repo.Name, "the name the watcher could read, not the new private one")
+	assert.Equal(t, domain.VisibilityPrivate, e.Repo.Visibility)
+}
+
+// A repository made private and renamed in one update tells the watchers who
+// could read it only that it became private, under its old name: never its
+// new name, even when the watch lags and reads the repository once both
+// updates are stored.
+func TestWatchHiddenAndRenamedNeverTellsTheNewName(t *testing.T) {
+	t.Parallel()
+	t.Run("one update", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 0)
+			l, old := r.liveRepo("old", domain.VisibilityPublic, now)
+			other := r.repo("other", domain.VisibilityPublic)
+			anon := r.watch(ctx, domain.Anonymous(), ports.WatchParams{})
+			synctest.Wait()
+			require.Equal(t, 1, r.events.Watchers())
+
+			r.hideAndRename(l, old, name(t, "new"))
+			requireHiddenNotice(t, anon, old)
+			anon.quiet(t, r, other)
+		})
+	})
+
+	t.Run("two quick updates and a lagging watch", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 0)
+			l, old := r.liveRepo("old", domain.VisibilityPublic, now)
+			other := r.repo("other", domain.VisibilityPublic)
+			w, blocked, release := r.laggingWatch(ctx, domain.Anonymous(), ports.WatchParams{})
+			synctest.Wait()
+			require.Equal(t, 1, r.events.Watchers())
+			r.push(other, 1)
+			<-blocked
+
+			l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPrivate })
+			r.feed <- domain.RepoUpdated{
+				Repo: old, RepoID: l.repo.ID, At: now,
+				Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic, CreatedAt: now,
+			}
+			r.renameLive(l, old, name(t, "new")) // a second Update, before the watch reads the first
+			synctest.Wait()
+			close(release)
+			requireHiddenNotice(t, w, old)
+			w.quiet(t, r, other)
+		})
+	})
+}

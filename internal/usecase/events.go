@@ -832,6 +832,9 @@ func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, 
 // deliverHidden handles an event of a repository the watcher may not read as
 // it was then. A repository that became private tells the watchers who could
 // read it before, once, with its ID, its name and its new visibility only.
+// The name is the one the update carries, which those watchers could read:
+// never the current one, which a rename in the same update or after it may
+// have changed to a name they may not know.
 // An update that leaves the repository of a repository topic unreadable then
 // ends the whole watch with the bare domain.ErrNotFound: the answer a watch
 // opened now would get, which says nothing of what happened to it. A replayed
@@ -841,8 +844,8 @@ func deliverHidden(w *watch, repo domain.Repo, be bufferedEvent, out ports.Watch
 	if !ok {
 		return nil
 	}
-	if canReadAs(w.p, repo.Name, up.Previous, repo.ID) {
-		out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: repo.Name, Visibility: up.Visibility}}
+	if canReadAs(w.p, up.Repo, up.Previous, repo.ID) {
+		out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: up.Repo, Visibility: up.Visibility}}
 		if err := send(out); err != nil {
 			return err
 		}
