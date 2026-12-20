@@ -225,8 +225,11 @@ func (u *Pushes) authorizedRepo(ctx context.Context, name domain.RepoName, id do
 		return domain.Repo{}, domain.ErrNotFound
 	}
 	repo, err := u.meta.GetByID(ctx, id)
-	if err != nil {
+	if errors.Is(err, domain.ErrNotFound) {
 		return domain.Repo{}, err
+	}
+	if err != nil {
+		return domain.Repo{}, fmt.Errorf("get repository %s: %w", id, err)
 	}
 	if repo.Name != name {
 		return domain.Repo{}, domain.ErrNotFound

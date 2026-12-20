@@ -80,12 +80,14 @@ func (s *AutoMerge) Start() {
 			if err == nil {
 				return
 			}
-			if s.ctx.Err() == nil {
-				ctxLog(s.ctx).Error().Err(err).Int("attempt", attempt+1).Msg("auto-merge: discover the repositories at startup")
-			}
-			if attempt == mergeabilityRetries {
+			if s.ctx.Err() != nil {
 				return
 			}
+			if attempt == mergeabilityRetries {
+				ctxLog(s.ctx).Error().Err(err).Int("attempt", attempt+1).Msg("auto-merge: discover the repositories at startup; giving up")
+				return
+			}
+			ctxLog(s.ctx).Warn().Err(err).Int("attempt", attempt+1).Msg("auto-merge: discover the repositories at startup; retrying")
 			select {
 			case <-s.ctx.Done():
 				return

@@ -193,8 +193,11 @@ func (r *Releases) authorizedRepo(ctx context.Context, name domain.RepoName, id 
 		return domain.Repo{}, domain.ErrNotFound
 	}
 	repo, err := r.repos.GetByID(ctx, id)
-	if err != nil {
+	if errors.Is(err, domain.ErrNotFound) {
 		return domain.Repo{}, err
+	}
+	if err != nil {
+		return domain.Repo{}, fmt.Errorf("get repository %s: %w", id, err)
 	}
 	if repo.Name != name {
 		ctxLog(ctx).Debug().Str("repo", name.String()).Msg("release write: repository replaced since its authorization")

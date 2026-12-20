@@ -136,7 +136,9 @@ func (b *Bernard) markAdopted(ctx context.Context, name domain.RepoName, id doma
 		return true, nil
 	})
 	if err != nil {
-		ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: record the adoption of the branch")
+		if !errors.Is(err, domain.ErrNotFound) {
+			ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: record the adoption of the branch")
+		}
 		return domain.RepoDeps{}, err
 	}
 	if batch, _, ok := rec.Batch(key); ok {
