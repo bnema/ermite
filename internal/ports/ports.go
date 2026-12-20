@@ -104,8 +104,10 @@ type GitRepos interface {
 	// MoveNamedDir moves the directory of the repository named name, from
 	// before directories were named by ID, to the directory of repo. It
 	// reports whether it moved one: nothing moves when only the directory of
-	// repo exists, or neither. When both exist it moves nothing and returns
-	// an error naming both.
+	// repo exists, or neither, or when the old entry is not a directory.
+	// When both exist it moves nothing and returns an error naming both.
+	// moved with an error means the directory moved but the move may not
+	// survive a crash.
 	MoveNamedDir(ctx context.Context, name domain.RepoName, repo domain.RepoID) (moved bool, err error)
 }
 

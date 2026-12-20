@@ -219,8 +219,10 @@ func (r *Repos) List(ctx context.Context, p domain.Principal) ([]domain.Repo, er
 // MoveNamedDirs moves the Git directory of every repository with metadata
 // from its name to its ID (GitRepos.MoveNamedDir), at startup before
 // Reconcile. It is safe to run again after a crash: what moved already is
-// skipped. A repository with both directories stops it; the other directories
-// of repos/ are left to Reconcile. It returns how many directories moved.
+// skipped. A failure for one repository, such as one with both directories,
+// does not stop the others: every failure is returned, joined, once all were
+// tried. The other entries of repos/ are left to Reconcile. It returns how
+// many directories moved.
 func (r *Repos) MoveNamedDirs(ctx context.Context) (int, error) {
 	log := zerowrap.FromCtx(ctx)
 	metas, err := r.meta.List(ctx)
@@ -228,15 +230,19 @@ func (r *Repos) MoveNamedDirs(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("list repository metadata: %w", err)
 	}
 	moved := 0
+	var errs []error
 	for _, m := range metas {
 		ok, err := r.git.MoveNamedDir(ctx, m.Name, m.ID)
-		if err != nil {
-			return moved, err
-		}
 		if ok {
 			moved++
 			log.Info().Str("repo", m.Name.String()).Str("repo_id", string(m.ID)).Msg("repository directory moved to its ID")
 		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) > 0 {
+		return moved, errors.Join(errs...)
 	}
 	log.Info().Int("moved", moved).Int("repos", len(metas)).Msg("repository directories named by ID")
 	return moved, nil

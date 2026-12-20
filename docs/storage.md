@@ -112,9 +112,12 @@ Each bare repository lives in `$ERMITE_DATA_DIR/repos/@<repository ID>.git`, and
 a deleted one goes to `trash/@<repository ID>-<unix>.git`. On startup, before
 serving, ermite moves each `repos/<name>.git` of a known repository to its ID
 and logs each move. Schema 19 marks a move in progress: the next start finishes
-it, and older builds refuse schemas 19 and 20. A repository with both
-directories stops startup with both paths; keep one by hand. Other entries of
-`repos/` and the old trash entries are left as they are.
+it, and older builds refuse schemas 19 and 20. Startup moves the other
+repositories, then stops and names both paths of every repository that has
+both directories; keep one of each by hand. Other entries of
+`repos/` and the old trash entries are left as they are. Back up the whole
+stopped `$ERMITE_DATA_DIR` (`kv/`, `repos/` and `trash/`) before upgrading;
+going back to an older build requires restoring that backup.
 
 ## CI secrets
 

@@ -76,6 +76,39 @@ func TestMoveNamedDir(t *testing.T) {
 		assert.NoDirExists(t, repoPath(t, data, "proj"))
 	})
 
+	t.Run("old entry not a directory: left for Reconcile", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			make func(t *testing.T, old string)
+		}{
+			{name: "file", make: func(t *testing.T, old string) {
+				require.NoError(t, os.WriteFile(old, []byte("x"), 0o600))
+			}},
+			{name: "symlink to a repository", make: func(t *testing.T, old string) {
+				target := filepath.Join(t.TempDir(), "elsewhere.git")
+				require.NoError(t, os.MkdirAll(target, 0o700))
+				require.NoError(t, os.Symlink(target, old))
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				g, data := newGit(t)
+				old := filepath.Join(data, "repos", "proj.git")
+				tc.make(t, old)
+				moved, err := g.MoveNamedDir(ctx, repoName("proj"), idOf("proj"))
+				require.NoError(t, err)
+				assert.False(t, moved)
+				_, err = os.Lstat(old)
+				require.NoError(t, err, "left in place")
+				_, err = os.Lstat(repoPath(t, data, "proj"))
+				require.ErrorIs(t, err, os.ErrNotExist)
+				dirs, err := g.List(ctx)
+				require.NoError(t, err)
+				assert.Empty(t, dirs.IDs)
+				assert.Equal(t, []string{"proj.git"}, dirs.Invalid, "Reconcile reports it")
+			})
+		}
+	})
+
 	t.Run("invalid ID: nothing moves", func(t *testing.T) {
 		g, data := newGit(t)
 		old := namedDir(t, data, "proj")

@@ -207,13 +207,19 @@ func serverVersion() string {
 // the next start.
 func moveRepoDirs(ctx context.Context, store *kvstore.Store, repos *usecase.Repos) error {
 	pending, err := store.RepoDirsPending(ctx)
-	if err != nil || !pending {
-		return err
+	if err != nil {
+		return fmt.Errorf("repository directory move: %w", err)
+	}
+	if !pending {
+		return nil
 	}
 	if _, err := repos.MoveNamedDirs(ctx); err != nil {
 		return fmt.Errorf("move repository directories to their ID: %w", err)
 	}
-	return store.FinishRepoDirs(ctx)
+	if err := store.FinishRepoDirs(ctx); err != nil {
+		return fmt.Errorf("repository directory move: %w", err)
+	}
+	return nil
 }
 
 // newForge opens the metadata store, resets run/, checks git, reconciles the repositories,

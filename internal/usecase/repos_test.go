@@ -401,16 +401,30 @@ func TestMoveNamedDirs(t *testing.T) {
 		assert.Equal(t, 1, moved)
 	})
 
-	t.Run("a conflict stops the moves", func(t *testing.T) {
+	t.Run("conflicts do not stop the other moves and are all returned", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t) // mockery: a call for gamma fails the test
-		boom := errors.New("both exist")
+		f := newFixture(t)
+		bothA, bothC := errors.New("alpha: both exist"), errors.New("gamma: both exist")
 		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: a, Name: name(t, "alpha")}, {ID: b, Name: name(t, "beta")}, {ID: c, Name: name(t, "gamma")}}, nil)
-		f.git.EXPECT().MoveNamedDir(ctx, name(t, "alpha"), a).Return(true, nil)
-		f.git.EXPECT().MoveNamedDir(ctx, name(t, "beta"), b).Return(false, boom)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "alpha"), a).Return(false, bothA).Once()
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "beta"), b).Return(true, nil).Once()
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "gamma"), c).Return(false, bothC).Once()
 		moved, err := f.repos.MoveNamedDirs(ctx)
-		require.ErrorIs(t, err, boom)
-		assert.Equal(t, 1, moved)
+		require.ErrorIs(t, err, bothA)
+		require.ErrorIs(t, err, bothC)
+		assert.Equal(t, 1, moved, "beta moved")
+	})
+
+	t.Run("a move whose sync failed counts and is still an error", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		syncErr := errors.New("sync repos")
+		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: a, Name: name(t, "alpha")}, {ID: b, Name: name(t, "beta")}}, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "alpha"), a).Return(true, syncErr).Once()
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "beta"), b).Return(true, nil).Once()
+		moved, err := f.repos.MoveNamedDirs(ctx)
+		require.ErrorIs(t, err, syncErr)
+		assert.Equal(t, 2, moved)
 	})
 
 	t.Run("metadata failure moves nothing", func(t *testing.T) {
