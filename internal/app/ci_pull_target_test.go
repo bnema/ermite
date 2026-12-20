@@ -97,7 +97,8 @@ func TestPullRequestTargetRunsTheDefaultBranchWorkflow(t *testing.T) {
 	// The cache: read-only, restores main's entries only, even trusted.
 	cache := job.GetCache()
 	require.NotNil(t, cache)
-	assert.Equal(t, "owner/proj", cache.GetRepository())
+	assert.Equal(t, "owner/proj", cache.GetRepository(), "for runners that do not know repository_id")
+	assert.Equal(t, string(c.repoIDOf("proj")), cache.GetRepositoryId())
 	assert.Empty(t, cache.GetWriteRef())
 	assert.Equal(t, []string{"refs/heads/main"}, cache.GetReadRefs())
 
@@ -282,6 +283,7 @@ func TestJobCacheScopes(t *testing.T) {
 	job = c.finish(runner)
 	assert.Equal(t, "pull_request", c.ghContext(job)["event_name"])
 	assert.Equal(t, "owner/proj", job.GetCache().GetRepository())
+	assert.Equal(t, string(c.repoIDOf("proj")), job.GetCache().GetRepositoryId())
 	assert.Equal(t, "refs/pull/1/merge", job.GetCache().GetWriteRef())
 	assert.Equal(t, []string{"refs/pull/1/merge", "refs/heads/dev", "refs/heads/main"}, job.GetCache().GetReadRefs())
 }

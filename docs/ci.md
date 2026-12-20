@@ -79,6 +79,7 @@ Every job gets `github.token` (`ermitegh_…`). It expires with the job and is n
 - `ERMITE_OWNER/<repo>` on this server wins over the same name on github.com. It resolves only if whoever pushed the run can read that repository; otherwise it answers `repository not found`.
 - Other actions come from github.com (`git ls-remote`, no credentials). If the server needs a proxy, set `HTTPS_PROXY` / `NO_PROXY` for `ermite serve`.
 - The cache (`actions/cache`, `setup-*` `cache:`) works. Trusted runs only restore entries saved by trusted runs.
+- The cache belongs to the repository of the run, also for jobs of a workflow called from another repository. Runners that support it key it by the repository ID, so it survives a rename and a repository recreated under the same name starts empty; older runners key it by `owner/name`. After upgrading the runner to a version with this support, caches start empty once.
 
 ### REST API subset
 

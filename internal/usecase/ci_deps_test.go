@@ -346,7 +346,7 @@ func TestFetchJobGivesADepsJobItsReadOnlyContract(t *testing.T) {
 		assert.Empty(t, j.Environment)
 		assert.Empty(t, j.IDTokenURL)
 		assert.Empty(t, j.IDTokenRequestToken)
-		assert.Equal(t, ports.JobCache{Repository: "owner/proj", WriteRef: domain.DepsCacheRef, ReadRefs: []string{domain.DepsCacheRef}}, j.Cache)
+		assert.Equal(t, ports.JobCache{Repository: "owner/proj", RepositoryID: r.repoID, WriteRef: domain.DepsCacheRef, ReadRefs: []string{domain.DepsCacheRef}}, j.Cache)
 		assert.Equal(t, `{"github":{"repository":"owner/proj"}}`, j.Job.ContextsJSON)
 		assert.Equal(t, domain.TokenPermissions(nil, false), j.Permissions)
 		require.NotNil(t, j.Deps)

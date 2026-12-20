@@ -449,6 +449,10 @@ func TestCIReusableFromAnErmiteRepository(t *testing.T) {
 	})
 	j := awaitRecord(c, runner, r.GetId(), "lib/test")
 	assert.Contains(t, j.GetContexts(), `"inputs":{"go-version":"stable"}`, "the default")
+	// The called job uses the cache of the caller's repository, not shared's.
+	assert.Equal(t, "owner/proj", j.GetCache().GetRepository())
+	assert.Equal(t, string(c.repoIDOf("proj")), j.GetCache().GetRepositoryId())
+	assert.NotEqual(t, c.repoIDOf("shared"), c.repoIDOf("proj"))
 	runner.runJob(j, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil)
 	c.waitRunDone(r.GetId())
 	assert.False(t, remote.asked("owner/shared"))
