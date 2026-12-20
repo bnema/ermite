@@ -1469,3 +1469,149 @@ func TestWatchRepoTopicEndsWhenAccessIsLost(t *testing.T) {
 		})
 	})
 }
+
+// laggingWatch is a watch whose send blocks on its first event until the test
+// releases it, so that the watch falls behind a small buffer. Its events
+// after the first are on got, and how it ended on done.
+func (r *eventRig) laggingWatch(ctx context.Context, p domain.Principal, params ports.WatchParams) (w *watcher, blocked, release chan struct{}) {
+	w = &watcher{got: make(chan ports.WatchEvent, 64), done: make(chan error, 1)}
+	blocked, release = make(chan struct{}), make(chan struct{})
+	first := true
+	go func() {
+		w.done <- r.events.Watch(ctx, p, params, func(e ports.WatchEvent) error {
+			if first {
+				first = false
+				close(blocked)
+				<-release
+				return nil
+			}
+			w.got <- e
+			return nil
+		})
+	}()
+	return w, blocked, release
+}
+
+// A watch that falls behind loses the events that would have ended it: after
+// its gap it checks that it may still read the repositories of its topics,
+// and ends with the bare not found when it may not, or when one is gone.
+func TestLaggingRepoWatchEndsOnceAccessIsLost(t *testing.T) {
+	t.Parallel()
+	expectEnd := func(t *testing.T, w *watcher) {
+		t.Helper()
+		synctest.Wait()
+		require.Len(t, w.got, 1, "the gap, then nothing")
+		assert.True(t, (<-w.got).Gap)
+		select {
+		case err := <-w.done:
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			assert.Equal(t, domain.ErrNotFound.Error(), err.Error(), "nothing about the fate of the repository")
+		default:
+			t.Fatal("the watch did not end")
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		lose func(r *eventRig, l *liveRepo, n domain.RepoName)
+	}{
+		{"made private: the lagging path", func(r *eventRig, l *liveRepo, n domain.RepoName) {
+			l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPrivate })
+			r.feed <- domain.RepoUpdated{Repo: n, RepoID: eventRepoID(n), At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic, CreatedAt: now}
+			r.push(n, 2)
+		}},
+		{"made private: a gap of the feeder", func(r *eventRig, l *liveRepo, _ domain.RepoName) {
+			l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPrivate })
+			r.feed <- domain.EventGap{}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				r := newEventRig(t, 1)
+				l, n := r.liveRepo("x", domain.VisibilityPublic, now)
+				w, blocked, release := r.laggingWatch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:x"}})
+				synctest.Wait()
+				require.Equal(t, 1, r.events.Watchers())
+				r.push(n, 1)
+				<-blocked
+				tc.lose(r, l, n)
+				synctest.Wait()
+				close(release)
+				expectEnd(t, w)
+			})
+		})
+	}
+
+	t.Run("deleted while lagging", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 1)
+			n := name(t, "x")
+			repo := domain.Repo{ID: eventRepoID(n), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now}
+			var mu sync.Mutex
+			deleted := false
+			r.meta.EXPECT().Get(mock.Anything, n).Return(repo, nil).Once() // the topic
+			r.meta.EXPECT().GetByID(mock.Anything, repo.ID).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				if deleted {
+					return domain.Repo{}, domain.ErrNotFound
+				}
+				return repo, nil
+			})
+			w, blocked, release := r.laggingWatch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:x"}})
+			synctest.Wait()
+			require.Equal(t, 1, r.events.Watchers())
+			r.push(n, 1)
+			<-blocked
+			mu.Lock()
+			deleted = true
+			mu.Unlock()
+			r.feed <- domain.RepoDeleted{Repo: n, RepoID: repo.ID, Visibility: domain.VisibilityPublic, At: now, CreatedAt: now}
+			r.feed <- domain.RepoCreated{Repo: n, RepoID: "id-other", Visibility: domain.VisibilityPublic, At: now}
+			synctest.Wait()
+			close(release)
+			expectEnd(t, w)
+		})
+	})
+}
+
+// A replayed update that made the repository private, of a repository public
+// again now: the watcher who could read it before gets the notice, and its
+// watch goes on, for it may read the repository.
+func TestReplayedPrivateUpdateOfARepositoryPublicAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r := newEventRig(t, 0)
+		l, n := r.liveRepo("flip", domain.VisibilityPublic, now)
+		root := r.watch(ctx, domain.Root(), ports.WatchParams{})
+		synctest.Wait()
+		r.push(n, 1)
+		anchor := root.next(t).ID
+
+		l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPrivate })
+		r.feed <- domain.RepoUpdated{Repo: n, RepoID: eventRepoID(n), At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic, CreatedAt: now}
+		root.next(t)
+		l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPublic })
+		r.feed <- domain.RepoUpdated{Repo: n, RepoID: eventRepoID(n), At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPrivate, CreatedAt: now}
+		root.next(t)
+
+		w := r.watch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:flip"}, ResumeAfter: anchor})
+		notice := w.next(t)
+		require.IsType(t, domain.RepoUpdated{}, notice.Event)
+		require.NotNil(t, notice.Repo)
+		assert.Equal(t, domain.VisibilityPrivate, notice.Repo.Visibility, "the notice of the private era")
+		up := w.next(t)
+		require.IsType(t, domain.RepoUpdated{}, up.Event)
+		assert.Equal(t, domain.VisibilityPublic, up.Event.(domain.RepoUpdated).Visibility)
+		w.quiet(t, r, n)
+		assert.Equal(t, 2, r.events.Watchers(), "the watch goes on")
+	})
+}

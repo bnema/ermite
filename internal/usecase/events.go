@@ -383,7 +383,8 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 // When a repository of a repository topic is deleted, or an update makes it
 // unreadable for the principal, the watch sends the deletion or the notice of
 // the new visibility, then ends with domain.ErrNotFound, whatever its other
-// topics. A topic follows the repository the name had when the watch started: a watch
+// topics. A watch that lost events checks after the gap that it may still
+// read those repositories (see sendGap). A topic follows the repository the name had when the watch started: a watch
 // resumed after the repository was created again follows the new one, and is
 // not told of the deletion of the old one.
 //
@@ -466,7 +467,7 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 		}
 		batch, changed, oldest, lost, closed := e.since(next)
 		if lost {
-			if err := send(ports.WatchEvent{Gap: true}); err != nil {
+			if err := e.sendGap(ctx, w, send); err != nil {
 				return err
 			}
 			next = oldest
@@ -489,6 +490,32 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 			return nil
 		}
 	}
+}
+
+// sendGap sends a gap, then checks the repositories of the repository topics
+// of the watch, each once: the events lost may be the update that made one
+// unreadable for the principal, or its deletion, which would have ended the
+// watch. One that is gone or that the principal may no longer read ends the
+// watch with the bare domain.ErrNotFound: whether the principal could read
+// the deletion is not known any more.
+func (e *Events) sendGap(ctx context.Context, w *watch, send func(ports.WatchEvent) error) error {
+	if err := send(ports.WatchEvent{Gap: true}); err != nil {
+		return err
+	}
+	for id := range w.repos {
+		repo, err := e.repos.meta.GetByID(ctx, id)
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case errors.Is(err, domain.ErrNotFound):
+			return domain.ErrNotFound
+		case err != nil:
+			return fmt.Errorf("check access to a watched repository: %w", err)
+		case !canRead(w.p, repo):
+			return domain.ErrNotFound
+		}
+	}
+	return nil
 }
 
 // wait blocks until more events arrive or ctx ends. A watcher with a stored
@@ -567,7 +594,7 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 	switch ev := be.ev.(type) {
 	case domain.EventGap:
 		// The feeder lost events: tell every watcher.
-		return send(ports.WatchEvent{Gap: true})
+		return e.sendGap(ctx, w, send)
 	case domain.RepoDeleted:
 		return deliverDeleted(w, ev, out, send)
 	case domain.IssueSubmitted:

@@ -144,18 +144,21 @@ func TestWatchPermanentErrorIsFriendly(t *testing.T) {
 }
 
 // The server sends the text of its error, which starts with what the code
-// means: the CLI says it once.
+// means: the CLI says it once. Describe alone is covered in the client
+// package; this runs the command over the wire, where it was said twice.
 func TestWatchEndsOnceTheRepositoryIsGone(t *testing.T) {
-	for msg, want := range map[string]string{
-		`not found: repository "wtest" was deleted`: `not found: repository "wtest" was deleted`,
-		"not found": "not found",
+	for _, tc := range []struct{ name, msg, want string }{
+		{"deleted", `not found: repository "wtest" was deleted`, `not found: repository "wtest" was deleted`},
+		{"no longer readable", "not found", "not found"},
 	} {
-		f := &fakeAPI{watch: func(context.Context, *ermite.WatchRequest, ermiteconnect.EventServiceWatchServerStream) error {
-			return connect.NewError(connect.CodeNotFound, msg)
-		}}
-		res := runCLI(t, envFor(f.serve(t)), "", "watch", "wtest")
-		require.Error(t, res.err)
-		assert.Equal(t, want, res.err.Error())
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeAPI{watch: func(context.Context, *ermite.WatchRequest, ermiteconnect.EventServiceWatchServerStream) error {
+				return connect.NewError(connect.CodeNotFound, tc.msg)
+			}}
+			res := runCLI(t, envFor(f.serve(t)), "", "watch", "wtest")
+			require.Error(t, res.err)
+			assert.Equal(t, tc.want, res.err.Error())
+		})
 	}
 }
 
