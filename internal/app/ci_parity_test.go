@@ -3,12 +3,15 @@
 package app
 
 import (
+	"crypto/sha256"
+	binenc "encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -144,7 +147,7 @@ func TestCIContextsMatchTheGitHubRecording(t *testing.T) {
 		assert.Equal(t, "owner", gh["actor"])
 		assert.Equal(t, "owner", gh["repository_owner"])
 		assert.Regexp(t, `^[1-9][0-9]*$`, gh["actor_id"])
-		assert.Regexp(t, `^[1-9][0-9]*$`, gh["repository_id"])
+		assert.Equal(t, string(c.refTipRepoID()), gh["repository_id"], "the repository ID")
 		assert.Regexp(t, `^[1-9][0-9]*$`, gh["repository_owner_id"])
 		assert.Equal(t, gh["actor_id"], gh["repository_owner_id"], "the owner pushed")
 		assert.Equal(t, "git://example.test/owner/proj.git", gh["repositoryUrl"], "git://<host>/<owner>/<repo>.git, as GitHub's")
@@ -177,7 +180,8 @@ func TestCIContextsMatchTheGitHubRecording(t *testing.T) {
 		assert.Equal(t, true, repo["private"])
 		assert.Equal(t, "private", repo["visibility"])
 		assert.Equal(t, "main", repo["default_branch"])
-		assert.Equal(t, ctxs["github"]["repository_id"], jsonNumber(repo["id"]), "repository_id is repository.id")
+		assert.Regexp(t, `^[0-9a-f]{32}$`, ctxs["github"]["repository_id"])
+		assert.Equal(t, strconv.FormatInt(repoNumber(ctxs["github"]["repository_id"].(string)), 10), jsonNumber(repo["id"]), "repository.id is derived from repository_id")
 		assert.Equal(t, ctxs["github"]["actor_id"], jsonNumber(sender["id"]))
 		assert.Equal(t, ctxs["github"]["repository_owner_id"], jsonNumber(repo["owner"].(map[string]any)["id"]))
 	})
@@ -214,6 +218,13 @@ func keysSlice(m map[string]any) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// repoNumber is the number GitHub-shaped objects give a repository: the first
+// 44 bits of sha256("repo\x00" + ID), offset by 2^20, as in usecase.
+func repoNumber(id string) int64 {
+	sum := sha256.Sum256([]byte("repo\x00" + id))
+	return int64(binenc.BigEndian.Uint64(sum[:8])>>20) + 1<<20
 }
 
 func jsonNumber(v any) string {

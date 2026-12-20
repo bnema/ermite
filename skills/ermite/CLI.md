@@ -37,7 +37,7 @@ Order: `ERMITE_URL` / `ERMITE_TOKEN` env, then `url` / `token.cmd` in `~/.config
 - `--issues off|owner|public`: `public` adds a moderated form for visitors.
 - `--archived[=false]` (`repos.archived` feature): read-only. Blocks pushes, MR/issue writes, merges, release writes, dispatches, reruns and crons; reads and closing still work.
 
-JSON: `name`, `description`, `visibility`, `default_branch`, `created_at`, `pushed_at` (null before first push), `merge_modes`, `allow_auto_merge`, `ci_auto_cancel`, `issues`, `archived`, `languages` (array of `name`, `bytes`, `percent`; `[]` when unknown; `repos.languages` feature), `languages_truncated` (true when the tree was only partly read).
+JSON: `id` (the stable repository ID, 32 hex characters; never changes, rename included; `repos.id` feature), `name`, `description`, `visibility`, `default_branch`, `created_at`, `pushed_at` (null before first push), `merge_modes`, `allow_auto_merge`, `ci_auto_cancel`, `issues`, `archived`, `languages` (array of `name`, `bytes`, `percent`; `[]` when unknown; `repos.languages` feature), `languages_truncated` (true when the tree was only partly read).
 
 Traffic human output shows views/clones with unique totals, a date/hour table, and referrers. A partial-count warning marks incomplete totals. Traffic JSON: `totals` (`views`, `view_uniques`, `clones`, `clone_uniques`, `partial`), `points` (`start` as RFC 3339 UTC, `counts` with the same count fields), `referrers` (`domain`, `count`). Points are zero-filled, oldest first; empty arrays are `[]`.
 
@@ -206,7 +206,9 @@ A job whose `runs-on` labels match no registered runner (online or offline) fail
 
 Priority: among eligible runners (polling with a free slot, matching labels and kinds), the highest priority gets the job. A lower one gets it when no eligible higher-priority runner polled recently, or after the job waited `ERMITE_RUNNER_PRIORITY_GRACE` (30 s). A runner with an assigned or running job is not free.
 
-Jobs with `permissions: id-token: write` get OIDC tokens. The issuer is `<public URL>/-/oidc`.
+Jobs with `permissions: id-token: write` get OIDC tokens. The issuer is `<public URL>/-/oidc`. `sub` is name-based (`repo:<owner>/<repo>:…`); `repository_id` is the repository ID (32 hex, as `repo show --json` `.id`), which survives a rename.
+
+In CI, `github.repository_id` (`GITHUB_REPOSITORY_ID`) is that 32-hex ID, not a number; the `id` of repository objects in event payloads and `GET /repos/{owner}/{repo}` is a number derived from it.
 
 ## Mirrors
 

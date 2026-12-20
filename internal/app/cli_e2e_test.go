@@ -180,6 +180,7 @@ type tokenOut struct {
 }
 
 type repoOut struct {
+	ID            string   `json:"id"`
 	Name          string   `json:"name"`
 	Description   string   `json:"description"`
 	Topics        []string `json:"topics"`
@@ -203,7 +204,7 @@ type eventOut struct {
 	MergeRequest *mrOut `json:"merge_request"`
 }
 
-var repoKeys = []string{"allow_auto_merge", "archived", "ci_auto_cancel", "created_at", "default_branch", "description", "issues", "languages", "languages_truncated", "merge_modes", "name", "pushed_at", "topics", "visibility"}
+var repoKeys = []string{"allow_auto_merge", "archived", "ci_auto_cancel", "created_at", "default_branch", "description", "id", "issues", "languages", "languages_truncated", "merge_modes", "name", "pushed_at", "topics", "visibility"}
 
 // AC6: the CLI end to end against a real forge.
 func TestAC6CLIEndToEnd(t *testing.T) {
@@ -225,6 +226,7 @@ func TestAC6CLIEndToEnd(t *testing.T) {
 	res := c.cli(t, secret, "repo", "create", "proj", "--description", "first", "--topics", "Go,cli,go", "--visibility", "public", "--json").ok(t)
 	assert.Equal(t, repoKeys, keys(t, res.stdout))
 	created := decode[repoOut](t, res.stdout)
+	assert.Regexp(t, `^[0-9a-f]{32}$`, created.ID)
 	assert.Equal(t, "proj", created.Name)
 	assert.Equal(t, "first", created.Description)
 	assert.Equal(t, []string{"cli", "go"}, created.Topics, "normalized: lowercase, sorted, deduplicated")

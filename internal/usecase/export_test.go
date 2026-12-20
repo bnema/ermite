@@ -18,6 +18,12 @@ import (
 	"bnema.dev/ermite/internal/ports"
 )
 
+// RepoNumber exposes repoNumber to the tests.
+func RepoNumber(id domain.RepoID) int64 { return repoNumber(id) }
+
+// RepoNodeID is the node_id of a repository object of the given number.
+func RepoNodeID(n int64) string { return nodeID("010", "Repository", n) }
+
 // Sweep exposes the daily sweep to the tests.
 func (c *CI) Sweep(ctx context.Context) { c.sweep(ctx) }
 

@@ -129,6 +129,13 @@ func TestGitHubRepoReportsAllowAutoMergeAndArchived(t *testing.T) {
 			require.NoError(t, json.Unmarshal(data, &obj))
 			assert.Equal(t, allow, obj["allow_auto_merge"])
 			assert.Equal(t, repo.Archived, obj["archived"])
+			num := usecase.RepoNumber(repo.ID)
+			var ids struct {
+				ID json.Number `json:"id"`
+			}
+			require.NoError(t, json.Unmarshal(data, &ids))
+			assert.Equal(t, json.Number(strconv.FormatInt(num, 10)), ids.ID, "derived from the repository ID")
+			assert.Equal(t, usecase.RepoNodeID(num), obj["node_id"])
 		})
 	}
 }
