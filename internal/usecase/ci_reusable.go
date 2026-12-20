@@ -122,7 +122,8 @@ func isCallFailure(err error) (string, bool) {
 type calledFile struct {
 	repository, path, ref, sha string
 	// repoID is the repository of this server the file is read from, when the
-	// resolution found it already; zero: readCallee looks repository up.
+	// resolution found it already; zero: readCallee looks repository up (a
+	// call stored before CICall.RepoID existed) and sets it.
 	repoID domain.RepoID
 	yaml   []byte
 }
@@ -139,10 +140,16 @@ func (c *CI) loadCallee(ctx context.Context, rs *runState, home *domain.CICall, 
 		} else {
 			f.repository, f.sha = home.Repository, home.Sha
 		}
-		// A file of the run's repository is read in the repository of the
-		// run, by its ID: a repository created again under the name since
-		// is not read. A file of another repository looks the name up.
-		if home == nil || home.Repository == rs.run.Repo.String() {
+		// A local file is read by the ID of the repository of the file that
+		// calls it: a repository created again under the name since is not
+		// read. Only a call stored before CICall.RepoID existed, from a file
+		// of another repository, looks the name up.
+		switch {
+		case home == nil:
+			f.repoID = rs.repoID()
+		case home.RepoID != "":
+			f.repoID = home.RepoID
+		case home.Repository == rs.run.Repo.String():
 			f.repoID = rs.repoID()
 		}
 		return f, c.readCallee(ctx, &f)
@@ -208,8 +215,10 @@ func (c *CI) loadCallee(ctx context.Context, rs *runState, home *domain.CICall, 
 }
 
 // calleeRepoID is the ID of the repository of this server f is read from: the
-// one the resolution found, else the one named f.repository now. A name that
-// is not a repository's is domain.ErrNotFound or domain.ErrInvalidName.
+// one the resolution found, else the one named f.repository now (only for a
+// call stored before CICall.RepoID existed). A repository of that ID that is
+// gone is not found by the Git port, even when another took its name. A name
+// that is not a repository's is domain.ErrNotFound or domain.ErrInvalidName.
 func (c *CI) calleeRepoID(ctx context.Context, f *calledFile) (domain.RepoID, error) {
 	if f.repoID != "" {
 		return f.repoID, nil
@@ -251,6 +260,7 @@ func (c *CI) readCallee(ctx context.Context, f *calledFile) error {
 		}
 		return err
 	}
+	f.repoID = repoID
 	id, err := domain.ParseObjectID(f.sha)
 	if err != nil {
 		return notFound
@@ -646,7 +656,7 @@ func (rs *runState) planCall(ctx context.Context, wf *workflow.Workflow, wj *wor
 			wfConc.Evaluated = true
 		}
 		call := domain.CICall{
-			Uses: wj.Uses.Value, Path: file.path, Repository: file.repository, Ref: file.ref, Sha: file.sha, YAML: string(file.yaml),
+			Uses: wj.Uses.Value, Path: file.path, Repository: file.repository, RepoID: file.repoID, Ref: file.ref, Sha: file.sha, YAML: string(file.yaml),
 			InputsJSON: compactJSON(expr.ToJSON(inputs)), Depth: depth, Expanded: true, Concurrency: wfConc,
 		}
 		if err := rs.callSecrets(wj, menv, spec, &call); err != nil {

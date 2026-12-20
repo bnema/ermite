@@ -753,3 +753,64 @@ func TestCIReusableFromAPrivateErmiteRepository(t *testing.T) {
 		})
 	}
 }
+
+// A local call in a workflow file of another repository of the server is read
+// in that repository by the ID its call resolved: deleted and created again
+// under the same name, with the same commits, before the local call is
+// planned, the replacement is not read (issue #178).
+func TestCIReusableLocalCallInAnotherRepositoryKeepsItsID(t *testing.T) {
+	const outer = "on:\n  workflow_call:\njobs:\n  before:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo before\n" +
+		"  inner:\n    needs: before\n    uses: ./.github/workflows/inner.yml\n"
+	const inner = "on:\n  workflow_call:\njobs:\n  leaf:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo leaf\n"
+	for _, replaced := range []bool{false, true} {
+		name := "same repository"
+		if replaced {
+			name = "deleted and created again"
+		}
+		t.Run(name, func(t *testing.T) {
+			remote, wf := newFakeRemote(t), newFakeWorkflows(t)
+			c, runner := newReusableHarness(t, remote, wf)
+			c.seed("shared", domain.VisibilityPrivate)
+			wt := c.workTree("main")
+			c.writeFile(wt, ".github/workflows/outer.yml", []byte(outer))
+			c.writeFile(wt, ".github/workflows/inner.yml", []byte(inner))
+			c.mustGit(wt, "push", "-q", c.urlAuth(adminToken, "/shared.git"), "main")
+			first := c.repoIDOf("shared")
+
+			c.push("main", map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  lib:\n    uses: owner/shared/.github/workflows/outer.yml@main\n"}, "")
+			var r *pb.Run
+			c.waitFor("the run", func() bool {
+				if rs := c.runs(); len(rs) > 0 {
+					r = rs[0]
+				}
+				return r != nil
+			})
+			before := awaitRecord(c, runner, r.GetId(), "lib/before")
+			if replaced {
+				require.NoError(t, c.forge.Repos.Delete(c.ctx, domain.Root(), c.h("shared")))
+				c.seed("shared", domain.VisibilityPrivate)
+				c.mustGit(wt, "push", "-q", c.urlAuth(adminToken, "/shared.git"), "main")
+				require.NotEqual(t, first, c.repoIDOf("shared"))
+			}
+			runner.runJob(before, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil)
+			if !replaced {
+				leaf := awaitRecord(c, runner, r.GetId(), "lib/inner/leaf")
+				runner.runJob(leaf, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil)
+				assert.Equal(t, pb.CiConclusion_CI_CONCLUSION_SUCCESS, c.waitRunDone(r.GetId()).GetConclusion())
+				return
+			}
+			// The inner call fails, or (the bug) its job is planned from the
+			// replacement: either ends the wait.
+			c.waitFor("the inner call", func() bool {
+				j := jobByKey(c, r.GetId(), "lib/inner")
+				return jobByKey(c, r.GetId(), "lib/inner/leaf") != nil || (j != nil && j.GetStatus() == pb.CiStatus_CI_STATUS_COMPLETED)
+			})
+			require.Nil(t, jobByKey(c, r.GetId(), "lib/inner/leaf"), "nothing of the replacement is planned")
+			j := jobByKey(c, r.GetId(), "lib/inner")
+			require.NotNil(t, j)
+			assert.Equal(t, pb.CiConclusion_CI_CONCLUSION_FAILURE, j.GetConclusion())
+			assert.Contains(t, j.GetError(), "Unable to find reusable workflow '.github/workflows/inner.yml' in 'shared'")
+			assert.Equal(t, pb.CiConclusion_CI_CONCLUSION_FAILURE, c.waitRunDone(r.GetId()).GetConclusion())
+		})
+	}
+}

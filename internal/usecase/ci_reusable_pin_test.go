@@ -57,3 +57,48 @@ func TestLocalReusableWorkflowIsReadInTheRunsRepository(t *testing.T) {
 		})
 	}
 }
+
+// A local "uses: ./..." in a file of another repository of the server is read
+// in that repository by the ID the call resolved, never by its name: once the
+// repository is deleted and another is created under the name, the file is
+// not found (issue #178).
+func TestLocalReusableWorkflowIsReadByTheCallsRepoID(t *testing.T) {
+	run, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	lib, err := domain.ParseRepoName("lib")
+	require.NoError(t, err)
+	const libID, replacement = domain.RepoID("id-lib"), domain.RepoID("id-lib-again")
+	sha := strings.Repeat("b", 40)
+	commit, err := domain.ParseObjectID(sha)
+	require.NoError(t, err)
+	tp, err := domain.ParseTreePath(".github/workflows/inner.yml")
+	require.NoError(t, err)
+	rs := &runState{run: domain.CIRun{Repo: run, Sha: strings.Repeat("a", 40)}, src: &domain.CIRunSource{RepoID: "id-run"}}
+	home := &domain.CICall{Repository: lib.String(), RepoID: libID, Sha: sha}
+	ref := callRef{local: true, path: tp.String()}
+	yaml := "on: workflow_call\n"
+
+	t.Run("the repository of the call", func(t *testing.T) {
+		meta, reader := mocks.NewRepoMetaStore(t), mocks.NewRepoReader(t)
+		reader.EXPECT().OpenBlob(mock.Anything, libID, domain.RevisionOf(commit), tp).
+			Return(domain.BlobInfo{Size: int64(len(yaml))}, io.NopCloser(strings.NewReader(yaml)), nil).Once()
+		c := &CI{cfg: CIConfig{Meta: meta, Reader: reader}}
+		f, err := c.loadCallee(t.Context(), rs, home, domain.CIJob{}, ref)
+		require.NoError(t, err)
+		require.Equal(t, yaml, string(f.yaml))
+		require.Equal(t, libID, f.repoID, "kept for the calls of this file")
+	})
+
+	t.Run("deleted, and the name taken again", func(t *testing.T) {
+		meta, reader := mocks.NewRepoMetaStore(t), mocks.NewRepoReader(t)
+		// The name now names the replacement: it is never asked for or read.
+		meta.EXPECT().Get(mock.Anything, lib).Return(domain.Repo{ID: replacement, Name: lib}, nil).Maybe()
+		reader.EXPECT().OpenBlob(mock.Anything, libID, domain.RevisionOf(commit), tp).
+			Return(domain.BlobInfo{}, nil, domain.ErrNotFound).Once()
+		c := &CI{cfg: CIConfig{Meta: meta, Reader: reader}}
+		_, err := c.loadCallee(t.Context(), rs, home, domain.CIJob{}, ref)
+		text, ok := isCallFailure(err)
+		require.True(t, ok, "%v", err)
+		require.Equal(t, "Unable to find reusable workflow '"+tp.String()+"' in 'lib' at '"+sha+"'", text)
+	})
+}

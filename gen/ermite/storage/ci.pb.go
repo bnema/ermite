@@ -1612,7 +1612,12 @@ type CICall struct {
 	// strategy, inputs and vars of the calling scope (none is secret). Plain data,
 	// never interpreted as a reference; the vars are the caller's, not those of
 	// the environment of the job that is assigned.
-	SecretCtx     string `protobuf:"bytes,14,opt,name=secret_ctx,json=secretCtx,proto3" json:"secret_ctx,omitempty"`
+	SecretCtx string `protobuf:"bytes,14,opt,name=secret_ctx,json=secretCtx,proto3" json:"secret_ctx,omitempty"`
+	// repo_id is the ID of the repository of this server the file was read
+	// from, found when the call was resolved: a local call in the file is read
+	// there. Empty for a file of github.com, and for a call stored before the
+	// field existed (the repository is then looked up by name).
+	RepoId        string `protobuf:"bytes,15,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1741,6 +1746,13 @@ func (x *CICall) GetAdmitted() bool {
 func (x *CICall) GetSecretCtx() string {
 	if x != nil {
 		return x.SecretCtx
+	}
+	return ""
+}
+
+func (x *CICall) GetRepoId() string {
+	if x != nil {
+		return x.RepoId
 	}
 	return ""
 }
@@ -3013,7 +3025,7 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\adetails\x18\x03 \x03(\v2\x1c.ermite.storage.CIDepsUpdateR\adetails\x12!\n" +
 	"\fnode_version\x18\x04 \x01(\tR\vnodeVersion\x12\x1a\n" +
 	"\brequires\x18\x05 \x03(\tR\brequires\x12>\n" +
-	"\bgenerate\x18\x06 \x01(\v2\".ermite.storage.DependencyGenerateR\bgenerate\"\xec\x03\n" +
+	"\bgenerate\x18\x06 \x01(\v2\".ermite.storage.DependencyGenerateR\bgenerate\"\x85\x04\n" +
 	"\x06CICall\x12\x12\n" +
 	"\x04uses\x18\x01 \x01(\tR\x04uses\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1e\n" +
@@ -3033,7 +3045,8 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\vconcurrency\x18\f \x01(\v2\x1d.ermite.storage.CIConcurrencyR\vconcurrency\x12\x1a\n" +
 	"\badmitted\x18\r \x01(\bR\badmitted\x12\x1d\n" +
 	"\n" +
-	"secret_ctx\x18\x0e \x01(\tR\tsecretCtx\x1a:\n" +
+	"secret_ctx\x18\x0e \x01(\tR\tsecretCtx\x12\x17\n" +
+	"\arepo_id\x18\x0f \x01(\tR\x06repoId\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe5\x03\n" +

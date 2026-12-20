@@ -399,7 +399,11 @@ type CICall struct {
 	// or the name on this server, Ref what the workflow wrote ("" for a local
 	// call), Sha the commit the call resolved to.
 	Path, Repository, Ref, Sha string
-	YAML                       string
+	// RepoID is the repository of this server the file was read from, found
+	// when the call was resolved; a local call in the file is read there. Empty
+	// for a file of github.com, and for a call stored before the field existed.
+	RepoID RepoID
+	YAML   string
 	// InputsJSON is the inputs context of the called workflow.
 	InputsJSON string
 	// Secrets holds the names (upper case) of the secrets of the called workflow

@@ -308,6 +308,11 @@ message CICall {
   // never interpreted as a reference; the vars are the caller's, not those of
   // the environment of the job that is assigned.
   string secret_ctx = 14;
+  // repo_id is the ID of the repository of this server the file was read
+  // from, found when the call was resolved: a local call in the file is read
+  // there. Empty for a file of github.com, and for a call stored before the
+  // field existed (the repository is then looked up by name).
+  string repo_id = 15;
 }
 
 // CICheck is stored under "check/<scope>/<sha>/<id>": the id of its job, or
