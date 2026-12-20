@@ -147,13 +147,13 @@ func TestPushSubtreesThroughALinkedDataDirectory(t *testing.T) {
 	require.NoError(t, os.Symlink(data, link))
 	bin, err := exec.LookPath("git")
 	require.NoError(t, err)
-	g2 := gitcli.New(gitcli.Config{Bin: bin, DataDir: link, Path: os.Getenv("PATH"), RepoDirOf: dirOf(link)})
+	g2 := gitcli.New(gitcli.Config{Bin: bin, DataDir: link, Path: os.Getenv("PATH")})
 	t.Cleanup(func() { _ = g2.Close(ctx) })
 	q := filepath.Join(f.Bare, "objects", "incoming-9")
 	require.NoError(t, os.Mkdir(q, 0o700))
-	for _, dir := range []string{q, filepath.Join(link, "repos", "proj.git", "objects", "incoming-9")} {
+	for _, dir := range []string{q, filepath.Join(repoPath(t, link, "proj"), "objects", "incoming-9")} {
 		p, err := g2.PushSubtrees(ctx, f.ID, []domain.RefUpdate{{Old: oidOf(t, base).String(), New: oidOf(t, wf).String(), Ref: "refs/heads/x"}},
-			ports.PushObjects{Dir: dir, Alternates: filepath.Join(link, "repos", "proj.git", "objects")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+			ports.PushObjects{Dir: dir, Alternates: filepath.Join(repoPath(t, link, "proj"), "objects")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 		require.NoError(t, err, dir)
 		assert.Equal(t, domain.EntryDirectory, p.Subtrees[oidOf(t, wf).String()].Kind, dir)
 	}

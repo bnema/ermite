@@ -242,11 +242,8 @@ func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, id domain.
 // another repository by then (deleted and created again), it is
 // domain.ErrNotFound, none of the replacement's data (CI logs, release and
 // attachment blobs) is removed and no RepoDeleted is published. The move to
-// the trash is pinned to the ID too, except for a narrow window: while the
-// directories are named by repository name, the ID is resolved to a
-// directory, then that directory is renamed in a separate step, so a
-// replacement created under the name in between has its directory trashed.
-// The window closes when the directories are named by ID.
+// the trash is pinned to the ID too: the directory is named by the ID, so a
+// replacement's directory is never trashed.
 func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.RepoName) error {
 	repo, err := lookupRepo(ctx, r.meta, name)
 	if err != nil {

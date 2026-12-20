@@ -63,16 +63,16 @@ func (g *Git) Stage(ctx context.Context) (ports.StagedID, error) {
 	return id, nil
 }
 
-// Publish renames the staged repository to the directory of repo (see
-// Config.RepoDirOf) without replacing anything.
+// Publish renames the staged repository to the directory of repo,
+// repos/@<id>.git (RepoDir), without replacing anything.
 func (g *Git) Publish(ctx context.Context, id ports.StagedID, repo domain.RepoID) error {
 	src, err := g.stagedPath(id)
 	if err != nil {
 		return err
 	}
-	dst, err := g.resolve(ctx, repo)
+	dst, err := g.pathOf(repo)
 	if err != nil {
-		return fmt.Errorf("publish repository %s: %w", repo, err)
+		return fmt.Errorf("publish repository: %w", err)
 	}
 	if err := renameNoReplace(src, dst); err != nil {
 		if errors.Is(err, fs.ErrExist) {
@@ -124,9 +124,8 @@ func (g *Git) PurgeStaging(ctx context.Context) error {
 	return nil
 }
 
-// List returns the repository directories. Entries that are not
-// "<valid name>.git" directories are reported as invalid; .staging is not an
-// entry.
+// List returns the IDs of the repository directories, repos/@<id>.git.
+// Every other entry is reported as invalid; .staging is not an entry.
 func (g *Git) List(_ context.Context) (ports.RepoDirs, error) {
 	entries, err := os.ReadDir(g.reposDir())
 	if err != nil {
@@ -137,27 +136,22 @@ func (g *Git) List(_ context.Context) (ports.RepoDirs, error) {
 		if e.Name() == ".staging" {
 			continue
 		}
-		base, ok := strings.CutSuffix(e.Name(), gitSuffix)
+		id, ok := dirID(e.Name())
 		if !ok || !e.IsDir() {
 			out.Invalid = append(out.Invalid, e.Name())
 			continue
 		}
-		name, err := domain.ParseRepoName(base)
-		if err != nil {
-			out.Invalid = append(out.Invalid, e.Name())
-			continue
-		}
-		out.Names = append(out.Names, name)
+		out.IDs = append(out.IDs, id)
 	}
 	return out, nil
 }
 
-// Trash moves the directory of repo, repos/<base>.git, to
-// trash/<base>-<unix>.git.
+// Trash moves the directory of repo, repos/@<id>.git, to
+// trash/@<id>-<unix>.git.
 func (g *Git) Trash(ctx context.Context, repo domain.RepoID) error {
-	src, err := g.resolve(ctx, repo)
+	src, err := g.pathOf(repo)
 	if err != nil {
-		return fmt.Errorf("trash repository %s: %w", repo, err)
+		return fmt.Errorf("trash repository: %w", err)
 	}
 	if _, err := os.Lstat(src); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -165,7 +159,7 @@ func (g *Git) Trash(ctx context.Context, repo domain.RepoID) error {
 		}
 		return fmt.Errorf("trash repository %s: %w", repo, err)
 	}
-	base := strings.TrimSuffix(filepath.Base(src), gitSuffix)
+	base := repo.Scope()
 	stamp := time.Now().Unix()
 	for i := range 100 {
 		dst := filepath.Join(g.trashDir(), fmt.Sprintf("%s-%d%s", base, stamp+int64(i), gitSuffix))
@@ -181,7 +175,7 @@ func (g *Git) Trash(ctx context.Context, repo domain.RepoID) error {
 		// before: a rename that fails leaves the repository where it was, with
 		// its process still serving it, and a process dropped first would only
 		// be started again by the next read. Reads between the rename and the
-		// forget find no directory (repoDirOf fails first), and the pool is keyed
+		// forget find no directory (repoDir fails first), and the pool is keyed
 		// by directory, so the stale process cannot answer for a new repository
 		// before it is dropped here.
 		g.cat.forget(src)
@@ -236,10 +230,30 @@ func syncDir(dir string) error {
 	return f.Sync()
 }
 
-// RepoDir returns the directory of the repository, repos/<name>.git below the
-// data directory. It does not check that it exists.
-func RepoDir(dataDir string, name domain.RepoName) string {
-	return filepath.Join(dataDir, "repos", name.String()+gitSuffix)
+// RepoDir returns the directory of the repository of ID id,
+// repos/@<id>.git below the data directory (domain.RepoID.Scope): the one
+// place that names a repository directory. It does not check that it exists.
+// An ID that domain.ParseRepoID refuses gives no path but an error matching
+// domain.ErrInvalid.
+func RepoDir(dataDir string, id domain.RepoID) (string, error) {
+	if _, err := domain.ParseRepoID(string(id)); err != nil {
+		return "", err
+	}
+	return filepath.Join(dataDir, "repos", id.Scope()+gitSuffix), nil
+}
+
+// dirID returns the ID of the repository directory entry, "@<id>.git".
+func dirID(entry string) (domain.RepoID, bool) {
+	scope, ok := strings.CutSuffix(entry, gitSuffix)
+	if !ok {
+		return "", false
+	}
+	raw, ok := strings.CutPrefix(scope, domain.RepoScopeMarker)
+	if !ok {
+		return "", false
+	}
+	id, err := domain.ParseRepoID(raw)
+	return id, err == nil
 }
 
 // OnTrash registers fn, which Trash calls with the ID of the repository after
@@ -248,29 +262,22 @@ func RepoDir(dataDir string, name domain.RepoName) string {
 // wiring, before the adapter serves.
 func (g *Git) OnTrash(fn func(id domain.RepoID)) { g.onTrash.Store(&fn) }
 
-// errNoResolver is the failure of the ID-taking methods of an adapter built
-// without Config.RepoDirOf.
-var errNoResolver = errors.New("gitcli: no RepoDirOf configured")
-
-// resolve returns the directory of repo through Config.RepoDirOf, whether or
-// not it exists. An unknown ID is domain.ErrNotFound.
-func (g *Git) resolve(ctx context.Context, repo domain.RepoID) (string, error) {
-	if g.dirOf == nil {
-		return "", errNoResolver
+// pathOf returns the directory of repo (RepoDir), whether or not it exists.
+// An invalid ID names no repository: it is domain.ErrNotFound.
+func (g *Git) pathOf(repo domain.RepoID) (string, error) {
+	dir, err := RepoDir(g.dataDir, repo)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", domain.ErrNotFound, err)
 	}
-	return g.dirOf(ctx, repo)
+	return dir, nil
 }
 
-// repoDirOf returns the directory of repo, or domain.ErrNotFound if the ID is
-// unknown or the directory is missing. Another failure of the resolver is
-// returned wrapped with the ID.
-func (g *Git) repoDirOf(ctx context.Context, repo domain.RepoID) (string, error) {
-	dir, err := g.resolve(ctx, repo)
-	if errors.Is(err, domain.ErrNotFound) {
-		return "", err
-	}
+// repoDir returns the directory of repo, or domain.ErrNotFound if the ID is
+// invalid or the directory is missing.
+func (g *Git) repoDir(repo domain.RepoID) (string, error) {
+	dir, err := g.pathOf(repo)
 	if err != nil {
-		return "", fmt.Errorf("resolve repository %s: %w", repo, err)
+		return "", err
 	}
 	return existingDir(dir, string(repo))
 }
@@ -293,7 +300,7 @@ func existingDir(dir, label string) (string, error) {
 
 // DefaultBranch reads HEAD and checks the branch with `git for-each-ref`.
 func (g *Git) DefaultBranch(ctx context.Context, repo domain.RepoID) (string, bool, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return "", false, err
 	}
@@ -316,7 +323,7 @@ func (g *Git) DefaultBranch(ctx context.Context, repo domain.RepoID) (string, bo
 // `git check-ref-format`, which rejects the glob characters for-each-ref
 // would otherwise interpret.
 func (g *Git) HasBranch(ctx context.Context, repo domain.RepoID, branch string) (bool, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return false, err
 	}
@@ -341,7 +348,7 @@ func (g *Git) HasBranch(ctx context.Context, repo domain.RepoID, branch string) 
 // HeadBranch reads the HEAD file of the bare repository (files ref backend).
 // It is empty when HEAD is detached.
 func (g *Git) HeadBranch(ctx context.Context, repo domain.RepoID) (string, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return "", err
 	}
@@ -354,7 +361,7 @@ func (g *Git) HeadBranch(ctx context.Context, repo domain.RepoID) (string, error
 
 // SetDefaultBranch runs `git symbolic-ref HEAD refs/heads/<branch>`.
 func (g *Git) SetDefaultBranch(ctx context.Context, repo domain.RepoID, branch string) error {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return err
 	}
@@ -372,7 +379,7 @@ func (g *Git) SetDefaultBranch(ctx context.Context, repo domain.RepoID, branch s
 
 // Maintain runs `git commit-graph write --reachable --changed-paths --split`.
 func (g *Git) Maintain(ctx context.Context, repo domain.RepoID) error {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return err
 	}

@@ -25,7 +25,7 @@ func (g *Git) ChangedPaths(ctx context.Context, repo domain.RepoID, base, head d
 	if limit < 1 || head.IsZero() {
 		return nil, false, fmt.Errorf("changed paths: %w: limit %d", domain.ErrInvalid, limit)
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return nil, false, err
 	}
@@ -70,7 +70,7 @@ func (g *Git) CommitsOffBranches(ctx context.Context, repo domain.RepoID, head d
 	if limit < 1 || limit > ports.MaxCommitLimit {
 		return nil, false, fmt.Errorf("list range: %w: limit %d", domain.ErrInvalidPageSize, limit)
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return nil, false, err
 	}

@@ -29,7 +29,7 @@ var _ ports.GitArchive = (*Git)(nil)
 // Nothing is written to w when the commit does not exist
 // (domain.ErrNotFound).
 func (g *Git) Archive(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, prefix string, w io.Writer) error {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return err
 	}

@@ -397,26 +397,16 @@ func TestRefreshAfterAWrite(t *testing.T) {
 	a.Refresh(ctx, h.ID) // after Close: no-op
 }
 
-// The cache is keyed by repository ID, never by directory: two IDs that
-// resolve to the same directory (a repository and the one that replaced it,
-// while the layout still goes by name) are two cache entries.
-func TestCacheIsKeyedByIDNotByDirectory(t *testing.T) {
+// An invalid ID names no directory: the read is domain.ErrNotFound and opens
+// nothing, even when an entry of that spelling exists.
+func TestInvalidIDOpensNothing(t *testing.T) {
 	ctx := context.Background()
-	alias := domain.RepoID("alias-of-shared")
-	a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), func(c *ermitegit.Config) {
-		dirOf := c.RepoDirOf // readertest.DirResolver
-		c.RepoDirOf = func(ctx context.Context, id domain.RepoID) (string, error) {
-			if id == alias {
-				id = readertest.IDOf("shared")
-			}
-			return dirOf(ctx, id)
-		}
-	})
-	f := commitOf(t, data, "shared")
-	for _, id := range []domain.RepoID{f.ID, alias} {
-		res, err := a.ResolveRevision(ctx, id, domain.Revision{})
-		require.NoError(t, err)
-		require.Equal(t, f.Git("rev-parse", "HEAD"), res.CommitID.String())
+	a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), nil)
+	commitOf(t, data, "shared")
+	require.NoError(t, os.Symlink(filepath.Join(data, "repos", readertest.IDOf("shared").Scope()+".git"), filepath.Join(data, "repos", "@shared.git")))
+	for _, id := range []domain.RepoID{"", "shared", "../repos/@" + readertest.IDOf("shared")} {
+		_, err := a.ResolveRevision(ctx, id, domain.Revision{})
+		require.ErrorIs(t, err, domain.ErrNotFound, id)
 	}
-	assert.Equal(t, 2, a.OpenRepos(), "one open repository per ID")
+	assert.Equal(t, 0, a.OpenRepos())
 }

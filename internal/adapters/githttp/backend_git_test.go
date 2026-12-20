@@ -22,8 +22,8 @@ import (
 	"bnema.dev/ermite/internal/ports/mocks"
 )
 
-// A clone runs the real git-http-backend on the directory the resolver gives
-// for the repository ID, which is not named after the repository: the handler
+// A clone runs the real git-http-backend on the directory of the repository
+// ID, repos/@<id>.git, which is not named after the repository: the handler
 // builds no path from the name.
 func TestHandlerClonesTheDirectoryOfTheID(t *testing.T) {
 	bin, err := exec.LookPath("git")
@@ -38,15 +38,9 @@ func TestHandlerClonesTheDirectoryOfTheID(t *testing.T) {
 	for _, d := range []string{"repos/.staging", "trash", "run/git-home", "run/hooks"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(data, d), 0o700))
 	}
-	const id = domain.RepoID("01JTOOLSID")
-	dir := filepath.Join(data, "repos", "not-tools.git")
-	git := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"),
-		RepoDirOf: func(_ context.Context, got domain.RepoID) (string, error) {
-			if got == id {
-				return dir, nil
-			}
-			return "", domain.ErrNotFound
-		}})
+	id := domain.NewRepoID()
+	dir := filepath.Join(data, "repos", "@"+string(id)+".git")
+	git := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH")})
 	t.Cleanup(func() { _ = git.Close(context.Background()) })
 	staged, err := git.Stage(ctx)
 	require.NoError(t, err)

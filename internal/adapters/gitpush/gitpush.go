@@ -31,9 +31,10 @@ type Config struct {
 	MaxOutput                            int
 	AllowedProtocols                     string
 	SSHOptions                           []string
-	// RepoDirOf returns the directory of the repository of an ID, the
-	// resolver of gitcli.Config.RepoDirOf; an unknown ID is domain.ErrNotFound.
-	RepoDirOf func(ctx context.Context, id domain.RepoID) (string, error)
+	// RepoDir returns the directory of the repository of an ID, whether or
+	// not it exists: gitcli.RepoDir over the data directory, which names no
+	// directory for an invalid ID.
+	RepoDir func(id domain.RepoID) (string, error)
 }
 type Pusher struct{ cfg Config }
 
@@ -84,7 +85,7 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	if len(req.PrivateKey) != ed25519.PrivateKeySize {
 		return result, internal("invalid mirror private key")
 	}
-	if p.cfg.RepoDirOf == nil || p.cfg.TempDir == "" || p.cfg.Home == "" || p.cfg.KnownHosts == "" {
+	if p.cfg.RepoDir == nil || p.cfg.TempDir == "" || p.cfg.Home == "" || p.cfg.KnownHosts == "" {
 		return result, internal("mirror transport directories are not configured")
 	}
 	if req.URL == "" || strings.HasPrefix(req.URL, "-") || strings.ContainsFunc(req.URL, unicode.IsControl) {
@@ -206,16 +207,13 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	return result, nil
 }
 
-// repoDir returns the directory of the repository of id. An unknown ID, or a
+// repoDir returns the directory of the repository of id. An invalid ID, or a
 // directory that is gone (the repository deleted meanwhile), is
 // domain.ErrNotFound, returned as is: there is nothing to push.
 func (p *Pusher) repoDir(ctx context.Context, id domain.RepoID) (string, error) {
-	dir, err := p.cfg.RepoDirOf(ctx, id)
-	if errors.Is(err, domain.ErrNotFound) {
-		return "", fmt.Errorf("mirror push of repository %s: %w", id, err)
-	}
+	dir, err := p.cfg.RepoDir(id)
 	if err != nil {
-		return "", internalDirError(ctx, fmt.Errorf("resolve repository %s: %w", id, err), "resolve the repository directory")
+		return "", fmt.Errorf("mirror push: %w: %w", domain.ErrNotFound, err)
 	}
 	fi, err := os.Stat(dir)
 	switch {

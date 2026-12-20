@@ -93,7 +93,7 @@ func newMRRig(t *testing.T) *mrRig {
 	store, err := kvstore.Open(ctx, filepath.Join(data, "kv"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
-	git := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), RepoDirOf: storeDirOf(store, data)})
+	git := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH")})
 	if _, err := git.CheckVersion(ctx); err != nil {
 		unusable(t, "git is not usable by ermite: %v", err)
 	}
@@ -124,7 +124,15 @@ func newMRRig(t *testing.T) *mrRig {
 	return r
 }
 
-func (r *mrRig) bare() string { return filepath.Join(r.data, "repos", r.repo.String()+".git") }
+// bare is the directory of the repository of the rig.
+func (r *mrRig) bare() string {
+	r.t.Helper()
+	repo, err := r.store.Get(r.ctx, r.repo)
+	require.NoError(r.t, err)
+	dir, err := gitcli.RepoDir(r.data, repo.ID)
+	require.NoError(r.t, err)
+	return dir
+}
 
 func (r *mrRig) env(who domain.Identity, extra ...string) []string {
 	return append([]string{

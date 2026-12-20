@@ -24,7 +24,7 @@ func (g *Git) ReadCommitObjects(ctx context.Context, repo domain.RepoID, ids []d
 	if err := domain.ValidateCommitObjects(ids, ports.MaxCommitLimit); err != nil {
 		return nil, err
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return nil, err
 	}

@@ -91,7 +91,7 @@ func (g *Git) ExecSlots() (size, taken int) { return cap(g.exec), len(g.exec) }
 // HoldCatFile runs fn while holding a cat-file process of the repository, as
 // a request in flight would.
 func (g *Git) HoldCatFile(ctx context.Context, repo domain.RepoID, fn func()) error {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return err
 	}
@@ -121,3 +121,6 @@ func ParseRevList(r io.Reader, maxCommits, maxIDs int) (int, error) {
 func (g *Git) ListFileSizesBounded(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, limit, maxBytes int) (domain.FileSizes, error) {
 	return g.listFileSizes(ctx, repo, commit, limit, maxBytes)
 }
+
+// BackendRel exposes the check of the repository path of the backend.
+func BackendRel(root, dir string) (string, error) { return backendRel(root, dir) }

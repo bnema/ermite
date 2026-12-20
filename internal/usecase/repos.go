@@ -203,8 +203,9 @@ func (r *Repos) List(ctx context.Context, p domain.Principal) ([]domain.Repo, er
 
 // ReconcileReport tells what Reconcile found.
 type ReconcileReport struct {
-	// Registered are directories without metadata, now registered private.
-	Registered []domain.RepoName
+	// Orphans are repository directories whose ID has no metadata. They are
+	// left untouched: no name can be invented for them.
+	Orphans []domain.RepoID
 	// MissingDirs are repositories with metadata and no directory. They are
 	// left untouched.
 	MissingDirs []domain.RepoName
@@ -212,10 +213,10 @@ type ReconcileReport struct {
 	InvalidDirs []string
 }
 
-// Reconcile aligns the repository directories with the metadata at startup:
-// it removes staging leftovers, registers a directory without metadata as
-// private, skips invalid directory names, and reports metadata without a
-// directory at error level without touching it.
+// Reconcile checks the repository directories against the metadata at
+// startup: it removes staging leftovers and reports, without touching them,
+// the invalid directory entries, the directories whose ID has no metadata and
+// the metadata without a directory.
 func (r *Repos) Reconcile(ctx context.Context) (ReconcileReport, error) {
 	log := zerowrap.FromCtx(ctx)
 	var rep ReconcileReport
@@ -233,39 +234,25 @@ func (r *Repos) Reconcile(ctx context.Context) (ReconcileReport, error) {
 	}
 
 	for _, entry := range dirs.Invalid {
-		log.Warn().Str("entry", entry).Msg("skip directory that is not a valid repository name")
+		log.Warn().Str("entry", entry).Msg("skip directory that is not a repository directory")
 	}
 	rep.InvalidDirs = dirs.Invalid
 
-	hasMeta := make(map[domain.RepoName]bool, len(metas))
+	hasMeta := make(map[domain.RepoID]bool, len(metas))
 	for _, m := range metas {
-		hasMeta[m.Name] = true
+		hasMeta[m.ID] = true
 	}
-	hasDir := make(map[domain.RepoName]bool, len(dirs.Names))
-	for _, name := range dirs.Names {
-		hasDir[name] = true
-	}
-
-	for _, name := range dirs.Names {
-		if hasMeta[name] {
-			continue
+	hasDir := make(map[domain.RepoID]bool, len(dirs.IDs))
+	for _, id := range dirs.IDs {
+		hasDir[id] = true
+		if !hasMeta[id] {
+			log.Warn().Str("repo_id", string(id)).Msg("repository directory without metadata, left untouched")
+			rep.Orphans = append(rep.Orphans, id)
 		}
-		repo := domain.Repo{
-			ID:         r.newRepoID(),
-			Name:       name,
-			Visibility: domain.VisibilityPrivate,
-			CreatedAt:  r.clock.Now().UTC(),
-			Settings:   domain.DefaultRepoSettings(),
-		}
-		if err := r.meta.Create(ctx, repo); err != nil && !errors.Is(err, domain.ErrAlreadyExists) {
-			return rep, fmt.Errorf("register repository %q: %w", name, err)
-		}
-		log.Warn().Str("repo", name.String()).Msg("registered repository directory without metadata as private")
-		rep.Registered = append(rep.Registered, name)
 	}
 	for _, m := range metas {
-		if !hasDir[m.Name] {
-			log.Error().Str("repo", m.Name.String()).Msg("repository metadata without a directory, left untouched")
+		if !hasDir[m.ID] {
+			log.Error().Str("repo", m.Name.String()).Str("repo_id", string(m.ID)).Msg("repository metadata without a directory, left untouched")
 			rep.MissingDirs = append(rep.MissingDirs, m.Name)
 		}
 	}

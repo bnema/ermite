@@ -33,7 +33,7 @@ const maxDiffLine = 64 << 10
 // The patch is parsed as it streams: nothing beyond the limits is kept, and
 // git is stopped once nothing more is needed.
 func (g *Git) GetCommit(ctx context.Context, repo domain.RepoID, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.CommitDetail{}, err
 	}

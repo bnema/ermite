@@ -18,6 +18,7 @@ import (
 	"bnema.dev/zerowrap"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/ermite/internal/adapters/gitcli"
 	"bnema.dev/ermite/internal/config"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
@@ -257,9 +258,28 @@ func (h *harness) gitEnv(extra []string, dir string, args ...string) (string, er
 	return out.String(), err
 }
 
-// repoDir is the bare repository on disk.
+// repoDir is the bare repository on disk of the repository named name now,
+// repos/@<id>.git.
 func (h *harness) repoDir(name string) string {
-	return filepath.Join(h.data, "repos", name+".git")
+	h.t.Helper()
+	dir, err := gitcli.RepoDir(h.data, h.id(name))
+	require.NoError(h.t, err)
+	return dir
+}
+
+// assertNoRepo checks that no repository is named name and that every
+// repository directory belongs to a repository: nothing was created for name.
+func (h *harness) assertNoRepo(name string) {
+	h.t.Helper()
+	_, err := h.forge.store.Get(h.ctx, h.name(name))
+	require.ErrorIs(h.t, err, domain.ErrNotFound, name)
+	dirs, err := h.forge.git.List(h.ctx)
+	require.NoError(h.t, err)
+	for _, id := range dirs.IDs {
+		_, err := h.forge.store.GetByID(h.ctx, id)
+		require.NoError(h.t, err, "directory of %s without a repository", id)
+	}
+	require.Empty(h.t, dirs.Invalid)
 }
 
 // bareGit runs git against the bare repository on disk.

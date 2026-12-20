@@ -507,6 +507,8 @@ func TestHandlerBackendFailure(t *testing.T) {
 	code, body, _ := r.do(t, "GET", "/pub.git/info/refs?service=git-upload-pack", "", "", nil, nil)
 	assert.Equal(t, 500, code)
 	assert.NotContains(t, body, "EOF", "no internal detail in the response")
+	assert.NotContains(t, body, "GIT_PROJECT_ROOT", "the backend did not run")
+	assert.NotContains(t, body, "--body--", "the backend did not run")
 }
 
 func TestHandlerLimiter(t *testing.T) {

@@ -19,7 +19,7 @@ func (g *Git) CreateTag(ctx context.Context, repo domain.RepoID, tag string, tar
 	if _, err := domain.ParseReleaseTag(tag); err != nil {
 		return err
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return err
 	}

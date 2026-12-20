@@ -6,7 +6,8 @@
 package readertest
 
 import (
-	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -26,21 +27,23 @@ import (
 type Fixture struct {
 	T    testing.TB
 	Name domain.RepoName
-	ID   domain.RepoID // IDOf(Name): what DirResolver resolves to Bare
+	ID   domain.RepoID // IDOf(Name): Bare is the directory of this ID
 	Bare string
 	Work string
 	When time.Time
 }
 
-// NewFixture creates an empty bare repository repos/<name>.git whose HEAD
-// is refs/heads/main.
+// NewFixture creates an empty bare repository whose HEAD is refs/heads/main
+// in the directory of IDOf(repo), repos/@<id>.git: the layout of
+// gitcli.RepoDir, which this package may not import.
 func NewFixture(t testing.TB, data, repo string) *Fixture {
 	t.Helper()
+	id := IDOf(repo)
 	f := &Fixture{
 		T:    t,
 		Name: RepoName(t, repo),
-		ID:   IDOf(repo),
-		Bare: filepath.Join(data, "repos", repo+".git"),
+		ID:   id,
+		Bare: filepath.Join(data, "repos", id.Scope()+".git"),
 		Work: t.TempDir(),
 		When: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
 	}
@@ -184,27 +187,10 @@ func RepoName(t testing.TB, s string) domain.RepoName {
 	return n
 }
 
-// testIDPrefix starts the IDs that DirResolver knows.
-const testIDPrefix = "id-"
-
-// IDOf is the ID of the fixture repository named name: the one DirResolver
-// resolves to its directory.
-func IDOf(name string) domain.RepoID { return domain.RepoID(testIDPrefix + name) }
-
-// DirResolver is the ID-to-directory resolver of the tests, in the shape of
-// gitcli.Config.RepoDirOf: an ID of IDOf resolves to dir(name), any other ID
-// is domain.ErrNotFound, as an ID the metadata does not know. dir is the path
-// builder of the adapter (gitcli.RepoDir).
-func DirResolver(dir func(domain.RepoName) string) func(context.Context, domain.RepoID) (string, error) {
-	return func(_ context.Context, id domain.RepoID) (string, error) {
-		s, ok := strings.CutPrefix(string(id), testIDPrefix)
-		if !ok {
-			return "", domain.ErrNotFound
-		}
-		n, err := domain.ParseRepoName(s)
-		if err != nil {
-			return "", domain.ErrNotFound
-		}
-		return dir(n), nil
-	}
+// IDOf is the ID of the fixture repository named name: a valid repository
+// ID (domain.ParseRepoID) derived from the name, so that a test finds the
+// repository of a name again.
+func IDOf(name string) domain.RepoID {
+	sum := sha256.Sum256([]byte(name))
+	return domain.RepoID(hex.EncodeToString(sum[:16]))
 }

@@ -60,7 +60,7 @@ func TestHTTPBackendReceiveMaxInputSize(t *testing.T) {
 	_, data := newGit(t)
 	bin, err := exec.LookPath("git")
 	require.NoError(t, err)
-	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), MaxReceiveBytes: 4 << 30, RepoDirOf: dirOf(data)})
+	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), MaxReceiveBytes: 4 << 30})
 	publish(t, g, idOf("tools"))
 
 	push, err := g.HTTPBackend(ctx, idOf("tools"), true)
@@ -84,7 +84,7 @@ func TestHTTPBackendEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend"), read.Path)
 	assert.Equal(t, filepath.Join(data, "repos"), read.Dir)
-	assert.Equal(t, "tools.git", read.RepoPath)
+	assert.Equal(t, tools.Scope()+".git", read.RepoPath)
 
 	e := envMap(read.Env)
 	assert.Equal(t, "1", e["GIT_CONFIG_NOSYSTEM"])
@@ -131,9 +131,9 @@ func TestHTTPBackendEnvironment(t *testing.T) {
 
 func TestHTTPBackendMissing(t *testing.T) {
 	data := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(data, "repos", "tools.git"), 0o755))
+	require.NoError(t, os.MkdirAll(repoPath(t, data, "tools"), 0o755))
 	script := writeScript(t, `case "$1" in --exec-path) echo "`+data+`/nowhere";; *) echo "git version 2.50.0";; esac`)
-	g := gitcli.New(gitcli.Config{Bin: script, DataDir: data, Path: "/usr/bin:/bin", RepoDirOf: dirOf(data)})
+	g := gitcli.New(gitcli.Config{Bin: script, DataDir: data, Path: "/usr/bin:/bin"})
 	require.Error(t, g.CheckHTTPBackend(context.Background()))
 	_, err := g.HTTPBackend(context.Background(), idOf("tools"), false)
 	require.Error(t, err)
@@ -143,7 +143,7 @@ func TestHTTPBackendMissing(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(data, "exec"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(data, "exec", "git-http-backend"), []byte("x"), 0o644))
 	script = writeScript(t, `echo "`+data+`/exec"`)
-	g = gitcli.New(gitcli.Config{Bin: script, DataDir: data, Path: "/usr/bin:/bin", RepoDirOf: dirOf(data)})
+	g = gitcli.New(gitcli.Config{Bin: script, DataDir: data, Path: "/usr/bin:/bin"})
 	err = g.CheckHTTPBackend(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not an executable")
@@ -152,46 +152,45 @@ func TestHTTPBackendMissing(t *testing.T) {
 	assert.Contains(t, err.Error(), "not an executable")
 }
 
-// The repository path of the backend is the directory the resolver gives for
-// the ID, whatever it is named; an unknown ID, a missing directory or one
-// outside the repositories directory is refused.
+// The repository path of the backend is the directory of the ID,
+// @<id>.git; an invalid ID, a missing directory or a file in its place is
+// domain.ErrNotFound.
 func TestHTTPBackendRepoPathOfID(t *testing.T) {
 	ctx := context.Background()
-	bin, err := exec.LookPath("git")
-	if err != nil {
-		unusable(t, "git not found")
-	}
-	data := t.TempDir()
-	dirs := map[domain.RepoID]string{
-		"id-1":    filepath.Join(data, "repos", "elsewhere.git"),
-		"missing": filepath.Join(data, "repos", "gone.git"),
-		"outside": filepath.Join(data, "trash", "x.git"),
-		"root":    filepath.Join(data, "repos"),
-	}
-	for _, d := range []string{dirs["id-1"], dirs["outside"]} {
-		require.NoError(t, os.MkdirAll(d, 0o755))
-	}
-	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"),
-		RepoDirOf: func(_ context.Context, id domain.RepoID) (string, error) {
-			if d, ok := dirs[id]; ok {
-				return d, nil
-			}
-			return "", domain.ErrNotFound
-		}})
-	t.Cleanup(func() { _ = g.Close(context.Background()) })
+	g, data := newGit(t)
+	id := idOf("tools")
+	publish(t, g, id)
 
-	be, err := g.HTTPBackend(ctx, "id-1", true)
+	be, err := g.HTTPBackend(ctx, id, true)
 	require.NoError(t, err)
-	assert.Equal(t, "elsewhere.git", be.RepoPath)
+	assert.Equal(t, "@"+string(id)+".git", be.RepoPath)
 
-	_, err = g.HTTPBackend(ctx, "unknown", false)
-	assert.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = g.HTTPBackend(ctx, "missing", false)
-	assert.ErrorIs(t, err, domain.ErrNotFound)
-	for _, id := range []domain.RepoID{"outside", "root"} {
+	file := idOf("file")
+	require.NoError(t, os.WriteFile(repoPath(t, data, "file"), nil, 0o600))
+	for _, id := range []domain.RepoID{idOf("missing"), file, "", "tools", "../trash", domain.RepoID(strings.Repeat("A", 32))} {
 		_, err = g.HTTPBackend(ctx, id, false)
-		require.Error(t, err, id)
-		assert.NotErrorIs(t, err, domain.ErrNotFound, id)
+		assert.ErrorIs(t, err, domain.ErrNotFound, id)
+	}
+}
+
+// The repository path is the last check before the CGI runs: only a single,
+// visible entry of the repositories directory passes.
+func TestBackendRelAcceptsOnlyAVisibleTopLevelEntry(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "repos")
+	rel, err := gitcli.BackendRel(root, filepath.Join(root, "@abc.git"))
+	require.NoError(t, err)
+	assert.Equal(t, "@abc.git", rel)
+	for _, dir := range []string{
+		root,
+		filepath.Join(root, ".staging", "x"),
+		filepath.Join(root, ".staging"),
+		filepath.Join(root, ".hidden.git"),
+		filepath.Join(root, "a.git", "b.git"),
+		filepath.Join(filepath.Dir(root), "trash", "x.git"),
+		filepath.Dir(root),
+	} {
+		_, err := gitcli.BackendRel(root, dir)
+		assert.Error(t, err, dir)
 	}
 }
 
@@ -202,7 +201,7 @@ func TestDefaultBranchAndMaintain(t *testing.T) {
 	id, err := g.Stage(ctx)
 	require.NoError(t, err)
 	require.NoError(t, g.Publish(ctx, id, n))
-	dir := filepath.Join(data, "repos", "tools.git")
+	dir := repoPath(t, data, "tools")
 
 	branch, exists, err := g.DefaultBranch(ctx, n)
 	require.NoError(t, err)
@@ -285,7 +284,7 @@ func TestMaintainWritesBloomFiltersV2(t *testing.T) {
 	id, err := g.Stage(ctx)
 	require.NoError(t, err)
 	require.NoError(t, g.Publish(ctx, id, n))
-	dir := filepath.Join(data, "repos", "bloom.git")
+	dir := repoPath(t, data, "bloom")
 
 	wt := t.TempDir()
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",

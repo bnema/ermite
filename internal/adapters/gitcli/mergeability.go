@@ -32,7 +32,7 @@ func (g *Git) MergeTree(ctx context.Context, repo domain.RepoID, base, head doma
 // mergeTreeOutput runs merge-tree and returns what it printed; conflict is its
 // exit status 1.
 func (g *Git) mergeTreeOutput(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (out string, conflict bool, err error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return "", false, err
 	}
@@ -71,7 +71,7 @@ func parseMergeTree(out string, conflict bool) (domain.MergeTreeResult, error) {
 // CountBehind runs `git rev-list --count --max-count=<limit> <target> ^<head>`
 // and returns the count git printed.
 func (g *Git) CountBehind(ctx context.Context, repo domain.RepoID, head, target domain.ObjectID, limit int) (int, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return 0, err
 	}

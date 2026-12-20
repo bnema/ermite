@@ -36,7 +36,7 @@ func notFound(err error) bool { return errors.Is(err, errObjectMissing) }
 // An annotated tag is followed to its commit; a tag of a tag is followed with
 // one `cat-file` request each.
 func (g *Git) ListRefs(ctx context.Context, repo domain.RepoID) ([]domain.Ref, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ func lookupRevisionCandidate(c *catConn, candidate domain.RevisionCandidate) (do
 
 // ResolveRevision resolves a revision with `cat-file`.
 func (g *Git) ResolveRevision(ctx context.Context, repo domain.RepoID, rev domain.Revision) (domain.ResolvedRevision, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.ResolvedRevision{}, err
 	}
@@ -233,7 +233,7 @@ func (g *Git) ResolveRevision(ctx context.Context, repo domain.RepoID, rev domai
 // first, with up to one `cat-file` request per candidate on the repository's
 // process. At most domain.MaxRefPathTries segments are tried.
 func (g *Git) ResolveRefPath(ctx context.Context, repo domain.RepoID, path string) (domain.RefPath, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.RefPath{}, err
 	}
@@ -290,7 +290,7 @@ func (g *Git) lookup(ctx context.Context, dir string, rev domain.Revision, path 
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter parses git output into domain values; limits and rules come from the port
 func (g *Git) ListPaths(ctx context.Context, repo domain.RepoID, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.PathList{}, err
 	}
@@ -353,7 +353,7 @@ func (g *Git) listFileSizes(ctx context.Context, repo domain.RepoID, commit doma
 	if limit < 1 || commit.IsZero() {
 		return domain.FileSizes{}, fmt.Errorf("file sizes: %w: limit %d", domain.ErrInvalid, limit)
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.FileSizes{}, err
 	}
@@ -398,7 +398,7 @@ func (g *Git) listFileSizes(ctx context.Context, repo domain.RepoID, commit doma
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter parses git output into domain values; limits and rules come from the port
 func (g *Git) GetTree(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath, includeLast bool) (domain.Tree, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.Tree{}, err
 	}
@@ -627,7 +627,7 @@ func (g *Git) ListCommits(ctx context.Context, repo domain.RepoID, q ports.Commi
 	if err := q.Validate(); err != nil {
 		return ports.CommitPage{}, err
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return ports.CommitPage{}, err
 	}

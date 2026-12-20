@@ -103,15 +103,15 @@ func TestAC5BranchLimitedToken(t *testing.T) {
 	h.mustGit(wt, "checkout", "-q", "agent/claude/x")
 	out, err = h.git(wt, "push", "-q", h.urlAuth(secret, "/brand-new.git"), "agent/claude/x")
 	require.Error(t, err, out)
-	assert.NoDirExists(t, h.repoDir("brand-new"))
+	h.assertNoRepo("brand-new")
 	anyRepo, _ := h.branchToken(scopes(domain.ScopeRepoWrite), []string{"agent/claude/"}) // not limited to a repository
 	out, err = h.git(wt, "push", "-q", h.urlAuth(anyRepo, "/brand-new.git"), "agent/claude/x")
 	require.Error(t, err, out)
-	assert.NoDirExists(t, h.repoDir("brand-new"))
+	h.assertNoRepo("brand-new")
 	assert.Equal(t, 404, h.statusAuth("GET", "/brand-new.git/info/refs?service=git-receive-pack", anyRepo))
 	_, err = h.api(anyRepo).repo.CreateRepo(h.ctx, &pb.CreateRepoRequest{Name: "via-api"})
 	assert.Equal(t, "permission_denied", codeName(err))
-	assert.NoDirExists(t, h.repoDir("via-api"))
+	h.assertNoRepo("via-api")
 	// The same token without prefixes does both.
 	free := h.token(scopes(domain.ScopeRepoWrite))
 	_, err = h.api(free).repo.CreateRepo(h.ctx, &pb.CreateRepoRequest{Name: "via-api"})

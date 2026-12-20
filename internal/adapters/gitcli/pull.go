@@ -19,7 +19,7 @@ var _ ports.PullGit = (*Git)(nil)
 // exits 0, or exits 1 when the merge conflicts. Commits with no common history
 // do not merge (GitHub makes no test merge for them either).
 func (g *Git) TestMerge(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (domain.ObjectID, bool, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
@@ -51,7 +51,7 @@ func (g *Git) SetPullRef(ctx context.Context, repo domain.RepoID, ref string, id
 	if !domain.IsPullRef(ref) {
 		return fmt.Errorf("pull ref %q of %q: %w", ref, repo, domain.ErrInvalid)
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func (g *Git) PullRef(ctx context.Context, repo domain.RepoID, ref string) (doma
 	if !domain.IsPullRef(ref) {
 		return domain.ObjectID{}, fmt.Errorf("pull ref %q of %q: %w", ref, repo, domain.ErrNotFound)
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.ObjectID{}, err
 	}

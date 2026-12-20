@@ -59,8 +59,9 @@ type StagedID string
 
 // RepoDirs is the result of listing the repository directories.
 type RepoDirs struct {
-	// Names are the directories that hold a valid repository name.
-	Names []domain.RepoName
+	// IDs are the repositories of the directories named after a valid
+	// repository ID.
+	IDs []domain.RepoID
 	// Invalid are the entries that cannot be a repository directory.
 	Invalid []string
 }

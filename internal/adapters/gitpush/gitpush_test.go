@@ -41,17 +41,18 @@ func setup(t *testing.T) (Config, ports.MirrorPush) {
 	require.NoError(t, err)
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	return Config{Bin: bin, Path: os.Getenv("PATH"), Home: t.TempDir(), KnownHosts: filepath.Join(root, "mirror_known_hosts"), TempDir: filepath.Join(root, "keys"), RepoDirOf: dirOf(source), AllowedProtocols: "file", Timeout: 5 * time.Second}, ports.MirrorPush{Repo: sourceID, PrivateKey: key, Refspecs: []string{"refs/heads/main:refs/heads/main"}}
+	return Config{Bin: bin, Path: os.Getenv("PATH"), Home: t.TempDir(), KnownHosts: filepath.Join(root, "mirror_known_hosts"), TempDir: filepath.Join(root, "keys"), RepoDir: dirOf(source), AllowedProtocols: "file", Timeout: 5 * time.Second}, ports.MirrorPush{Repo: sourceID, PrivateKey: key, Refspecs: []string{"refs/heads/main:refs/heads/main"}}
 }
 
 // sourceID is the ID of the repository of setup.
 const sourceID domain.RepoID = "id-source"
 
-// dirOf resolves sourceID to source; any other ID is domain.ErrNotFound.
-func dirOf(source string) func(context.Context, domain.RepoID) (string, error) {
-	return func(_ context.Context, id domain.RepoID) (string, error) {
+// dirOf is the Config.RepoDir of the tests: source for sourceID; any other
+// ID is invalid, as gitcli.RepoDir answers for an ID it names no directory for.
+func dirOf(source string) func(domain.RepoID) (string, error) {
+	return func(id domain.RepoID) (string, error) {
 		if id != sourceID {
-			return "", domain.ErrNotFound
+			return "", domain.ErrInvalid
 		}
 		return source, nil
 	}
@@ -210,24 +211,24 @@ func TestRemoteLinesStayInDetailButNotInClass(t *testing.T) {
 	require.Contains(t, me.Detail, "remote: error")
 }
 
-// A push of a repository whose ID is unknown, or whose directory is gone (the
+// A push of a repository whose ID is invalid, or whose directory is gone (the
 // repository deleted meanwhile), is domain.ErrNotFound: no key is written and
 // no git runs.
 func TestPushOfAMissingRepositoryRunsNoGit(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		dirOf func(context.Context, domain.RepoID) (string, error)
+		dirOf func(domain.RepoID) (string, error)
 		repo  domain.RepoID
 	}{
-		{name: "unknown ID", repo: "id-unknown"},
-		{name: "directory gone", repo: sourceID, dirOf: func(context.Context, domain.RepoID) (string, error) {
+		{name: "invalid ID", repo: "id-unknown"},
+		{name: "directory gone", repo: sourceID, dirOf: func(domain.RepoID) (string, error) {
 			return filepath.Join(t.TempDir(), "gone.git"), nil
 		}},
-		{name: "a file in its place", repo: sourceID, dirOf: func(context.Context, domain.RepoID) (string, error) {
+		{name: "a file in its place", repo: sourceID, dirOf: func(domain.RepoID) (string, error) {
 			file := filepath.Join(t.TempDir(), "file.git")
 			return file, os.WriteFile(file, nil, 0o600)
 		}},
-		{name: "a path under a file", repo: sourceID, dirOf: func(context.Context, domain.RepoID) (string, error) {
+		{name: "a path under a file", repo: sourceID, dirOf: func(domain.RepoID) (string, error) {
 			file := filepath.Join(t.TempDir(), "file")
 			return filepath.Join(file, "repo.git"), os.WriteFile(file, nil, 0o600)
 		}},
@@ -236,7 +237,7 @@ func TestPushOfAMissingRepositoryRunsNoGit(t *testing.T) {
 			cfg, req := setup(t)
 			req.URL, req.Repo = "file:///unused", tc.repo
 			if tc.dirOf != nil {
-				cfg.RepoDirOf = tc.dirOf
+				cfg.RepoDir = tc.dirOf
 			}
 			ran := filepath.Join(t.TempDir(), "ran")
 			script := filepath.Join(t.TempDir(), "git")
@@ -257,7 +258,7 @@ func TestPushOfAMissingRepositoryRunsNoGit(t *testing.T) {
 func TestPushOfAnUnreadableDirectoryIsInternal(t *testing.T) {
 	cfg, req := setup(t)
 	req.URL = "file:///unused"
-	cfg.RepoDirOf = func(context.Context, domain.RepoID) (string, error) {
+	cfg.RepoDir = func(domain.RepoID) (string, error) {
 		return filepath.Join(t.TempDir(), strings.Repeat("x", 300)), nil // ENAMETOOLONG
 	}
 	ran := filepath.Join(t.TempDir(), "ran")

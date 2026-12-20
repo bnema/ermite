@@ -42,7 +42,7 @@ func TestCreateConcurrentSameNameRealAdapters(t *testing.T) {
 	store, err := kvstore.Open(ctx, filepath.Join(data, "kv"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
-	git := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), RepoDirOf: storeDirOf(store, data)})
+	git := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH")})
 	if _, err := git.CheckVersion(ctx); err != nil {
 		unusable(t, "git is not usable by ermite: %v", err)
 	}
@@ -86,28 +86,14 @@ func TestCreateConcurrentSameNameRealAdapters(t *testing.T) {
 			dirs = append(dirs, e.Name())
 		}
 	}
-	assert.Equal(t, []string{"tools.git"}, dirs)
-
 	all, err := store.List(ctx)
 	require.NoError(t, err)
-	assert.Len(t, all, 1)
+	require.Len(t, all, 1)
+	assert.Equal(t, []string{all[0].ID.Scope() + ".git"}, dirs, "the directory of the winner's ID")
 
 	staging, err := os.ReadDir(filepath.Join(data, "repos", ".staging"))
 	require.NoError(t, err)
 	assert.Empty(t, staging)
-}
-
-// storeDirOf is the gitcli.Config.RepoDirOf of the integration tests, the one
-// the application wires: the metadata gives the name of the ID, gitcli.RepoDir
-// the directory.
-func storeDirOf(meta ports.RepoMetaStore, data string) func(context.Context, domain.RepoID) (string, error) {
-	return func(ctx context.Context, id domain.RepoID) (string, error) {
-		repo, err := meta.GetByID(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		return gitcli.RepoDir(data, repo.Name), nil
-	}
 }
 
 // unusable skips the test, or fails it in CI so that CI cannot pass vacuously.

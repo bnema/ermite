@@ -28,7 +28,7 @@ func newReader(t *testing.T, tune func(*gitcli.Config)) (*gitcli.Git, string) {
 	for _, d := range []string{"repos/.staging", "trash", "run/git-home", "kv"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(data, d), 0o700))
 	}
-	cfg := gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), RepoDirOf: dirOf(data)}
+	cfg := gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH")}
 	if tune != nil {
 		tune(&cfg)
 	}

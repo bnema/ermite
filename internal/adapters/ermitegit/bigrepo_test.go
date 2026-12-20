@@ -24,7 +24,7 @@ const EnvBenchRepo = "ERMITE_GIT_BENCH_REPO"
 // bigRepo is a bare clone of the repository of EnvBenchRepo, configured like
 // a repository ermite creates and maintained the way ermite does.
 type bigRepo struct {
-	id  domain.RepoID // readertest.IDOf the name: the test resolver finds dir
+	id  domain.RepoID // readertest.IDOf the name; dir is its directory
 	dir string
 }
 
@@ -40,7 +40,9 @@ func cloneBench(tb testing.TB, g *gitcli.Git, data string) bigRepo {
 	}
 	name, err := domain.ParseRepoName("bench")
 	require.NoError(tb, err)
-	dir := gitcli.RepoDir(data, name)
+	id := readertest.IDOf(name.String())
+	dir, err := gitcli.RepoDir(data, id)
+	require.NoError(tb, err)
 	run := func(args ...string) {
 		tb.Helper()
 		cmd := exec.Command("git", args...)
@@ -53,7 +55,6 @@ func cloneBench(tb testing.TB, g *gitcli.Git, data string) bigRepo {
 		run("-C", dir, "config", "--local", kv[0], kv[1])
 	}
 	run("-C", dir, "gc", "--quiet", "--prune=now")
-	id := readertest.IDOf(name.String())
 	require.NoError(tb, g.Maintain(context.Background(), id))
 	return bigRepo{id: id, dir: dir}
 }

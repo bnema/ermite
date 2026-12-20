@@ -358,26 +358,39 @@ func TestReconcile(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	t.Run("registers orphan dir as private, reports missing dir, skips invalid", func(t *testing.T) {
+	t.Run("reports orphan, missing and invalid dirs, touches nothing", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t)
-		orphan, kept, ghost := name(t, "orphan"), name(t, "kept"), name(t, "ghost")
+		f := newFixture(t) // mockery: any Create, Trash or other call fails the test
+		const orphan, kept, ghost = domain.RepoID("0000000000000000000000000000000a"), domain.RepoID("0000000000000000000000000000000b"), domain.RepoID("0000000000000000000000000000000c")
 		f.git.EXPECT().PurgeStaging(ctx).Return(nil)
 		f.git.EXPECT().List(ctx).Return(ports.RepoDirs{
-			Names:   []domain.RepoName{orphan, kept},
-			Invalid: []string{"Bad Name.git"},
+			IDs:     []domain.RepoID{orphan, kept},
+			Invalid: []string{"tools.git"},
 		}, nil)
 		f.meta.EXPECT().List(ctx).Return([]domain.Repo{
-			{Name: ghost, Visibility: domain.VisibilityPublic},
-			{Name: kept, Visibility: domain.VisibilityPublic},
+			{ID: ghost, Name: name(t, "ghost"), Visibility: domain.VisibilityPublic},
+			{ID: kept, Name: name(t, "kept"), Visibility: domain.VisibilityPublic},
 		}, nil)
-		f.meta.EXPECT().Create(ctx, domain.Repo{ID: fixtureRepoID, Name: orphan, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}).Return(nil)
 
 		rep, err := f.repos.Reconcile(ctx)
 		require.NoError(t, err)
-		assert.Equal(t, []domain.RepoName{orphan}, rep.Registered)
-		assert.Equal(t, []domain.RepoName{ghost}, rep.MissingDirs)
-		assert.Equal(t, []string{"Bad Name.git"}, rep.InvalidDirs)
+		assert.Equal(t, []domain.RepoID{orphan}, rep.Orphans)
+		assert.Equal(t, []domain.RepoName{name(t, "ghost")}, rep.MissingDirs)
+		assert.Equal(t, []string{"tools.git"}, rep.InvalidDirs)
+	})
+
+	t.Run("a directory matches metadata by ID, not by name", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		const dirID, metaID = domain.RepoID("0000000000000000000000000000000a"), domain.RepoID("0000000000000000000000000000000b")
+		f.git.EXPECT().PurgeStaging(ctx).Return(nil)
+		f.git.EXPECT().List(ctx).Return(ports.RepoDirs{IDs: []domain.RepoID{dirID}}, nil)
+		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: metaID, Name: name(t, "tools")}}, nil)
+
+		rep, err := f.repos.Reconcile(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, []domain.RepoID{dirID}, rep.Orphans)
+		assert.Equal(t, []domain.RepoName{name(t, "tools")}, rep.MissingDirs)
 	})
 
 	t.Run("purge failure stops", func(t *testing.T) {
@@ -389,15 +402,12 @@ func TestReconcile(t *testing.T) {
 		assert.ErrorIs(t, err, boom)
 	})
 
-	t.Run("register failure stops", func(t *testing.T) {
+	t.Run("list failure stops", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		boom := errors.New("boom")
-		orphan := name(t, "orphan")
 		f.git.EXPECT().PurgeStaging(ctx).Return(nil)
-		f.git.EXPECT().List(ctx).Return(ports.RepoDirs{Names: []domain.RepoName{orphan}}, nil)
-		f.meta.EXPECT().List(ctx).Return(nil, nil)
-		f.meta.EXPECT().Create(ctx, mock.Anything).Return(boom)
+		f.git.EXPECT().List(ctx).Return(ports.RepoDirs{}, boom)
 		_, err := f.repos.Reconcile(ctx)
 		assert.ErrorIs(t, err, boom)
 	})

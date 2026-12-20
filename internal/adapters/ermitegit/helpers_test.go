@@ -15,7 +15,6 @@ import (
 	"bnema.dev/ermite/internal/adapters/ermitegit"
 	"bnema.dev/ermite/internal/adapters/gitcli"
 	"bnema.dev/ermite/internal/domain"
-	"bnema.dev/ermite/internal/readertest"
 )
 
 // newAdapter prepares a data directory and an ermitegit adapter around a
@@ -31,15 +30,14 @@ func newAdapter(t testing.TB, routes ermitegit.Routes, tune func(*ermitegit.Conf
 	for _, d := range []string{"repos/.staging", "trash", "run/git-home", "kv"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(data, d), 0o700))
 	}
-	dirOf := readertest.DirResolver(func(n domain.RepoName) string { return gitcli.RepoDir(data, n) })
-	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), RepoDirOf: dirOf})
+	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH")})
 	if _, err := g.CheckVersion(context.Background()); err != nil {
 		unusable(t, "git is not usable by ermite: %v", err)
 	}
 	cfg := ermitegit.Config{
-		Fallback:  g,
-		RepoDirOf: dirOf,
-		Routes:    &routes,
+		Fallback: g,
+		RepoDir:  func(id domain.RepoID) (string, error) { return gitcli.RepoDir(data, id) },
+		Routes:   &routes,
 	}
 	if tune != nil {
 		tune(&cfg)

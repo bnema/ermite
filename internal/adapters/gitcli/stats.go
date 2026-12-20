@@ -22,7 +22,7 @@ func (g *Git) CountCommits(ctx context.Context, repo domain.RepoID, head domain.
 	if head.IsZero() {
 		return 0, fmt.Errorf("count commits: %w: no head", domain.ErrInvalid)
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return 0, err
 	}
@@ -47,7 +47,7 @@ func (g *Git) CommitTimes(ctx context.Context, repo domain.RepoID, head domain.O
 	if head.IsZero() {
 		return nil, false, fmt.Errorf("commit times: %w: no head", domain.ErrInvalid)
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return nil, false, err
 	}
@@ -95,7 +95,7 @@ func (g *Git) TagDistance(ctx context.Context, repo domain.RepoID, head domain.O
 	if head.IsZero() || limit < 1 {
 		return domain.TagDistance{}, false, fmt.Errorf("tag distance: %w: head %s, limit %d", domain.ErrInvalid, head, limit)
 	}
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.TagDistance{}, false, err
 	}
@@ -215,7 +215,7 @@ func parseTagLine(line string) (domain.TagInfo, error) {
 
 // LatestTag runs `git for-each-ref --sort=-creatordate --count=1` on the tags.
 func (g *Git) LatestTag(ctx context.Context, repo domain.RepoID) (domain.TagInfo, bool, error) {
-	dir, err := g.repoDirOf(ctx, repo)
+	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.TagInfo{}, false, err
 	}

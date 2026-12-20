@@ -230,8 +230,8 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	if opts.maxBodyBytes > 0 {
 		maxBody = opts.maxBodyBytes
 	}
-	dirOf := repoDirResolver(store, cfg.DataDir)
-	git := gitcli.New(gitcli.Config{Bin: cfg.Git, DataDir: cfg.DataDir, Path: path, MaxReceiveBytes: maxBody, RepoDirOf: dirOf})
+	repoDir := func(id domain.RepoID) (string, error) { return gitcli.RepoDir(cfg.DataDir, id) }
+	git := gitcli.New(gitcli.Config{Bin: cfg.Git, DataDir: cfg.DataDir, Path: path, MaxReceiveBytes: maxBody})
 	f.git = git
 	gitVersion, err := git.CheckVersion(ctx)
 	if err != nil {
@@ -254,7 +254,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		return nil, fmt.Errorf("reconcile repositories: %w", err)
 	}
 	log.Info().
-		Int("registered", len(report.Registered)).
+		Int("orphan_dirs", len(report.Orphans)).
 		Int("missing_dirs", len(report.MissingDirs)).
 		Int("invalid_dirs", len(report.InvalidDirs)).
 		Msg("repositories reconciled")
@@ -291,8 +291,8 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	var reader ports.RepoReader = git
 	if cfg.GitReader == config.GitReaderErmiteGit {
 		f.reader = ermitegit.New(ermitegit.Config{
-			Fallback:  git,
-			RepoDirOf: dirOf,
+			Fallback: git,
+			RepoDir:  repoDir,
 		})
 		git.OnTrash(f.reader.Forget)
 		f.maint.WithFreshener(f.reader)
@@ -322,7 +322,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 			Bin: cfg.Git, Path: path, Home: filepath.Join(cfg.DataDir, "run", "git-home"),
 			KnownHosts: filepath.Join(cfg.DataDir, "mirror_known_hosts"),
 			TempDir:    filepath.Join(cfg.DataDir, "run", "mirror"),
-			RepoDirOf:  dirOf,
+			RepoDir:    repoDir,
 		})
 	}
 	mirrorCfg := usecase.MirrorsConfig{
@@ -718,23 +718,6 @@ func artifacts(ci *usecase.CIConfig, cfg config.Config, store *kvstore.Store) {
 		ci.ArtifactFiles = ciartifacts.New(ciartifacts.Dir(cfg.DataDir))
 	}
 	ci.ArtifactLimits = ports.ArtifactLimits{Retention: cfg.CIArtifactRetention, Quota: cfg.CIArtifactQuota, MaxSize: cfg.CIArtifactMax}
-}
-
-// repoDirResolver returns the directory of the repository of an ID for the Git
-// adapters: the metadata gives its current name, gitcli.RepoDir the path. An
-// unknown ID is domain.ErrNotFound.
-//
-// Transitional: the directories are still named by repository name. The
-// switch to ID-named directories (MR 2, T5) replaces this resolver with the
-// pure repos/@<id>.git of gitcli.RepoDir, which needs no lookup.
-func repoDirResolver(meta ports.RepoMetaStore, dataDir string) func(context.Context, domain.RepoID) (string, error) {
-	return func(ctx context.Context, id domain.RepoID) (string, error) {
-		repo, err := meta.GetByID(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		return gitcli.RepoDir(dataDir, repo.Name), nil
-	}
 }
 
 // blobStore selects and probes the content backend before any engine starts.

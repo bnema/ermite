@@ -773,7 +773,7 @@ func TestUpdateRepoDefaultBranch(t *testing.T) {
 	assert.Equal(t, "dev", strings.TrimSpace(h.mustGit(filepath.Join(dir, "c"), "rev-parse", "--abbrev-ref", "HEAD")))
 }
 
-// TestDeleteRepoMovesToTrash: the directory goes to trash/<name>-<unix>.git,
+// TestDeleteRepoMovesToTrash: the directory goes to trash/@<id>-<unix>.git,
 // the metadata goes, the name can be reused, and nothing of the old
 // repository leaks into the new one.
 func TestDeleteRepoMovesToTrash(t *testing.T) {
@@ -787,16 +787,17 @@ func TestDeleteRepoMovesToTrash(t *testing.T) {
 	_, err := root.git.GetCommit(ctx, &pb.GetCommitRequest{Repo: "doomed"})
 	require.NoError(t, err)
 
+	oldDir, oldID := h.repoDir("doomed"), h.id("doomed")
 	before := time.Now().Unix()
 	_, err = root.repo.DeleteRepo(ctx, &pb.DeleteRepoRequest{Repo: "doomed"})
 	require.NoError(t, err)
 
-	assert.NoDirExists(t, h.repoDir("doomed"))
-	matches, err := filepath.Glob(filepath.Join(h.data, "trash", "doomed-*.git"))
+	assert.NoDirExists(t, oldDir)
+	matches, err := filepath.Glob(filepath.Join(h.data, "trash", oldID.Scope()+"-*.git"))
 	require.NoError(t, err)
 	require.Len(t, matches, 1)
 	var unix int64
-	_, err = fmt.Sscanf(filepath.Base(matches[0]), "doomed-%d.git", &unix)
+	_, err = fmt.Sscanf(filepath.Base(matches[0]), oldID.Scope()+"-%d.git", &unix)
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, unix, before)
 	assert.Equal(t, oldHead, strings.TrimSpace(h.mustGit(matches[0], "rev-parse", "HEAD")), "the data is recoverable by hand")

@@ -95,6 +95,22 @@ func TestRepoIssuePresentationRules(t *testing.T) {
 	}
 }
 
+// ParseRepoID accepts exactly the IDs NewRepoID generates.
+func TestParseRepoID(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{string(domain.NewRepoID()), "0123456789abcdef0123456789abcdef"} {
+		got, err := domain.ParseRepoID(id)
+		require.NoError(t, err)
+		assert.Equal(t, domain.RepoID(id), got)
+	}
+	const id = "0123456789abcdef0123456789abcdef"
+	for _, s := range []string{"", "ermite", strings.ToUpper(id), id[1:], id + "0",
+		"../" + id[3:], id[:31] + "g", id[:31] + "/", "@" + id[1:]} {
+		_, err := domain.ParseRepoID(s)
+		require.ErrorIs(t, err, domain.ErrInvalid, "%q", s)
+	}
+}
+
 // The scope of an ID is the marker then the ID, and is never a valid
 // repository name: an ID-named key or directory cannot be read as a name.
 func TestRepoIDScope(t *testing.T) {

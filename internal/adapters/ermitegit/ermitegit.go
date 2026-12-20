@@ -127,14 +127,10 @@ type Config struct {
 	// Fallback serves the methods that are not routed to ermite-git and the
 	// repositories ermite-git cannot read. Required.
 	Fallback ports.RepoReader
-	// RepoDirOf returns the directory of the repository of an ID, whether or
-	// not it exists, or domain.ErrNotFound when no repository has that ID. Every
-	// read finds the directory through it. Required.
-	//
-	// Transitional: it is the resolver of gitcli.Config.RepoDirOf, which looks
-	// the name up while the directories are named by name; the switch to
-	// ID-named directories (MR 2, T5) replaces it with gitcli.RepoDir.
-	RepoDirOf func(ctx context.Context, id domain.RepoID) (string, error)
+	// RepoDir returns the directory of the repository of an ID, whether or
+	// not it exists: gitcli.RepoDir over the data directory, which names no
+	// directory for an invalid ID. Required.
+	RepoDir func(id domain.RepoID) (string, error)
 	// RefreshEvery is the longest a repository goes without a Refresh of the
 	// library while it is read. Zero means DefaultRefreshEvery; a negative
 	// value refreshes before every read. It does not affect what a read
@@ -163,7 +159,7 @@ type Config struct {
 // the wrapped reader.
 type Adapter struct {
 	cli    ports.RepoReader
-	dirOf  func(context.Context, domain.RepoID) (string, error)
+	dirOf  func(domain.RepoID) (string, error)
 	routes Routes
 	cache  *cache
 
@@ -192,7 +188,7 @@ func New(cfg Config) *Adapter {
 	if maxObject == 0 {
 		maxObject = DefaultMaxObjectSize
 	}
-	a := &Adapter{cli: cfg.Fallback, dirOf: cfg.RepoDirOf, routes: routes}
+	a := &Adapter{cli: cfg.Fallback, dirOf: cfg.RepoDir, routes: routes}
 	a.cache = newCache(cacheConfig{
 		max: cfg.MaxRepos, refreshEvery: refreshEvery, idleTTL: idleTTL,
 		openOpts:    []git.Option{git.WithDeltaCacheSize(deltaCache), git.WithMaxObjectSize(maxObject)},
@@ -247,12 +243,9 @@ func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoID, fn func(*
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
-	dir, err := a.dirOf(ctx, repo)
-	if errors.Is(err, domain.ErrNotFound) {
-		return zero, err
-	}
+	dir, err := a.dirOf(repo)
 	if err != nil {
-		return zero, fmt.Errorf("resolve repository %s: %w", repo, err)
+		return zero, fmt.Errorf("%w: %w", domain.ErrNotFound, err)
 	}
 	h, err := a.cache.get(ctx, repo, dir)
 	if err != nil {
