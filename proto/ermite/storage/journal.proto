@@ -25,7 +25,8 @@ message JournalEntry {
   // Hexadecimal object id, empty when unknown.
   string commit = 10;
   string summary = 11;
-  // ID of the repository; empty in entries written before it was recorded,
-  // which are matched by repo, the name the repository had then.
+  // ID of the repository. Entries are matched to a repository by this ID
+  // only: an entry without one (written before it was recorded and left
+  // without one by the startup fill) matches no repository.
   string repo_id = 12;
 }

@@ -42,8 +42,9 @@ type JournalEntry struct {
 	// Hexadecimal object id, empty when unknown.
 	Commit  string `protobuf:"bytes,10,opt,name=commit,proto3" json:"commit,omitempty"`
 	Summary string `protobuf:"bytes,11,opt,name=summary,proto3" json:"summary,omitempty"`
-	// ID of the repository; empty in entries written before it was recorded,
-	// which are matched by repo, the name the repository had then.
+	// ID of the repository. Entries are matched to a repository by this ID
+	// only: an entry without one (written before it was recorded and left
+	// without one by the startup fill) matches no repository.
 	RepoId        string `protobuf:"bytes,12,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
