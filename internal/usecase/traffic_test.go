@@ -301,3 +301,42 @@ func TestTrafficVisitorNetworkIdentity(t *testing.T) {
 		})
 	}
 }
+
+// A hit admitted under the old name and stored after a rename is counted for
+// the renamed repository; one admitted for a repository deleted and created
+// again under its name before the flush is not counted for the newcomer.
+func TestTrafficHitFollowsTheRepositoryOfItsAdmission(t *testing.T) {
+	ctx := t.Context()
+	db, err := kvstore.Open(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close(ctx)) })
+	clock := &fakeClock{t: time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)}
+	tr := usecase.NewTraffic(usecase.TrafficConfig{Store: db.Traffic(), Meta: db, Clock: clock})
+	old, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	renamed, err := domain.ParseRepoName("proj-renamed")
+	require.NoError(t, err)
+	gone, err := domain.ParseRepoName("gone")
+	require.NoError(t, err)
+	id, goneID, newcomer := domain.NewRepoID(), domain.NewRepoID(), domain.NewRepoID()
+	require.NoError(t, db.Create(ctx, domain.Repo{ID: id, Name: old, CreatedAt: clock.t.Add(-time.Hour), Visibility: domain.VisibilityPublic}))
+	require.NoError(t, db.Create(ctx, domain.Repo{ID: goneID, Name: gone, CreatedAt: clock.t.Add(-time.Hour), Visibility: domain.VisibilityPublic}))
+
+	tr.Hit(old, domain.TrafficView, netip.MustParseAddr("192.0.2.1"), "Mozilla", "")
+	tr.Hit(old, domain.TrafficClone, netip.MustParseAddr("192.0.2.2"), "git/2.50", "")
+	tr.Hit(gone, domain.TrafficView, netip.MustParseAddr("192.0.2.3"), "Mozilla", "")
+	_, err = db.Rename(ctx, id, renamed)
+	require.NoError(t, err)
+	require.NoError(t, deleteNamed(ctx, db, gone))
+	// Created again with an older creation time: only the ID tells them apart.
+	require.NoError(t, db.Create(ctx, domain.Repo{ID: newcomer, Name: gone, CreatedAt: clock.t.Add(-2 * time.Hour), Visibility: domain.VisibilityPublic}))
+	tr.Close(ctx)
+
+	report, err := tr.RepoTraffic(ctx, id, 24*time.Hour)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, report.Totals.Views, "the view admitted under the old name")
+	require.EqualValues(t, 1, report.Totals.Clones, "the clone admitted under the old name")
+	report, err = tr.RepoTraffic(ctx, newcomer, 24*time.Hour)
+	require.NoError(t, err)
+	require.Zero(t, report.Totals.Views, "the newcomer under the name gets nothing")
+}

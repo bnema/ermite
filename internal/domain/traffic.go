@@ -20,8 +20,13 @@ const (
 // TrafficHit is a privacy-preserving observation. VisitorHash is a truncated
 // SHA-256 hash of a random, in-memory daily salt followed by the visitor IP.
 // It must never contain the IP itself. Bot applies only to views.
+//
+// RepoID, when set, is the repository the hit was admitted for, resolved from
+// Repo then: the hit is counted for it whatever its name by the time it is
+// stored. Without it, the hit is counted for the repository named Repo then.
 type TrafficHit struct {
 	Repo           RepoName
+	RepoID         RepoID
 	Kind           TrafficKind
 	At             time.Time
 	VisitorHash    [16]byte

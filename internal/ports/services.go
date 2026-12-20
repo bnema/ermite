@@ -524,9 +524,10 @@ type DepsService interface {
 }
 
 // TrafficRecorder collects repository visits without blocking. A hit names
-// the repository: the web view recorder knows the name of the request only;
-// the store drops a hit admitted before the repository under that name was
-// created.
+// the repository: the web view recorder knows the name of the request only.
+// The recorder may resolve it to the repository's ID when it admits it (see
+// domain.TrafficHit.RepoID); otherwise the store drops a hit admitted before
+// the repository under that name was created.
 type TrafficRecorder interface {
 	Hit(domain.RepoName, domain.TrafficKind, netip.Addr, string, string)
 }

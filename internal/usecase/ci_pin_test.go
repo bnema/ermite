@@ -331,3 +331,20 @@ func TestRunCreationIsPinnedForDependencyRuns(t *testing.T) {
 		})
 	}
 }
+
+// A repository renamed between the pass that listed it and the minute its
+// schedule fires is still the one the schedule is for: the run is stored in
+// it, under its new name.
+func TestScheduleOfARepositoryRenamedSinceItWasListedFires(t *testing.T) {
+	r := newPinRig(t, pinOpts{swapAt: swapNone, pulls: true})
+	renamed := name(t, "proj-renamed")
+	_, err := r.store.Rename(r.ctx, r.old, renamed)
+	require.NoError(t, err)
+	require.NoError(t, r.ci.ScheduleRepoForTest(r.ctx, domain.Repo{ID: r.old, Name: r.repo}, now))
+	ids, err := r.store.CI().RunIDs(r.ctx, r.old)
+	require.NoError(t, err)
+	require.Len(t, ids, 1, "the renamed repository gets its run")
+	run, err := r.store.CI().GetRun(r.ctx, r.old, ids[0])
+	require.NoError(t, err)
+	assert.Equal(t, renamed, run.Repo, "under its current name")
+}
