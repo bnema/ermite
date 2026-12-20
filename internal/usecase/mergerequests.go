@@ -236,11 +236,11 @@ func (m *MergeRequests) writeAccess(ctx context.Context, p domain.Principal, nam
 
 // withHead fills HeadID of an open request from its source branch: zero when
 // the branch is gone. Merged and closed requests keep the head they stored.
-func (m *MergeRequests) withHead(ctx context.Context, mr domain.MergeRequest) (domain.MergeRequest, error) {
+func (m *MergeRequests) withHead(ctx context.Context, id domain.RepoID, mr domain.MergeRequest) (domain.MergeRequest, error) {
 	if !mr.IsOpen() {
 		return mr, nil
 	}
-	head, err := m.git.BranchHead(ctx, mr.Repo, mr.Source)
+	head, err := m.git.BranchHead(ctx, id, mr.Source)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		mr.HeadID = domain.ObjectID{}
@@ -253,12 +253,12 @@ func (m *MergeRequests) withHead(ctx context.Context, mr domain.MergeRequest) (d
 }
 
 // branchOrZero returns the head of a branch, the zero id when it is gone.
-func (m *MergeRequests) branchOrZero(ctx context.Context, repo domain.RepoName, branch string) (domain.ObjectID, error) {
-	id, err := m.git.BranchHead(ctx, repo, branch)
+func (m *MergeRequests) branchOrZero(ctx context.Context, repo domain.RepoID, branch string) (domain.ObjectID, error) {
+	head, err := m.git.BranchHead(ctx, repo, branch)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.ObjectID{}, nil
 	}
-	return id, err
+	return head, err
 }
 
 // Create opens a merge request and publishes MergeRequestOpened. The principal
@@ -317,7 +317,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	log.Info().Str("repo", name.String()).Int64("number", mr.Number).
 		Str("source", source).Str("target", target).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request opened")
-	mr, err = m.withHead(ctx, mr)
+	mr, err = m.withHead(ctx, repo.ID, mr)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -332,7 +332,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	}
 	if m.pulls != nil {
 		// The commits the opening is for are the ones of now.
-		base, _ := m.branchOrZero(ctx, name, target)
+		base, _ := m.branchOrZero(ctx, repo.ID, target)
 		m.pulls.OnPullRequest(ctx, name, repo.ID, ports.PullRequestEvent{Number: mr.Number, Action: domain.PullOpened, Target: mr.Target, Head: mr.HeadID, Base: base}, p)
 	}
 	return mr, nil
@@ -374,7 +374,7 @@ func (m *MergeRequests) checkBranches(ctx context.Context, name domain.RepoName,
 		if b.name == "" {
 			continue
 		}
-		_, err := m.git.BranchHead(ctx, name, b.name)
+		_, err := m.git.BranchHead(ctx, id, b.name)
 		if errors.Is(err, domain.ErrNotFound) {
 			v.Add(b.field, fmt.Sprintf("branch %q does not exist", b.name))
 		} else if err != nil {
@@ -413,7 +413,7 @@ func (m *MergeRequests) List(ctx context.Context, p domain.Principal, name domai
 		encodeMRToken)
 	tips := map[string]domain.ObjectID{} // one BranchHead per distinct target
 	for i, mr := range page.MergeRequests {
-		if page.MergeRequests[i], err = m.withHead(ctx, mr); err != nil {
+		if page.MergeRequests[i], err = m.withHead(ctx, repo.ID, mr); err != nil {
 			return ports.MergeRequestPage{}, err
 		}
 		if m.mergeab == nil || !mr.IsOpen() {
@@ -421,7 +421,7 @@ func (m *MergeRequests) List(ctx context.Context, p domain.Principal, name domai
 		}
 		tip, ok := tips[mr.Target]
 		if !ok {
-			if tip, err = m.branchOrZero(ctx, name, mr.Target); err != nil {
+			if tip, err = m.branchOrZero(ctx, repo.ID, mr.Target); err != nil {
 				return ports.MergeRequestPage{}, err
 			}
 			tips[mr.Target] = tip
@@ -473,7 +473,7 @@ func (m *MergeRequests) MarkReady(ctx context.Context, p domain.Principal, name 
 		if m.links != nil {
 			m.links.OnMergeRequestChanged(ctx, p, repo, number)
 		}
-		return m.withHead(ctx, mr)
+		return m.withHead(ctx, repo.ID, mr)
 	}
 	return domain.MergeRequest{}, fmt.Errorf("mark !%d of %q ready: %w", number, name, domain.ErrConflict)
 }
@@ -503,10 +503,10 @@ func (m *MergeRequests) Mergeability(ctx context.Context, p domain.Principal, na
 	if m.mergeab == nil || !mr.IsOpen() {
 		return domain.Mergeability{}, nil
 	}
-	if mr, err = m.withHead(ctx, mr); err != nil {
+	if mr, err = m.withHead(ctx, repo.ID, mr); err != nil {
 		return domain.Mergeability{}, err
 	}
-	tip, err := m.branchOrZero(ctx, name, mr.Target)
+	tip, err := m.branchOrZero(ctx, repo.ID, mr.Target)
 	if err != nil {
 		return domain.Mergeability{}, err
 	}
@@ -586,7 +586,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 	if err != nil {
 		return ports.MergeRequestDetail{}, err
 	}
-	if mr, err = m.withHead(ctx, mr); err != nil {
+	if mr, err = m.withHead(ctx, repo.ID, mr); err != nil {
 		return ports.MergeRequestDetail{}, err
 	}
 	if !opts.Head.IsZero() && opts.Head != mr.HeadID {
@@ -637,7 +637,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 		}
 	}
 	if m.mergeab != nil && mr.IsOpen() {
-		tip, err := m.branchOrZero(ctx, name, mr.Target)
+		tip, err := m.branchOrZero(ctx, repo.ID, mr.Target)
 		if err != nil {
 			return ports.MergeRequestDetail{}, err
 		}
@@ -652,7 +652,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 	}
 	d.HeadUnread = !mr.HeadID.IsZero() && mr.HeadID != d.LastReadID
 
-	exclude, base, err := m.rangeOf(ctx, mr)
+	exclude, base, err := m.rangeOf(ctx, repo.ID, mr)
 	if err != nil {
 		return ports.MergeRequestDetail{}, err
 	}
@@ -663,7 +663,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 	if !mr.IsOpen() {
 		// After a squash the reviewed commits are only reachable from the
 		// source branch; once it is deleted, gc may prune them.
-		switch ok, err := m.git.HasCommit(ctx, name, head); {
+		switch ok, err := m.git.HasCommit(ctx, repo.ID, head); {
 		case err != nil:
 			return ports.MergeRequestDetail{}, err
 		case !ok:
@@ -675,7 +675,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 		}
 	}
 	if !opts.DiffOnly {
-		if d.Commits, d.CommitsTruncated, err = m.git.ListRange(ctx, name, exclude, head, MaxMergeRequestCommits); err != nil {
+		if d.Commits, d.CommitsTruncated, err = m.git.ListRange(ctx, repo.ID, exclude, head, MaxMergeRequestCommits); err != nil {
 			return ports.MergeRequestDetail{}, err
 		}
 		verifyCommits(ctx, m.verifier, repo.ID, d.Commits)
@@ -689,7 +689,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 		}
 	}
 	if opts.SinceLastRead && !d.LastReadID.IsZero() {
-		switch ok, err := m.git.HasCommit(ctx, name, d.LastReadID); {
+		switch ok, err := m.git.HasCommit(ctx, repo.ID, d.LastReadID); {
 		case err != nil:
 			return ports.MergeRequestDetail{}, err
 		case ok:
@@ -705,12 +705,12 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 		return d, nil
 	}
 	d.DiffBaseID = base
-	if d.Stats, d.Diff, err = m.git.DiffCommits(ctx, name, base, head, limits); err != nil {
+	if d.Stats, d.Diff, err = m.git.DiffCommits(ctx, repo.ID, base, head, limits); err != nil {
 		return ports.MergeRequestDetail{}, err
 	}
 	// The page of a client without scripts reads one collapsed file in full.
 	if i := opts.Load; i != nil && *i >= 0 && *i < len(d.Diff.Files) && d.Diff.Files[*i].Omitted.Collapsed() {
-		_, one, err := m.git.DiffCommits(ctx, name, base, head, domain.OneFileDiffLimits(*i))
+		_, one, err := m.git.DiffCommits(ctx, repo.ID, base, head, domain.OneFileDiffLimits(*i))
 		if err != nil {
 			return ports.MergeRequestDetail{}, err
 		}
@@ -726,25 +726,25 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 // request they are the tip of the target and the merge base of the target and
 // the head; both are zero when the target is gone or shares no history with
 // the head. A merged or closed request keeps the base it stored for both.
-func (m *MergeRequests) rangeOf(ctx context.Context, mr domain.MergeRequest) (exclude, base domain.ObjectID, err error) {
-	return mrRange(ctx, m.git, mr)
+func (m *MergeRequests) rangeOf(ctx context.Context, id domain.RepoID, mr domain.MergeRequest) (exclude, base domain.ObjectID, err error) {
+	return mrRange(ctx, m.git, id, mr)
 }
 
-func mrRange(ctx context.Context, git ports.MergeGit, mr domain.MergeRequest) (exclude, base domain.ObjectID, err error) {
+func mrRange(ctx context.Context, git ports.MergeGit, id domain.RepoID, mr domain.MergeRequest) (exclude, base domain.ObjectID, err error) {
 	if !mr.IsOpen() {
 		return mr.BaseID, mr.BaseID, nil
 	}
 	if mr.HeadID.IsZero() {
 		return domain.ObjectID{}, domain.ObjectID{}, nil
 	}
-	tip, err := git.BranchHead(ctx, mr.Repo, mr.Target)
+	tip, err := git.BranchHead(ctx, id, mr.Target)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.ObjectID{}, domain.ObjectID{}, nil
 	}
 	if err != nil || tip.IsZero() {
 		return domain.ObjectID{}, domain.ObjectID{}, err
 	}
-	base, err = git.MergeBase(ctx, mr.Repo, tip, mr.HeadID)
+	base, err = git.MergeBase(ctx, id, tip, mr.HeadID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return tip, domain.ObjectID{}, nil
 	}
@@ -813,11 +813,11 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 		return domain.Comment{}, fmt.Errorf("%w: !%d is %s", domain.ErrPreconditionFailed, number, mr.State)
 	}
 
-	if mr, err = m.withHead(ctx, mr); err != nil {
+	if mr, err = m.withHead(ctx, repo.ID, mr); err != nil {
 		return domain.Comment{}, err
 	}
 	if !general && params.ReplyTo == 0 {
-		if err := m.checkLine(ctx, mr, params); err != nil {
+		if err := m.checkLine(ctx, repo.ID, mr, params); err != nil {
 			return domain.Comment{}, err
 		}
 	}
@@ -875,9 +875,9 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 
 // checkLine verifies that a comment designates a line of the current diff of
 // the request.
-func (m *MergeRequests) checkLine(ctx context.Context, mr domain.MergeRequest, params ports.AddCommentParams) error {
+func (m *MergeRequests) checkLine(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, params ports.AddCommentParams) error {
 	var v domain.Violations
-	_, base, err := m.rangeOf(ctx, mr)
+	_, base, err := m.rangeOf(ctx, id, mr)
 	if err != nil {
 		return err
 	}
@@ -896,7 +896,7 @@ func (m *MergeRequests) checkLine(ctx context.Context, mr domain.MergeRequest, p
 	// commented on, and a file over those limits takes no line comment.
 	list := domain.DefaultDiffLimits()
 	list.MaxFiles, list.From = 0, math.MaxInt
-	_, diff, err := m.git.DiffCommits(ctx, mr.Repo, base, mr.HeadID, list)
+	_, diff, err := m.git.DiffCommits(ctx, id, base, mr.HeadID, list)
 	if err != nil {
 		return err
 	}
@@ -906,7 +906,7 @@ func (m *MergeRequests) checkLine(ctx context.Context, mr domain.MergeRequest, p
 		if err != nil {
 			return err
 		}
-		if _, diff, err = m.git.DiffCommits(ctx, mr.Repo, base, mr.HeadID, one); err != nil {
+		if _, diff, err = m.git.DiffCommits(ctx, id, base, mr.HeadID, one); err != nil {
 			return err
 		}
 	}
@@ -985,10 +985,10 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 		if !mr.IsOpen() {
 			return domain.MergeRequest{}, fmt.Errorf("%w: !%d is %s", domain.ErrPreconditionFailed, number, mr.State)
 		}
-		if mr, err = m.withHead(ctx, mr); err != nil {
+		if mr, err = m.withHead(ctx, repo.ID, mr); err != nil {
 			return domain.MergeRequest{}, err
 		}
-		_, base, err := m.rangeOf(ctx, mr)
+		_, base, err := m.rangeOf(ctx, repo.ID, mr)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
@@ -1037,7 +1037,7 @@ func (m *MergeRequests) MarkRead(ctx context.Context, p domain.Principal, name d
 		return domain.ObjectID{}, err
 	}
 	if head.IsZero() {
-		if mr, err = m.withHead(ctx, mr); err != nil {
+		if mr, err = m.withHead(ctx, repo.ID, mr); err != nil {
 			return domain.ObjectID{}, err
 		}
 		if head = mr.HeadID; head.IsZero() {
@@ -1045,7 +1045,7 @@ func (m *MergeRequests) MarkRead(ctx context.Context, p domain.Principal, name d
 		}
 	} else {
 		var v domain.Violations
-		switch ok, err := m.git.HasCommit(ctx, name, head); {
+		switch ok, err := m.git.HasCommit(ctx, repo.ID, head); {
 		case err != nil:
 			return domain.ObjectID{}, err
 		case !ok:
@@ -1103,9 +1103,9 @@ const maxConflictPathsShown = 5
 
 // checkMode is the authoritative per-mode check of a merge, done with Git. It
 // returns the tree a squash or merge commit gets (zero for a fast-forward).
-func (m *MergeRequests) checkMode(ctx context.Context, mr domain.MergeRequest, mode domain.MergeMode, tip, head domain.ObjectID) (domain.ObjectID, error) {
+func (m *MergeRequests) checkMode(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, mode domain.MergeMode, tip, head domain.ObjectID) (domain.ObjectID, error) {
 	if mode == domain.MergeModeFastForward {
-		ok, err := m.git.IsAncestor(ctx, mr.Repo, tip, head)
+		ok, err := m.git.IsAncestor(ctx, id, tip, head)
 		if err != nil {
 			return domain.ObjectID{}, err
 		}
@@ -1114,7 +1114,7 @@ func (m *MergeRequests) checkMode(ctx context.Context, mr domain.MergeRequest, m
 		}
 		return domain.ObjectID{}, nil
 	}
-	res, err := m.git.MergeTree(ctx, mr.Repo, tip, head)
+	res, err := m.git.MergeTree(ctx, id, tip, head)
 	if err != nil {
 		return domain.ObjectID{}, err
 	}
@@ -1247,7 +1247,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		return domain.MergeRequest{}, fmt.Errorf("%w: the %s merge mode is not allowed in %s", domain.ErrPreconditionFailed, mode, name)
 	}
 
-	head, err := m.branchOrZero(ctx, name, mr.Source)
+	head, err := m.branchOrZero(ctx, repoID, mr.Source)
 	switch {
 	case err != nil:
 		return domain.MergeRequest{}, err
@@ -1256,7 +1256,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 	case head != params.HeadID:
 		return domain.MergeRequest{}, fmt.Errorf("%w: branch moved, read again: %q is at %s, not %s", domain.ErrPreconditionFailed, mr.Source, head, params.HeadID)
 	}
-	tip, err := m.branchOrZero(ctx, name, mr.Target)
+	tip, err := m.branchOrZero(ctx, repoID, mr.Target)
 	switch {
 	case err != nil:
 		return domain.MergeRequest{}, err
@@ -1266,7 +1266,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		return domain.MergeRequest{}, fmt.Errorf("%w: nothing to merge, %q already is at %s", domain.ErrPreconditionFailed, mr.Target, head)
 	}
 	// A head behind the target (or at it) has nothing to merge, in any mode.
-	if behind, err := m.git.IsAncestor(ctx, name, head, tip); err != nil {
+	if behind, err := m.git.IsAncestor(ctx, repoID, head, tip); err != nil {
 		return domain.MergeRequest{}, err
 	} else if behind {
 		return domain.MergeRequest{}, fmt.Errorf("%w: nothing to merge, %q already contains %s", domain.ErrPreconditionFailed, mr.Target, head)
@@ -1274,7 +1274,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 	if opts.auto != nil && opts.auto.activity != nil && !opts.auto.activity.Settled(ctx, repoID, number) {
 		return domain.MergeRequest{}, errAutoMergeWait
 	}
-	tree, err := m.checkMode(ctx, mr, mode, tip, head)
+	tree, err := m.checkMode(ctx, repoID, mr, mode, tip, head)
 	if err != nil {
 		if opts.auto != nil && errors.Is(err, domain.ErrPreconditionFailed) {
 			return domain.MergeRequest{}, errAutoMergeWait
@@ -1408,7 +1408,7 @@ func (m *MergeRequests) deleteSource(ctx context.Context, p domain.Principal, na
 		log.Warn().Err(err).Msg("source branch kept after the merge")
 		return false
 	}
-	if err := m.git.DeleteBranch(ctx, name, mr.Source, head); err != nil {
+	if err := m.git.DeleteBranch(ctx, id, mr.Source, head); err != nil {
 		log.Warn().Err(err).Msg("source branch kept after the merge")
 		return false
 	}
@@ -1541,11 +1541,11 @@ func (m *MergeRequests) moveTarget(ctx context.Context, id domain.RepoID, mr dom
 		if err != nil {
 			return domain.ObjectID{}, fmt.Errorf("sign the merge commit of !%d in %q: %w", mr.Number, mr.Repo, err)
 		}
-		if newTip, err = m.git.WriteCommit(ctx, mr.Repo, commit.Signed(armored)); err != nil {
+		if newTip, err = m.git.WriteCommit(ctx, id, commit.Signed(armored)); err != nil {
 			return domain.ObjectID{}, err
 		}
 	case domain.MergeModeSquash:
-		commits, more, err := m.git.ListRange(ctx, mr.Repo, tip, head, domain.MaxSquashCommits)
+		commits, more, err := m.git.ListRange(ctx, id, tip, head, domain.MaxSquashCommits)
 		if err != nil {
 			return domain.ObjectID{}, err
 		}
@@ -1557,7 +1557,7 @@ func (m *MergeRequests) moveTarget(ctx context.Context, id domain.RepoID, mr dom
 		if err != nil {
 			return domain.ObjectID{}, fmt.Errorf("sign the squash commit of !%d in %q: %w", mr.Number, mr.Repo, err)
 		}
-		if newTip, err = m.git.WriteCommit(ctx, mr.Repo, commit.Signed(armored)); err != nil {
+		if newTip, err = m.git.WriteCommit(ctx, id, commit.Signed(armored)); err != nil {
 			return domain.ObjectID{}, err
 		}
 	}
@@ -1568,7 +1568,7 @@ func (m *MergeRequests) moveTarget(ctx context.Context, id domain.RepoID, mr dom
 		domain.AuthorName(domain.Owner()), domain.PusherOf(p), domain.TrustedActor(p)); err != nil {
 		return domain.ObjectID{}, err
 	}
-	err := m.git.UpdateBranch(ctx, mr.Repo, mr.Target, tip, newTip)
+	err := m.git.UpdateBranch(ctx, id, mr.Target, tip, newTip)
 	if errors.Is(err, domain.ErrConflict) {
 		return domain.ObjectID{}, fmt.Errorf("%w: the target branch %q moved during the merge, try again", domain.ErrPreconditionFailed, mr.Target)
 	}
@@ -1706,11 +1706,11 @@ func (m *MergeRequests) Compare(ctx context.Context, p domain.Principal, repo do
 	if target == source {
 		return ports.CompareResult{Exact: true}, nil
 	}
-	ancestor, err := m.git.IsAncestor(ctx, repo, target, source)
+	ancestor, err := m.git.IsAncestor(ctx, r.ID, target, source)
 	if err != nil {
 		return ports.CompareResult{}, err
 	}
-	commits, more, err := m.git.ListRange(ctx, repo, target, source, ports.MaxCompareCommits)
+	commits, more, err := m.git.ListRange(ctx, r.ID, target, source, ports.MaxCompareCommits)
 	if err != nil {
 		return ports.CompareResult{}, err
 	}
@@ -1721,20 +1721,21 @@ func (m *MergeRequests) Compare(ctx context.Context, p domain.Principal, repo do
 // PushSummary detects rewrites by ancestry, not log ordering, and counts at
 // most ports.MaxPushSummaryCommits new commits. More distinguishes a longer range from a rewrite.
 func (m *MergeRequests) PushSummary(ctx context.Context, p domain.Principal, repo domain.RepoName, oldHead, newTip domain.ObjectID) (ports.PushSummary, error) {
-	if _, err := m.readable(ctx, p, repo); err != nil {
+	r, err := m.readable(ctx, p, repo)
+	if err != nil {
 		return ports.PushSummary{}, err
 	}
 	if oldHead == newTip {
 		return ports.PushSummary{}, nil
 	}
-	ancestor, err := m.git.IsAncestor(ctx, repo, oldHead, newTip)
+	ancestor, err := m.git.IsAncestor(ctx, r.ID, oldHead, newTip)
 	if err != nil {
 		return ports.PushSummary{}, err
 	}
 	if !ancestor {
 		return ports.PushSummary{Rewritten: true}, nil
 	}
-	commits, more, err := m.git.ListRange(ctx, repo, oldHead, newTip, ports.MaxPushSummaryCommits)
+	commits, more, err := m.git.ListRange(ctx, r.ID, oldHead, newTip, ports.MaxPushSummaryCommits)
 	if err != nil {
 		return ports.PushSummary{}, err
 	}

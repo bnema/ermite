@@ -41,8 +41,8 @@ func parseID(out string) (domain.ObjectID, error) {
 }
 
 // BranchHead resolves refs/heads/<branch>^{commit} with `cat-file`.
-func (g *Git) BranchHead(ctx context.Context, repo domain.RepoName, branch string) (domain.ObjectID, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) BranchHead(ctx context.Context, repo domain.RepoID, branch string) (domain.ObjectID, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return domain.ObjectID{}, err
 	}
@@ -71,8 +71,8 @@ func (g *Git) BranchHead(ctx context.Context, repo domain.RepoName, branch strin
 }
 
 // HasCommit asks `cat-file` for the type of the object.
-func (g *Git) HasCommit(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (bool, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) HasCommit(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (bool, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return false, err
 	}
@@ -95,24 +95,30 @@ func (g *Git) HasCommit(ctx context.Context, repo domain.RepoName, id domain.Obj
 }
 
 // MergeBase runs `git merge-base`, which exits 1 when there is none.
-func (g *Git) MergeBase(ctx context.Context, repo domain.RepoName, a, b domain.ObjectID) (domain.ObjectID, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) MergeBase(ctx context.Context, repo domain.RepoID, a, b domain.ObjectID) (domain.ObjectID, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return domain.ObjectID{}, err
 	}
+	return g.mergeBase(ctx, dir, string(repo), a, b)
+}
+
+// mergeBase runs `git merge-base` in the repository in dir; label names it in
+// errors.
+func (g *Git) mergeBase(ctx context.Context, dir, label string, a, b domain.ObjectID) (domain.ObjectID, error) {
 	out, err := g.run(ctx, readArgs(dir, "merge-base", a.String(), b.String())...)
 	switch {
 	case exitCode(err) == 1:
 		return domain.ObjectID{}, fmt.Errorf("%s and %s share no history: %w", a, b, domain.ErrNotFound)
 	case err != nil:
-		return domain.ObjectID{}, fmt.Errorf("merge base in %q: %w", repo, err)
+		return domain.ObjectID{}, fmt.Errorf("merge base in %q: %w", label, err)
 	}
 	return parseID(out)
 }
 
 // IsAncestor runs `git merge-base --is-ancestor`, which exits 1 for "no".
-func (g *Git) IsAncestor(ctx context.Context, repo domain.RepoName, ancestor, descendant domain.ObjectID) (bool, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) IsAncestor(ctx context.Context, repo domain.RepoID, ancestor, descendant domain.ObjectID) (bool, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return false, err
 	}
@@ -127,25 +133,26 @@ func (g *Git) IsAncestor(ctx context.Context, repo domain.RepoName, ancestor, de
 }
 
 // ListRange runs `git log <head> ^<exclude>`.
-func (g *Git) ListRange(ctx context.Context, repo domain.RepoName, exclude, head domain.ObjectID, limit int) ([]domain.Commit, bool, error) {
+func (g *Git) ListRange(ctx context.Context, repo domain.RepoID, exclude, head domain.ObjectID, limit int) ([]domain.Commit, bool, error) {
 	var excluded []string
 	if !exclude.IsZero() {
 		excluded = []string{"^" + exclude.String()}
 	}
-	return g.logCommits(ctx, repo, head, limit, nil, excluded)
-}
-
-// logCommits runs `git log` for the commits reachable from head: revArgs go
-// before the head (options such as --not), excluded after it. Newest first,
-// at most limit; more says there were others.
-func (g *Git) logCommits(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int, revArgs, excluded []string) ([]domain.Commit, bool, error) {
 	if limit < 1 || limit > ports.MaxCommitLimit {
 		return nil, false, fmt.Errorf("list range: %w: limit %d", domain.ErrInvalidPageSize, limit)
 	}
-	dir, err := g.repoDir(repo)
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return nil, false, err
 	}
+	return g.logCommits(ctx, dir, string(repo), head, limit, nil, excluded)
+}
+
+// logCommits runs `git log` in the repository in dir (label names it in
+// errors) for the commits reachable from head: revArgs go before the head
+// (options such as --not), excluded after it. Newest first, at most limit
+// (checked by the caller); more says there were others.
+func (g *Git) logCommits(ctx context.Context, dir, label string, head domain.ObjectID, limit int, revArgs, excluded []string) ([]domain.Commit, bool, error) {
 	args := readArgs(dir, "log", "-z", "-n", strconv.Itoa(limit+1), "--format="+commitFormat)
 	args = append(args, revArgs...)
 	args = append(args, "--end-of-options", head.String())
@@ -154,7 +161,7 @@ func (g *Git) logCommits(ctx context.Context, repo domain.RepoName, head domain.
 		commits []domain.Commit
 		more    bool
 	)
-	err = g.pipe(ctx, args, func(r *bufio.Reader) error {
+	err := g.pipe(ctx, args, func(r *bufio.Reader) error {
 		for {
 			c, err := readCommit(r)
 			if errors.Is(err, io.EOF) {
@@ -171,14 +178,14 @@ func (g *Git) logCommits(ctx context.Context, repo domain.RepoName, head domain.
 		}
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("commits of %s in %q: %w", head, repo, err)
+		return nil, false, fmt.Errorf("commits of %s in %q: %w", head, label, err)
 	}
 	return commits, more, nil
 }
 
 // DiffCommits reads the diff between two commits like GetCommit does.
-func (g *Git) DiffCommits(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) DiffCommits(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return domain.DiffStats{}, domain.Diff{}, err
 	}
@@ -190,8 +197,8 @@ func (g *Git) DiffCommits(ctx context.Context, repo domain.RepoName, base, head 
 }
 
 // CommitTree runs `git rev-parse <commit>^{tree}`.
-func (g *Git) CommitTree(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (domain.ObjectID, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) CommitTree(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (domain.ObjectID, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return domain.ObjectID{}, err
 	}
@@ -204,8 +211,8 @@ func (g *Git) CommitTree(ctx context.Context, repo domain.RepoName, id domain.Ob
 
 // WriteCommit runs `git hash-object -t commit -w --stdin`, which also checks
 // that the object is a well-formed commit.
-func (g *Git) WriteCommit(ctx context.Context, repo domain.RepoName, object []byte) (domain.ObjectID, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) WriteCommit(ctx context.Context, repo domain.RepoID, object []byte) (domain.ObjectID, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return domain.ObjectID{}, err
 	}
@@ -219,8 +226,8 @@ func (g *Git) WriteCommit(ctx context.Context, repo domain.RepoName, object []by
 // UpdateBranch runs `git update-ref refs/heads/<branch> <new> <old>`, which
 // takes the ref lock and refuses when the ref is not at old. A failure is
 // told from a moved branch by reading the branch again.
-func (g *Git) UpdateBranch(ctx context.Context, repo domain.RepoName, branch string, old, newID domain.ObjectID) error {
-	dir, err := g.repoDir(repo)
+func (g *Git) UpdateBranch(ctx context.Context, repo domain.RepoID, branch string, old, newID domain.ObjectID) error {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return err
 	}
@@ -240,8 +247,8 @@ func (g *Git) UpdateBranch(ctx context.Context, repo domain.RepoName, branch str
 // DeleteBranch runs `git update-ref -d refs/heads/<branch> <old>`, which takes
 // the ref lock and refuses when the ref is not at old. A failure is told from
 // a moved or deleted branch by reading the branch again.
-func (g *Git) DeleteBranch(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID) error {
-	dir, err := g.repoDir(repo)
+func (g *Git) DeleteBranch(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID) error {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return err
 	}
@@ -267,8 +274,8 @@ func (g *Git) DeleteBranch(ctx context.Context, repo domain.RepoName, branch str
 // content, `update-index --cacheinfo`, then `write-tree`. The index lives in a
 // temporary directory that is removed afterwards; the repository's own index,
 // refs and worktree are not touched.
-func (g *Git) WriteTree(ctx context.Context, repo domain.RepoName, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) WriteTree(ctx context.Context, repo domain.RepoID, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return domain.ObjectID{}, err
 	}

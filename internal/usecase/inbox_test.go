@@ -220,9 +220,9 @@ func TestInboxFillsHeadsFromGitForReturnedRequestsOnly(t *testing.T) {
 	meta.EXPECT().Get(mock.Anything, name(t, "alpha")).Return(repoWithIssues(t, "alpha", domain.IssuesOff), nil)
 	meta.EXPECT().Get(mock.Anything, name(t, "beta")).Return(repoWithIssues(t, "beta", domain.IssuesOff), nil)
 	meta.EXPECT().Get(mock.Anything, name(t, "ghost")).Return(domain.Repo{}, domain.ErrNotFound)
-	git.EXPECT().BranchHead(mock.Anything, name(t, "alpha"), "topic").Return(fresh, nil).Once()
-	git.EXPECT().BranchHead(mock.Anything, name(t, "alpha"), "gone").Return(domain.ObjectID{}, domain.ErrNotFound).Once()
-	git.EXPECT().BranchHead(mock.Anything, name(t, "beta"), "other").Return(fresh, nil).Once()
+	git.EXPECT().BranchHead(mock.Anything, testRepoID("alpha"), "topic").Return(fresh, nil).Once()
+	git.EXPECT().BranchHead(mock.Anything, testRepoID("alpha"), "gone").Return(domain.ObjectID{}, domain.ErrNotFound).Once()
+	git.EXPECT().BranchHead(mock.Anything, testRepoID("beta"), "other").Return(fresh, nil).Once()
 	// The ghost repository does not exist and is not read from Git.
 
 	got, err := in.Work(ctx, domain.Owner())
@@ -293,8 +293,8 @@ func TestInboxWorkSkipsMissingAndIssuesOffWithHeads(t *testing.T) {
 	meta.EXPECT().Get(mock.Anything, name(t, "beta")).Return(repoWithIssues(t, "beta", domain.IssuesPublic), nil).Once()
 	meta.EXPECT().Get(mock.Anything, name(t, "quiet")).Return(repoWithIssues(t, "quiet", domain.IssuesOff), nil).Once()
 	meta.EXPECT().Get(mock.Anything, name(t, "gone")).Return(domain.Repo{}, domain.ErrNotFound).Once()
-	git.EXPECT().BranchHead(mock.Anything, name(t, "alpha"), "a").Return(head, nil).Once()
-	git.EXPECT().BranchHead(mock.Anything, name(t, "beta"), "b").Return(domain.ObjectID{}, domain.ErrNotFound).Once()
+	git.EXPECT().BranchHead(mock.Anything, testRepoID("alpha"), "a").Return(head, nil).Once()
+	git.EXPECT().BranchHead(mock.Anything, testRepoID("beta"), "b").Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 
 	got, err := in.Work(t.Context(), domain.Owner())
 	require.NoError(t, err)

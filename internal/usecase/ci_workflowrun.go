@@ -225,7 +225,7 @@ func (c *CI) handleRunEvent(ctx context.Context, e runEvent) error {
 	if len(matching) == 0 {
 		return nil
 	}
-	commits, _, err := c.cfg.Git.ListRange(ctx, repo.Name, domain.ObjectID{}, tip, 1)
+	commits, _, err := c.cfg.Git.ListRange(ctx, repo.ID, domain.ObjectID{}, tip, 1)
 	if err != nil || len(commits) == 0 {
 		return fmt.Errorf("read the head commit of %s: %w", def, err)
 	}

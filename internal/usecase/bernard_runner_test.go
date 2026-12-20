@@ -64,8 +64,8 @@ var commitIDs = []string{"d", "e", "f", "1", "2", "3"}
 func (rr *runnerRig) fakeForge() {
 	t := rr.t
 	rr.branches, rr.mrs, rr.nextMR = map[string]domain.ObjectID{}, map[int64]domain.MergeRequest{}, 7
-	rr.git.EXPECT().BranchHead(mock.Anything, rr.repo, mock.MatchedBy(func(b string) bool { return b != "main" })).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, b string) (domain.ObjectID, error) {
+	rr.git.EXPECT().BranchHead(mock.Anything, testRepoID(rr.repo.String()), mock.MatchedBy(func(b string) bool { return b != "main" })).RunAndReturn(
+		func(_ context.Context, _ domain.RepoID, b string) (domain.ObjectID, error) {
 			rr.mu.Lock()
 			defer rr.mu.Unlock()
 			rr.step("BranchHead " + b)
@@ -74,8 +74,8 @@ func (rr *runnerRig) fakeForge() {
 			}
 			return domain.ObjectID{}, domain.ErrNotFound
 		}).Maybe()
-	rr.git.EXPECT().WriteTree(mock.Anything, rr.repo, oid("a"), mock.Anything).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, _ domain.ObjectID, ch map[domain.TreePath][]byte) (domain.ObjectID, error) {
+	rr.git.EXPECT().WriteTree(mock.Anything, testRepoID(rr.repo.String()), oid("a"), mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.RepoID, _ domain.ObjectID, ch map[domain.TreePath][]byte) (domain.ObjectID, error) {
 			rr.mu.Lock()
 			defer rr.mu.Unlock()
 			rr.step("WriteTree")
@@ -83,14 +83,14 @@ func (rr *runnerRig) fakeForge() {
 			return oid("b"), nil
 		}).Maybe()
 	rr.signer.EXPECT().Sign(mock.Anything).Return("-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n", nil).Maybe()
-	rr.git.EXPECT().WriteCommit(mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, obj []byte) (domain.ObjectID, error) {
+	rr.git.EXPECT().WriteCommit(mock.Anything, testRepoID(rr.repo.String()), mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoID, obj []byte) (domain.ObjectID, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()
 		rr.commits = append(rr.commits, string(obj))
 		return oid(commitIDs[len(rr.commits)-1]), nil
 	}).Maybe()
 	rr.tips.EXPECT().WriteRefTips(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-	rr.git.EXPECT().CommitTree(mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, domain.ObjectID) (domain.ObjectID, error) {
+	rr.git.EXPECT().CommitTree(mock.Anything, testRepoID(rr.repo.String()), mock.Anything).RunAndReturn(func(context.Context, domain.RepoID, domain.ObjectID) (domain.ObjectID, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()
 		rr.step("CommitTree")
@@ -99,8 +99,8 @@ func (rr *runnerRig) fakeForge() {
 		}
 		return oid("9"), nil
 	}).Maybe()
-	rr.git.EXPECT().UpdateBranch(mock.Anything, rr.repo, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, b string, old, next domain.ObjectID) error {
+	rr.git.EXPECT().UpdateBranch(mock.Anything, testRepoID(rr.repo.String()), mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.RepoID, b string, old, next domain.ObjectID) error {
 			rr.mu.Lock()
 			defer rr.mu.Unlock()
 			if err := rr.moveErr; err != nil {
@@ -230,7 +230,7 @@ func newRunnerRig(t *testing.T, goMod string) *runnerRig {
 		}).Maybe()
 	rr.meta.EXPECT().Get(mock.Anything, rr.repo).Return(domain.Repo{Name: rr.repo, ID: rr.rec.RepoID}, nil).Maybe()
 	rr.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(rr.repo.String())).Return("main", true, nil).Maybe()
-	rr.git.EXPECT().BranchHead(mock.Anything, rr.repo, "main").Return(oid("a"), nil).Maybe()
+	rr.git.EXPECT().BranchHead(mock.Anything, testRepoID(rr.repo.String()), "main").Return(oid("a"), nil).Maybe()
 	return rr
 }
 
@@ -942,7 +942,7 @@ func TestBernardFinalWithoutNewCommitReleasesTheHold(t *testing.T) {
 	rr.b.SetHoldForTest(hold)
 	rr.open(goUpdate())
 	rr.git.ExpectedCalls = slices.DeleteFunc(rr.git.ExpectedCalls, func(c *mock.Call) bool { return c.Method == "CommitTree" })
-	rr.git.EXPECT().CommitTree(mock.Anything, rr.repo, oid("d")).Return(oid("b"), nil) // the draft tree is the final tree
+	rr.git.EXPECT().CommitTree(mock.Anything, testRepoID(rr.repo.String()), oid("d")).Return(oid("b"), nil) // the draft tree is the final tree
 	rr.end(goReport(goModText("go 1.24", "", textNew), rr.files["go.sum"]), domain.CISuccess)
 	assert.Len(t, rr.commits, 1, "nothing new")
 	snap := rr.snapshot()
@@ -1168,7 +1168,7 @@ func TestBernardUnknownHeadBranch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
 			rr.branches["bernard/deps"] = oid("5")
-			rr.git.EXPECT().ListRange(mock.Anything, rr.repo, domain.ObjectID{}, oid("5"), 1).Return([]domain.Commit{{ID: oid("5"), Author: tc.author}}, false, nil)
+			rr.git.EXPECT().ListRange(mock.Anything, testRepoID(rr.repo.String()), domain.ObjectID{}, oid("5"), 1).Return([]domain.Commit{{ID: oid("5"), Author: tc.author}}, false, nil)
 			rr.rec.Base().Updates = []domain.DepUpdate{goUpdate()}
 			_, err := rr.b.OpenNow(t.Context(), domain.Owner(), rr.repo, "", []domain.DepRef{goUpdate().DepRef})
 			snap := rr.snapshot()
@@ -1233,7 +1233,7 @@ func TestBernardCompletedJobDoesNotAdoptAReplacement(t *testing.T) {
 	rr.git.ExpectedCalls = slices.DeleteFunc(rr.git.ExpectedCalls, func(c *mock.Call) bool {
 		return c.Method == "BranchHead" && c.Arguments[2] != "main"
 	})
-	rr.git.EXPECT().BranchHead(mock.Anything, rr.repo, "bernard/deps").RunAndReturn(func(context.Context, domain.RepoName, string) (domain.ObjectID, error) {
+	rr.git.EXPECT().BranchHead(mock.Anything, testRepoID(rr.repo.String()), "bernard/deps").RunAndReturn(func(context.Context, domain.RepoID, string) (domain.ObjectID, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()
 		rr.rec = cloneDeps(replacement)

@@ -332,7 +332,7 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, id domain
 	if !exists {
 		return ports.DepsRunParams{}, fmt.Errorf("%w: %s has no default branch", domain.ErrPreconditionFailed, name)
 	}
-	tip, err := cfg.Git.BranchHead(ctx, name, target)
+	tip, err := cfg.Git.BranchHead(ctx, id, target)
 	if err != nil {
 		return ports.DepsRunParams{}, fmt.Errorf("read %s: %w", target, err)
 	}
@@ -662,7 +662,7 @@ func (b *Bernard) apply(ctx context.Context, name domain.RepoName, id domain.Rep
 	if !exists {
 		return domain.RepoDeps{}, fmt.Errorf("%w: %s has no default branch", domain.ErrPreconditionFailed, name)
 	}
-	tip, err := cfg.Git.BranchHead(ctx, name, target)
+	tip, err := cfg.Git.BranchHead(ctx, id, target)
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("read %s: %w", target, err)
 	}
@@ -755,7 +755,7 @@ var errBranchAdopted = fmt.Errorf("%w: the branch was changed by hand", domain.E
 // human changed is errBranchAdopted.
 func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.RepoName, id domain.RepoID, target string, old domain.ObjectID, batch domain.DepBatch, effects []domain.DepSideEffect) (int64, error) {
 	// The branch must still be Bernard's before its request changes.
-	cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
+	cur, err := b.cfg.Git.BranchHead(ctx, id, batch.BranchName())
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return 0, fmt.Errorf("read %s: %w", batch.BranchName(), err)
 	}
@@ -763,7 +763,7 @@ func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.Re
 		return 0, errBranchAdopted
 	}
 	if old.IsZero() && !cur.IsZero() {
-		if bot, err := b.botTip(ctx, name, cur); err != nil {
+		if bot, err := b.botTip(ctx, id, cur); err != nil {
 			return 0, err
 		} else if !bot {
 			return 0, errBranchAdopted
@@ -789,19 +789,19 @@ func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.Re
 func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte, before func(r domain.RepoDeps, stored *domain.DepBatch, head domain.ObjectID, created bool) error) (head domain.ObjectID, moved bool, err error) {
 	cfg := b.cfg
 	branch := batch.BranchName()
-	old, err = b.publicationBranchHead(ctx, name, branch, old)
+	old, err = b.publicationBranchHead(ctx, id, branch, old)
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
 	if err := b.checkBranchRepo(ctx, name, id); err != nil {
 		return domain.ObjectID{}, false, err
 	}
-	tree, err := cfg.Git.WriteTree(ctx, name, base, changes)
+	tree, err := cfg.Git.WriteTree(ctx, id, base, changes)
 	if err != nil {
 		return domain.ObjectID{}, false, fmt.Errorf("write the tree: %w", err)
 	}
 	if !old.IsZero() && parent == old {
-		if same, err := cfg.Git.CommitTree(ctx, name, parent); err == nil && same == tree {
+		if same, err := cfg.Git.CommitTree(ctx, id, parent); err == nil && same == tree {
 			return parent, false, b.checkBranchRepo(ctx, name, id)
 		}
 	}
@@ -813,7 +813,7 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id doma
 	if err := b.checkBranchRepo(ctx, name, id); err != nil {
 		return domain.ObjectID{}, false, err
 	}
-	head, err = cfg.Git.WriteCommit(ctx, name, commit.Signed(armored))
+	head, err = cfg.Git.WriteCommit(ctx, id, commit.Signed(armored))
 	if err != nil {
 		return domain.ObjectID{}, false, fmt.Errorf("write the commit: %w", err)
 	}
@@ -853,8 +853,8 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id doma
 	return head, true, nil
 }
 
-func (b *Bernard) publicationBranchHead(ctx context.Context, name domain.RepoName, branch string, old domain.ObjectID) (domain.ObjectID, error) {
-	cur, err := b.cfg.Git.BranchHead(ctx, name, branch)
+func (b *Bernard) publicationBranchHead(ctx context.Context, id domain.RepoID, branch string, old domain.ObjectID) (domain.ObjectID, error) {
+	cur, err := b.cfg.Git.BranchHead(ctx, id, branch)
 	if errors.Is(err, domain.ErrNotFound) {
 		cur, err = domain.ObjectID{}, nil
 	}
@@ -865,7 +865,7 @@ func (b *Bernard) publicationBranchHead(ctx context.Context, name domain.RepoNam
 	case !old.IsZero() && cur != old:
 		return domain.ObjectID{}, errBranchAdopted
 	case old.IsZero() && !cur.IsZero():
-		bot, err := b.botTip(ctx, name, cur)
+		bot, err := b.botTip(ctx, id, cur)
 		if err != nil {
 			return domain.ObjectID{}, err
 		}
@@ -935,11 +935,11 @@ func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, id domai
 		}
 		return domain.ObjectID{}, err
 	}
-	if err := cfg.Git.UpdateBranch(ctx, name, branch, old, head); err != nil {
+	if err := cfg.Git.UpdateBranch(ctx, id, branch, old, head); err != nil {
 		// The move may have happened despite the error (a cancelled context
 		// after update-ref): the branch tells. Unread, the pending head stays
 		// for settlePending.
-		tip, rerr := cfg.Git.BranchHead(context.WithoutCancel(ctx), name, branch)
+		tip, rerr := cfg.Git.BranchHead(context.WithoutCancel(ctx), id, branch)
 		if errors.Is(rerr, domain.ErrNotFound) {
 			tip, rerr = domain.ObjectID{}, nil
 		}
@@ -970,8 +970,8 @@ func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, id domai
 
 // botTip reports whether the tip of a branch is a Bernard commit: its author
 // is the one NewBotCommit writes.
-func (b *Bernard) botTip(ctx context.Context, name domain.RepoName, tip domain.ObjectID) (bool, error) {
-	cs, _, err := b.cfg.Git.ListRange(ctx, name, domain.ObjectID{}, tip, 1)
+func (b *Bernard) botTip(ctx context.Context, id domain.RepoID, tip domain.ObjectID) (bool, error) {
+	cs, _, err := b.cfg.Git.ListRange(ctx, id, domain.ObjectID{}, tip, 1)
 	if err != nil {
 		return false, fmt.Errorf("read the tip of the branch: %w", err)
 	}
@@ -1005,7 +1005,7 @@ func (b *Bernard) settlePendingRecord(ctx context.Context, d domain.RepoDeps, ke
 	var cur domain.ObjectID
 	if tip != nil {
 		cur = *tip
-	} else if cur, err = b.cfg.Git.BranchHead(ctx, name, batch.BranchName()); errors.Is(err, domain.ErrNotFound) {
+	} else if cur, err = b.cfg.Git.BranchHead(ctx, d.RepoID, batch.BranchName()); errors.Is(err, domain.ErrNotFound) {
 		cur = domain.ObjectID{}
 	} else if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("read %s: %w", batch.BranchName(), err)

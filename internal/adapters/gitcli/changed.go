@@ -67,5 +67,12 @@ func (g *Git) CommitsOffBranches(ctx context.Context, repo domain.RepoName, head
 	}
 	// "--not --branches" excludes every branch, the second "--not" turns the
 	// negation off again for the head that follows.
-	return g.logCommits(ctx, repo, head, limit, []string{"--not", "--branches", "--not"}, nil)
+	if limit < 1 || limit > ports.MaxCommitLimit {
+		return nil, false, fmt.Errorf("list range: %w: limit %d", domain.ErrInvalidPageSize, limit)
+	}
+	dir, err := g.repoDir(repo)
+	if err != nil {
+		return nil, false, err
+	}
+	return g.logCommits(ctx, dir, repo.String(), head, limit, []string{"--not", "--branches", "--not"}, nil)
 }

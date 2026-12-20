@@ -266,7 +266,6 @@ func (m *Mirrors) attempt(ctx context.Context, id domain.RepoID, req mirrorReq) 
 	if done || err != nil {
 		return result, err
 	}
-	repo := pl.meta.Name // the Git directory is still named by the repository name
 	t := pl.target
 	// A missing sealer or an unreadable key fails the attempt before any repository I/O.
 	key, runErr := m.privateKey(ctx)
@@ -297,7 +296,7 @@ func (m *Mirrors) attempt(ctx context.Context, id domain.RepoID, req mirrorReq) 
 		}
 		// An empty ref list must not invoke git's implicit default push behavior.
 		if len(specs) > 0 {
-			_, runErr = m.cfg.Pusher.Push(ctx, ports.MirrorPush{Repo: repo, URL: t.URL, Refspecs: specs, PrivateKey: key})
+			_, runErr = m.cfg.Pusher.Push(ctx, ports.MirrorPush{Repo: id, URL: t.URL, Refspecs: specs, PrivateKey: key})
 		}
 	}
 	if ctx.Err() != nil {

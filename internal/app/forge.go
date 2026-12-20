@@ -322,7 +322,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 			Bin: cfg.Git, Path: path, Home: filepath.Join(cfg.DataDir, "run", "git-home"),
 			KnownHosts: filepath.Join(cfg.DataDir, "mirror_known_hosts"),
 			TempDir:    filepath.Join(cfg.DataDir, "run", "mirror"),
-			RepoDir:    func(name domain.RepoName) string { return gitcli.RepoDir(cfg.DataDir, name) },
+			RepoDirOf:  dirOf,
 		})
 	}
 	mirrorCfg := usecase.MirrorsConfig{

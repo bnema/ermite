@@ -150,7 +150,7 @@ func (c *CI) defaultTipOf(ctx context.Context, repo domain.RepoName, id domain.R
 	if err != nil || !exists {
 		return defaultTip{}
 	}
-	tip, err := c.cfg.Git.BranchHead(ctx, repo, def)
+	tip, err := c.cfg.Git.BranchHead(ctx, id, def)
 	if err != nil {
 		return defaultTip{}
 	}
@@ -275,7 +275,7 @@ func (c *CI) pullTipsTrusted(ctx context.Context, repo domain.RepoName, id domai
 	var merge domain.ObjectID
 	if ev.Action == domain.PullClosed {
 		var parents []domain.ObjectID
-		if merge, parents, err = c.lastMerge(ctx, repo, mr.Number); err != nil {
+		if merge, parents, err = c.lastMerge(ctx, repo, id, mr.Number); err != nil {
 			pullUntrusted(ctx, repo, ev, err, "the last merge commit cannot be read")
 			return false, merge
 		}
@@ -309,7 +309,7 @@ func pullUntrusted(ctx context.Context, repo domain.RepoName, ev ports.PullReque
 
 // lastMerge returns the last merge commit published for a request and its two
 // parents (base, head); zero and no error when there is none.
-func (c *CI) lastMerge(ctx context.Context, repo domain.RepoName, number int64) (domain.ObjectID, []domain.ObjectID, error) {
+func (c *CI) lastMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID, number int64) (domain.ObjectID, []domain.ObjectID, error) {
 	merge, err := c.cfg.Pull.PullRef(ctx, repo, domain.PullMergeRef(number))
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.ObjectID{}, nil, nil
@@ -317,7 +317,7 @@ func (c *CI) lastMerge(ctx context.Context, repo domain.RepoName, number int64) 
 	if err != nil {
 		return merge, nil, err
 	}
-	cs, _, err := c.cfg.Git.ListRange(ctx, repo, domain.ObjectID{}, merge, 1)
+	cs, _, err := c.cfg.Git.ListRange(ctx, id, domain.ObjectID{}, merge, 1)
 	if err != nil {
 		return merge, nil, err
 	}
@@ -348,7 +348,7 @@ func (c *CI) mergedTrusted(ctx context.Context, repo domain.RepoName, id domain.
 	if base.IsZero() {
 		return true
 	}
-	if mb, err := c.cfg.Git.MergeBase(ctx, repo, base, mr.MergedCommitID); err != nil || mb != base {
+	if mb, err := c.cfg.Git.MergeBase(ctx, id, base, mr.MergedCommitID); err != nil || mb != base {
 		pullUntrusted(ctx, repo, ev, err, "the base is not in the merge result")
 		return false
 	}
@@ -486,7 +486,7 @@ func (s *pushSnapshot) synchronize(ctx context.Context, mr domain.MergeRequest, 
 	}
 	base, seen := s.tips[mr.Target]
 	if !seen {
-		base, _ = c.cfg.Git.BranchHead(ctx, s.repo, mr.Target)
+		base, _ = c.cfg.Git.BranchHead(ctx, s.id, mr.Target)
 		s.tips[mr.Target] = base
 	}
 	before, _ := domain.ParseObjectID(u.Old) // zero for a new branch
@@ -627,13 +627,13 @@ func (c *CI) rescanPulls(ctx context.Context, r domain.Repo) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		head, herr := c.cfg.Git.BranchHead(ctx, repo, mr.Source)
-		base, berr := c.cfg.Git.BranchHead(ctx, repo, mr.Target)
+		head, herr := c.cfg.Git.BranchHead(ctx, r.ID, mr.Source)
+		base, berr := c.cfg.Git.BranchHead(ctx, r.ID, mr.Target)
 		if herr != nil || berr != nil {
 			continue // a branch is gone: nothing to publish
 		}
 		k := pullKey{r.ID, mr.Number}
-		if c.pull.attempts.tried(k, base, head) || c.pullRefsCurrent(ctx, mr, head, base) {
+		if c.pull.attempts.tried(k, base, head) || c.pullRefsCurrent(ctx, r.ID, mr, head, base) {
 			continue
 		}
 		if err := c.refreshPull(ctx, pullItem{repo, k}); err != nil && !errors.Is(err, errPullClosed) {
@@ -646,7 +646,7 @@ func (c *CI) rescanPulls(ctx context.Context, r domain.Repo) error {
 // pullRefsCurrent reports whether the head ref is head and the merge ref, if
 // there is one, merges base and head. A head that conflicts has no merge ref and
 // counts as current once the head ref is right: the next push or move tries again.
-func (c *CI) pullRefsCurrent(ctx context.Context, mr domain.MergeRequest, head, base domain.ObjectID) bool {
+func (c *CI) pullRefsCurrent(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, head, base domain.ObjectID) bool {
 	if cur, err := c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullHeadRef(mr.Number)); err != nil || cur != head {
 		return false
 	}
@@ -654,7 +654,7 @@ func (c *CI) pullRefsCurrent(ctx context.Context, mr domain.MergeRequest, head, 
 	if err != nil {
 		return false // none: a refresh decides whether the merge is clean
 	}
-	cs, _, err := c.cfg.Git.ListRange(ctx, mr.Repo, domain.ObjectID{}, merge, 1)
+	cs, _, err := c.cfg.Git.ListRange(ctx, id, domain.ObjectID{}, merge, 1)
 	return err == nil && len(cs) == 1 && len(cs[0].Parents) == 2 && cs[0].Parents[0] == base && cs[0].Parents[1] == head
 }
 
@@ -869,7 +869,7 @@ func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 // that branch now, and it stays trusted only when that tip is trusted too. The
 // head, and the trust of whoever caused the event, are those of the event.
 func (c *CI) rebindPull(ctx context.Context, e pullEvent, mr domain.MergeRequest) (pullEvent, error) {
-	base, err := c.cfg.Git.BranchHead(ctx, e.repo, mr.Target)
+	base, err := c.cfg.Git.BranchHead(ctx, e.repoID, mr.Target)
 	if err != nil {
 		return e, err
 	}
@@ -891,14 +891,14 @@ func (c *CI) refreshPull(ctx context.Context, it pullItem) error {
 	if err != nil {
 		return err
 	}
-	head, err := c.cfg.Git.BranchHead(ctx, it.repo, mr.Source)
+	head, err := c.cfg.Git.BranchHead(ctx, it.key.id, mr.Source)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	base, err := c.cfg.Git.BranchHead(ctx, it.repo, mr.Target)
+	base, err := c.cfg.Git.BranchHead(ctx, it.key.id, mr.Target)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
@@ -924,7 +924,7 @@ func (c *CI) mergeOf(ctx context.Context, k pullKey, mr domain.MergeRequest, hea
 		return st, nil
 	}
 	if old, err := c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullMergeRef(mr.Number)); err == nil {
-		cs, _, err := c.cfg.Git.ListRange(ctx, mr.Repo, domain.ObjectID{}, old, 1)
+		cs, _, err := c.cfg.Git.ListRange(ctx, k.id, domain.ObjectID{}, old, 1)
 		if err == nil && len(cs) == 1 && len(cs[0].Parents) == 2 && cs[0].Parents[0] == base && cs[0].Parents[1] == head {
 			st.merge, st.clean = old, true
 			return st, nil
@@ -945,7 +945,7 @@ func (c *CI) mergeOf(ctx context.Context, k pullKey, mr domain.MergeRequest, hea
 	if committer.Name == "" {
 		committer = domain.Identity{Name: "ermite", Email: "ermite@localhost"}
 	}
-	id, err := c.cfg.Git.WriteCommit(ctx, mr.Repo, domain.TestMergeCommit(tree, base, head, committer, c.now()))
+	id, err := c.cfg.Git.WriteCommit(ctx, k.id, domain.TestMergeCommit(tree, base, head, committer, c.now()))
 	if err != nil {
 		return st, err
 	}
@@ -971,7 +971,7 @@ func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeR
 		if fresh.Target != mr.Target {
 			return errPullRetargeted
 		}
-		curHead, err := c.cfg.Git.BranchHead(ctx, mr.Repo, mr.Source)
+		curHead, err := c.cfg.Git.BranchHead(ctx, id, mr.Source)
 		if err != nil || curHead != st.head {
 			return ignoreNotFound(err)
 		}
@@ -983,7 +983,7 @@ func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeR
 		if !st.clean {
 			return nil
 		}
-		curBase, err := c.cfg.Git.BranchHead(ctx, mr.Repo, mr.Target)
+		curBase, err := c.cfg.Git.BranchHead(ctx, id, mr.Target)
 		if err != nil || curBase != st.base {
 			return ignoreNotFound(err)
 		}
@@ -1046,7 +1046,7 @@ func (c *CI) closedPull(ctx context.Context, e pullEvent, mr domain.MergeRequest
 	}
 	st.base = e.base
 	if !st.merge.IsZero() {
-		if cs, _, err := c.cfg.Git.ListRange(ctx, mr.Repo, domain.ObjectID{}, st.merge, 1); err == nil && len(cs) == 1 && len(cs[0].Parents) == 2 {
+		if cs, _, err := c.cfg.Git.ListRange(ctx, e.repoID, domain.ObjectID{}, st.merge, 1); err == nil && len(cs) == 1 && len(cs[0].Parents) == 2 {
 			st.base = cs[0].Parents[0]
 			if st.head.IsZero() {
 				st.head = cs[0].Parents[1]
@@ -1106,7 +1106,7 @@ func (c *CI) startPullRuns(ctx context.Context, e pullEvent, mr domain.MergeRequ
 	if def, _, err := c.cfg.Repos.DefaultBranch(ctx, e.repoID); err == nil {
 		f.defaultBranch = def
 	}
-	head, _, err := c.cfg.Git.ListRange(ctx, e.repo, domain.ObjectID{}, st.head, 1)
+	head, _, err := c.cfg.Git.ListRange(ctx, e.repoID, domain.ObjectID{}, st.head, 1)
 	if err != nil || len(head) == 0 {
 		return fmt.Errorf("read the head commit of !%d: %w", mr.Number, err)
 	}
@@ -1115,7 +1115,7 @@ func (c *CI) startPullRuns(ctx context.Context, e pullEvent, mr domain.MergeRequ
 	// target and the head, and the head: what the review shows.
 	f.filesTruncated = true // unavailable unless read below: a paths filter then passes
 	if !st.base.IsZero() {
-		if mb, err := c.cfg.Git.MergeBase(ctx, e.repo, st.base, st.head); err == nil {
+		if mb, err := c.cfg.Git.MergeBase(ctx, e.repoID, st.base, st.head); err == nil {
 			if paths, truncated, err := c.cfg.Diff.ChangedPaths(ctx, e.repo, mb, st.head, workflow.MaxFilesEvaluated); err == nil {
 				f.files, f.filesTruncated = paths, truncated
 			}

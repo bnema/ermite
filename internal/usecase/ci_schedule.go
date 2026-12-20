@@ -317,7 +317,7 @@ func (c *CI) defaultTip(ctx context.Context, repo domain.RepoName, id domain.Rep
 	if err != nil || !exists {
 		return domain.ObjectID{}, false
 	}
-	tip, err := c.cfg.Git.BranchHead(ctx, repo, def)
+	tip, err := c.cfg.Git.BranchHead(ctx, id, def)
 	if err != nil {
 		return domain.ObjectID{}, false
 	}
@@ -432,7 +432,7 @@ func (c *CI) scheduleRepo(ctx context.Context, repo domain.Repo, minute time.Tim
 	if err != nil {
 		return nil
 	}
-	commits, _, err := c.cfg.Git.ListRange(ctx, name, domain.ObjectID{}, e.tip, 1)
+	commits, _, err := c.cfg.Git.ListRange(ctx, id, domain.ObjectID{}, e.tip, 1)
 	if err != nil || len(commits) == 0 {
 		return fmt.Errorf("read the head commit of %s: %w", def, err)
 	}

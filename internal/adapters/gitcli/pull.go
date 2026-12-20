@@ -23,7 +23,7 @@ func (g *Git) TestMerge(ctx context.Context, repo domain.RepoName, base, head do
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
-	if _, err := g.MergeBase(ctx, repo, base, head); errors.Is(err, domain.ErrNotFound) {
+	if _, err := g.mergeBase(ctx, dir, repo.String(), base, head); errors.Is(err, domain.ErrNotFound) {
 		return domain.ObjectID{}, false, nil
 	} else if err != nil {
 		return domain.ObjectID{}, false, err

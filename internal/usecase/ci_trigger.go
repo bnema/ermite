@@ -383,14 +383,14 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, id domain.RepoID
 	}
 	f.commit = res.CommitID
 	if isTag {
-		return c.collectTag(ctx, repo, f)
+		return c.collectTag(ctx, repo, id, f)
 	}
 
 	var exclude domain.ObjectID
 	if !f.created {
 		if old, err := domain.ParseObjectID(u.Old); err == nil {
 			exclude = old
-			if ok, err := c.cfg.Git.IsAncestor(ctx, repo, old, f.commit); err == nil && !ok {
+			if ok, err := c.cfg.Git.IsAncestor(ctx, id, old, f.commit); err == nil && !ok {
 				f.forced = true
 			}
 		}
@@ -400,7 +400,7 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, id domain.RepoID
 		base = c.defaultBase(ctx, repo, id, strings.TrimPrefix(u.Ref, "refs/heads/"), f.commit)
 		exclude = base
 	}
-	cs, more, err := c.cfg.Git.ListRange(ctx, repo, exclude, f.commit, ports.MaxCommitLimit)
+	cs, more, err := c.cfg.Git.ListRange(ctx, id, exclude, f.commit, ports.MaxCommitLimit)
 	if err != nil {
 		return f, fmt.Errorf("read the commits of the push: %w", err)
 	}
@@ -408,7 +408,7 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, id domain.RepoID
 		// A new branch at a commit the default branch has, or a branch rewound
 		// to an ancestor: no new commit, no changed file. GitHub still runs
 		// the push workflows that have no paths filter, for the head commit.
-		head, _, err := c.cfg.Git.ListRange(ctx, repo, domain.ObjectID{}, f.commit, 1)
+		head, _, err := c.cfg.Git.ListRange(ctx, id, domain.ObjectID{}, f.commit, 1)
 		if err != nil {
 			return f, fmt.Errorf("read the head commit of the push: %w", err)
 		}
@@ -447,13 +447,13 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, id domain.RepoID
 // skip-directive-tag, which has no branch, both commits are. A tag on a commit
 // that a branch has lists that commit alone (not recorded). No file list:
 // paths filters are not evaluated for tags.
-func (c *CI) collectTag(ctx context.Context, repo domain.RepoName, f pushFacts) (pushFacts, error) {
+func (c *CI) collectTag(ctx context.Context, repo domain.RepoName, id domain.RepoID, f pushFacts) (pushFacts, error) {
 	cs, _, err := c.cfg.Diff.CommitsOffBranches(ctx, repo, f.commit, ports.MaxCommitLimit)
 	if err != nil {
 		return f, fmt.Errorf("read the commits of the tag: %w", err)
 	}
 	if len(cs) == 0 {
-		cs, _, err = c.cfg.Git.ListRange(ctx, repo, domain.ObjectID{}, f.commit, 1)
+		cs, _, err = c.cfg.Git.ListRange(ctx, id, domain.ObjectID{}, f.commit, 1)
 		if err != nil {
 			return f, fmt.Errorf("read the commit of the tag: %w", err)
 		}
@@ -474,11 +474,11 @@ func (c *CI) defaultBase(ctx context.Context, repo domain.RepoName, id domain.Re
 	if err != nil || !exists || def == branch {
 		return domain.ObjectID{}
 	}
-	tip, err := c.cfg.Git.BranchHead(ctx, repo, def)
+	tip, err := c.cfg.Git.BranchHead(ctx, id, def)
 	if err != nil {
 		return domain.ObjectID{}
 	}
-	base, err := c.cfg.Git.MergeBase(ctx, repo, tip, head)
+	base, err := c.cfg.Git.MergeBase(ctx, id, tip, head)
 	if err != nil {
 		return domain.ObjectID{}
 	}
@@ -722,7 +722,7 @@ func (c *CI) registeredNameOf(ctx context.Context, repo domain.RepoName, id doma
 	if !exists {
 		return "", domain.ErrNotFound
 	}
-	tip, err := c.cfg.Git.BranchHead(ctx, repo, def)
+	tip, err := c.cfg.Git.BranchHead(ctx, id, def)
 	if err != nil {
 		return "", err
 	}

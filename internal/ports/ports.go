@@ -437,32 +437,33 @@ type MergeRequestStore interface {
 }
 
 // MergeGit is what merge requests need from the Git repositories beyond
-// RepoReader. Every method returns domain.ErrNotFound when the repository has
-// no directory.
+// RepoReader. Every method takes the ID of the repository and returns
+// domain.ErrNotFound when the ID is unknown or the repository has no
+// directory.
 type MergeGit interface {
 	// BranchHead returns the commit refs/heads/<branch> points to, or
 	// domain.ErrNotFound when there is no such branch.
-	BranchHead(ctx context.Context, repo domain.RepoName, branch string) (domain.ObjectID, error)
+	BranchHead(ctx context.Context, repo domain.RepoID, branch string) (domain.ObjectID, error)
 	// HasCommit reports whether the repository holds that commit.
-	HasCommit(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (bool, error)
+	HasCommit(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (bool, error)
 	// MergeBase returns the best common ancestor of two commits, or
 	// domain.ErrNotFound when they share no history.
-	MergeBase(ctx context.Context, repo domain.RepoName, a, b domain.ObjectID) (domain.ObjectID, error)
+	MergeBase(ctx context.Context, repo domain.RepoID, a, b domain.ObjectID) (domain.ObjectID, error)
 	// IsAncestor reports whether ancestor is reachable from descendant, a
 	// commit being its own ancestor.
-	IsAncestor(ctx context.Context, repo domain.RepoName, ancestor, descendant domain.ObjectID) (bool, error)
+	IsAncestor(ctx context.Context, repo domain.RepoID, ancestor, descendant domain.ObjectID) (bool, error)
 	// ListRange returns the commits reachable from head and not from exclude
 	// ("exclude..head"), newest first, at most limit; more is true when the
 	// range holds more. A zero exclude means the whole history of head.
-	ListRange(ctx context.Context, repo domain.RepoName, exclude, head domain.ObjectID, limit int) (commits []domain.Commit, more bool, err error)
+	ListRange(ctx context.Context, repo domain.RepoID, exclude, head domain.ObjectID, limit int) (commits []domain.Commit, more bool, err error)
 	// DiffCommits returns the statistics and the diff from commit base to
 	// commit head (renames detected), bounded by limits.
-	DiffCommits(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error)
+	DiffCommits(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error)
 	// CommitTree returns the tree of a commit.
-	CommitTree(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (domain.ObjectID, error)
+	CommitTree(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (domain.ObjectID, error)
 	// WriteCommit stores a commit object, given as the text of the object,
 	// and returns its id.
-	WriteCommit(ctx context.Context, repo domain.RepoName, object []byte) (domain.ObjectID, error)
+	WriteCommit(ctx context.Context, repo domain.RepoID, object []byte) (domain.ObjectID, error)
 	// WriteTree returns the id of the tree that is base with the content of
 	// the given files replaced. base is a tree or a commit id. An existing
 	// regular (or executable) file keeps its mode. A path that does not exist
@@ -470,23 +471,23 @@ type MergeGit interface {
 	// included, unless an ancestor is a file, symlink or submodule. A
 	// directory, a symlink or a submodule at the path yields domain.ErrInvalid. Nothing in the refs, index or worktree of the repository
 	// is touched; only objects are added.
-	WriteTree(ctx context.Context, repo domain.RepoName, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error)
+	WriteTree(ctx context.Context, repo domain.RepoID, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error)
 	// UpdateBranch moves refs/heads/<branch> from old to new. A zero old
 	// creates the branch and conflicts when it exists. It returns
 	// domain.ErrConflict when the branch no longer points to old.
-	UpdateBranch(ctx context.Context, repo domain.RepoName, branch string, old, new domain.ObjectID) error
+	UpdateBranch(ctx context.Context, repo domain.RepoID, branch string, old, new domain.ObjectID) error
 	// DeleteBranch deletes refs/heads/<branch> if it still points to old. It
 	// returns domain.ErrConflict when the branch moved or is gone.
-	DeleteBranch(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID) error
+	DeleteBranch(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID) error
 	// MergeTree merges head into base without creating a commit. When the
 	// merge is not clean (or the commits share no history) Clean is false and
 	// ConflictPaths lists every conflicted path, unbounded: the caller bounds
 	// them (MergeTreeResult.Bounded).
-	MergeTree(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID) (domain.MergeTreeResult, error)
+	MergeTree(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (domain.MergeTreeResult, error)
 	// CountBehind counts the commits of target that head lacks, stopping at
 	// limit: the raw count, at most limit. The caller interprets it
 	// (domain.BoundBehind).
-	CountBehind(ctx context.Context, repo domain.RepoName, head, target domain.ObjectID, limit int) (n int, err error)
+	CountBehind(ctx context.Context, repo domain.RepoID, head, target domain.ObjectID, limit int) (n int, err error)
 }
 
 // AutoMergeTrigger asks the auto-merge evaluator to look at the repository of

@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -28,7 +29,9 @@ type Config struct {
 	MaxOutput                            int
 	AllowedProtocols                     string
 	SSHOptions                           []string
-	RepoDir                              func(domain.RepoName) string
+	// RepoDirOf returns the directory of the repository of an ID, the
+	// resolver of gitcli.Config.RepoDirOf; an unknown ID is domain.ErrNotFound.
+	RepoDirOf func(ctx context.Context, id domain.RepoID) (string, error)
 }
 type Pusher struct{ cfg Config }
 
@@ -79,7 +82,7 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	if len(req.PrivateKey) != ed25519.PrivateKeySize {
 		return result, internal("invalid mirror private key")
 	}
-	if p.cfg.RepoDir == nil || p.cfg.TempDir == "" || p.cfg.Home == "" || p.cfg.KnownHosts == "" {
+	if p.cfg.RepoDirOf == nil || p.cfg.TempDir == "" || p.cfg.Home == "" || p.cfg.KnownHosts == "" {
 		return result, internal("mirror transport directories are not configured")
 	}
 	if req.URL == "" || strings.HasPrefix(req.URL, "-") || strings.ContainsFunc(req.URL, unicode.IsControl) {
@@ -93,6 +96,10 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	if len(req.Refspecs) == 0 {
 		return result, nil
 	} // never let git select implicit refspecs
+	repoDir, err := p.repoDir(parent, req.Repo)
+	if err != nil {
+		return result, err
+	}
 	ctx, cancel := context.WithTimeout(parent, p.cfg.Timeout)
 	defer cancel()
 	if err := os.MkdirAll(p.cfg.TempDir, 0700); err != nil {
@@ -138,7 +145,7 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	defer stop()
 	stdout := &limitWriter{max: p.cfg.MaxOutput, cancel: stop}
 	stderr := &limitWriter{max: p.cfg.MaxOutput, cancel: stop}
-	args := []string{"-C", p.cfg.RepoDir(req.Repo), "push", "--porcelain", "--no-verify", "--atomic", "--", req.URL}
+	args := []string{"-C", repoDir, "push", "--porcelain", "--no-verify", "--atomic", "--", req.URL}
 	args = append(args, req.Refspecs...)
 	cmd := exec.Command(p.cfg.Bin, args...)
 	cmd.Env = []string{"PATH=" + p.cfg.Path, "HOME=" + p.cfg.Home, "GIT_ALLOW_PROTOCOL=" + p.cfg.AllowedProtocols, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_SSH_COMMAND=" + command, "LC_ALL=C"}
@@ -195,6 +202,23 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 		return result, &domain.MirrorError{Class: class, Detail: detail}
 	}
 	return result, nil
+}
+
+// repoDir returns the directory of the repository of id. An unknown ID, or a
+// directory that is gone (the repository deleted meanwhile), is
+// domain.ErrNotFound, returned as is: there is nothing to push.
+func (p *Pusher) repoDir(ctx context.Context, id domain.RepoID) (string, error) {
+	dir, err := p.cfg.RepoDirOf(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", fmt.Errorf("mirror push of repository %s: %w", id, err)
+	}
+	if err != nil {
+		return "", &domain.MirrorError{Class: domain.MirrorClassInternal, Detail: "resolve the repository directory"}
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("mirror push of repository %s: directory gone: %w", id, domain.ErrNotFound)
+	}
+	return dir, nil
 }
 
 // withoutRemoteLines drops the lines the remote sent through git ("remote: ...").

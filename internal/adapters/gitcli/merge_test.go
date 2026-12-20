@@ -55,27 +55,27 @@ func TestBranchHeadAndHasCommit(t *testing.T) {
 	m := newMergeFixture(t, data)
 	t.Cleanup(func() { _ = g.Close(ctx) })
 
-	got, err := g.BranchHead(ctx, m.f.Name, "feat")
+	got, err := g.BranchHead(ctx, m.f.ID, "feat")
 	require.NoError(t, err)
 	assert.Equal(t, m.d, got)
 
 	for _, branch := range []string{"nope", "", "-x", "a..b", "refs/heads/feat", "feat^{tree}"} {
-		_, err = g.BranchHead(ctx, m.f.Name, branch)
+		_, err = g.BranchHead(ctx, m.f.ID, branch)
 		assert.ErrorIs(t, err, domain.ErrNotFound, "%q", branch)
 	}
-	_, err = g.BranchHead(ctx, name(t, "missing"), "main")
+	_, err = g.BranchHead(ctx, idOf("missing"), "main")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
-	ok, err := g.HasCommit(ctx, m.f.Name, m.c)
+	ok, err := g.HasCommit(ctx, m.f.ID, m.c)
 	require.NoError(t, err)
 	assert.True(t, ok)
-	ok, err = g.HasCommit(ctx, m.f.Name, oidOf(t, strings.Repeat("1", 40)))
+	ok, err = g.HasCommit(ctx, m.f.ID, oidOf(t, strings.Repeat("1", 40)))
 	require.NoError(t, err)
 	assert.False(t, ok)
 	// A tree is not a commit.
-	tree, err := g.CommitTree(ctx, m.f.Name, m.d)
+	tree, err := g.CommitTree(ctx, m.f.ID, m.d)
 	require.NoError(t, err)
-	ok, err = g.HasCommit(ctx, m.f.Name, tree)
+	ok, err = g.HasCommit(ctx, m.f.ID, tree)
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
@@ -95,13 +95,13 @@ func TestMergeBaseAndAncestry(t *testing.T) {
 	m.f.Write("o.txt", "other\n")
 	other := oidOf(t, m.f.Commit("other root"))
 
-	base, err := g.MergeBase(ctx, m.f.Name, m.mainTip, m.featTip)
+	base, err := g.MergeBase(ctx, m.f.ID, m.mainTip, m.featTip)
 	require.NoError(t, err)
 	assert.Equal(t, m.b, base, "main is an ancestor of feat: it is the base")
-	base, err = g.MergeBase(ctx, m.f.Name, side, m.featTip)
+	base, err = g.MergeBase(ctx, m.f.ID, side, m.featTip)
 	require.NoError(t, err)
 	assert.Equal(t, m.a, base)
-	_, err = g.MergeBase(ctx, m.f.Name, other, m.featTip)
+	_, err = g.MergeBase(ctx, m.f.ID, other, m.featTip)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "no shared history")
 
 	for _, tc := range []struct {
@@ -114,11 +114,11 @@ func TestMergeBaseAndAncestry(t *testing.T) {
 		{side, m.featTip, false},
 		{other, m.featTip, false},
 	} {
-		got, err := g.IsAncestor(ctx, m.f.Name, tc.anc, tc.desc)
+		got, err := g.IsAncestor(ctx, m.f.ID, tc.anc, tc.desc)
 		require.NoError(t, err)
 		assert.Equal(t, tc.want, got, "%s -> %s", tc.anc, tc.desc)
 	}
-	_, err = g.IsAncestor(ctx, m.f.Name, oidOf(t, strings.Repeat("1", 40)), m.featTip)
+	_, err = g.IsAncestor(ctx, m.f.ID, oidOf(t, strings.Repeat("1", 40)), m.featTip)
 	assert.Error(t, err, "an unknown commit is an error, not a plain no")
 }
 
@@ -127,7 +127,7 @@ func TestListRange(t *testing.T) {
 	ctx := context.Background()
 	m := newMergeFixture(t, data)
 
-	commits, more, err := g.ListRange(ctx, m.f.Name, m.mainTip, m.featTip, 10)
+	commits, more, err := g.ListRange(ctx, m.f.ID, m.mainTip, m.featTip, 10)
 	require.NoError(t, err)
 	assert.False(t, more)
 	require.Len(t, commits, 2)
@@ -135,21 +135,21 @@ func TestListRange(t *testing.T) {
 	assert.Equal(t, m.c, commits[1].ID)
 	assert.Equal(t, "add c", commits[0].Summary)
 
-	commits, more, err = g.ListRange(ctx, m.f.Name, m.mainTip, m.featTip, 1)
+	commits, more, err = g.ListRange(ctx, m.f.ID, m.mainTip, m.featTip, 1)
 	require.NoError(t, err)
 	assert.True(t, more)
 	require.Len(t, commits, 1)
 
-	commits, more, err = g.ListRange(ctx, m.f.Name, domain.ObjectID{}, m.featTip, 10)
+	commits, more, err = g.ListRange(ctx, m.f.ID, domain.ObjectID{}, m.featTip, 10)
 	require.NoError(t, err)
 	assert.False(t, more)
 	assert.Len(t, commits, 4, "a zero exclude lists the whole history")
 
-	commits, _, err = g.ListRange(ctx, m.f.Name, m.featTip, m.mainTip, 10)
+	commits, _, err = g.ListRange(ctx, m.f.ID, m.featTip, m.mainTip, 10)
 	require.NoError(t, err)
 	assert.Empty(t, commits)
 
-	_, _, err = g.ListRange(ctx, m.f.Name, m.mainTip, m.featTip, 0)
+	_, _, err = g.ListRange(ctx, m.f.ID, m.mainTip, m.featTip, 0)
 	assert.ErrorIs(t, err, domain.ErrInvalidPageSize)
 }
 
@@ -158,7 +158,7 @@ func TestDiffCommits(t *testing.T) {
 	ctx := context.Background()
 	m := newMergeFixture(t, data)
 
-	stats, diff, err := g.DiffCommits(ctx, m.f.Name, m.mainTip, m.featTip, domain.DefaultDiffLimits())
+	stats, diff, err := g.DiffCommits(ctx, m.f.ID, m.mainTip, m.featTip, domain.DefaultDiffLimits())
 	require.NoError(t, err)
 	assert.Equal(t, domain.DiffStats{FilesChanged: 2, Additions: 2, Deletions: 1}, stats)
 	require.Len(t, diff.Files, 2)
@@ -170,7 +170,7 @@ func TestDiffCommits(t *testing.T) {
 	assert.False(t, diff.HasLine("c.txt", domain.SideOld, 1))
 
 	// The diff between two commits of a branch.
-	stats, _, err = g.DiffCommits(ctx, m.f.Name, m.c, m.featTip, domain.DefaultDiffLimits())
+	stats, _, err = g.DiffCommits(ctx, m.f.ID, m.c, m.featTip, domain.DefaultDiffLimits())
 	require.NoError(t, err)
 	assert.Equal(t, domain.DiffStats{FilesChanged: 1, Additions: 1}, stats)
 }
@@ -180,32 +180,48 @@ func TestWriteCommitAndUpdateBranch(t *testing.T) {
 	ctx := context.Background()
 	m := newMergeFixture(t, data)
 
-	tree, err := g.CommitTree(ctx, m.f.Name, m.featTip)
+	tree, err := g.CommitTree(ctx, m.f.ID, m.featTip)
 	require.NoError(t, err)
 	assert.Equal(t, m.f.Git("rev-parse", m.featTip.String()+"^{tree}"), tree.String())
 
 	obj := "tree " + tree.String() + "\nparent " + m.mainTip.String() + "\n" +
 		"author A <a@x.org> 1 +0000\ncommitter C <c@x.org> 2 +0000\n\nsquashed\n"
-	id, err := g.WriteCommit(ctx, m.f.Name, []byte(obj))
+	id, err := g.WriteCommit(ctx, m.f.ID, []byte(obj))
 	require.NoError(t, err)
 	assert.Equal(t, "commit", m.f.Git("cat-file", "-t", id.String()))
 	assert.Equal(t, "squashed", m.f.Git("log", "-1", "--format=%s", id.String()))
 
-	_, err = g.WriteCommit(ctx, m.f.Name, []byte("not a commit"))
+	_, err = g.WriteCommit(ctx, m.f.ID, []byte("not a commit"))
 	assert.Error(t, err, "git checks the object")
 
 	// The old value is a precondition.
-	err = g.UpdateBranch(ctx, m.f.Name, "main", m.featTip, id)
+	err = g.UpdateBranch(ctx, m.f.ID, "main", m.featTip, id)
 	assert.ErrorIs(t, err, domain.ErrConflict, "main is not at feat")
 	assert.Equal(t, m.mainTip.String(), m.f.Git("rev-parse", "refs/heads/main"))
 
-	require.NoError(t, g.UpdateBranch(ctx, m.f.Name, "main", m.mainTip, id))
+	require.NoError(t, g.UpdateBranch(ctx, m.f.ID, "main", m.mainTip, id))
 	assert.Equal(t, id.String(), m.f.Git("rev-parse", "refs/heads/main"))
 
-	err = g.UpdateBranch(ctx, m.f.Name, "refs/heads/main", id, m.mainTip)
+	err = g.UpdateBranch(ctx, m.f.ID, "refs/heads/main", id, m.mainTip)
 	assert.Error(t, err, "only short branch names")
-	err = g.UpdateBranch(ctx, name(t, "missing"), "main", id, m.mainTip)
+	err = g.UpdateBranch(ctx, idOf("missing"), "main", id, m.mainTip)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+// A write by an ID the resolver does not know is domain.ErrNotFound and moves
+// nothing, even when a repository directory of the same spelling exists.
+func TestUpdateBranchOfAnUnknownIDWritesNothing(t *testing.T) {
+	g, data := newGit(t)
+	ctx := context.Background()
+	m := newMergeFixture(t, data)
+	unknown := domain.RepoID(m.f.Name.String()) // not an ID of the resolver
+
+	err := g.UpdateBranch(ctx, unknown, "main", m.mainTip, m.featTip)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	err = g.UpdateBranch(ctx, unknown, "fresh", domain.ObjectID{}, m.featTip)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, m.mainTip.String(), m.f.Git("rev-parse", "refs/heads/main"))
+	assert.Empty(t, m.f.Git("for-each-ref", "refs/heads/fresh"))
 }
 
 func TestDeleteBranch(t *testing.T) {
@@ -215,21 +231,21 @@ func TestDeleteBranch(t *testing.T) {
 	m.f.Git("pack-refs", "--all") // the ref is in packed-refs too
 
 	// The old value is a precondition.
-	err := g.DeleteBranch(ctx, m.f.Name, "feat", m.mainTip)
+	err := g.DeleteBranch(ctx, m.f.ID, "feat", m.mainTip)
 	assert.ErrorIs(t, err, domain.ErrConflict, "feat is not at main")
 	assert.Equal(t, m.featTip.String(), m.f.Git("rev-parse", "refs/heads/feat"))
 
-	require.NoError(t, g.DeleteBranch(ctx, m.f.Name, "feat", m.featTip))
-	_, err = g.BranchHead(ctx, m.f.Name, "feat")
+	require.NoError(t, g.DeleteBranch(ctx, m.f.ID, "feat", m.featTip))
+	_, err = g.BranchHead(ctx, m.f.ID, "feat")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Empty(t, m.f.Git("for-each-ref", "refs/heads/feat"), "gone from packed-refs too")
 
-	err = g.DeleteBranch(ctx, m.f.Name, "feat", m.featTip)
+	err = g.DeleteBranch(ctx, m.f.ID, "feat", m.featTip)
 	assert.ErrorIs(t, err, domain.ErrConflict, "already gone")
-	err = g.DeleteBranch(ctx, m.f.Name, "refs/heads/main", m.mainTip)
+	err = g.DeleteBranch(ctx, m.f.ID, "refs/heads/main", m.mainTip)
 	assert.Error(t, err, "only short branch names")
 	assert.Equal(t, m.mainTip.String(), m.f.Git("rev-parse", "refs/heads/main"))
-	err = g.DeleteBranch(ctx, name(t, "missing"), "main", m.mainTip)
+	err = g.DeleteBranch(ctx, idOf("missing"), "main", m.mainTip)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -240,7 +256,7 @@ func TestMergeTree(t *testing.T) {
 	t.Cleanup(func() { _ = g.Close(ctx) })
 
 	// Clean: main is an ancestor of feat.
-	res, err := g.MergeTree(ctx, m.f.Name, m.mainTip, m.featTip)
+	res, err := g.MergeTree(ctx, m.f.ID, m.mainTip, m.featTip)
 	require.NoError(t, err)
 	assert.True(t, res.Clean)
 	assert.False(t, res.Tree.IsZero())
@@ -251,7 +267,7 @@ func TestMergeTree(t *testing.T) {
 	m.f.Write("a.txt", "one\nTWO\nthree\n")
 	m.f.Write("c.txt", "other\n")
 	clash := oidOf(t, m.f.Commit("clash"))
-	res, err = g.MergeTree(ctx, m.f.Name, clash, m.featTip)
+	res, err = g.MergeTree(ctx, m.f.ID, clash, m.featTip)
 	require.NoError(t, err)
 	assert.False(t, res.Clean)
 	assert.True(t, res.Tree.IsZero())
@@ -263,7 +279,7 @@ func TestMergeTree(t *testing.T) {
 	m.f.Git("rm", "-rf", "--quiet", ".")
 	m.f.Write("o.txt", "other\n")
 	other := oidOf(t, m.f.Commit("other root"))
-	res, err = g.MergeTree(ctx, m.f.Name, other, m.featTip)
+	res, err = g.MergeTree(ctx, m.f.ID, other, m.featTip)
 	require.NoError(t, err)
 	assert.False(t, res.Clean)
 	assert.Empty(t, res.ConflictPaths)
@@ -284,7 +300,7 @@ func TestMergeTree(t *testing.T) {
 		m.f.Write(fmt.Sprintf("f%02d.txt", i), "a\n")
 	}
 	wa := oidOf(t, m.f.Commit("a side"))
-	res, err = g.MergeTree(ctx, m.f.Name, wa, wb)
+	res, err = g.MergeTree(ctx, m.f.ID, wa, wb)
 	require.NoError(t, err)
 	assert.False(t, res.Clean)
 	assert.Len(t, res.ConflictPaths, domain.MaxConflictPaths+5, "the adapter returns every path")
@@ -298,19 +314,19 @@ func TestCountBehind(t *testing.T) {
 	t.Cleanup(func() { _ = g.Close(ctx) })
 
 	// main has b that a-based head lacks.
-	n, err := g.CountBehind(ctx, m.f.Name, m.a, m.mainTip, 10)
+	n, err := g.CountBehind(ctx, m.f.ID, m.a, m.mainTip, 10)
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
 
-	n, err = g.CountBehind(ctx, m.f.Name, m.featTip, m.mainTip, 10)
+	n, err = g.CountBehind(ctx, m.f.ID, m.featTip, m.mainTip, 10)
 	require.NoError(t, err)
 	assert.Equal(t, 0, n)
 
 	// feat is 3 commits ahead of a: the raw count stops at the limit.
-	n, err = g.CountBehind(ctx, m.f.Name, m.a, m.featTip, 2)
+	n, err = g.CountBehind(ctx, m.f.ID, m.a, m.featTip, 2)
 	require.NoError(t, err)
 	assert.Equal(t, 2, n)
-	n, err = g.CountBehind(ctx, m.f.Name, m.a, m.featTip, 4)
+	n, err = g.CountBehind(ctx, m.f.ID, m.a, m.featTip, 4)
 	require.NoError(t, err)
 	assert.Equal(t, 3, n)
 }

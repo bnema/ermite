@@ -278,7 +278,7 @@ func (s *AutoMerge) evaluateMR(ctx context.Context, repo domain.Repo, mr domain.
 	if !settings.Allows(intent.Mode) {
 		return cancel(fmt.Sprintf("the %s merge mode is no longer allowed", intent.Mode))
 	}
-	head, err := s.cfg.Git.BranchHead(ctx, mr.Repo, mr.Source)
+	head, err := s.cfg.Git.BranchHead(ctx, repo.ID, mr.Source)
 	if errors.Is(err, domain.ErrNotFound) || (err == nil && head.IsZero()) {
 		return cancel("the source branch was deleted")
 	}

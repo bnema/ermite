@@ -55,14 +55,14 @@ func readyRig(t *testing.T, withCI bool) (*usecase.Inbox, *mocks.CIStore, map[st
 		}
 		open = append(open, m)
 		if src == "gone" {
-			git.EXPECT().BranchHead(mock.Anything, m.Repo, src).Return(domain.ObjectID{}, domain.ErrNotFound).Once()
+			git.EXPECT().BranchHead(mock.Anything, testRepoID("alpha"), src).Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 			continue
 		}
 		if src == "draft" {
 			continue // a draft is never read from Git
 		}
 		heads[src] = oid(string("0123456789"[i]))
-		git.EXPECT().BranchHead(mock.Anything, m.Repo, src).Return(heads[src], nil).Once()
+		git.EXPECT().BranchHead(mock.Anything, testRepoID("alpha"), src).Return(heads[src], nil).Once()
 	}
 	mrs.EXPECT().ListOpenAll(mock.Anything).Return(open, nil)
 	is.EXPECT().ListOpenAll(mock.Anything).Return(nil, nil)

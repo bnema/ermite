@@ -132,13 +132,13 @@ func (j *Journal) OnPush(ctx context.Context, actor string, repo domain.RepoName
 		if name != branch {
 			continue
 		}
-		wrote = j.recordDefaultPush(ctx, now, actor, repo, name, u) || wrote
+		wrote = j.recordDefaultPush(ctx, now, actor, repo, id, name, u) || wrote
 	}
 }
 
 // recordDefaultPush counts the commits from the old head to the new one (all of
 // the history of a new branch), at most domain.MaxJournalCommits.
-func (j *Journal) recordDefaultPush(ctx context.Context, now time.Time, actor string, repo domain.RepoName, branch string, u domain.RefUpdate) bool {
+func (j *Journal) recordDefaultPush(ctx context.Context, now time.Time, actor string, repo domain.RepoName, id domain.RepoID, branch string, u domain.RefUpdate) bool {
 	log := zerowrap.FromCtx(ctx)
 	head, err := domain.ParseObjectID(u.New)
 	if err != nil {
@@ -151,7 +151,7 @@ func (j *Journal) recordDefaultPush(ctx context.Context, now time.Time, actor st
 		}
 	}
 	e := domain.JournalEntry{At: now, Repo: repo, Kind: domain.JournalDefaultBranchPush, Actor: actor, Ref: branch, Commit: head}
-	commits, more, err := j.commits.ListRange(ctx, repo, old, head, domain.MaxJournalCommits)
+	commits, more, err := j.commits.ListRange(ctx, id, old, head, domain.MaxJournalCommits)
 	switch {
 	case err != nil:
 		log.Error().Err(err).Str("repo", repo.String()).Msg("journal: count the pushed commits")

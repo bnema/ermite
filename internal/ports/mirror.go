@@ -43,7 +43,7 @@ type MirrorKeyStore interface {
 
 // MirrorPush is one push request to the transport.
 type MirrorPush struct {
-	Repo       domain.RepoName
+	Repo       domain.RepoID // the repository pushed from
 	URL        string
 	Refspecs   []string           // "<ref>:<ref>", no "+", from domain.MirrorRefspecs
 	PrivateKey ed25519.PrivateKey // written to a 0600 file for the duration of the push

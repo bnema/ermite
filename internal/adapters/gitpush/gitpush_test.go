@@ -41,8 +41,22 @@ func setup(t *testing.T) (Config, ports.MirrorPush) {
 	require.NoError(t, err)
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	return Config{Bin: bin, Path: os.Getenv("PATH"), Home: t.TempDir(), KnownHosts: filepath.Join(root, "mirror_known_hosts"), TempDir: filepath.Join(root, "keys"), RepoDir: func(domain.RepoName) string { return source }, AllowedProtocols: "file", Timeout: 5 * time.Second}, ports.MirrorPush{PrivateKey: key, Refspecs: []string{"refs/heads/main:refs/heads/main"}}
+	return Config{Bin: bin, Path: os.Getenv("PATH"), Home: t.TempDir(), KnownHosts: filepath.Join(root, "mirror_known_hosts"), TempDir: filepath.Join(root, "keys"), RepoDirOf: dirOf(source), AllowedProtocols: "file", Timeout: 5 * time.Second}, ports.MirrorPush{Repo: sourceID, PrivateKey: key, Refspecs: []string{"refs/heads/main:refs/heads/main"}}
 }
+
+// sourceID is the ID of the repository of setup.
+const sourceID domain.RepoID = "id-source"
+
+// dirOf resolves sourceID to source; any other ID is domain.ErrNotFound.
+func dirOf(source string) func(context.Context, domain.RepoID) (string, error) {
+	return func(_ context.Context, id domain.RepoID) (string, error) {
+		if id != sourceID {
+			return "", domain.ErrNotFound
+		}
+		return source, nil
+	}
+}
+
 func clean(t *testing.T, cfg Config) {
 	t.Helper()
 	entries, err := os.ReadDir(cfg.TempDir)
@@ -194,4 +208,38 @@ func TestRemoteLinesStayInDetailButNotInClass(t *testing.T) {
 	require.ErrorAs(t, err, &me)
 	require.Equal(t, domain.MirrorClassTransient, me.Class, "a message from the remote does not pick the class")
 	require.Contains(t, me.Detail, "remote: error")
+}
+
+// A push of a repository whose ID is unknown, or whose directory is gone (the
+// repository deleted meanwhile), is domain.ErrNotFound: no key is written and
+// no git runs.
+func TestPushOfAMissingRepositoryRunsNoGit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		dirOf func(context.Context, domain.RepoID) (string, error)
+		repo  domain.RepoID
+	}{
+		{name: "unknown ID", repo: "id-unknown"},
+		{name: "directory gone", repo: sourceID, dirOf: func(context.Context, domain.RepoID) (string, error) {
+			return filepath.Join(t.TempDir(), "gone.git"), nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, req := setup(t)
+			req.URL, req.Repo = "file:///unused", tc.repo
+			if tc.dirOf != nil {
+				cfg.RepoDirOf = tc.dirOf
+			}
+			ran := filepath.Join(t.TempDir(), "ran")
+			script := filepath.Join(t.TempDir(), "git")
+			require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0700))
+			cfg.Bin = script
+			_, err := New(cfg).Push(context.Background(), req)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			var me *domain.MirrorError
+			require.NotErrorAs(t, err, &me, "not a mirror failure")
+			require.NoFileExists(t, ran, "git ran")
+			require.NoDirExists(t, cfg.TempDir, "no key was written")
+		})
+	}
 }

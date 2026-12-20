@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
-	"bnema.dev/ermite/internal/adapters/gitcli"
 	"bnema.dev/ermite/internal/adapters/gitpush"
 	"bnema.dev/ermite/internal/config"
 	"bnema.dev/ermite/internal/domain"
@@ -27,7 +27,8 @@ func TestMirrorCLIEndToEnd(t *testing.T) {
 	clk.set("2025-12-31 23:59:00")
 	transport := t.TempDir()
 	var dataDir string
-	h := newHarnessWith(t, harnessOpts{env: map[string]string{config.EnvSecretsKey: secretsKeyA}}, func(o *options) {
+	var h *harness
+	h = newHarnessWith(t, harnessOpts{env: map[string]string{config.EnvSecretsKey: secretsKeyA}}, func(o *options) {
 		o.mirrors = func(c *usecase.MirrorsConfig) {
 			c.ValidateURL = func(string) error { return nil } // file:// remotes
 			c.Clock = clk
@@ -35,7 +36,9 @@ func TestMirrorCLIEndToEnd(t *testing.T) {
 			c.Pusher = gitpush.New(gitpush.Config{
 				Bin: requireGit(t), Path: os.Getenv("PATH"), Home: transport,
 				KnownHosts: filepath.Join(transport, "known_hosts"), TempDir: filepath.Join(transport, "keys"),
-				AllowedProtocols: "file", RepoDir: func(repo domain.RepoName) string { return gitcli.RepoDir(dataDir, repo) },
+				AllowedProtocols: "file", RepoDirOf: func(ctx context.Context, id domain.RepoID) (string, error) {
+					return repoDirResolver(h.forge.store, dataDir)(ctx, id)
+				},
 			})
 		}
 	})

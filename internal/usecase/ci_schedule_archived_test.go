@@ -44,7 +44,7 @@ func TestScheduleCachedBeforeArchiveDoesNotFire(t *testing.T) {
 	git := mocks.NewMergeGit(t)
 	repo := domain.Repo{Name: n, ID: domain.NewRepoID()}
 	repos.EXPECT().DefaultBranch(ctx, repo.ID).Return("main", true, nil).Once()
-	git.EXPECT().BranchHead(ctx, n, "main").Return(tip, nil).Once()
+	git.EXPECT().BranchHead(ctx, repo.ID, "main").Return(tip, nil).Once()
 	meta.EXPECT().GetByID(ctx, repo.ID).Return(domain.Repo{Name: n, ID: repo.ID, Archived: true}, nil).Once()
 	c := &CI{cfg: CIConfig{Meta: meta, Repos: repos, Git: git, Store: mocks.NewCIStore(t)}, sched: newScheduler(time.Time{})}
 	c.sched.put(repo.ID, &scheduleEntry{tip: tip, files: []scheduledWorkflow{{path: ".github/workflows/cron.yml", crons: []scheduledCron{{spec: "* * * * *", sched: domain.CronSchedule{Cron: cron, Loc: time.UTC}}}}}})
@@ -69,7 +69,7 @@ func TestScheduleOfARenamedRepositoryDoesNotFire(t *testing.T) {
 	git := mocks.NewMergeGit(t)
 	repo := domain.Repo{Name: n, ID: domain.NewRepoID()}
 	repos.EXPECT().DefaultBranch(ctx, repo.ID).Return("main", true, nil).Once()
-	git.EXPECT().BranchHead(ctx, n, "main").Return(tip, nil).Once()
+	git.EXPECT().BranchHead(ctx, repo.ID, "main").Return(tip, nil).Once()
 	meta.EXPECT().GetByID(ctx, repo.ID).Return(domain.Repo{Name: renamed, ID: repo.ID}, nil).Once()
 	// No CreateRun is expected: the store mock fails on one.
 	c := &CI{cfg: CIConfig{Meta: meta, Repos: repos, Git: git, Store: mocks.NewCIStore(t)}, sched: newScheduler(time.Time{})}

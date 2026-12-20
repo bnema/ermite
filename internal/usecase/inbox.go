@@ -606,14 +606,22 @@ func (in *Inbox) visibleDeps(ctx context.Context, look *repoLook, withRun func(d
 }
 
 // withHeads sets the HeadID of each merge request from its source branch,
-// like MergeRequests.withHead: zero when the branch is gone. Unchanged
-// without Git.
-func (in *Inbox) withHeads(ctx context.Context, mrs []domain.MergeRequest) error {
+// like MergeRequests.withHead: zero when the branch is gone, or when its
+// repository is. The branch is read in the repository look already read
+// (by ID), not looked up again by name. Unchanged without Git.
+func (in *Inbox) withHeads(ctx context.Context, look *repoLook, mrs []domain.MergeRequest) error {
 	if in.git == nil {
 		return nil
 	}
 	for i, m := range mrs {
-		head, err := in.git.BranchHead(ctx, m.Repo, m.Source)
+		r, err := look.get(ctx, m.Repo)
+		if err != nil {
+			return err
+		}
+		head := domain.ObjectID{}
+		if r.exists {
+			head, err = in.git.BranchHead(ctx, r.id, m.Source)
+		}
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			mrs[i].HeadID = domain.ObjectID{}
@@ -632,11 +640,12 @@ func (in *Inbox) Work(ctx context.Context, p domain.Principal) (ports.InboxWork,
 	if !p.HasOwnerRights() {
 		return ports.InboxWork{}, domain.ErrNotFound
 	}
-	out, err := in.openWork(ctx, newRepoLook(in.meta))
+	look := newRepoLook(in.meta)
+	out, err := in.openWork(ctx, look)
 	if err != nil {
 		return ports.InboxWork{}, err
 	}
-	if err := in.withHeads(ctx, out.MergeRequests); err != nil {
+	if err := in.withHeads(ctx, look, out.MergeRequests); err != nil {
 		return ports.InboxWork{}, err
 	}
 	return out, nil
@@ -764,7 +773,7 @@ func (in *Inbox) readyMRs(ctx context.Context, look *repoLook, mrs []domain.Merg
 			ids[m.Repo] = r.id
 		}
 	}
-	if err := in.withHeads(ctx, candidates); err != nil {
+	if err := in.withHeads(ctx, look, candidates); err != nil {
 		return nil, err
 	}
 	var out []ports.AttentionItem

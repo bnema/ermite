@@ -22,7 +22,7 @@ func (m *MergeRequests) checkNewTarget(ctx context.Context, repo domain.Repo, mr
 	case target == mr.Source:
 		v.Add("target_branch", "must differ from source_branch")
 	default:
-		_, err := m.git.BranchHead(ctx, name, target)
+		_, err := m.git.BranchHead(ctx, repo.ID, target)
 		if errors.Is(err, domain.ErrNotFound) {
 			v.Add("target_branch", fmt.Sprintf("branch %q does not exist", target))
 		} else if err != nil {

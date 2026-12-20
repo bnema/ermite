@@ -459,7 +459,6 @@ func pickRemoteRef(refs []ports.RemoteRef, name string) string {
 // resolveOnErmite resolves a ref on a repository of this server: a tag, else
 // a branch, else a full commit id that exists.
 func (c *CI) resolveOnErmite(ctx context.Context, r domain.Repo, ref string) (sha string, found bool, err error) {
-	repo := r.Name
 	refs, err := c.cfg.Reader.ListRefs(ctx, r.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return "", false, err
@@ -473,7 +472,7 @@ func (c *CI) resolveOnErmite(ctx context.Context, r domain.Repo, ref string) (sh
 		}
 	}
 	if id, perr := domain.ParseObjectID(ref); perr == nil {
-		ok, err := c.cfg.Git.HasCommit(ctx, repo, id)
+		ok, err := c.cfg.Git.HasCommit(ctx, r.ID, id)
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return "", false, err
 		}

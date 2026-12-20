@@ -55,7 +55,7 @@ func TestJournalOnPushRecordsTagsAndTheDefaultBranch(t *testing.T) {
 	ctx := context.Background()
 	repo := name(t, "proj")
 	r.git.EXPECT().HeadBranch(mock.Anything, testRepoID(repo.String())).Return("main", nil).Once()
-	r.commits.EXPECT().ListRange(mock.Anything, repo, oid("1"), oid("2"), domain.MaxJournalCommits).
+	r.commits.EXPECT().ListRange(mock.Anything, testRepoID(repo.String()), oid("1"), oid("2"), domain.MaxJournalCommits).
 		Return([]domain.Commit{{ID: oid("2"), Summary: "fix the build"}, {ID: oid("3")}}, false, nil).Once()
 	r.bus.EXPECT().Publish(mock.Anything, domain.JournalUpdated{Repo: repo, RepoID: testRepoID(repo.String()), At: r.at}).Once()
 
@@ -96,7 +96,7 @@ func TestJournalOnPushCountsANewDefaultBranchAndSkipsARewind(t *testing.T) {
 	repo := name(t, "proj")
 	r.git.EXPECT().HeadBranch(mock.Anything, testRepoID(repo.String())).Return("main", nil)
 	many := make([]domain.Commit, domain.MaxJournalCommits)
-	r.commits.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, oid("2"), domain.MaxJournalCommits).Return(many, true, nil).Once()
+	r.commits.EXPECT().ListRange(mock.Anything, testRepoID(repo.String()), domain.ObjectID{}, oid("2"), domain.MaxJournalCommits).Return(many, true, nil).Once()
 	r.bus.EXPECT().Publish(mock.Anything, mock.AnythingOfType("domain.JournalUpdated")).Once()
 	r.j.OnPush(ctx, "bot", repo, testRepoID(repo.String()), []domain.RefUpdate{{Old: domain.ZeroOID, New: hexOID("2"), Ref: "refs/heads/main"}})
 	require.Len(t, r.got, 1)
@@ -104,7 +104,7 @@ func TestJournalOnPushCountsANewDefaultBranchAndSkipsARewind(t *testing.T) {
 	assert.True(t, r.got[0].More, "a new branch counts its history, bounded")
 
 	r.got = nil
-	r.commits.EXPECT().ListRange(mock.Anything, repo, oid("3"), oid("4"), domain.MaxJournalCommits).Return(nil, false, nil).Once()
+	r.commits.EXPECT().ListRange(mock.Anything, testRepoID(repo.String()), oid("3"), oid("4"), domain.MaxJournalCommits).Return(nil, false, nil).Once()
 	r.j.OnPush(ctx, "bot", repo, testRepoID(repo.String()), []domain.RefUpdate{{Old: hexOID("3"), New: hexOID("4"), Ref: "refs/heads/main"}})
 	assert.Empty(t, r.got, "a force-push back brings no commit")
 }

@@ -110,26 +110,26 @@ func (l *IssueLinks) reindex(ctx context.Context, p domain.Principal, repo domai
 		}
 	}
 	if mr.IsOpen() {
-		mr.HeadID, err = l.cfg.Git.BranchHead(ctx, repo.Name, mr.Source)
+		mr.HeadID, err = l.cfg.Git.BranchHead(ctx, repo.ID, mr.Source)
 		if errors.Is(err, domain.ErrNotFound) {
 			mr.HeadID = domain.ObjectID{}
 		} else if err != nil {
 			return nil, err
 		}
 	}
-	exclude, _, err := mrRange(ctx, l.cfg.Git, mr)
+	exclude, _, err := mrRange(ctx, l.cfg.Git, repo.ID, mr)
 	if err != nil {
 		return nil, err
 	}
 	has := !mr.HeadID.IsZero()
 	if has && !mr.IsOpen() {
-		has, err = l.cfg.Git.HasCommit(ctx, repo.Name, mr.HeadID)
+		has, err = l.cfg.Git.HasCommit(ctx, repo.ID, mr.HeadID)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if has {
-		commits, more, err := l.cfg.Git.ListRange(ctx, repo.Name, exclude, mr.HeadID, MaxIssueLinkCommits)
+		commits, more, err := l.cfg.Git.ListRange(ctx, repo.ID, exclude, mr.HeadID, MaxIssueLinkCommits)
 		if err != nil {
 			return nil, err
 		}

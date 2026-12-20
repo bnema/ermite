@@ -39,11 +39,11 @@ func TestPullEventFollowsRetarget(t *testing.T) {
 			pull := mocks.NewPullGit(t)
 			const id = domain.RepoID("rid")
 			store.EXPECT().Get(mock.Anything, id, mr.Number).Return(mr, nil)
-			git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(newBase, nil).Once()
+			git.EXPECT().BranchHead(mock.Anything, domain.RepoID("rid"), "main").Return(newBase, nil).Once()
 			pull.EXPECT().PullRef(mock.Anything, repo, domain.PullMergeRef(mr.Number)).Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 			// The test merge is of the new target's tip; a conflict ends the event here.
 			pull.EXPECT().TestMerge(mock.Anything, repo, newBase, head).Return(domain.ObjectID{}, false, nil).Once()
-			git.EXPECT().BranchHead(mock.Anything, repo, "sub").Return(domain.ObjectID{}, domain.ErrNotFound).Once()
+			git.EXPECT().BranchHead(mock.Anything, domain.RepoID("rid"), "sub").Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 			c := &CI{cfg: CIConfig{MRs: store, Git: git, Pull: pull}}
 			c.pull = newPullQueue(1, 1, 1)
 			e := pullEvent{repo: repo, repoID: id, number: mr.Number, action: action, targetBranch: "feat", head: head, base: oldBase, trusted: true}
@@ -73,7 +73,7 @@ func TestRebindPullChecksTheTrustOfTheNewTarget(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			git := mocks.NewMergeGit(t)
 			tips := mocks.NewCIRefTipStore(t)
-			git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(newBase, nil).Once()
+			git.EXPECT().BranchHead(mock.Anything, domain.RepoID("rid"), "main").Return(newBase, nil).Once()
 			if tc.readsTheTips {
 				tips.EXPECT().GetRefTip(mock.Anything, domain.RepoID("rid"), "refs/heads/main").
 					Return(domain.CIRefTip{Repo: repo, Ref: "refs/heads/main", Sha: tc.tipSha.String(), Trusted: tc.tipTrust}, nil).Once()
@@ -207,15 +207,15 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	mrs.EXPECT().Get(mock.Anything, id, mr.Number).Return(mr, nil).Once()
 	// The merge ref already is the merge of the event: nothing to compute.
 	pull.EXPECT().PullRef(mock.Anything, repo, domain.PullMergeRef(mr.Number)).Return(merge, nil).Once()
-	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, merge, 1).
+	git.EXPECT().ListRange(mock.Anything, domain.RepoID("rid"), domain.ObjectID{}, merge, 1).
 		Return([]domain.Commit{{ID: merge, Parents: []domain.ObjectID{base, head}}}, false, nil).Once()
 	// Publication sees the same target and a source that moved on: no ref moves.
-	git.EXPECT().BranchHead(mock.Anything, repo, "sub").Return(base, nil).Once()
+	git.EXPECT().BranchHead(mock.Anything, domain.RepoID("rid"), "sub").Return(base, nil).Once()
 	store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil).Once()
 	meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: repo}, nil).Once()
 	repos.EXPECT().DefaultBranch(mock.Anything, id).Return("main", true, nil).Once()
-	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, head, 1).Return([]domain.Commit{{ID: head, Message: "change"}}, false, nil).Once()
-	git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(domain.ObjectID{}, errors.New("unavailable")).Once()
+	git.EXPECT().ListRange(mock.Anything, domain.RepoID("rid"), domain.ObjectID{}, head, 1).Return([]domain.Commit{{ID: head, Message: "change"}}, false, nil).Once()
+	git.EXPECT().MergeBase(mock.Anything, domain.RepoID("rid"), base, head).Return(domain.ObjectID{}, errors.New("unavailable")).Once()
 	reader.EXPECT().GetTree(mock.Anything, id, domain.RevisionOf(merge), mock.Anything, false).
 		Return(domain.Tree{Entries: []domain.TreeEntry{{Name: "pr.yml", Path: wfPath, Kind: domain.EntryFile, Size: int64(len(wf))}}}, nil).Once()
 	reader.EXPECT().OpenBlob(mock.Anything, id, domain.RevisionOf(merge), mock.Anything).

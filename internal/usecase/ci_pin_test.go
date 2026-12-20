@@ -90,12 +90,12 @@ func newPinRig(t *testing.T, o pinOpts) *pinRig {
 	repos.EXPECT().DefaultBranch(mock.Anything, mock.Anything).Return("main", true, nil).Maybe() // the old repository or its replacement
 	repos.EXPECT().HeadBranch(mock.Anything, mock.Anything).Return("main", nil).Maybe()
 	git := mocks.NewMergeGit(t)
-	git.EXPECT().BranchHead(mock.Anything, r.repo, mock.Anything).Return(r.tip, nil).Maybe()
-	git.EXPECT().IsAncestor(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(true, nil).Maybe()
-	git.EXPECT().CommitTree(mock.Anything, r.repo, mock.Anything).Return(oid("e"), nil).Maybe()
-	git.EXPECT().MergeBase(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(r.tip, nil).Maybe()
-	git.EXPECT().ListRange(mock.Anything, r.repo, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) ([]domain.Commit, bool, error) {
+	git.EXPECT().BranchHead(mock.Anything, r.old, mock.Anything).Return(r.tip, nil).Maybe()
+	git.EXPECT().IsAncestor(mock.Anything, r.old, mock.Anything, mock.Anything).Return(true, nil).Maybe()
+	git.EXPECT().CommitTree(mock.Anything, r.old, mock.Anything).Return(oid("e"), nil).Maybe()
+	git.EXPECT().MergeBase(mock.Anything, r.old, mock.Anything, mock.Anything).Return(r.tip, nil).Maybe()
+	git.EXPECT().ListRange(mock.Anything, r.old, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) ([]domain.Commit, bool, error) {
 			r.hit(swapRange)
 			return []domain.Commit{{ID: r.tip, Message: "change"}}, false, nil
 		}).Maybe()

@@ -115,24 +115,23 @@ func (c *CI) pullFilesRepo(ctx context.Context, p domain.Principal, owner, name 
 // the target and the head, and the head, as its review shows them (GitHub's
 // three-dot diff). A closed or merged request uses the base and head it stored.
 func (c *CI) pullFiles(ctx context.Context, r domain.Repo, mr domain.MergeRequest) ([]domain.FileDiff, error) {
-	repo := r.Name
 	head, base := mr.HeadID, mr.BaseID
 	if mr.IsOpen() {
 		var err error
-		if head, err = c.cfg.Git.BranchHead(ctx, repo, mr.Source); err != nil {
+		if head, err = c.cfg.Git.BranchHead(ctx, r.ID, mr.Source); err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
 				return nil, nil // the source branch is gone: no files
 			}
 			return nil, err
 		}
-		tip, err := c.cfg.Git.BranchHead(ctx, repo, mr.Target)
+		tip, err := c.cfg.Git.BranchHead(ctx, r.ID, mr.Target)
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			base = domain.ObjectID{}
 		case err != nil:
 			return nil, err
 		default:
-			switch base, err = c.cfg.Git.MergeBase(ctx, repo, tip, head); {
+			switch base, err = c.cfg.Git.MergeBase(ctx, r.ID, tip, head); {
 			case errors.Is(err, domain.ErrNotFound):
 				base = domain.ObjectID{}
 			case err != nil:
@@ -143,7 +142,7 @@ func (c *CI) pullFiles(ctx context.Context, r domain.Repo, mr domain.MergeReques
 	if head.IsZero() {
 		return nil, nil
 	}
-	if ok, err := c.cfg.Git.HasCommit(ctx, repo, head); err != nil || !ok {
+	if ok, err := c.cfg.Git.HasCommit(ctx, r.ID, head); err != nil || !ok {
 		return nil, err // the reviewed commits are gone
 	}
 	if base.IsZero() {
@@ -156,7 +155,7 @@ func (c *CI) pullFiles(ctx context.Context, r domain.Repo, mr domain.MergeReques
 		return files, nil
 	}
 	limits := domain.DiffLimits{MaxFiles: maxPullFiles, MaxFileLines: 2000, MaxTotalLines: 50000, MaxTotalBytes: 8 << 20}
-	_, diff, err := c.cfg.Git.DiffCommits(ctx, repo, base, head, limits)
+	_, diff, err := c.cfg.Git.DiffCommits(ctx, r.ID, base, head, limits)
 	if err != nil {
 		return nil, err
 	}

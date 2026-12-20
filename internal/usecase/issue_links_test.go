@@ -176,12 +176,12 @@ type gatedBranchGit struct {
 	gate    chan struct{}
 }
 
-func (g *gatedBranchGit) BranchHead(ctx context.Context, name domain.RepoName, branch string) (domain.ObjectID, error) {
+func (g *gatedBranchGit) BranchHead(ctx context.Context, id domain.RepoID, branch string) (domain.ObjectID, error) {
 	if g.entered.Add(1) == 1 {
 		close(g.started)
 		<-g.gate
 	}
-	return g.MergeGit.BranchHead(ctx, name, branch)
+	return g.MergeGit.BranchHead(ctx, id, branch)
 }
 
 func TestIssueLinksReindexSerializedPerMergeRequest(t *testing.T) {
