@@ -520,22 +520,26 @@ func (c *CI) jobIndexes(b *kv.Batch, j domain.CIJob, old *domain.CIJob) {
 	}
 }
 
-// guardAuthorizedRepo checks the ID of the record guarded by this batch.
-func (c *CI) guardAuthorizedRepo(ctx context.Context, b *kv.Batch, repo domain.RepoName, id domain.RepoID) (repoScope, error) {
-	return guardRepoIDScope(ctx, c.db, b, repo, id)
+// guardAuthorizedRepo guards the batch on the repository of ID id, the one the
+// write was authorized on (guardRepoIDScope).
+func (c *CI) guardAuthorizedRepo(ctx context.Context, b *kv.Batch, id domain.RepoID) (repoScope, error) {
+	return guardRepoIDScope(ctx, c.db, b, id)
 }
 
-// stageRecords stages the writes of w, under the scopes of scopes, all of
-// them pinned to w.RepoID (repoPin.check): a repository of another ID is
-// domain.ErrNotFound. guarded collects the repositories that need guarding,
-// which the caller guards through scopes, on the records the scopes were read
-// from. Every repository that w names is read through scopes, so that the
-// caller fences the batch on all of them (repoScopes.fence): a repository
-// being deleted is domain.ErrNotFound, and no write, not even of a job stored
-// already, lands between the chunks of Store.Delete.
-func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite, pin repoPin) (map[domain.RepoName]bool, error) {
-	guarded := map[domain.RepoName]bool{}
-	if err := stageRuns(ctx, b, scopes, w.Runs, guarded); err != nil {
+// stageRecords stages the writes of w under the scope of w.RepoID, read
+// through scopes: the runs, jobs, checks and annotations of w are of the
+// repository the write is pinned to, whatever name they carry (a rename does
+// not move them), and the repository tokens of another repository are bound
+// to an ID of their own (stageRepoTokens). guarded collects the IDs of the
+// repositories that need guarding, which the caller guards through scopes,
+// on the records the scopes were read from. Every repository the write names
+// is read through scopes, so that the caller fences the batch on all of them
+// (repoScopes.fence): a repository being deleted is domain.ErrNotFound, and
+// no write, not even of a job stored already, lands between the chunks of
+// Store.Delete.
+func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, w ports.CIWrite) (map[domain.RepoID]bool, error) {
+	guarded := map[domain.RepoID]bool{}
+	if err := stageRuns(ctx, b, scopes, w.RepoID, w.Runs, guarded); err != nil {
 		return nil, err
 	}
 	if err := c.stageJobs(ctx, b, scopes, w.Jobs, w.RepoID, guarded); err != nil {
@@ -547,46 +551,40 @@ func (c *CI) stageRecords(ctx context.Context, b *kv.Batch, scopes *repoScopes, 
 	if err := c.stageAnnotations(ctx, b, scopes, w, guarded); err != nil {
 		return nil, err
 	}
-	if err := c.stageChecks(ctx, b, scopes, w.Checks, guarded); err != nil {
-		return nil, err
-	}
-	if err := pin.check(scopes); err != nil {
+	if err := c.stageChecks(ctx, b, scopes, w.RepoID, w.Checks, guarded); err != nil {
 		return nil, err
 	}
 	return guarded, nil
 }
 
-func stageRuns(ctx context.Context, b *kv.Batch, scopes *repoScopes, runs []domain.CIRun, guarded map[domain.RepoName]bool) error {
+func stageRuns(ctx context.Context, b *kv.Batch, scopes *repoScopes, pin domain.RepoID, runs []domain.CIRun, guarded map[domain.RepoID]bool) error {
 	for _, r := range runs {
 		val, err := encodeRun(r)
 		if err != nil {
 			return err
 		}
-		sc, err := scopes.scope(ctx, r.Repo)
+		sc, err := scopes.scope(ctx, pin)
 		if err != nil {
 			return err
 		}
 		stage(b, runKey(sc, r.ID), val, r.Version)
 		runIndexes(b, r, sc)
 		if r.Version == 0 {
-			guarded[r.Repo] = true
+			guarded[pin] = true
 		}
 	}
 	return nil
 }
 
-func (c *CI) stageJobs(ctx context.Context, b *kv.Batch, scopes *repoScopes, jobs []domain.CIJob, pin domain.RepoID, guarded map[domain.RepoName]bool) error {
+func (c *CI) stageJobs(ctx context.Context, b *kv.Batch, scopes *repoScopes, jobs []domain.CIJob, pin domain.RepoID, guarded map[domain.RepoID]bool) error {
 	for _, j := range jobs {
 		// A job read with the ID of its repository (CIJob.RepoID) is of that
 		// repository only: the write of another one never moves it.
 		if j.RepoID != "" && j.RepoID != pin {
 			return fmt.Errorf("job %s of %q: %w: of another repository than the write", j.ID, j.Repo, domain.ErrNotFound)
 		}
-		if err := scopes.read(ctx, j.Repo, j.Version == 0); err != nil {
+		if err := scopes.read(ctx, pin, j.Repo, j.Version == 0); err != nil {
 			return err
-		}
-		if s, ok := scopes.got[j.Repo]; ok && s.id != pin {
-			return fmt.Errorf("job %s of %q: %w: the repository was replaced", j.ID, j.Repo, domain.ErrNotFound)
 		}
 		key := jobKey(j.RunID, j.RunAttempt, j.ID)
 		var old *domain.CIJob
@@ -603,7 +601,7 @@ func (c *CI) stageJobs(ctx context.Context, b *kv.Batch, scopes *repoScopes, job
 		if oldRepoID != "" && oldRepoID != pin {
 			return fmt.Errorf("job %s of %q: %w: stored for another repository than the write", j.ID, j.Repo, domain.ErrNotFound)
 		}
-		repoID, err := jobRepoID(scopes, j, oldRepoID)
+		repoID, err := jobRepoID(scopes, pin, oldRepoID)
 		if err != nil {
 			return err
 		}
@@ -620,30 +618,26 @@ func (c *CI) stageJobs(ctx context.Context, b *kv.Batch, scopes *repoScopes, job
 		stage(b, key, val, j.Version)
 		c.jobIndexes(b, j, old)
 		if j.Version == 0 {
-			guarded[j.Repo] = true
+			guarded[pin] = true
 		}
 	}
 	return nil
 }
 
-// jobRepoID is the ID of the repository a write of j binds it to: that of
-// the repository its name resolved to (scopes), or, when that repository is
-// gone, the one stored with the job (oldRepoID); domain.ErrNotFound when
-// neither is known. stageJobs has already required both, when present, to be
-// the ID the write is pinned to, so they never differ here: a stored job never
-// moves to a repository created again under the name, nor to a renamed one.
-func jobRepoID(scopes *repoScopes, j domain.CIJob, oldRepoID domain.RepoID) (domain.RepoID, error) {
-	id := oldRepoID
-	if s, ok := scopes.got[j.Repo]; ok {
-		id = s.id
+// jobRepoID is the ID of the repository a write of a job binds it to: pin,
+// when that repository was read (scopes) or the job is stored with it
+// (oldRepoID); domain.ErrNotFound when neither: a stored job of a repository
+// gone and bound to no ID. stageJobs has already required oldRepoID, when
+// present, to be pin: a stored job never moves to a repository created again
+// under the name, and a rename does not move it.
+func jobRepoID(scopes *repoScopes, pin, oldRepoID domain.RepoID) (domain.RepoID, error) {
+	if _, ok := scopes.got[pin]; ok || oldRepoID != "" {
+		return pin, nil
 	}
-	if id == "" {
-		return "", domain.ErrNotFound // a stored job of a repository gone
-	}
-	return id, nil
+	return "", domain.ErrNotFound
 }
 
-func (c *CI) stageChecks(ctx context.Context, b *kv.Batch, scopes *repoScopes, checks []domain.CICheck, guarded map[domain.RepoName]bool) error {
+func (c *CI) stageChecks(ctx context.Context, b *kv.Batch, scopes *repoScopes, pin domain.RepoID, checks []domain.CICheck, guarded map[domain.RepoID]bool) error {
 	// Checks are derived from the jobs, written in the same batch and under
 	// the lock of their run: they are upserted, whatever they held. The key
 	// names the scope read above, so the batch still fails once that
@@ -653,7 +647,7 @@ func (c *CI) stageChecks(ctx context.Context, b *kv.Batch, scopes *repoScopes, c
 	// rewriting a stored check does not rewrite the repository record, which
 	// would make the concurrent writes of the checks of other runs conflict.
 	for _, ck := range checks {
-		sc, err := scopes.scope(ctx, ck.Repo)
+		sc, err := scopes.scope(ctx, pin)
 		if err != nil {
 			return err
 		}
@@ -661,7 +655,7 @@ func (c *CI) stageChecks(ctx context.Context, b *kv.Batch, scopes *repoScopes, c
 		if item, ok := c.db.Get(ctx, key); ok {
 			b.RequireVersion(key, item.Version)
 		} else {
-			guarded[ck.Repo] = true
+			guarded[pin] = true
 		}
 		b.Put(key, encodeCheck(ck))
 	}
@@ -675,18 +669,18 @@ const applyTries = 8
 // Apply writes the records in one batch. A record of a repository that does
 // not exist is domain.ErrNotFound: its keys are named by the repository's ID.
 //
-// The batch is pinned to w.RepoID: every attempt reads the repositories again
-// and requires those of the records to have that ID (repoPin), and a
-// conflict after which one of them has another ID, or none, is
-// domain.ErrNotFound. A repository deleted and created again under its name,
-// before the first attempt or between two, never receives the records.
+// The batch is pinned to w.RepoID: every attempt reads the repository by
+// that ID (repoScopes), whatever name the records carry, and a conflict after
+// which no repository has that ID is domain.ErrNotFound. A repository deleted
+// and created again under its name, before the first attempt or between two,
+// never receives the records; one renamed meanwhile still does.
 //
 // The batch guards each repository on the record its scope was read from
 // (repoScopes), so a metadata write to the repository in between (activity,
-// settings) fails it. After a conflict Apply stages the batch again from w and
-// retries when, read again, every guarded repository has the ID read, at
-// least one of them has a new version, and every run and job of w is still at
-// the version w gives it. So a run or job written meanwhile is
+// settings, a rename) fails it. After a conflict Apply stages the batch again
+// from w and retries when, read again, every guarded repository still has
+// its ID, the record of at least one of them moved, and every run and job of
+// w is still at the version w gives it. So a run or job written meanwhile is
 // domain.ErrConflict at once. The conflict is not otherwise attributed: the
 // other preconditions (a token that must be absent, a stored check at the
 // version read) are staged again with every attempt, so a token key taken
@@ -700,24 +694,23 @@ func (c *CI) applyWith(ctx context.Context, w ports.CIWrite, apply func(context.
 	if w.RepoID == "" {
 		return 0, fmt.Errorf("%w: CI write bound to no repository ID", domain.ErrInvalid)
 	}
-	pin := newRepoPin(w)
 	for range applyTries {
 		var b kv.Batch
 		scopes := newRepoScopes(c.db)
-		guarded, err := c.stageRecords(ctx, &b, scopes, w, pin)
+		guarded, err := c.stageRecords(ctx, &b, scopes, w)
 		if err != nil {
 			return 0, err
 		}
-		for repo := range guarded {
-			if err := scopes.guard(ctx, &b, repo); err != nil {
+		for id := range guarded {
+			if err := scopes.guard(ctx, &b, id); err != nil {
 				return 0, err
 			}
 		}
 		scopes.fence(&b)
 		v, err := apply(ctx, &b)
 		if errors.Is(err, kv.ErrConflict) {
-			if scopes.fenced(ctx) || !pin.still(ctx, c.db, scopes) {
-				return 0, domain.ErrNotFound // being deleted, or replaced
+			if scopes.fenced(ctx) || !repoStill(ctx, c.db, scopes, w.RepoID) {
+				return 0, domain.ErrNotFound // being deleted, or deleted
 			}
 			// Retry only a guarded record that moved under the same ID, with
 			// the runs and jobs of w intact; see above.
@@ -734,77 +727,16 @@ func (c *CI) applyWith(ctx context.Context, w ports.CIWrite, apply func(context.
 	return 0, domain.ErrConflict
 }
 
-// repoPin is the repository ID a CI write is pinned to (CIWrite.RepoID), and
-// the repositories it names only through repository tokens bound to an ID of
-// their own (an action archive of another repository): those are held to the
-// token's ID by stageRepoTokens, not to the pin. Every other repository the
-// write reads, those read through another record (the run of a resolution)
-// included, must have the pinned ID.
-type repoPin struct {
-	id     domain.RepoID
-	exempt map[domain.RepoName]bool
-}
-
-func newRepoPin(w ports.CIWrite) repoPin {
-	own := map[domain.RepoName]bool{}
-	for _, r := range w.Runs {
-		own[r.Repo] = true
+// repoStill tells, after a batch failed, whether the repository of ID id,
+// which the write is pinned to, still exists when the write read it: false
+// once it was deleted (even when created again under its name). A write that
+// did not read it (nothing to stage under it) is not held to it.
+func repoStill(ctx context.Context, db *kv.DB, scopes *repoScopes, id domain.RepoID) bool {
+	if _, read := scopes.got[id]; !read {
+		return true
 	}
-	for _, j := range w.Jobs {
-		own[j.Repo] = true
-	}
-	for _, ck := range w.Checks {
-		own[ck.Repo] = true
-	}
-	for _, a := range w.Annotations {
-		own[a.Repo] = true
-	}
-	exempt := map[domain.RepoName]bool{}
-	for _, t := range w.RepoTokens {
-		if t.RepoID == "" || t.RepoID == w.RepoID {
-			own[t.Repo] = true
-		} else {
-			exempt[t.Repo] = true
-		}
-	}
-	for repo := range own {
-		delete(exempt, repo)
-	}
-	return repoPin{id: w.RepoID, exempt: exempt}
-}
-
-// binds tells whether repo must have the pinned ID.
-func (p repoPin) binds(repo domain.RepoName) bool { return !p.exempt[repo] }
-
-// check requires every repository read so far through scopes that the pin
-// binds to have the pinned ID: domain.ErrNotFound otherwise.
-func (p repoPin) check(scopes *repoScopes) error {
-	for repo, s := range scopes.got {
-		if p.binds(repo) && s.id != p.id {
-			return fmt.Errorf("CI write of %q: %w: the repository was replaced", repo, domain.ErrNotFound)
-		}
-	}
-	return nil
-}
-
-// still tells, after a batch failed, whether every repository read for it
-// that the pin binds (the same ones as check) still has the pinned ID: false
-// once one was deleted, or created again under its name.
-func (p repoPin) still(ctx context.Context, db *kv.DB, scopes *repoScopes) bool {
-	for repo := range scopes.got {
-		if !p.binds(repo) {
-			continue
-		}
-		item, ok := db.Get(ctx, repoKey(repo))
-		if !ok {
-			return false
-		}
-		rec, err := decodeRepo(item.Value)
-		if err != nil || rec.ID != p.id {
-			return false
-		}
-	}
-	return true
+	_, _, _, err := repoRecordOf(ctx, db, id)
+	return err == nil
 }
 
 // recordVersionsHold tells whether every run and job of w is still at the
@@ -820,7 +752,7 @@ func (c *CI) recordVersionsHold(ctx context.Context, scopes *repoScopes, w ports
 		return ok && item.Version == version
 	}
 	for _, r := range w.Runs {
-		s, ok := scopes.got[r.Repo]
+		s, ok := scopes.got[w.RepoID]
 		if !ok || !at(runKey(s.sc, r.ID), r.Version) {
 			return false
 		}
@@ -859,22 +791,20 @@ const createRunTries = 20
 // CreateRun takes the next run id and number and stores the draft. The batch
 // requires the workflow's disabled key absent, so a disable that races the
 // caller's check fails the batch and is reported as domain.ErrWorkflowDisabled.
-// Every attempt reads the repository again and requires it to be repoID, on
-// the record the batch guards: a repository replaced under its name, before
-// the first attempt or between two, is domain.ErrNotFound.
+// Every attempt reads the repository by its ID repoID (repoScopes) and guards
+// the record read: a repository deleted, even when created again under its
+// name, before the first attempt or between two, is domain.ErrNotFound; a
+// rename meanwhile only makes an attempt retry.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter atomic precondition only: maps a conflict on the disabled-workflow key to its domain error; the usecase decides
 func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, workflowPath string, build func(id, number int64) ports.CIRunDraft) (ports.CIRunDraft, error) {
 	for range createRunTries {
+		// The caller read the workflow of repoID: the run goes to that
+		// repository, never to one created again under the name.
 		scopes := newRepoScopes(c.db)
-		sc, err := scopes.scope(ctx, repo)
+		sc, err := scopes.scope(ctx, repoID)
 		if err != nil {
 			return ports.CIRunDraft{}, err
-		}
-		// The caller read the workflow of repoID: the run never goes to a
-		// repository created again under the name.
-		if repoID == "" || scopes.got[repo].id != repoID {
-			return ports.CIRunDraft{}, domain.ErrNotFound
 		}
 		offKey := workflowOffKey(sc, workflowPath)
 		lastID, idItem, idOK, err := c.readSeq(ctx, []byte(runSeqKey))
@@ -891,7 +821,7 @@ func (c *CI) CreateRun(ctx context.Context, repo domain.RepoName, repoID domain.
 		stageSeq(&b, []byte(runSeqKey), idItem, idOK, lastID+1)
 		stageSeq(&b, numKey, numItem, numOK, lastNum+1)
 		w := ports.CIWrite{RepoID: repoID, Runs: []domain.CIRun{draft.Run}, Jobs: draft.Jobs, Checks: draft.Checks}
-		guarded, err := c.stageRecords(ctx, &b, scopes, w, newRepoPin(w))
+		guarded, err := c.stageRecords(ctx, &b, scopes, w)
 		if err != nil {
 			return ports.CIRunDraft{}, err
 		}

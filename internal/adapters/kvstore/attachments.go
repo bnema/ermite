@@ -198,16 +198,9 @@ func (s *Attachments) write(ctx context.Context, id domain.RepoID, stage func(*k
 			return err
 		}
 		snap := s.db.Snapshot(ctx)
-		name, err := nameOfScope(ctx, snap, sc)
+		_, name, item, err := repoRecordOf(ctx, snap, id)
 		if err != nil {
 			return err
-		}
-		got, item, err := repoScopeOf(ctx, snap, name)
-		if err != nil {
-			return err
-		}
-		if got != sc || repoFenced(ctx, snap, sc) {
-			return domain.ErrNotFound
 		}
 		var b kv.Batch
 		guardRepoItem(&b, name, sc, item)

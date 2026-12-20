@@ -36,21 +36,24 @@ type RepoMetaStore interface {
 	GetByID(ctx context.Context, id domain.RepoID) (domain.Repo, error)
 	// List returns every repository ordered by name.
 	List(ctx context.Context) ([]domain.Repo, error)
-	// MutateForRepo applies fn to the stored repository of ID id named name and
-	// writes under the version read. Concurrent writes retry fn up to a bounded
-	// number of attempts, then return domain.ErrConflict. fn must be pure and
-	// safe to call several times, and must not change Name or ID.
-	// changed=false writes nothing. It returns the stored repository, or
-	// domain.ErrNotFound when the name names no repository of ID id (missing,
-	// being deleted, or deleted and created again), on any attempt. Errors
-	// from fn are returned unchanged with nothing written.
+	// MutateForRepo applies fn to the stored repository of ID id, found by
+	// that ID (name only names it in errors: a repository renamed since the
+	// caller read it is still mutated), and writes under the version read.
+	// Concurrent writes retry fn up to a bounded number of attempts, then
+	// return domain.ErrConflict. fn must be pure and safe to call several
+	// times, and must not change Name or ID. changed=false writes nothing. It
+	// returns the stored repository, or domain.ErrNotFound when no repository
+	// has the ID (missing, being deleted, or deleted, even when created again
+	// under the name), on any attempt. Errors from fn are returned unchanged
+	// with nothing written.
 	MutateForRepo(ctx context.Context, name domain.RepoName, id domain.RepoID, fn func(*domain.Repo) (changed bool, err error)) (domain.Repo, error)
-	// Delete removes the repository of ID id named name and everything keyed
+	// Delete removes the repository of ID id, found by that ID under its
+	// current name (name is the one the caller knows), and everything keyed
 	// to it: its merge requests, their comments and read positions, and its
 	// number sequence. A repository created again under the same name starts
 	// empty, with its numbers starting at 1. Deleting a missing one is not an
-	// error. A name that now names a repository of another ID is
-	// domain.ErrNotFound and removes nothing.
+	// error. When no repository has the ID and name names one of another ID,
+	// it is domain.ErrNotFound and removes nothing.
 	Delete(ctx context.Context, name domain.RepoName, id domain.RepoID) error
 }
 

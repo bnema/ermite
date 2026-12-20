@@ -317,10 +317,11 @@ func (c *CIArtifacts) BlockArtifactIDs(ctx context.Context) ([]int64, error) {
 
 // --- writes ---
 
-// ApplyArtifacts writes w in one batch, under the scope of w.Repo, which must
-// be the repository of ID w.RepoID: a repository that does not exist, or that
-// the name no longer names (deleted and created again), is domain.ErrNotFound.
-// Each call is one attempt and checks the ID again; the batch then lands under
+// ApplyArtifacts writes w in one batch, under the scope of the repository of
+// ID w.RepoID, found by its ID (w.Repo only names it): a repository that does
+// not exist, or was deleted (even when created again under its name), is
+// domain.ErrNotFound, and one renamed still takes the write. Each call is one
+// attempt and reads the ID again; the batch then lands under
 // that scope only, and fails if the repository is deleted before it commits:
 // the usage record it requires at its version, or the repository record it
 // guards when the usage record or an artifact is new, goes with the
@@ -328,12 +329,9 @@ func (c *CIArtifacts) BlockArtifactIDs(ctx context.Context) ([]int64, error) {
 func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrite) error {
 	var b kv.Batch
 	scopes := newRepoScopes(c.db)
-	sc, err := scopes.scope(ctx, w.Repo)
+	sc, err := scopes.scope(ctx, w.RepoID)
 	if err != nil {
 		return err
-	}
-	if w.RepoID == "" || sc.id() != w.RepoID {
-		return domain.ErrNotFound // another repository took the name
 	}
 	guard := false
 	if w.UsageVersion == 0 {
@@ -383,7 +381,7 @@ func (c *CIArtifacts) ApplyArtifacts(ctx context.Context, w ports.CIArtifactWrit
 		b.Put(artifactBlockKey(blk.ArtifactID, blk.ID), mustMarshal(&storagepb.CIArtifactBlock{Size: blk.Size, File: blk.File}))
 	}
 	if guard {
-		if err := scopes.guard(ctx, &b, w.Repo); err != nil {
+		if err := scopes.guard(ctx, &b, w.RepoID); err != nil {
 			return err
 		}
 	}

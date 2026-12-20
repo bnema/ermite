@@ -46,7 +46,7 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, rep
 	// (see guardRepoScope), so a repository that no longer has the ID repoID
 	// is not written to. A missing one is reported after the arguments.
 	snap := l.db.Snapshot(ctx)
-	sc, repoItem, repoErr := pinnedScopeOf(ctx, snap, repo, repoID)
+	sc, cur, repoItem, repoErr := pinnedScopeOf(ctx, snap, repoID)
 	if repoErr != nil && !errors.Is(repoErr, domain.ErrNotFound) {
 		return nil, nil, repoErr
 	}
@@ -72,7 +72,7 @@ func (l *IssueLinks) ReplaceLinks(ctx context.Context, repo domain.RepoName, rep
 		return nil, nil, repoErr
 	}
 	var b kv.Batch
-	guardRepoItem(&b, repo, sc, repoItem)
+	guardRepoItem(&b, cur, sc, repoItem)
 	if exists {
 		b.RequireVersion(key, item.Version)
 	} else {
@@ -129,18 +129,13 @@ func normalizeLinks(issues, closes []int64) (sortedIssues, sortedCloses []int64,
 	return issues, closes, nil
 }
 
-// pinnedScopeOf is repoScopeOf for a write authorized on the repository of ID
-// id: domain.ErrNotFound when the name names another repository (deleted and
-// created again), or one being deleted.
-func pinnedScopeOf(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName, id domain.RepoID) (repoScope, kv.Item, error) {
-	sc, item, err := repoScopeOf(ctx, snap, repo)
-	if err != nil {
-		return sc, item, err
-	}
-	if id == "" || sc.id() != id || repoFenced(ctx, snap, sc) {
-		return sc, item, domain.ErrNotFound
-	}
-	return sc, item, nil
+// pinnedScopeOf is the scope and the repo/<name> record of the repository of
+// ID id, the one a write was authorized on, found by its ID (repoRecordOf):
+// domain.ErrNotFound when no repository has it (deleted, even when created
+// again under the name), or it is being deleted. The name returned is its
+// current one, under which the record is to be guarded.
+func pinnedScopeOf(ctx context.Context, snap *kv.Snapshot, id domain.RepoID) (repoScope, domain.RepoName, kv.Item, error) {
+	return repoRecordOf(ctx, snap, id)
 }
 
 // LinksOfIssue returns links ordered by merge request number.

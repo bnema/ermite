@@ -252,7 +252,7 @@ func (i *Issues) Update(ctx context.Context, repoID domain.RepoID, issue domain.
 		return fmt.Errorf("update issue %d of %q: read it first: %w", issue.Number, issue.Repo, domain.ErrConflict)
 	}
 	var b kv.Batch
-	sc, err := guardRepoIDScope(ctx, i.db, &b, issue.Repo, repoID)
+	sc, err := guardRepoIDScope(ctx, i.db, &b, repoID)
 	if err != nil {
 		return err
 	}
@@ -310,7 +310,7 @@ func (i *Issues) SaveComment(ctx context.Context, repoID domain.RepoID, issue do
 		return fmt.Errorf("save comment on %d of %q: read the issue first: %w", issue.Number, issue.Repo, domain.ErrConflict)
 	}
 	var b kv.Batch
-	sc, err := guardRepoIDScope(ctx, i.db, &b, issue.Repo, repoID)
+	sc, err := guardRepoIDScope(ctx, i.db, &b, repoID)
 	if err != nil {
 		return err
 	}

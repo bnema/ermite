@@ -57,7 +57,7 @@ func (s *PendingIssues) Put(ctx context.Context, repoID domain.RepoID, p domain.
 		return err
 	}
 	var b kv.Batch
-	sc, err := guardRepoIDScope(ctx, s.db, &b, p.Repo, repoID)
+	sc, err := guardRepoIDScope(ctx, s.db, &b, repoID)
 	if err != nil {
 		return err
 	}

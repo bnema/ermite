@@ -248,7 +248,7 @@ func TestStartDepsRunOnAGoneRepository(t *testing.T) {
 	t.Parallel()
 	inBubble(t, []string{depsLabel}, nil, func(t *testing.T, r *depsRig) {
 		p := r.params(time.Minute)
-		p.Repo = name(t, "gone")
+		p.Repo, p.RepoID = name(t, "gone"), domain.NewRepoID() // the run is bound to the ID: one no repository has
 		_, err := r.ci.StartDepsRun(r.ctx, p)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})

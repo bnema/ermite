@@ -333,7 +333,7 @@ func TestSingleBatchWritesConflictOnAReplacement(t *testing.T) {
 	s, n := pinRepo(t)
 	first := scopeOfRepo(t, s, n)
 	var b kv.Batch
-	sc, err := guardRepoIDScope(ctx, s.db, &b, n, first.id())
+	sc, err := guardRepoIDScope(ctx, s.db, &b, first.id())
 	require.NoError(t, err)
 	b.Put(pendingKey(sc, pinPending(t, n).ID), []byte("x"))
 	replaceRepo(t, s, n)
