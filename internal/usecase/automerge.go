@@ -72,12 +72,16 @@ func (s *AutoMerge) Start() {
 		defer s.wg.Done()
 		for attempt := 0; attempt <= mergeabilityRetries; attempt++ {
 			repos, err := s.cfg.Store.ListOpenAll(s.ctx)
-			if err != nil && s.ctx.Err() == nil {
-				ctxLog(s.ctx).Error().Err(err).Int("attempt", attempt+1).Msg("auto-merge: list the repositories at startup")
+			if err == nil {
+				// A repository that could not be read is tried again with
+				// the whole list: marking an intent twice is harmless.
+				err = s.discover(repos)
 			}
 			if err == nil {
-				s.discover(repos)
 				return
+			}
+			if s.ctx.Err() == nil {
+				ctxLog(s.ctx).Error().Err(err).Int("attempt", attempt+1).Msg("auto-merge: discover the repositories at startup")
 			}
 			if attempt == mergeabilityRetries {
 				return
@@ -96,23 +100,27 @@ func (s *AutoMerge) Start() {
 
 // discover marks the repositories of the open merge requests that hold an
 // intent. ListOpenAll names them, so they are resolved to their IDs once each;
-// one gone meanwhile has nothing to merge.
-func (s *AutoMerge) discover(mrs []domain.MergeRequest) {
+// one gone meanwhile has nothing to merge. It returns the failures to read
+// the others, joined, so that the caller tries them again.
+func (s *AutoMerge) discover(mrs []domain.MergeRequest) error {
 	seen := map[domain.RepoName]bool{}
+	var errs []error
 	for _, mr := range mrs {
 		if mr.AutoMerge == nil || seen[mr.Repo] {
 			continue
 		}
 		seen[mr.Repo] = true
 		repo, err := s.cfg.Meta.Get(s.ctx, mr.Repo)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
 		if err != nil {
-			if !errors.Is(err, domain.ErrNotFound) && s.ctx.Err() == nil {
-				ctxLog(s.ctx).Error().Err(err).Str("repo", mr.Repo.String()).Msg("auto-merge: read a repository at startup")
-			}
+			errs = append(errs, fmt.Errorf("read repository %q: %w", mr.Repo, err))
 			continue
 		}
 		s.OnAutoMergeEnabled(s.ctx, repo.ID)
 	}
+	return errors.Join(errs...)
 }
 
 // Close cancels workers and pending retry waits, then waits for them.

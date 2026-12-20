@@ -5,6 +5,7 @@ package usecase
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/mock"
@@ -92,6 +93,28 @@ func TestAutoMergeStartupFillsPendingIndex(t *testing.T) {
 	pending := a.pending[repo]
 	a.mu.Unlock()
 	require.False(t, pending, "a repository gone keeps no mark")
+}
+
+// A repository that cannot be read at startup is not skipped: discovery is
+// tried again, and the intent is picked up once the read succeeds.
+func TestAutoMergeStartupRetriesARepositoryReadFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		name, err := domain.ParseRepoName("proj")
+		require.NoError(t, err)
+		repo := domain.RepoID("proj-id")
+		store := mocks.NewMergeRequestStore(t)
+		meta := mocks.NewRepoMetaStore(t)
+		store.EXPECT().ListOpenAll(mock.Anything).Return([]domain.MergeRequest{{Repo: name, AutoMerge: &domain.AutoMerge{}}}, nil).Times(2)
+		meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{}, domain.ErrUnavailable).Once()
+		meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{ID: repo, Name: name}, nil).Once()
+		scanned := make(chan struct{})
+		meta.EXPECT().GetByID(mock.Anything, repo).Run(func(context.Context, domain.RepoID) { close(scanned) }).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		a := NewAutoMerge(ctx, AutoMergeConfig{Store: store, Meta: meta})
+		a.Start()
+		defer a.Close(ctx)
+		<-scanned // the fake clock runs the backoff; a missed intent blocks the bubble
+	})
 }
 
 func TestManualPendingChecksMessage(t *testing.T) {
