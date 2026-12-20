@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -457,41 +456,19 @@ func (f *pushFixture) check(ctx context.Context, p domain.Principal, n domain.Re
 	return f.pushes.Check(ctx, p, n, testRepoID(n.String()), ups, ports.PushObjects{})
 }
 
-type fakePushTrees struct {
-	path        string
-	err         error
-	diffErr     error
-	got         []domain.RefUpdate
-	objs        ports.PushObjects
-	bounds      domain.PushWalkBounds
-	subtreePath string
-	calls       int
-	old, new    domain.ObjectID
-	data        *domain.PushSubtrees
-	change      bool
-}
-
-func (g *fakePushTrees) PushSubtrees(_ context.Context, _ domain.RepoID, ups []domain.RefUpdate, o ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error) {
-	g.got, g.objs, g.subtreePath, g.bounds = ups, o, path, bounds
-	if g.data != nil {
-		return *g.data, g.err
-	}
+// pushSubtrees is what PushSubtrees reads of ups: every end a commit, and,
+// when entry is set, a workflow directory in each new end.
+func pushSubtrees(ups []domain.RefUpdate, entry bool) domain.PushSubtrees {
 	t := domain.PushSubtrees{Ends: map[string]domain.PushObjectType{}, Subtrees: map[string]domain.Subtree{}}
 	for _, up := range ups {
 		t.Ends[up.Old] = domain.PushObjectCommit
 		t.Ends[up.New] = domain.PushObjectCommit
-		if g.path != "" || g.change {
+		if entry {
 			id, _ := domain.ParseObjectID(up.New)
 			t.Subtrees[up.New] = domain.Subtree{Kind: domain.EntryDirectory, ID: id}
 		}
 	}
-	return t, g.err
-}
-
-func (g *fakePushTrees) FirstDifferentEntry(_ context.Context, _ domain.RepoID, _ ports.PushObjects, old, new domain.ObjectID) (string, error) {
-	g.calls++
-	g.old, g.new = old, new
-	return strings.TrimPrefix(g.path, domain.WorkflowDir+"/"), g.diffErr
+	return t
 }
 
 // A push by the token of a job is judged on the workflows it changes, and by it
@@ -500,103 +477,110 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
+	id := testRepoID("tools")
 	ups := []domain.RefUpdate{{Old: oidA, New: oidB, Ref: "refs/heads/main"}, {Old: domain.ZeroOID, New: oidB, Ref: "refs/tags/v1"}}
 	objs := ports.PushObjects{Dir: "/d/repos/tools.git/objects/incoming-1"}
+	newEnd, err := domain.ParseObjectID(oidB)
+	require.NoError(t, err)
 	exp := now.Add(time.Hour)
-	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j1", Repo: n, RepoID: testRepoID("tools"), ExpiresAt: exp, Permissions: map[string]string{"contents": "write"}})
-	readOnlyJob := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j2", Repo: n, RepoID: testRepoID("tools"), ExpiresAt: exp})
+	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j1", Repo: n, RepoID: id, ExpiresAt: exp, Permissions: map[string]string{"contents": "write"}})
+	readOnlyJob := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j2", Repo: n, RepoID: id, ExpiresAt: exp})
 
-	build := func(t *testing.T, g *fakePushTrees) *pushFixture {
+	build := func(t *testing.T, g *mocks.PushTreeReader) *pushFixture {
 		f := newPushFixture(t)
-		f.meta.EXPECT().GetByID(ctx, testRepoID("tools")).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil).Maybe()
+		f.meta.EXPECT().GetByID(ctx, id).Return(domain.Repo{ID: id, Name: n}, nil).Maybe()
 		if g != nil {
 			f.pushes.WithPushTreeReader(g)
 		}
 		f.cirepo.EXPECT().GetRepoToken(ctx, mock.Anything).Return(domain.CIRepoToken{ID: "j1", ExpiresAt: exp}, nil).Maybe()
 		return f
 	}
+	// trees reads the push by the ID of the repository checked: every ref,
+	// from the objects in quarantine, the workflow directory, the default
+	// bounds.
+	trees := func(t *testing.T, read domain.PushSubtrees, err error) *mocks.PushTreeReader {
+		g := mocks.NewPushTreeReader(t)
+		g.EXPECT().PushSubtrees(mock.Anything, id, ups, objs, domain.WorkflowDir, domain.DefaultPushWalkBounds()).Return(read, err).Once()
+		return g
+	}
+	// diff expects the one comparison of the pair the domain chose: the tag
+	// created from nothing to the new end.
+	diff := func(g *mocks.PushTreeReader, entry string, err error) {
+		g.EXPECT().FirstDifferentEntry(mock.Anything, id, objs, domain.ObjectID{}, newEnd).Return(entry, err).Once()
+	}
 
 	t.Run("no workflow touched", func(t *testing.T) {
 		t.Parallel()
-		g := &fakePushTrees{}
-		f := build(t, g)
-		require.NoError(t, f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs))
-		assert.Equal(t, ups, g.got, "every ref is judged")
-		assert.Equal(t, objs, g.objs, "from the objects of the push in quarantine")
-		assert.Equal(t, domain.WorkflowDir, g.subtreePath)
-		assert.Equal(t, domain.DefaultPushWalkBounds(), g.bounds)
-		assert.Zero(t, g.calls)
+		f := build(t, trees(t, pushSubtrees(ups, false), nil)) // no FirstDifferentEntry
+		require.NoError(t, f.pushes.Check(ctx, job, n, id, ups, objs))
 	})
 	t.Run("a workflow touched refuses the whole push with GitHub's text", func(t *testing.T) {
 		t.Parallel()
-		f := build(t, &fakePushTrees{path: ".github/workflows/ci.yml"})
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		g := trees(t, pushSubtrees(ups, true), nil)
+		diff(g, "ci.yml", nil)
+		f := build(t, g)
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission")
 	})
 	t.Run("empty differing entry reports the directory and uses the domain pair once", func(t *testing.T) {
-		g := &fakePushTrees{change: true}
+		g := trees(t, pushSubtrees(ups, true), nil)
+		diff(g, "", nil)
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "workflow `.github/workflows`")
-		assert.Equal(t, 1, g.calls)
-		assert.True(t, g.old.IsZero())
-		assert.Equal(t, oidB, g.new.String())
 	})
 	t.Run("diff invalid is rejected with reason", func(t *testing.T) {
-		g := &fakePushTrees{change: true, diffErr: fmt.Errorf("%w: path too long", domain.ErrInvalid)}
+		g := trees(t, pushSubtrees(ups, true), nil)
+		diff(g, "", fmt.Errorf("%w: path too long", domain.ErrInvalid))
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "path too long")
-		assert.Equal(t, 1, g.calls)
 	})
 	t.Run("diff I/O failure retains its class", func(t *testing.T) {
 		boom := errors.New("diff broke")
-		g := &fakePushTrees{change: true, diffErr: boom}
+		g := trees(t, pushSubtrees(ups, true), nil)
+		diff(g, "", boom)
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, boom)
 		assert.NotErrorIs(t, err, domain.ErrRejected)
 	})
 	t.Run("missing endpoint is rejected before diff", func(t *testing.T) {
-		g := &fakePushTrees{data: &domain.PushSubtrees{}}
-		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		f := build(t, trees(t, domain.PushSubtrees{}, nil)) // no FirstDifferentEntry
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
-		assert.Zero(t, g.calls)
 	})
 	t.Run("a failure to tell refuses it, not as a policy", func(t *testing.T) {
 		t.Parallel()
-		f := build(t, &fakePushTrees{err: errors.New("git broke")})
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		f := build(t, trees(t, domain.PushSubtrees{}, errors.New("git broke")))
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, domain.ErrRejected)
 	})
 	t.Run("a push beyond the guard's bounds is refused as a policy, with the reason", func(t *testing.T) {
 		t.Parallel()
-		f := build(t, &fakePushTrees{err: fmt.Errorf("%w: the push brings more than 10000 commits", domain.ErrInvalid)})
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		f := build(t, trees(t, domain.PushSubtrees{}, fmt.Errorf("%w: the push brings more than 10000 commits", domain.ErrInvalid)))
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "more than 10000 commits")
 	})
 	t.Run("without a guard a job token cannot be judged: refused", func(t *testing.T) {
 		t.Parallel()
 		f := build(t, nil)
-		assert.ErrorIs(t, f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs), domain.ErrRejected)
+		assert.ErrorIs(t, f.pushes.Check(ctx, job, n, id, ups, objs), domain.ErrRejected)
 	})
 	t.Run("a job token without contents: write cannot push at all", func(t *testing.T) {
 		t.Parallel()
-		f := build(t, &fakePushTrees{})
-		assert.ErrorIs(t, f.pushes.Check(ctx, readOnlyJob, n, testRepoID(n.String()), ups, objs), domain.ErrRejected)
+		f := build(t, mocks.NewPushTreeReader(t)) // never read
+		assert.ErrorIs(t, f.pushes.Check(ctx, readOnlyJob, n, id, ups, objs), domain.ErrRejected)
 	})
 	t.Run("the owner is not asked", func(t *testing.T) {
 		t.Parallel()
-		g := &fakePushTrees{path: ".github/workflows/ci.yml"}
-		f := build(t, g)
-		require.NoError(t, f.pushes.Check(ctx, domain.Root(), n, testRepoID(n.String()), ups, objs))
-		assert.Nil(t, g.got)
+		f := build(t, mocks.NewPushTreeReader(t)) // never read
+		require.NoError(t, f.pushes.Check(ctx, domain.Root(), n, id, ups, objs))
 	})
 	t.Run("a job token never creates a repository on push", func(t *testing.T) {
 		t.Parallel()

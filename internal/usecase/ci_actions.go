@@ -258,20 +258,26 @@ func (c *CI) ermiteRepoOf(ctx context.Context, a actionRef) (repo domain.Repo, o
 }
 
 // pusherAccess is who the actions of a run are resolved on behalf of: the
-// pusher recorded with the run.
-type pusherAccess struct{ pusher domain.CIPusher }
+// pusher recorded with the run, and the ID of the run's repository.
+type pusherAccess struct {
+	pusher domain.CIPusher
+	runID  domain.RepoID
+}
 
-func (c *CI) onBehalfOf(src domain.CIRunSource) pusherAccess { return pusherAccess{src.Pusher} }
+func (c *CI) onBehalfOf(src domain.CIRunSource) pusherAccess {
+	return pusherAccess{pusher: src.Pusher, runID: src.RepoID}
+}
 
 // pusherCanRead tells whether the pusher of a run may read repo, with the rule
 // of the forge (canRead) applied to the principal the pusher is now: the root
 // token and the owner's session read everything; a stored token is looked up
 // again, so a token revoked or expired since reads nothing, and its scopes and
 // repository list apply; a run that records no pusher reads what an anonymous
-// caller reads. The repository of the run itself needs no check: the job reads
+// caller reads. The repository of the run itself (by.runID: a repository
+// created again under its name is another one) needs no check: the job reads
 // it with its own token.
 func (c *CI) pusherCanRead(ctx context.Context, by pusherAccess, runRepo domain.RepoName, repo domain.Repo) (bool, error) {
-	if repo.Name == runRepo {
+	if by.runID != "" && repo.ID == by.runID {
 		return true, nil
 	}
 	p, _, err := principalOfPusher(ctx, c.cfg.Tokens, by.pusher, runRepo, c.now())

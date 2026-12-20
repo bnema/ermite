@@ -275,7 +275,7 @@ func (c *CI) pullTipsTrusted(ctx context.Context, repo domain.RepoName, id domai
 	var merge domain.ObjectID
 	if ev.Action == domain.PullClosed {
 		var parents []domain.ObjectID
-		if merge, parents, err = c.lastMerge(ctx, repo, id, mr.Number); err != nil {
+		if merge, parents, err = c.lastMerge(ctx, id, mr.Number); err != nil {
 			pullUntrusted(ctx, repo, ev, err, "the last merge commit cannot be read")
 			return false, merge
 		}
@@ -309,7 +309,7 @@ func pullUntrusted(ctx context.Context, repo domain.RepoName, ev ports.PullReque
 
 // lastMerge returns the last merge commit published for a request and its two
 // parents (base, head); zero and no error when there is none.
-func (c *CI) lastMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID, number int64) (domain.ObjectID, []domain.ObjectID, error) {
+func (c *CI) lastMerge(ctx context.Context, id domain.RepoID, number int64) (domain.ObjectID, []domain.ObjectID, error) {
 	merge, err := c.cfg.Pull.PullRef(ctx, id, domain.PullMergeRef(number))
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.ObjectID{}, nil, nil

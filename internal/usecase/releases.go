@@ -219,10 +219,9 @@ func (r *Releases) stillAuthorized(ctx context.Context, name domain.RepoName, id
 // under the ref rules of a push of that tag by p (access is the release
 // rules': release:write needs no repo:write). id is the ID of the repository
 // authorized: it is checked again right before each step that acts on the
-// repository named rel.Repo (the ref rules, the tag, the push record). That
-// narrows the window in which a repository replaced under the name gets the
-// tag; it does not close it, which needs a guard of the repository's lifecycle
-// around the Git write.
+// repository named rel.Repo (the ref rules, the push record). The tag itself
+// is written by ID, so it never lands in a repository created again under
+// the name: a repository deleted meanwhile only makes the write fail.
 func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoID, rel *domain.Release, target string, check bool) error {
 	oid, err := r.resolve(ctx, id, "refs/tags/"+rel.Tag)
 	if errors.Is(err, domain.ErrNotFound) {
