@@ -70,6 +70,10 @@ Every job gets `github.token` (`ermitegh_…`). It expires with the job and is n
 - An untrusted run gets every `write` lowered to `read`.
 - A push or a tag made with it starts no run. A workflow that creates a tag and releases it does both in the same run (`needs:`).
 
+## Repository ID
+
+`github.repository_id` (`GITHUB_REPOSITORY_ID`) is the repository ID: 32 lowercase hex characters, not a number, the same as `.id` of `ermite repo show --json`. The `id` and `node_id` of the repository objects (event payloads, `GET /repos/{owner}/{repo}`) stay numbers, derived from that ID. All of them survive a rename; a repository deleted and recreated under the same name gets new ones.
+
 ## Actions
 
 - `ERMITE_OWNER/<repo>` on this server wins over the same name on github.com. It resolves only if whoever pushed the run can read that repository; otherwise it answers `repository not found`.

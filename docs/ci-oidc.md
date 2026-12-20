@@ -34,6 +34,8 @@ The relying party must reach the issuer. AWS, Azure and GCP need it on the publi
   - `repo:<owner>/<repo>:environment:<name>` for a job with an environment
   - `repo:<owner>/<repo>:pull_request` for `pull_request` and `pull_request_target`
   - `repo:<owner>/<repo>:ref:<ref>` otherwise
+- `sub` is name-based: a rename changes it.
+- `repository_id` is the repository ID (32 lowercase hex characters, the same as `.id` of `ermite repo show --json` and `github.repository_id`). It survives a rename; a repository deleted and recreated under the same name gets a new one.
 - Default `aud`: `<ERMITE_PUBLIC_URL>/<owner>`. `getIDToken(audience)` picks another.
 
 ## Key rotation

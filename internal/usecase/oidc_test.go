@@ -276,7 +276,7 @@ func jobContexts(event, ref, headRef, baseRef, jobWorkflowRef string) string {
 		"github": map[string]any{
 			"ref": ref, "sha": "abc123", "repository": "owner/proj", "repository_owner": "owner",
 			"repository_owner_id": "1048577", "run_id": "42", "run_number": "7", "run_attempt": "2",
-			"repository_visibility": "private", "repository_id": "1048999", "actor_id": "1048577", "actor": "owner",
+			"repository_visibility": "private", "repository_id": "0123456789abcdef0123456789abcdef", "actor_id": "1048577", "actor": "owner",
 			"workflow": "CI", "head_ref": headRef, "base_ref": baseRef, "event_name": event, "ref_protected": false,
 			"ref_type": "branch", "workflow_ref": "owner/proj/.github/workflows/ci.yml@" + ref, "workflow_sha": "abc123",
 		},
@@ -322,6 +322,7 @@ func TestIDTokenClaimsPerEvent(t *testing.T) {
 			assert.Equal(t, tt.base, c["base_ref"])
 			assert.Equal(t, "2", c["run_attempt"])
 			assert.Equal(t, "42", c["run_id"])
+			assert.Equal(t, "0123456789abcdef0123456789abcdef", c["repository_id"], "github.repository_id: the repository ID")
 			assert.Equal(t, "false", c["ref_protected"])
 			assert.Equal(t, "owner/proj/.github/workflows/ci.yml@"+tt.ref, c["workflow_ref"], "the caller's workflow")
 			assert.Equal(t, tt.jobWF, c["job_workflow_ref"], "the workflow that defines the job")

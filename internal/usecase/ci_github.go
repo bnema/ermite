@@ -88,6 +88,12 @@ func stableID(kind, name string) int64 {
 	return int64(binary.BigEndian.Uint64(sum[:8])>>20) + 1<<20
 }
 
+// repoNumber is the number of a repository where GitHub has one (the id of
+// the repository object of events and of the REST API): derived from the
+// repository ID, so that a rename keeps it and a recreated repository of the
+// same name does not.
+func repoNumber(id domain.RepoID) int64 { return stableID("repo", string(id)) }
+
 // nodeID is the legacy form of a GraphQL node id: base64 of "<n>:<Type><id>"
 // (GitHub: "04:User5212137" is "MDQ6VXNlcjUyMTIxMzc=").
 func nodeID(prefix, typ string, id int64) string {
@@ -183,7 +189,7 @@ var repoLinks = map[string]string{
 //	          mirror_url null; size 0)
 func (c *CI) repoObj(repo domain.Repo, u ghURLs, defaultBranch string, at time.Time) map[string]any {
 	owner := c.identity("owner")
-	id := stableID("repo", u.full)
+	id := repoNumber(repo.ID)
 	pushed := repo.PushedAt
 	if pushed.IsZero() {
 		pushed = at
@@ -316,7 +322,6 @@ func (c *CI) githubContext(repo domain.Repo, run domain.CIRun, e ghEvent) string
 	u := c.urls(repo)
 	id := c.identity(run.Actor)
 	owner := c.identity("owner")
-	repoID := strconv.FormatInt(stableID("repo", u.full), 10)
 	gh := ordered{
 		{"job", ""}, {"ref", run.Ref}, {"sha", run.Sha}, {"repository", u.full}, {"repository_owner", c.cfg.Owner},
 		{"repository_owner_id", strconv.FormatInt(owner.id, 10)}, {"repositoryUrl", "git://" + u.host + "/" + u.full + ".git"},
@@ -328,7 +333,7 @@ func (c *CI) githubContext(repo domain.Repo, run domain.CIRun, e ghEvent) string
 		{"api_url", u.api}, {"graphql_url", u.api + "/graphql"}, {"ref_name", e.refName}, {"ref_protected", false},
 		{"ref_type", e.refType}, {"secret_source", ghSecretSource}, {"event", e.payload},
 		{"workflow_ref", u.full + "/" + run.WorkflowPath + "@" + run.Ref}, {"workflow_sha", run.Sha},
-		{"repository_id", repoID}, {"triggering_actor", id.login},
+		{"repository_id", string(repo.ID)}, {"triggering_actor", id.login},
 	}
 	b, err := json.Marshal(gh)
 	if err != nil {

@@ -206,7 +206,9 @@ A job whose `runs-on` labels match no registered runner (online or offline) fail
 
 Priority: among eligible runners (polling with a free slot, matching labels and kinds), the highest priority gets the job. A lower one gets it when no eligible higher-priority runner polled recently, or after the job waited `ERMITE_RUNNER_PRIORITY_GRACE` (30 s). A runner with an assigned or running job is not free.
 
-Jobs with `permissions: id-token: write` get OIDC tokens. The issuer is `<public URL>/-/oidc`.
+Jobs with `permissions: id-token: write` get OIDC tokens. The issuer is `<public URL>/-/oidc`. `sub` is name-based (`repo:<owner>/<repo>:…`); `repository_id` is the repository ID (32 hex, as `repo show --json` `.id`), which survives a rename.
+
+In CI, `github.repository_id` (`GITHUB_REPOSITORY_ID`) is that 32-hex ID, not a number; the `id` of repository objects in event payloads and `GET /repos/{owner}/{repo}` is a number derived from it.
 
 ## Mirrors
 
