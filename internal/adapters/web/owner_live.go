@@ -42,7 +42,7 @@ func (s *Server) ownerStreamOK(ctx context.Context, q url.Values) bool {
 // ownerViewEvent reports whether the event changes the live sections of view.
 func ownerViewEvent(view string, ev domain.Event) bool {
 	switch ev.(type) {
-	case domain.RepoUpdated, domain.RepoDeleted:
+	case domain.RepoUpdated, domain.RepoDeleted, domain.RepoRenamed:
 		return view != "insights"
 	}
 	switch view {

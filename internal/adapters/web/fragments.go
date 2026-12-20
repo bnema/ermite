@@ -71,7 +71,7 @@ func liveEvent(we ports.WatchEvent) bool {
 	}
 	switch we.Event.(type) {
 	case domain.ReleasePublished, domain.ReleaseUpdated, domain.ReleaseDeleted, domain.ReleaseUnpublished,
-		domain.RepoCreated, domain.RepoUpdated, domain.RepoDeleted, domain.PushEvent,
+		domain.RepoCreated, domain.RepoUpdated, domain.RepoDeleted, domain.RepoRenamed, domain.PushEvent,
 		domain.MergeRequestEdited, domain.MergeRequestOpened, domain.MergeRequestMerged, domain.MergeRequestClosed, domain.MergeRequestReady, domain.MergeRequestAutoMergeEnabled, domain.MergeRequestAutoMergeCancelled, domain.MergeRequestMergeability, domain.CommentAdded, domain.CommentEdited, domain.CommentDeleted, domain.CommentResolved,
 		domain.RunUpdated, domain.JobUpdated,
 		domain.IssueEdited, domain.IssueOpened, domain.IssueResolved, domain.IssueClosed, domain.IssueReopened, domain.IssueCommented, domain.IssueSubmitted, domain.IssuePendingRemoved, domain.IssueReferenced,
@@ -127,10 +127,20 @@ func (l *liveStream) home(ctx context.Context, we ports.WatchEvent) ([]fragment,
 	switch ev := we.Event.(type) {
 	case domain.RepoDeleted:
 		return l.gone(ctx, ev.Repo.String())
+	case domain.RepoRenamed:
+		return l.renamed(ctx, ev)
 	case domain.RepoCreated:
 		name = ev.Repo.String()
 	case domain.RepoUpdated:
+		// The repository as the use case delivers it, under the name the
+		// visitor may know. The event names it as it was before the update:
+		// renamed in the same update from a private name, that name must not
+		// reach a visitor who could not read it, not even as the id of a row
+		// to remove.
 		name = ev.Repo.String()
+		if we.Repo != nil {
+			name = we.Repo.Name.String()
+		}
 	case domain.PushEvent:
 		name, fresh = ev.Repo.String(), true
 	case domain.MergeRequestEdited:
@@ -190,6 +200,33 @@ func (l *liveStream) home(ctx context.Context, we ports.WatchEvent) ([]fragment,
 	return []fragment{f}, err
 }
 
+// renamed moves the row of a renamed repository: the row of its old name
+// goes, and the row of its new name is upserted when the visitor may read
+// it. The use case leaves the old name out for a visitor who could not read
+// the repository under it: there is no row of it to remove then.
+func (l *liveStream) renamed(ctx context.Context, ev domain.RepoRenamed) ([]fragment, error) {
+	var out []fragment
+	if !ev.OldName.IsZero() {
+		f, err := renderFragment(ctx, "home-list", RepoGone("repo-"+ev.OldName.String()))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	view, err := l.repoByName(ctx, ev.Repo.String())
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return out, nil // renamed again or hidden since: its own events follow
+	case err != nil:
+		return nil, err
+	}
+	f, err := renderFragment(ctx, "home-list", HomeRowView(l.s.homeRowOf(ctx, view, l.s.cfg.Now(), false)))
+	if err != nil {
+		return nil, err
+	}
+	return append(out, f), nil
+}
+
 func (l *liveStream) gone(ctx context.Context, name string) ([]fragment, error) {
 	f, err := renderFragment(ctx, "home-list", RepoGone("repo-"+name))
 	return []fragment{f}, err
@@ -217,6 +254,14 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		// Gone, or a new repository under the same name: whatever the page
 		// shows is not true any more.
 		return gap, nil
+	case domain.RepoRenamed:
+		// The page is under the old name, which no longer resolves: reload
+		// once, like for a deletion; the watch of the old name ends after
+		// this event. A page already under the new name has nothing to do.
+		if ev.OldName.String() == l.repo {
+			return gap, nil
+		}
+		return nil, nil
 	case domain.RepoUpdated:
 		_, err := l.repoByName(ctx, l.repo)
 		switch {
