@@ -37,6 +37,17 @@ func (v Visibility) String() string { return string(v) }
 // RepoID is the opaque, immutable identity of a repository.
 type RepoID string
 
+// RepoScopeMarker starts the rendering of a repository ID as a scope (Scope).
+// It is not a valid character of a repository name (ParseRepoName), so a
+// scope can never be read as a name, nor a name as a scope.
+const RepoScopeMarker = "@"
+
+// Scope renders the ID as the segment that names the repository in storage:
+// RepoScopeMarker followed by the ID. It is the one rendering used for the
+// per-repository KV key scopes and the repository Git directory names, so
+// that an ID-named key or directory never collides with a name-named one.
+func (id RepoID) Scope() string { return RepoScopeMarker + string(id) }
+
 // NewRepoID generates an ID from 128 bits of cryptographic randomness.
 func NewRepoID() RepoID {
 	var raw [16]byte

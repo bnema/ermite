@@ -48,16 +48,16 @@ func (_m *MergeabilityReader) EXPECT() *MergeabilityReader_Expecter {
 }
 
 // Read provides a mock function for the type MergeabilityReader
-func (_mock *MergeabilityReader) Read(ctx context.Context, mr domain.MergeRequest, targetTip domain.ObjectID) domain.Mergeability {
-	ret := _mock.Called(ctx, mr, targetTip)
+func (_mock *MergeabilityReader) Read(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, targetTip domain.ObjectID) domain.Mergeability {
+	ret := _mock.Called(ctx, id, mr, targetTip)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Read")
 	}
 
 	var r0 domain.Mergeability
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.MergeRequest, domain.ObjectID) domain.Mergeability); ok {
-		r0 = returnFunc(ctx, mr, targetTip)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.MergeRequest, domain.ObjectID) domain.Mergeability); ok {
+		r0 = returnFunc(ctx, id, mr, targetTip)
 	} else {
 		r0 = ret.Get(0).(domain.Mergeability)
 	}
@@ -71,30 +71,36 @@ type MergeabilityReader_Read_Call struct {
 
 // Read is a helper method to define mock.On call
 //   - ctx context.Context
+//   - id domain.RepoID
 //   - mr domain.MergeRequest
 //   - targetTip domain.ObjectID
-func (_e *MergeabilityReader_Expecter) Read(ctx any, mr any, targetTip any) *MergeabilityReader_Read_Call {
-	return &MergeabilityReader_Read_Call{Call: _e.mock.On("Read", ctx, mr, targetTip)}
+func (_e *MergeabilityReader_Expecter) Read(ctx any, id any, mr any, targetTip any) *MergeabilityReader_Read_Call {
+	return &MergeabilityReader_Read_Call{Call: _e.mock.On("Read", ctx, id, mr, targetTip)}
 }
 
-func (_c *MergeabilityReader_Read_Call) Run(run func(ctx context.Context, mr domain.MergeRequest, targetTip domain.ObjectID)) *MergeabilityReader_Read_Call {
+func (_c *MergeabilityReader_Read_Call) Run(run func(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, targetTip domain.ObjectID)) *MergeabilityReader_Read_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.MergeRequest
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.MergeRequest)
+			arg1 = args[1].(domain.RepoID)
 		}
-		var arg2 domain.ObjectID
+		var arg2 domain.MergeRequest
 		if args[2] != nil {
-			arg2 = args[2].(domain.ObjectID)
+			arg2 = args[2].(domain.MergeRequest)
+		}
+		var arg3 domain.ObjectID
+		if args[3] != nil {
+			arg3 = args[3].(domain.ObjectID)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -105,7 +111,7 @@ func (_c *MergeabilityReader_Read_Call) Return(mergeability domain.Mergeability)
 	return _c
 }
 
-func (_c *MergeabilityReader_Read_Call) RunAndReturn(run func(ctx context.Context, mr domain.MergeRequest, targetTip domain.ObjectID) domain.Mergeability) *MergeabilityReader_Read_Call {
+func (_c *MergeabilityReader_Read_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, targetTip domain.ObjectID) domain.Mergeability) *MergeabilityReader_Read_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -48,8 +48,8 @@ func (_m *MirrorTrigger) EXPECT() *MirrorTrigger_Expecter {
 }
 
 // OnPush provides a mock function for the type MirrorTrigger
-func (_mock *MirrorTrigger) OnPush(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate) {
-	_mock.Called(ctx, repo, updates)
+func (_mock *MirrorTrigger) OnPush(ctx context.Context, id domain.RepoID, updates []domain.RefUpdate) {
+	_mock.Called(ctx, id, updates)
 	return
 }
 
@@ -60,21 +60,21 @@ type MirrorTrigger_OnPush_Call struct {
 
 // OnPush is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - updates []domain.RefUpdate
-func (_e *MirrorTrigger_Expecter) OnPush(ctx any, repo any, updates any) *MirrorTrigger_OnPush_Call {
-	return &MirrorTrigger_OnPush_Call{Call: _e.mock.On("OnPush", ctx, repo, updates)}
+func (_e *MirrorTrigger_Expecter) OnPush(ctx any, id any, updates any) *MirrorTrigger_OnPush_Call {
+	return &MirrorTrigger_OnPush_Call{Call: _e.mock.On("OnPush", ctx, id, updates)}
 }
 
-func (_c *MirrorTrigger_OnPush_Call) Run(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)) *MirrorTrigger_OnPush_Call {
+func (_c *MirrorTrigger_OnPush_Call) Run(run func(ctx context.Context, id domain.RepoID, updates []domain.RefUpdate)) *MirrorTrigger_OnPush_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 []domain.RefUpdate
 		if args[2] != nil {
@@ -94,7 +94,7 @@ func (_c *MirrorTrigger_OnPush_Call) Return() *MirrorTrigger_OnPush_Call {
 	return _c
 }
 
-func (_c *MirrorTrigger_OnPush_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)) *MirrorTrigger_OnPush_Call {
+func (_c *MirrorTrigger_OnPush_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, updates []domain.RefUpdate)) *MirrorTrigger_OnPush_Call {
 	_c.Run(run)
 	return _c
 }

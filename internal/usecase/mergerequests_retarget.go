@@ -13,7 +13,8 @@ import (
 	"bnema.dev/ermite/internal/domain"
 )
 
-func (m *MergeRequests) checkNewTarget(ctx context.Context, name domain.RepoName, mr domain.MergeRequest, target string) error {
+func (m *MergeRequests) checkNewTarget(ctx context.Context, repo domain.Repo, mr domain.MergeRequest, target string) error {
+	name := repo.Name
 	var v domain.Violations
 	switch {
 	case !validTargetBranch(target):
@@ -31,7 +32,7 @@ func (m *MergeRequests) checkNewTarget(ctx context.Context, name domain.RepoName
 	if err := v.Err(); err != nil {
 		return err
 	}
-	open, err := m.store.ListOpen(ctx, name)
+	open, err := m.store.ListOpen(ctx, repo.ID)
 	if err != nil {
 		return fmt.Errorf("list open merge requests in %q: %w", name, err)
 	}
@@ -63,12 +64,12 @@ type mrEdit struct {
 
 func (m *MergeRequests) notifyEdit(ctx context.Context, p domain.Principal, repo domain.Repo, r mrEdit) {
 	recordActivity(ctx, m.meta, repo, r.mr.UpdatedAt)
-	m.bus.Publish(ctx, domain.MergeRequestEdited{MergeRequest: r.mr, ChangedFields: r.changed, At: r.mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	m.bus.Publish(ctx, domain.MergeRequestEdited{MergeRequest: r.mr, ChangedFields: r.changed, At: r.mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	if r.cancelled {
-		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: r.mr, Reason: "retargeted", At: r.mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: r.mr, Reason: "retargeted", At: r.mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	}
 	if slices.Contains(r.changed, "target_branch") && m.mergeab != nil {
-		m.mergeab.OnOpened(ctx, r.mr)
+		m.mergeab.OnOpened(ctx, repo.ID, r.mr)
 	}
 	if m.links != nil {
 		m.links.OnMergeRequestChanged(ctx, p, repo, r.mr.Number)
@@ -81,9 +82,10 @@ type childPlan struct {
 	skipped  []domain.MergeRequest
 }
 
-// planChildren reads the open index once, under the merge lock.
-func (m *MergeRequests) planChildren(ctx context.Context, parent domain.MergeRequest) (*childPlan, error) {
-	open, err := m.store.ListOpen(ctx, parent.Repo)
+// planChildren reads the open index of the repository of ID repoID once, under
+// the merge lock.
+func (m *MergeRequests) planChildren(ctx context.Context, repoID domain.RepoID, parent domain.MergeRequest) (*childPlan, error) {
+	open, err := m.store.ListOpen(ctx, repoID)
 	if err != nil {
 		return nil, fmt.Errorf("list open merge requests in %q: %w", parent.Repo, err)
 	}
@@ -141,7 +143,7 @@ func (m *MergeRequests) retargetChildren(ctx context.Context, repoID domain.Repo
 
 func (m *MergeRequests) retargetChild(ctx context.Context, repoID domain.RepoID, parent domain.MergeRequest, number int64) (*mrEdit, error) {
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, parent.Repo, number)
+		mr, err := m.store.Get(ctx, repoID, number)
 		if err != nil {
 			return nil, err
 		}

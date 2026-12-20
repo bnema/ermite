@@ -30,20 +30,20 @@ import (
 
 // workflowDisabled reports whether the path is disabled; nothing is when no
 // store is configured.
-func (c *CI) workflowDisabled(ctx context.Context, repo domain.RepoName, wfPath string) (bool, error) {
-	off, err := c.disabledPaths(ctx, repo)
+func (c *CI) workflowDisabled(ctx context.Context, id domain.RepoID, wfPath string) (bool, error) {
+	off, err := c.disabledPaths(ctx, id)
 	if err != nil {
 		return false, err
 	}
 	return slices.Contains(off, wfPath), nil
 }
 
-// disabledPaths are the disabled paths of a repository, sorted.
-func (c *CI) disabledPaths(ctx context.Context, repo domain.RepoName) ([]string, error) {
+// disabledPaths are the disabled paths of the repository of ID id, sorted.
+func (c *CI) disabledPaths(ctx context.Context, id domain.RepoID) ([]string, error) {
 	if c.cfg.WorkflowState == nil {
 		return nil, nil
 	}
-	off, err := c.cfg.WorkflowState.DisabledWorkflows(ctx, repo)
+	off, err := c.cfg.WorkflowState.DisabledWorkflows(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read the disabled workflows: %w", err)
 	}
@@ -54,10 +54,11 @@ func (c *CI) disabledPaths(ctx context.Context, repo domain.RepoName) ([]string,
 // the disabled ones whatever the branch holds, ordered by path. Reading the
 // repository is enough.
 func (c *CI) ListWorkflows(ctx context.Context, p domain.Principal, name domain.RepoName) ([]ports.WorkflowInfo, error) {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return nil, err
 	}
-	off, err := c.disabledPaths(ctx, name)
+	off, err := c.disabledPaths(ctx, repo.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -102,10 +103,11 @@ func (c *CI) ListWorkflows(ctx context.Context, p domain.Principal, name domain.
 // DisabledWorkflows returns the disabled paths of a repository, sorted, without
 // reading any file.
 func (c *CI) DisabledWorkflows(ctx context.Context, p domain.Principal, name domain.RepoName) ([]string, error) {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return nil, err
 	}
-	return c.disabledPaths(ctx, name)
+	return c.disabledPaths(ctx, repo.ID)
 }
 
 // DisableWorkflow stops a workflow file from starting runs. The file is named by

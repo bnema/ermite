@@ -48,16 +48,16 @@ func (_m *MergeGate) EXPECT() *MergeGate_Expecter {
 }
 
 // WithMergeLock provides a mock function for the type MergeGate
-func (_mock *MergeGate) WithMergeLock(ctx context.Context, repo domain.RepoName, fn func() error) error {
-	ret := _mock.Called(ctx, repo, fn)
+func (_mock *MergeGate) WithMergeLock(ctx context.Context, id domain.RepoID, fn func() error) error {
+	ret := _mock.Called(ctx, id, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for WithMergeLock")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, func() error) error); ok {
-		r0 = returnFunc(ctx, repo, fn)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, func() error) error); ok {
+		r0 = returnFunc(ctx, id, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -71,21 +71,21 @@ type MergeGate_WithMergeLock_Call struct {
 
 // WithMergeLock is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - fn func() error
-func (_e *MergeGate_Expecter) WithMergeLock(ctx any, repo any, fn any) *MergeGate_WithMergeLock_Call {
-	return &MergeGate_WithMergeLock_Call{Call: _e.mock.On("WithMergeLock", ctx, repo, fn)}
+func (_e *MergeGate_Expecter) WithMergeLock(ctx any, id any, fn any) *MergeGate_WithMergeLock_Call {
+	return &MergeGate_WithMergeLock_Call{Call: _e.mock.On("WithMergeLock", ctx, id, fn)}
 }
 
-func (_c *MergeGate_WithMergeLock_Call) Run(run func(ctx context.Context, repo domain.RepoName, fn func() error)) *MergeGate_WithMergeLock_Call {
+func (_c *MergeGate_WithMergeLock_Call) Run(run func(ctx context.Context, id domain.RepoID, fn func() error)) *MergeGate_WithMergeLock_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 func() error
 		if args[2] != nil {
@@ -105,7 +105,7 @@ func (_c *MergeGate_WithMergeLock_Call) Return(err error) *MergeGate_WithMergeLo
 	return _c
 }
 
-func (_c *MergeGate_WithMergeLock_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, fn func() error) error) *MergeGate_WithMergeLock_Call {
+func (_c *MergeGate_WithMergeLock_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, fn func() error) error) *MergeGate_WithMergeLock_Call {
 	_c.Call.Return(run)
 	return _c
 }

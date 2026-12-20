@@ -65,8 +65,10 @@ type MergeRequests struct {
 	langs      ports.LanguageTrigger // nil: no language count
 	journal    ports.JournalRecorder // nil: no activity journal
 
-	mu    sync.Mutex
-	locks map[domain.RepoName]chan struct{}
+	mu sync.Mutex
+	// locks are the merge locks, one per repository ID: a repository created
+	// again under a name never waits for, nor holds, the lock of the old one.
+	locks map[domain.RepoID]chan struct{}
 
 	// after tracks the post-merge side effects running off the request path.
 	after sync.WaitGroup
@@ -125,7 +127,7 @@ func NewMergeRequests(cfg MergeRequestsConfig) *MergeRequests {
 	return &MergeRequests{
 		issues: cfg.Issues, issueLinks: cfg.IssueLinks, links: cfg.Links, meta: cfg.Meta, store: cfg.Store, repos: cfg.Repos, git: cfg.Git, signer: cfg.Signer,
 		committer: cfg.Committer, bus: cfg.Bus, clock: cfg.Clock, maint: cfg.Maint, ci: cfg.CI, checks: cfg.Checks, pulls: cfg.PullRequests, tips: cfg.RefTips, mergeab: cfg.Mergeability,
-		journal: cfg.Journal, locks: make(map[domain.RepoName]chan struct{}),
+		journal: cfg.Journal, locks: make(map[domain.RepoID]chan struct{}),
 	}
 }
 
@@ -163,18 +165,18 @@ func (m *MergeRequests) Wait(ctx context.Context) {
 	}
 }
 
-// lockRepo takes the merge lock of a repository, waiting until ctx ends. The
+// lockRepo takes the merge lock of the repository of ID id, waiting until ctx ends. The
 // merges of one repository, and the creation of its merge requests, run one at
 // a time. The returned function releases the lock.
 // Lock order is merge lock → store (meta.Mutate / kv). Nothing holding a
 // store transaction or a CI lock may take this lock. MergeRequests never
 // calls Repos.Update.
-func (m *MergeRequests) lockRepo(ctx context.Context, name domain.RepoName) (unlock func(), err error) {
+func (m *MergeRequests) lockRepo(ctx context.Context, id domain.RepoID) (unlock func(), err error) {
 	m.mu.Lock()
-	ch, ok := m.locks[name]
+	ch, ok := m.locks[id]
 	if !ok {
 		ch = make(chan struct{}, 1)
-		m.locks[name] = ch
+		m.locks[id] = ch
 	}
 	m.mu.Unlock()
 	select {
@@ -281,7 +283,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	// Under the lock, so that two requests for the same pair cannot both pass
 	// the check for an existing one, and a merge that deletes its source
 	// cannot remove a branch between its check here and the creation.
-	unlock, err := m.lockRepo(ctx, name)
+	unlock, err := m.lockRepo(ctx, repo.ID)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -293,7 +295,7 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	if err := v.Err(); err != nil {
 		return domain.MergeRequest{}, err
 	}
-	existing, err := m.store.List(ctx, name)
+	existing, err := m.store.List(ctx, repo.ID)
 	if err != nil {
 		return domain.MergeRequest{}, fmt.Errorf("list merge requests of %q: %w", name, err)
 	}
@@ -321,12 +323,12 @@ func (m *MergeRequests) Create(ctx context.Context, p domain.Principal, name dom
 	}
 	recordActivity(ctx, m.meta, repo, now)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestOpened, domain.AuthorName(p), mr, now))
-	m.bus.Publish(ctx, domain.MergeRequestOpened{MergeRequest: mr, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	m.bus.Publish(ctx, domain.MergeRequestOpened{MergeRequest: mr, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	if m.links != nil {
 		m.links.OnMergeRequestChanged(ctx, p, repo, mr.Number)
 	}
 	if m.mergeab != nil {
-		m.mergeab.OnOpened(ctx, mr)
+		m.mergeab.OnOpened(ctx, repo.ID, mr)
 	}
 	if m.pulls != nil {
 		// The commits the opening is for are the ones of now.
@@ -395,10 +397,11 @@ func (m *MergeRequests) List(ctx context.Context, p domain.Principal, name domai
 	if err != nil {
 		return ports.MergeRequestPage{}, err
 	}
-	if _, err := m.readable(ctx, p, name); err != nil {
+	repo, err := m.readable(ctx, p, name)
+	if err != nil {
 		return ports.MergeRequestPage{}, err
 	}
-	all, err := m.store.List(ctx, name)
+	all, err := m.store.List(ctx, repo.ID)
 	if err != nil {
 		return ports.MergeRequestPage{}, fmt.Errorf("list merge requests of %q: %w", name, err)
 	}
@@ -426,7 +429,7 @@ func (m *MergeRequests) List(ctx context.Context, p domain.Principal, name domai
 		if page.Mergeability == nil {
 			page.Mergeability = map[int64]domain.Mergeability{}
 		}
-		page.Mergeability[mr.Number] = m.mergeab.Read(ctx, page.MergeRequests[i], tip)
+		page.Mergeability[mr.Number] = m.mergeab.Read(ctx, repo.ID, page.MergeRequests[i], tip)
 	}
 	return page, nil
 }
@@ -440,13 +443,13 @@ func (m *MergeRequests) MarkReady(ctx context.Context, p domain.Principal, name 
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	unlock, err := m.lockRepo(ctx, name) // a merge sees the request as it is after
+	unlock, err := m.lockRepo(ctx, repo.ID) // a merge sees the request as it is after
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
 	defer unlock()
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, name, number)
+		mr, err := m.store.Get(ctx, repo.ID, number)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
@@ -466,7 +469,7 @@ func (m *MergeRequests) MarkReady(ctx context.Context, p domain.Principal, name 
 			return domain.MergeRequest{}, fmt.Errorf("mark !%d of %q ready: %w", number, name, err)
 		}
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
-		m.bus.Publish(ctx, domain.MergeRequestReady{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestReady{MergeRequest: mr, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if m.links != nil {
 			m.links.OnMergeRequestChanged(ctx, p, repo, number)
 		}
@@ -477,10 +480,11 @@ func (m *MergeRequests) MarkReady(ctx context.Context, p domain.Principal, name 
 
 // CountOpen implements ports.MergeRequestService.
 func (m *MergeRequests) CountOpen(ctx context.Context, p domain.Principal, name domain.RepoName) (int, error) {
-	if _, err := m.readable(ctx, p, name); err != nil {
+	repo, err := m.readable(ctx, p, name)
+	if err != nil {
 		return 0, err
 	}
-	n, err := m.store.CountOpen(ctx, name)
+	n, err := m.store.CountOpen(ctx, repo.ID)
 	if err != nil {
 		return 0, fmt.Errorf("count open merge requests of %q: %w", name, err)
 	}
@@ -492,7 +496,7 @@ func (m *MergeRequests) CountOpen(ctx context.Context, p domain.Principal, name 
 // result. It is the zero value for a request that is not open, or without a
 // mergeability service.
 func (m *MergeRequests) Mergeability(ctx context.Context, p domain.Principal, name domain.RepoName, number int64) (domain.Mergeability, error) {
-	_, mr, err := m.get(ctx, p, name, number)
+	repo, mr, err := m.get(ctx, p, name, number)
 	if err != nil {
 		return domain.Mergeability{}, err
 	}
@@ -506,7 +510,7 @@ func (m *MergeRequests) Mergeability(ctx context.Context, p domain.Principal, na
 	if err != nil {
 		return domain.Mergeability{}, err
 	}
-	return m.mergeab.Read(ctx, mr, tip), nil
+	return m.mergeab.Read(ctx, repo.ID, mr, tip), nil
 }
 
 func encodeMRToken(last domain.MergeRequest) string {
@@ -533,7 +537,7 @@ func (m *MergeRequests) get(ctx context.Context, p domain.Principal, name domain
 	if err != nil {
 		return domain.Repo{}, domain.MergeRequest{}, err
 	}
-	mr, err := m.store.Get(ctx, name, number)
+	mr, err := m.store.Get(ctx, repo.ID, number)
 	if err != nil {
 		return domain.Repo{}, domain.MergeRequest{}, err
 	}
@@ -597,7 +601,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 	}
 	d := ports.MergeRequestDetail{MergeRequest: mr}
 	if m.issues != nil && m.issueLinks != nil && repo.Settings.IssuesEnabled() {
-		links, err := m.issueLinks.LinksOfMergeRequest(ctx, name, number)
+		links, err := m.issueLinks.LinksOfMergeRequest(ctx, repo.ID, number)
 		if err != nil {
 			return ports.MergeRequestDetail{}, err
 		}
@@ -615,7 +619,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 			links = links[:MaxIssueLinksPerIssue]
 		}
 		for _, link := range links {
-			issue, err := m.issues.Get(ctx, name, link.Issue)
+			issue, err := m.issues.Get(ctx, repo.ID, link.Issue)
 			if errors.Is(err, domain.ErrNotFound) {
 				continue
 			}
@@ -624,7 +628,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 			}
 			d.Issues = append(d.Issues, ports.MergeRequestIssue{Number: issue.Number, Title: issue.Title, State: issue.State, Closes: link.Closes})
 		}
-		events, err := m.issueLinks.EventsOfMergeRequest(ctx, name, number)
+		events, err := m.issueLinks.EventsOfMergeRequest(ctx, repo.ID, number)
 		if err != nil {
 			return ports.MergeRequestDetail{}, err
 		}
@@ -637,13 +641,13 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 		if err != nil {
 			return ports.MergeRequestDetail{}, err
 		}
-		d.Mergeability = m.mergeab.Read(ctx, mr, tip)
+		d.Mergeability = m.mergeab.Read(ctx, repo.ID, mr, tip)
 	}
-	if d.Comments, err = m.store.ListComments(ctx, name, number); err != nil {
+	if d.Comments, err = m.store.ListComments(ctx, repo.ID, number); err != nil {
 		return ports.MergeRequestDetail{}, fmt.Errorf("list comments of !%d in %q: %w", number, name, err)
 	}
 	d.Verdicts = domain.CurrentVerdicts(d.Comments, mr.HeadID)
-	if d.LastReadID, err = m.store.GetRead(ctx, name, number); err != nil {
+	if d.LastReadID, err = m.store.GetRead(ctx, repo.ID, number); err != nil {
 		return ports.MergeRequestDetail{}, err
 	}
 	d.HeadUnread = !mr.HeadID.IsZero() && mr.HeadID != d.LastReadID
@@ -758,7 +762,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 	if err != nil {
 		return domain.Comment{}, err
 	}
-	mr, err := m.store.Get(ctx, name, number)
+	mr, err := m.store.Get(ctx, repo.ID, number)
 	if err != nil {
 		return domain.Comment{}, err
 	}
@@ -794,7 +798,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 		return domain.Comment{}, err
 	}
 	if params.ReplyTo != 0 {
-		root, err := m.replyRoot(ctx, name, number, params.ReplyTo)
+		root, err := m.replyRoot(ctx, repo.ID, number, params.ReplyTo)
 		if err != nil {
 			return domain.Comment{}, err
 		}
@@ -834,7 +838,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 			break
 		}
 		// Another write got in between: read the request again.
-		fresh, gerr := m.store.Get(ctx, name, number)
+		fresh, gerr := m.store.Get(ctx, repo.ID, number)
 		if gerr != nil {
 			return domain.Comment{}, gerr
 		}
@@ -846,7 +850,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 		}
 		if params.ReplyTo != 0 {
 			// The root may have been deleted by the write that got in between.
-			if _, rerr := m.replyRoot(ctx, name, number, params.ReplyTo); rerr != nil {
+			if _, rerr := m.replyRoot(ctx, repo.ID, number, params.ReplyTo); rerr != nil {
 				return domain.Comment{}, rerr
 			}
 		}
@@ -861,7 +865,7 @@ func (m *MergeRequests) AddComment(ctx context.Context, p domain.Principal, name
 		Int64("reply_to", c.ReplyTo).Str("verdict", c.Verdict.String()).Bool("on_line", !general).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("comment added")
 	recordActivity(ctx, m.meta, repo, c.CreatedAt)
 	m.bus.Publish(ctx, domain.CommentAdded{
-		Repo: name, Number: number, Comment: c, At: c.CreatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
+		Repo: name, Number: number, Comment: c, At: c.CreatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
 	if m.links != nil {
 		m.links.OnMergeRequestChanged(ctx, p, repo, number)
@@ -925,11 +929,11 @@ func (m *MergeRequests) ResolveComment(ctx context.Context, p domain.Principal, 
 		return domain.Comment{}, err
 	}
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, name, number)
+		mr, err := m.store.Get(ctx, repo.ID, number)
 		if err != nil {
 			return domain.Comment{}, err
 		}
-		c, err := m.store.GetComment(ctx, name, number, commentID)
+		c, err := m.store.GetComment(ctx, repo.ID, number, commentID)
 		if err != nil {
 			return domain.Comment{}, err
 		}
@@ -953,7 +957,7 @@ func (m *MergeRequests) ResolveComment(ctx context.Context, p domain.Principal, 
 		if err != nil {
 			return domain.Comment{}, fmt.Errorf("resolve comment %d of !%d in %q: %w", commentID, number, name, err)
 		}
-		m.bus.Publish(ctx, domain.CommentResolved{Repo: name, Number: number, Comment: c, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.CommentResolved{Repo: name, Number: number, Comment: c, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return c, nil
 	}
 	return domain.Comment{}, fmt.Errorf("resolve comment %d of !%d in %q: %w", commentID, number, name, domain.ErrConflict)
@@ -968,13 +972,13 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	unlock, err := m.lockRepo(ctx, name) // a merge and a close of one request exclude each other
+	unlock, err := m.lockRepo(ctx, repo.ID) // a merge and a close of one request exclude each other
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
 	defer unlock()
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, name, number)
+		mr, err := m.store.Get(ctx, repo.ID, number)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
@@ -1003,9 +1007,9 @@ func (m *MergeRequests) Close(ctx context.Context, p domain.Principal, name doma
 			Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("merge request closed")
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
 		record(ctx, m.journal, journalMR(domain.JournalMergeRequestClosed, domain.AuthorName(p), mr, mr.UpdatedAt))
-		m.bus.Publish(ctx, domain.MergeRequestClosed{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestClosed{MergeRequest: mr, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if hadAutoMerge {
-			m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: "closed", At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: "closed", At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		}
 		if m.links != nil {
 			m.links.OnMergeRequestSettled(ctx, repo, mr)
@@ -1028,7 +1032,7 @@ func (m *MergeRequests) MarkRead(ctx context.Context, p domain.Principal, name d
 	if err != nil {
 		return domain.ObjectID{}, err
 	}
-	mr, err := m.store.Get(ctx, name, number)
+	mr, err := m.store.Get(ctx, repo.ID, number)
 	if err != nil {
 		return domain.ObjectID{}, err
 	}
@@ -1137,6 +1141,8 @@ type mergeOpts struct {
 }
 
 type autoMergeOpts struct {
+	// repoID is the repository the evaluator read the intent in.
+	repoID   domain.RepoID
 	intent   *domain.AutoMerge
 	tokens   ports.TokenStore
 	activity ports.CIActivity
@@ -1152,6 +1158,8 @@ func checkExpectedTarget(mr domain.MergeRequest, expected string) error {
 var errAutoMergeWait = errors.New("auto-merge is waiting for checks")
 
 func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name domain.RepoName, number int64, params ports.MergeParams, opts mergeOpts) (domain.MergeRequest, error) {
+	// The repository is resolved from its name once, at the edge (an
+	// auto-merge already holds its ID), and carried by ID from then on.
 	var repoID domain.RepoID
 	if opts.auto == nil {
 		repo, err := m.writable(ctx, p, name, domain.ScopeMRMerge)
@@ -1164,6 +1172,8 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 				return domain.MergeRequest{}, err
 			}
 		}
+	} else {
+		repoID = opts.auto.repoID
 	}
 	mode := params.Mode
 	if mode == "" {
@@ -1180,7 +1190,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		return domain.MergeRequest{}, err
 	}
 
-	unlock, err := m.lockRepo(ctx, name)
+	unlock, err := m.lockRepo(ctx, repoID)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -1188,7 +1198,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 	release := func() { once.Do(unlock) }
 	defer release()
 
-	mr, err := m.store.Get(ctx, name, number)
+	mr, err := m.store.Get(ctx, repoID, number)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -1199,12 +1209,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		return domain.MergeRequest{}, errAutoMergeWait
 	}
 	if opts.auto != nil {
-		repo, err := lookupRepo(ctx, m.meta, name)
-		if err != nil {
-			return domain.MergeRequest{}, err
-		}
-		repoID = repo.ID
-		p, err = enablerCanMerge(ctx, opts.auto.tokens, opts.auto.intent, mr, repo.ID, m.clock.Now())
+		p, err = enablerCanMerge(ctx, opts.auto.tokens, opts.auto.intent, mr, repoID, m.clock.Now())
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
@@ -1223,17 +1228,17 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 	if mr.IsDraft() {
 		return domain.MergeRequest{}, fmt.Errorf("%w: !%d is a draft: mark it ready for review first", domain.ErrPreconditionFailed, number)
 	}
-	// The settings are read again under the lock: a change applies at once.
-	repo, err := m.meta.Get(ctx, name)
+	// The settings are read again under the lock, by ID: a change applies at
+	// once, and a repository deleted meanwhile (or replaced under its name)
+	// is domain.ErrNotFound.
+	repo, err := m.meta.GetByID(ctx, repoID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			return domain.MergeRequest{}, err // deleted meanwhile
+			return domain.MergeRequest{}, err
 		}
 		return domain.MergeRequest{}, fmt.Errorf("get repository %q: %w", name, err)
 	}
-	if repo.ID != repoID {
-		return domain.MergeRequest{}, domain.ErrNotFound
-	}
+	name = repo.Name
 	if repo.Archived {
 		return domain.MergeRequest{}, domain.ErrArchived
 	}
@@ -1266,7 +1271,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 	} else if behind {
 		return domain.MergeRequest{}, fmt.Errorf("%w: nothing to merge, %q already contains %s", domain.ErrPreconditionFailed, mr.Target, head)
 	}
-	if opts.auto != nil && opts.auto.activity != nil && !opts.auto.activity.Settled(ctx, name, number) {
+	if opts.auto != nil && opts.auto.activity != nil && !opts.auto.activity.Settled(ctx, repoID, number) {
 		return domain.MergeRequest{}, errAutoMergeWait
 	}
 	tree, err := m.checkMode(ctx, mr, mode, tip, head)
@@ -1280,7 +1285,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 		return domain.MergeRequest{}, fmt.Errorf("%w: auto-merge is off in %s", domain.ErrPreconditionFailed, name)
 	}
 	if !params.IgnoreChecks || opts.auto != nil {
-		checks, err := m.readMergeChecks(ctx, name, head)
+		checks, err := m.readMergeChecks(ctx, repoID, head)
 		if err == nil {
 			err = checksPolicy(checks)
 		}
@@ -1294,7 +1299,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 			return domain.MergeRequest{}, errAutoMergeWait
 		}
 	}
-	plan, err := m.planChildren(ctx, mr)
+	plan, err := m.planChildren(ctx, repoID, mr)
 	if err != nil {
 		if params.DeleteSource {
 			return domain.MergeRequest{}, err
@@ -1304,7 +1309,7 @@ func (m *MergeRequests) mergeAs(ctx context.Context, p domain.Principal, name do
 			Msg("merge requests on the merged branch not retargeted")
 	}
 	if params.DeleteSource {
-		if err := m.checkDeletable(ctx, name, mr, plan); err != nil {
+		if err := m.checkDeletable(ctx, name, repoID, mr, plan); err != nil {
 			return domain.MergeRequest{}, err
 		}
 	}
@@ -1356,18 +1361,18 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 	at := mr.UpdatedAt
 	recordActivity(ctx, m.meta, repo, at)
 	record(ctx, m.journal, journalMR(domain.JournalMergeRequestMerged, domain.AuthorName(p), mr, at))
-	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+	m.bus.Publish(ctx, domain.MergeRequestMerged{MergeRequest: mr, Auto: mr.AutoMerged, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	for _, child := range children {
 		m.notifyEdit(ctx, p, repo, child)
 	}
 	m.bus.Publish(ctx, domain.PushEvent{
-		Repo: name, At: at, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, Updates: updates,
+		Repo: name, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, Updates: updates,
 	})
 	if m.mirror != nil {
-		m.mirror.OnPush(ctx, name, updates) // marks dirty only; never blocks
+		m.mirror.OnPush(ctx, repo.ID, updates) // marks dirty only; never blocks
 	}
 	if m.langs != nil {
-		m.langs.OnRepoChanged(ctx, name) // marks only; never blocks
+		m.langs.OnRepoChanged(ctx, repo.ID) // marks only; never blocks
 	}
 	if m.pulls != nil {
 		m.pulls.OnPullRequest(ctx, name, repo.ID, ports.PullRequestEvent{Number: mr.Number, Action: domain.PullClosed, Target: mr.Target, Head: mr.HeadID, Base: mr.BaseID, Merged: true}, p)
@@ -1378,10 +1383,10 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 		m.ci.OnMerge(ctx, name, repo.ID, updates, p)
 	}
 	if m.mergeab != nil {
-		m.mergeab.OnBranchesMoved(ctx, name, updates) // the other requests of the moved target
+		m.mergeab.OnBranchesMoved(ctx, repo.ID, updates) // the other requests of the moved target
 	}
 	if m.links != nil {
-		m.links.OnBranchesMoved(ctx, p, name, updates) // open requests whose source moved
+		m.links.OnBranchesMoved(ctx, p, repo.ID, updates) // open requests whose source moved
 	}
 }
 
@@ -1393,13 +1398,13 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 // still names head.
 func (m *MergeRequests) deleteSource(ctx context.Context, p domain.Principal, name domain.RepoName, id domain.RepoID, mr domain.MergeRequest, head domain.ObjectID) bool {
 	log := zerowrap.FromCtx(ctx).With().Str("repo", name.String()).Int64("number", mr.Number).Str("branch", mr.Source).Logger()
-	unlock, err := m.lockRepo(ctx, name)
+	unlock, err := m.lockRepo(ctx, id)
 	if err != nil {
 		log.Warn().Err(err).Msg("source branch kept after the merge")
 		return false
 	}
 	defer unlock()
-	if err := m.checkDeletable(ctx, name, mr, nil); err != nil {
+	if err := m.checkDeletable(ctx, name, id, mr, nil); err != nil {
 		log.Warn().Err(err).Msg("source branch kept after the merge")
 		return false
 	}
@@ -1419,13 +1424,13 @@ func (m *MergeRequests) deleteSource(ctx context.Context, p domain.Principal, na
 // WhileOpen implements ports.PullGate: fn runs under the merge lock, so a
 // close or a merge of the request cannot complete in the middle of it, and not
 // at all when the request is no longer open.
-func (m *MergeRequests) WhileOpen(ctx context.Context, name domain.RepoName, number int64, fn func() error) error {
-	unlock, err := m.lockRepo(ctx, name)
+func (m *MergeRequests) WhileOpen(ctx context.Context, id domain.RepoID, number int64, fn func() error) error {
+	unlock, err := m.lockRepo(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	mr, err := m.store.Get(ctx, name, number)
+	mr, err := m.store.Get(ctx, id, number)
 	if err != nil {
 		return err
 	}
@@ -1437,11 +1442,11 @@ func (m *MergeRequests) WhileOpen(ctx context.Context, name domain.RepoName, num
 
 // readMergeChecks reads one snapshot, classifying an incomplete result as a
 // failed precondition rather than treating it as a passing set of checks.
-func (m *MergeRequests) readMergeChecks(ctx context.Context, name domain.RepoName, head domain.ObjectID) ([]domain.CICheck, error) {
+func (m *MergeRequests) readMergeChecks(ctx context.Context, repoID domain.RepoID, head domain.ObjectID) ([]domain.CICheck, error) {
 	if m.checks == nil {
 		return nil, nil
 	}
-	checks, err := m.checks.CommitChecks(ctx, name, head.String())
+	checks, err := m.checks.CommitChecks(ctx, repoID, head.String())
 	if errors.Is(err, domain.ErrResourceExhausted) {
 		return nil, fmt.Errorf("%w: too many checks to tell whether they passed: %v", domain.ErrPreconditionFailed, err)
 	}
@@ -1485,7 +1490,7 @@ func checksPolicy(checks []domain.CICheck) error {
 // default branch or the source or target of another open request. Before the
 // merge, retargetable children do not count as users of the source branch.
 // It runs under the merge lock, which Create also holds.
-func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName, mr domain.MergeRequest, plan *childPlan) error {
+func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName, id domain.RepoID, mr domain.MergeRequest, plan *childPlan) error {
 	def, _, err := m.repos.DefaultBranch(ctx, name)
 	if err != nil {
 		return fmt.Errorf("default branch of %q: %w", name, err)
@@ -1494,7 +1499,7 @@ func (m *MergeRequests) checkDeletable(ctx context.Context, name domain.RepoName
 		return fmt.Errorf("%w: %q is the default branch of %s: it cannot be deleted", domain.ErrPreconditionFailed, mr.Source, name)
 	}
 	if plan == nil {
-		open, err := m.store.ListOpen(ctx, name)
+		open, err := m.store.ListOpen(ctx, id)
 		if err != nil {
 			return fmt.Errorf("list open merge requests in %q: %w", name, err)
 		}
@@ -1579,7 +1584,7 @@ func (m *MergeRequests) markMerged(ctx context.Context, name domain.RepoName, re
 	// The merge must be recorded even when the caller gives up.
 	ctx = context.WithoutCancel(ctx)
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, name, number)
+		mr, err := m.store.Get(ctx, repoID, number)
 		if err != nil {
 			return domain.MergeRequest{}, fmt.Errorf("record the merge of !%d in %q: %w", number, name, err)
 		}
@@ -1617,11 +1622,11 @@ func (m *MergeRequests) changeComment(ctx context.Context, p domain.Principal, n
 		return domain.Comment{}, err
 	}
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, name, number)
+		mr, err := m.store.Get(ctx, repo.ID, number)
 		if err != nil {
 			return domain.Comment{}, err
 		}
-		c, err := m.store.GetComment(ctx, name, number, commentID)
+		c, err := m.store.GetComment(ctx, repo.ID, number, commentID)
 		if err != nil {
 			return domain.Comment{}, err
 		}
@@ -1660,9 +1665,9 @@ func (m *MergeRequests) changeComment(ctx context.Context, p domain.Principal, n
 		log := zerowrap.FromCtx(ctx)
 		log.Info().Str("repo", name.String()).Int64("number", number).Int64("comment", c.ID).Bool("deleted", remove).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("comment changed")
 		if remove {
-			m.bus.Publish(ctx, domain.CommentDeleted{Repo: name, Number: number, Comment: c, At: c.EditedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			m.bus.Publish(ctx, domain.CommentDeleted{Repo: name, Number: number, Comment: c, At: c.EditedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		} else {
-			m.bus.Publish(ctx, domain.CommentEdited{Repo: name, Number: number, Comment: c, At: c.EditedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			m.bus.Publish(ctx, domain.CommentEdited{Repo: name, Number: number, Comment: c, At: c.EditedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		}
 		if m.links != nil {
 			m.links.OnMergeRequestChanged(ctx, p, repo, number)
@@ -1674,8 +1679,8 @@ func (m *MergeRequests) changeComment(ctx context.Context, p domain.Principal, n
 
 // replyRoot returns the note a reply targets, or a violation when it is
 // missing, itself a reply, or deleted.
-func (m *MergeRequests) replyRoot(ctx context.Context, name domain.RepoName, number, id int64) (domain.Comment, error) {
-	root, err := m.store.GetComment(ctx, name, number, id)
+func (m *MergeRequests) replyRoot(ctx context.Context, repoID domain.RepoID, number, id int64) (domain.Comment, error) {
+	root, err := m.store.GetComment(ctx, repoID, number, id)
 	var v domain.Violations
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
@@ -1735,9 +1740,10 @@ func (m *MergeRequests) PushSummary(ctx context.Context, p domain.Principal, rep
 	return ports.PushSummary{Count: len(commits), More: more}, nil
 }
 
-// WithMergeLock serializes fn with repository merges and closes.
-func (m *MergeRequests) WithMergeLock(ctx context.Context, repo domain.RepoName, fn func() error) error {
-	unlock, err := m.lockRepo(ctx, repo)
+// WithMergeLock serializes fn with the merges and closes of the repository of
+// ID id.
+func (m *MergeRequests) WithMergeLock(ctx context.Context, id domain.RepoID, fn func() error) error {
+	unlock, err := m.lockRepo(ctx, id)
 	if err != nil {
 		return err
 	}

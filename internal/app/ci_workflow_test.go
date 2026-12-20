@@ -128,11 +128,11 @@ func TestWorkflowDisabledStartsNoScheduledRun(t *testing.T) {
 	}
 	tick("2026-03-04 10:05:00")
 	require.Len(t, c.scheduled(), 1, "enabled: fires")
-	assert.Equal(t, 1, ci.CachedSchedules(c.name("proj")))
+	assert.Equal(t, 1, ci.CachedSchedules(c.id("proj")))
 
 	_, err := c.setWorkflow(c.root, true, "nightly.yml")
 	require.NoError(t, err)
-	assert.Equal(t, 1, ci.CachedSchedules(c.name("proj")), "the cache holds every workflow: the state is read when it fires")
+	assert.Equal(t, 1, ci.CachedSchedules(c.id("proj")), "the cache holds every workflow: the state is read when it fires")
 	tick("2026-03-04 10:10:00")
 	tick("2026-03-04 10:15:00")
 	assert.Len(t, c.scheduled(), 1, "disabled: no run for the minutes 10:10 and 10:15")
@@ -321,7 +321,7 @@ func TestScheduleLoadRacingWithEnableAndDisable(t *testing.T) {
 	}
 	tick("2026-03-04 10:05:00")
 	require.Len(t, c.scheduled(), 1, "enabled while the load was running: the workflow is there")
-	assert.Equal(t, 1, ci.CachedSchedules(c.name("proj")))
+	assert.Equal(t, 1, ci.CachedSchedules(c.id("proj")))
 
 	// And the other way: disabled while a load is running.
 	require.NoError(t, func() error { _, err := c.setWorkflow(c.root, false, "nightly.yml"); return err }())

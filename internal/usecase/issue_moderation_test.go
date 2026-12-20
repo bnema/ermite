@@ -72,7 +72,7 @@ func TestIssueModerationIsOwnerOnly(t *testing.T) {
 func TestIssueModerationListAppliesPageLimits(t *testing.T) {
 	t.Parallel()
 	u := newModerationUnit(t, domain.IssuesPublic)
-	u.pending.EXPECT().List(mock.Anything, domain.RepoName{}, ports.ListPendingParams{PageSize: usecase.DefaultPageSize, PageToken: "t"}).
+	u.pending.EXPECT().List(mock.Anything, domain.RepoID(""), ports.ListPendingParams{PageSize: usecase.DefaultPageSize, PageToken: "t"}).
 		Return(ports.PendingIssuePage{NextPageToken: "n"}, nil).Once()
 	got, err := u.mod.ListPending(context.Background(), domain.Owner(), domain.RepoName{}, ports.ListPendingParams{PageToken: "t"})
 	require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestIssueModerationApprove(t *testing.T) {
 		issue := domain.Issue{Repo: u.repo.Name, Number: 7, State: domain.IssueStateOpen}
 		u.pending.EXPECT().Approve(mock.Anything, u.repo.Name, u.repo.ID, u.id, now).Return(issue, nil).Once()
 		expectRepoMutation(t, u.meta, u.repo, mock.MatchedBy(func(r domain.Repo) bool { return r.ActiveAt.Equal(now) })).Once()
-		u.bus.EXPECT().Publish(mock.Anything, domain.IssueOpened{Issue: issue, At: now, Visibility: u.repo.Visibility, CreatedAt: u.repo.CreatedAt}).Once()
+		u.bus.EXPECT().Publish(mock.Anything, domain.IssueOpened{Issue: issue, At: now, RepoID: u.repo.ID, Visibility: u.repo.Visibility, CreatedAt: u.repo.CreatedAt}).Once()
 		got, err := u.mod.Approve(ctx, domain.Owner(), u.repo.Name, u.id)
 		require.NoError(t, err)
 		assert.Equal(t, int64(7), got.Number)
@@ -119,30 +119,30 @@ func TestIssueModerationReject(t *testing.T) {
 	t.Run("with a ban", func(t *testing.T) {
 		t.Parallel()
 		u := newModerationUnit(t, domain.IssuesPublic)
-		u.pending.EXPECT().Get(mock.Anything, u.repo.Name, u.id).Return(domain.PendingIssue{ID: u.id, Repo: u.repo.Name, IPHash: hash}, nil).Once()
+		u.pending.EXPECT().Get(mock.Anything, u.repo.ID, u.id).Return(domain.PendingIssue{ID: u.id, Repo: u.repo.Name, IPHash: hash}, nil).Once()
 		u.bans.EXPECT().Ban(mock.Anything, hash, now.Add(domain.BanDuration)).Return(nil).Once()
 		u.pending.EXPECT().Delete(mock.Anything, u.repo.Name, u.repo.ID, u.id).Return(nil).Once()
-		u.bus.EXPECT().Publish(mock.Anything, domain.IssuePendingRemoved{Repo: u.repo.Name, ID: u.id, At: now}).Once()
+		u.bus.EXPECT().Publish(mock.Anything, domain.IssuePendingRemoved{Repo: u.repo.Name, RepoID: u.repo.ID, ID: u.id, At: now}).Once()
 		require.NoError(t, u.mod.Reject(ctx, domain.Owner(), u.repo.Name, u.id, true))
 	})
 	t.Run("without a ban", func(t *testing.T) {
 		t.Parallel()
 		u := newModerationUnit(t, domain.IssuesPublic)
-		u.pending.EXPECT().Get(mock.Anything, u.repo.Name, u.id).Return(domain.PendingIssue{ID: u.id, IPHash: hash}, nil).Once()
+		u.pending.EXPECT().Get(mock.Anything, u.repo.ID, u.id).Return(domain.PendingIssue{ID: u.id, IPHash: hash}, nil).Once()
 		u.pending.EXPECT().Delete(mock.Anything, u.repo.Name, u.repo.ID, u.id).Return(nil).Once()
-		u.bus.EXPECT().Publish(mock.Anything, domain.IssuePendingRemoved{Repo: u.repo.Name, ID: u.id, At: now}).Once()
+		u.bus.EXPECT().Publish(mock.Anything, domain.IssuePendingRemoved{Repo: u.repo.Name, RepoID: u.repo.ID, ID: u.id, At: now}).Once()
 		require.NoError(t, u.mod.Reject(ctx, domain.Owner(), u.repo.Name, u.id, false))
 	})
 	t.Run("unknown id", func(t *testing.T) {
 		t.Parallel()
 		u := newModerationUnit(t, domain.IssuesPublic)
-		u.pending.EXPECT().Get(mock.Anything, u.repo.Name, u.id).Return(domain.PendingIssue{}, domain.ErrNotFound).Once()
+		u.pending.EXPECT().Get(mock.Anything, u.repo.ID, u.id).Return(domain.PendingIssue{}, domain.ErrNotFound).Once()
 		assert.ErrorIs(t, u.mod.Reject(ctx, domain.Owner(), u.repo.Name, u.id, true), domain.ErrNotFound)
 	})
 	t.Run("a failed ban keeps the pending issue", func(t *testing.T) {
 		t.Parallel()
 		u := newModerationUnit(t, domain.IssuesPublic)
-		u.pending.EXPECT().Get(mock.Anything, u.repo.Name, u.id).Return(domain.PendingIssue{ID: u.id, IPHash: hash}, nil).Once()
+		u.pending.EXPECT().Get(mock.Anything, u.repo.ID, u.id).Return(domain.PendingIssue{ID: u.id, IPHash: hash}, nil).Once()
 		u.bans.EXPECT().Ban(mock.Anything, hash, mock.Anything).Return(assert.AnError).Once()
 		assert.ErrorIs(t, u.mod.Reject(ctx, domain.Owner(), u.repo.Name, u.id, true), assert.AnError)
 	})

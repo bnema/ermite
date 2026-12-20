@@ -24,7 +24,8 @@ const runTokenPrefix = "ru1:"
 // ListRuns returns a page of the runs of a repository, newest first. The
 // principal needs the access of reading the repository.
 func (c *CI) ListRuns(ctx context.Context, p domain.Principal, name domain.RepoName, params ports.ListRunsParams) (ports.RunPage, error) {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return ports.RunPage{}, err
 	}
 	n, err := pageSize(params.PageSize)
@@ -46,7 +47,7 @@ func (c *CI) ListRuns(ctx context.Context, p domain.Principal, name domain.RepoN
 	var kept []domain.CIRun
 	cursor := before
 	for len(kept) <= n {
-		batch, err := c.cfg.Store.ListRuns(ctx, name, cursor, n+1)
+		batch, err := c.cfg.Store.ListRuns(ctx, repo.ID, cursor, n+1)
 		if err != nil {
 			return ports.RunPage{}, err
 		}
@@ -94,10 +95,10 @@ func workflowMatches(r domain.CIRun, workflow string) bool {
 	return !r.IsDeps() && path.Base(r.WorkflowPath) == workflow
 }
 
-// runOf finds a run of the repository; a run of another repository is not
-// found.
-func (c *CI) runOf(ctx context.Context, name domain.RepoName, runID int64) (domain.CIRun, error) {
-	run, err := c.cfg.Store.GetRun(ctx, name, runID)
+// runOf finds a run of the repository of ID id; a run of another repository,
+// one created again under the name included, is not found.
+func (c *CI) runOf(ctx context.Context, id domain.RepoID, runID int64) (domain.CIRun, error) {
+	run, err := c.cfg.Store.GetRun(ctx, id, runID)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -120,10 +121,11 @@ func (c *CI) view(ctx context.Context, j domain.CIJob) ports.JobView {
 
 // GetRun returns a run with the jobs of an attempt (0 for the latest).
 func (c *CI) GetRun(ctx context.Context, p domain.Principal, name domain.RepoName, runID int64, attempt int32) (ports.RunDetail, error) {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return ports.RunDetail{}, err
 	}
-	run, err := c.runOf(ctx, name, runID)
+	run, err := c.runOf(ctx, repo.ID, runID)
 	if err != nil {
 		return ports.RunDetail{}, err
 	}
@@ -160,12 +162,12 @@ func (c *CI) runAtAttempt(run domain.CIRun, jobs []domain.CIJob, attempt int32) 
 
 // jobOf finds a job of the repository by its id and attempt (0 for the
 // latest). The attempt is the one of the run it was kept by, or executed in.
-func (c *CI) jobOf(ctx context.Context, name domain.RepoName, jobID string, attempt int32) (domain.CIRun, domain.CIJob, error) {
+func (c *CI) jobOf(ctx context.Context, id domain.RepoID, jobID string, attempt int32) (domain.CIRun, domain.CIJob, error) {
 	runID, _, _, ok := domain.ParseJobID(jobID)
 	if !ok {
 		return domain.CIRun{}, domain.CIJob{}, domain.ErrNotFound
 	}
-	run, err := c.runOf(ctx, name, runID)
+	run, err := c.runOf(ctx, id, runID)
 	if err != nil {
 		return domain.CIRun{}, domain.CIJob{}, err
 	}
@@ -184,10 +186,11 @@ func (c *CI) jobOf(ctx context.Context, name domain.RepoName, jobID string, atte
 
 // GetJob returns one job with its steps.
 func (c *CI) GetJob(ctx context.Context, p domain.Principal, name domain.RepoName, jobID string, attempt int32) (ports.JobView, error) {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return ports.JobView{}, err
 	}
-	_, j, err := c.jobOf(ctx, name, jobID, attempt)
+	_, j, err := c.jobOf(ctx, repo.ID, jobID, attempt)
 	if err != nil {
 		return ports.JobView{}, err
 	}
@@ -223,13 +226,14 @@ func (c *CI) acquireStream(client string) (release func(), err error) {
 // most 1,000 lines and 64 KiB. With Follow it goes on while the job runs, and
 // ends once the job completed and every line was sent.
 func (c *CI) GetJobLog(ctx context.Context, p domain.Principal, name domain.RepoName, params ports.GetJobLogParams, send func(ports.LogBatch) error) error {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return err
 	}
 	if params.Offset < 0 {
 		return fmt.Errorf("%w: negative offset", domain.ErrInvalid)
 	}
-	_, j, err := c.jobOf(ctx, name, params.JobID, params.Attempt)
+	_, j, err := c.jobOf(ctx, repo.ID, params.JobID, params.Attempt)
 	if err != nil {
 		return err
 	}
@@ -326,10 +330,11 @@ func (c *CI) withSteps(_ context.Context, j domain.CIJob, offset int64, lines []
 // on the repository. Jobs not given to a runner end at once; the others get a
 // cancel request, and the run completes when they have ended.
 func (c *CI) CancelRun(ctx context.Context, p domain.Principal, name domain.RepoName, runID int64) (domain.CIRun, error) {
-	if _, err := c.writableRepo(ctx, p, name); err != nil {
+	repo, err := c.writableRepo(ctx, p, name)
+	if err != nil {
 		return domain.CIRun{}, err
 	}
-	run, err := c.runOf(ctx, name, runID)
+	run, err := c.runOf(ctx, repo.ID, runID)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -369,7 +374,7 @@ func (c *CI) RerunRun(ctx context.Context, p domain.Principal, name domain.RepoN
 	if repo.Archived {
 		return domain.CIRun{}, domain.ErrArchived
 	}
-	run, err := c.runOf(ctx, name, runID)
+	run, err := c.runOf(ctx, repo.ID, runID)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -445,7 +450,7 @@ func (c *CI) RerunRun(ctx context.Context, p domain.Principal, name domain.RepoN
 		c.publishRun(ctx, repo, run)
 		for _, j := range w.Jobs {
 			j.Version = v
-			c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+			c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		}
 		return nil
 	})
@@ -456,7 +461,7 @@ func (c *CI) RerunRun(ctx context.Context, p domain.Principal, name domain.RepoN
 	if err := c.advanceRun(ctx, runID); err != nil {
 		return domain.CIRun{}, err
 	}
-	run, err = c.runOf(ctx, name, runID)
+	run, err = c.runOf(ctx, repo.ID, runID)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -507,11 +512,12 @@ func (w *wfCache) drop(runID int64) {
 
 // --- checks ---
 
-// CommitChecks returns the checks of a commit, without access control. A
-// commit with more than MaxCIChecks checks is an error (domain.ErrResourceExhausted):
-// the merge rule cannot answer from a part of them.
-func (c *CI) CommitChecks(ctx context.Context, repo domain.RepoName, sha string) ([]domain.CICheck, error) {
-	checks, more, err := c.cfg.Store.ListChecks(ctx, repo, sha, MaxCIChecks)
+// CommitChecks returns the checks of a commit of the repository of ID id,
+// without access control. A commit with more than MaxCIChecks checks is an
+// error (domain.ErrResourceExhausted): the merge rule cannot answer from a part
+// of them.
+func (c *CI) CommitChecks(ctx context.Context, id domain.RepoID, sha string) ([]domain.CICheck, error) {
+	checks, more, err := c.cfg.Store.ListChecks(ctx, id, sha, MaxCIChecks)
 	if err != nil {
 		return nil, err
 	}
@@ -524,13 +530,14 @@ func (c *CI) CommitChecks(ctx context.Context, repo domain.RepoName, sha string)
 // ListChecks returns the checks of a commit: the one of each job of the latest
 // attempt of each run on it. A commit without a run has none.
 func (c *CI) ListChecks(ctx context.Context, p domain.Principal, name domain.RepoName, sha string) (ports.ChecksResult, error) {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return ports.ChecksResult{}, err
 	}
 	if !isHex40(sha) {
 		return ports.ChecksResult{}, fmt.Errorf("%w: a commit is 40 lowercase hexadecimal characters", domain.ErrInvalidObjectID)
 	}
-	checks, more, err := c.cfg.Store.ListChecks(ctx, name, sha, MaxCIChecks)
+	checks, more, err := c.cfg.Store.ListChecks(ctx, repo.ID, sha, MaxCIChecks)
 	if err != nil {
 		return ports.ChecksResult{}, err
 	}
@@ -540,7 +547,7 @@ func (c *CI) ListChecks(ctx context.Context, p domain.Principal, name domain.Rep
 	for _, ck := range checks {
 		event, ok := events[ck.RunID]
 		if !ok {
-			run, err := c.cfg.Store.GetRun(ctx, name, ck.RunID)
+			run, err := c.cfg.Store.GetRun(ctx, repo.ID, ck.RunID)
 			if err != nil && !errors.Is(err, domain.ErrNotFound) {
 				return ports.ChecksResult{}, err
 			}

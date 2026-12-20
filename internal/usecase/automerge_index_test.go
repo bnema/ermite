@@ -5,6 +5,7 @@ package usecase
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/mock"
@@ -16,8 +17,9 @@ import (
 
 func TestAutoMergePendingIndex(t *testing.T) {
 	ctx := context.Background()
-	repo, err := domain.ParseRepoName("proj")
+	name, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
+	repo := domain.RepoID("proj-id")
 	store := mocks.NewMergeRequestStore(t)
 	meta := mocks.NewRepoMetaStore(t)
 	a := NewAutoMerge(ctx, AutoMergeConfig{Store: store, Meta: meta})
@@ -31,7 +33,7 @@ func TestAutoMergePendingIndex(t *testing.T) {
 	got, found := a.next()
 	require.True(t, found)
 	require.Equal(t, repo, got)
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo}, nil).Once()
+	meta.EXPECT().GetByID(mock.Anything, repo).Return(domain.Repo{ID: repo, Name: name}, nil).Once()
 	store.EXPECT().ListOpen(mock.Anything, repo).Return(nil, nil).Once()
 	require.True(t, a.evaluate(repo))
 	require.NotContains(t, a.pending, repo)
@@ -45,8 +47,9 @@ func TestAutoMergePendingIndex(t *testing.T) {
 
 func TestAutoMergeEnableDuringEmptyScanKeepsPending(t *testing.T) {
 	ctx := context.Background()
-	repo, err := domain.ParseRepoName("proj")
+	name, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
+	repo := domain.RepoID("proj-id")
 	store := mocks.NewMergeRequestStore(t)
 	meta := mocks.NewRepoMetaStore(t)
 	a := NewAutoMerge(ctx, AutoMergeConfig{Store: store, Meta: meta})
@@ -54,8 +57,8 @@ func TestAutoMergeEnableDuringEmptyScanKeepsPending(t *testing.T) {
 	a.OnAutoMergeEnabled(ctx, repo)
 	_, found := a.next()
 	require.True(t, found)
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo}, nil).Once()
-	store.EXPECT().ListOpen(mock.Anything, repo).Run(func(context.Context, domain.RepoName) {
+	meta.EXPECT().GetByID(mock.Anything, repo).Return(domain.Repo{ID: repo, Name: name}, nil).Once()
+	store.EXPECT().ListOpen(mock.Anything, repo).Run(func(context.Context, domain.RepoID) {
 		// The returned empty snapshot predates this newly enabled intent.
 		a.OnAutoMergeEnabled(ctx, repo)
 	}).Return(nil, nil).Once()
@@ -66,13 +69,17 @@ func TestAutoMergeEnableDuringEmptyScanKeepsPending(t *testing.T) {
 
 func TestAutoMergeStartupFillsPendingIndex(t *testing.T) {
 	ctx := context.Background()
-	repo, err := domain.ParseRepoName("proj")
+	name, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
+	repo := domain.RepoID("proj-id")
 	store := mocks.NewMergeRequestStore(t)
 	meta := mocks.NewRepoMetaStore(t)
-	store.EXPECT().ListOpenAll(mock.Anything).Return([]domain.MergeRequest{{Repo: repo, AutoMerge: &domain.AutoMerge{}}}, nil).Once()
+	// The open merge requests name their repository: discovery resolves it
+	// to its ID once, and the pass that follows reads it by ID.
+	store.EXPECT().ListOpenAll(mock.Anything).Return([]domain.MergeRequest{{Repo: name, AutoMerge: &domain.AutoMerge{}}, {Repo: name, AutoMerge: &domain.AutoMerge{}}}, nil).Once()
+	meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{ID: repo, Name: name}, nil).Once()
 	scanned := make(chan struct{})
-	meta.EXPECT().Get(mock.Anything, repo).Run(func(context.Context, domain.RepoName) { close(scanned) }).Return(domain.Repo{}, domain.ErrNotFound).Once()
+	meta.EXPECT().GetByID(mock.Anything, repo).Run(func(context.Context, domain.RepoID) { close(scanned) }).Return(domain.Repo{}, domain.ErrNotFound).Once()
 	a := NewAutoMerge(ctx, AutoMergeConfig{Store: store, Meta: meta})
 	a.Start()
 	defer a.Close(ctx)
@@ -81,10 +88,33 @@ func TestAutoMergeStartupFillsPendingIndex(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("startup did not scan the pending repository")
 	}
+	a.Close(ctx) // the pass is over: a repository gone has its mark dropped
 	a.mu.Lock()
 	pending := a.pending[repo]
 	a.mu.Unlock()
-	require.True(t, pending)
+	require.False(t, pending, "a repository gone keeps no mark")
+}
+
+// A repository that cannot be read at startup is not skipped: discovery is
+// tried again, and the intent is picked up once the read succeeds.
+func TestAutoMergeStartupRetriesARepositoryReadFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		name, err := domain.ParseRepoName("proj")
+		require.NoError(t, err)
+		repo := domain.RepoID("proj-id")
+		store := mocks.NewMergeRequestStore(t)
+		meta := mocks.NewRepoMetaStore(t)
+		store.EXPECT().ListOpenAll(mock.Anything).Return([]domain.MergeRequest{{Repo: name, AutoMerge: &domain.AutoMerge{}}}, nil).Times(2)
+		meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{}, domain.ErrUnavailable).Once()
+		meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{ID: repo, Name: name}, nil).Once()
+		scanned := make(chan struct{})
+		meta.EXPECT().GetByID(mock.Anything, repo).Run(func(context.Context, domain.RepoID) { close(scanned) }).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		a := NewAutoMerge(ctx, AutoMergeConfig{Store: store, Meta: meta})
+		a.Start()
+		defer a.Close(ctx)
+		<-scanned // the fake clock runs the backoff; a missed intent blocks the bubble
+	})
 }
 
 func TestManualPendingChecksMessage(t *testing.T) {

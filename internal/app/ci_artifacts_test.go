@@ -222,7 +222,7 @@ func pattern(n int, seed byte) []byte {
 
 func (c *ciHarness) usage() int64 {
 	c.t.Helper()
-	used, _, err := c.forge.store.Artifacts().ArtifactUsage(c.ctx, c.name(c.repo))
+	used, _, err := c.forge.store.Artifacts().ArtifactUsage(c.ctx, c.id(c.repo))
 	require.NoError(c.t, err)
 	return used
 }
@@ -865,7 +865,7 @@ func TestCIArtifactBlobAndLegacyDownload(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(oldPath), 0o700))
 	require.NoError(t, os.WriteFile(oldPath, []byte("old disk"), 0o600))
 	require.NoError(t, os.Remove(filepath.Join(c.artifactRoot, "objects", filepath.FromSlash(a.BlobKey()))))
-	used, version, err := store.ArtifactUsage(c.ctx, a.Repo)
+	used, version, err := store.ArtifactUsage(c.ctx, a.RepoID)
 	require.NoError(t, err)
 	a.Store = domain.CIArtifactStoreLegacy
 	require.NoError(t, store.ApplyArtifacts(c.ctx, ports.CIArtifactWrite{Repo: a.Repo, RepoID: a.RepoID, Used: used, UsageVersion: version, Put: []domain.CIArtifact{a}}))

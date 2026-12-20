@@ -89,16 +89,16 @@ func escapeDepsPart(s string) string {
 	return b.String()
 }
 
-// Get returns the record of repo, with an empty base batch when absent or when
-// no repository has the name.
-func (d *Deps) Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, error) {
+// Get returns the record of the repository of ID id, named by its current
+// name, with an empty base batch when absent.
+func (d *Deps) Get(ctx context.Context, id domain.RepoID) (domain.RepoDeps, error) {
 	snap := d.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
 	item, ok := snap.Get(ctx, depsPendKey(sc))
-	if !found || !ok {
+	if !ok {
 		return domain.RepoDeps{Repo: repo, RepoID: sc.id(), Batches: []domain.DepBatch{{}}}, nil
 	}
 	return decodeRepoDeps(item.Value, repo, sc.id())
@@ -241,15 +241,14 @@ func stageIgnores(refs []domain.DepRef) func(b *kv.Batch, sc repoScope) error {
 	}
 }
 
-// IsIgnored reports whether ref is ignored for repo; nothing is ignored for a
-// repository that does not exist.
-func (d *Deps) IsIgnored(ctx context.Context, repo domain.RepoName, ref domain.DepRef) (bool, error) {
+// IsIgnored reports whether ref is ignored for the repository of ID id.
+func (d *Deps) IsIgnored(ctx context.Context, id domain.RepoID, ref domain.DepRef) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	snap := d.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if err != nil || !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return false, err
 	}
 	_, ok := snap.Get(ctx, depsIgnoreKey(sc, ref))

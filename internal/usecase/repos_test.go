@@ -89,7 +89,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
-		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
+		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
 
 		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n, Description: "d"})
 		require.NoError(t, err)

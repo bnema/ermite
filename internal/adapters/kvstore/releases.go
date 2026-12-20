@@ -64,10 +64,11 @@ func relNameKey(sc repoScope, releaseID int64, name string) []byte {
 func relLatestKey(sc repoScope) []byte { return sc.key(relLatestPrefix) }
 func relUseKey(sc repoScope) []byte    { return sc.key(relUsePrefix) }
 
-// GetLatestRelease resolves the index and release from the same snapshot.
-func (c *Releases) GetLatestRelease(ctx context.Context, repo domain.RepoName) (domain.Release, error) {
+// GetLatestRelease resolves the index and release of the repository of ID id
+// from the same snapshot.
+func (c *Releases) GetLatestRelease(ctx context.Context, id domain.RepoID) (domain.Release, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, repo, found, err := liveScope(ctx, snap, id)
 	if err != nil {
 		return domain.Release{}, err
 	}
@@ -78,11 +79,11 @@ func (c *Releases) GetLatestRelease(ctx context.Context, repo domain.RepoName) (
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
-	id, err := strconv.ParseInt(string(item.Value), 10, 64)
+	relID, err := strconv.ParseInt(string(item.Value), 10, 64)
 	if err != nil {
 		return domain.Release{}, err
 	}
-	item, ok = snap.Get(ctx, relKey(sc, id))
+	item, ok = snap.Get(ctx, relKey(sc, relID))
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
@@ -210,11 +211,11 @@ func (c *Releases) NextReleaseID(ctx context.Context) (int64, error) {
 	return 0, domain.ErrConflict
 }
 
-// ReleaseUsage reads the repository's quota gate; a repository that does not
-// exist has used nothing.
-func (c *Releases) ReleaseUsage(ctx context.Context, repo domain.RepoName) (int64, uint64, error) {
+// ReleaseUsage reads the quota gate of the repository of ID id; a repository
+// that does not exist has used nothing.
+func (c *Releases) ReleaseUsage(ctx context.Context, id domain.RepoID) (int64, uint64, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, _, found, err := liveScope(ctx, snap, id)
 	if err != nil || !found {
 		return 0, 0, err
 	}
@@ -229,27 +230,27 @@ func (c *Releases) ReleaseUsage(ctx context.Context, repo domain.RepoName) (int6
 	return pb.GetUsed(), item.Version, nil
 }
 
-// GetRelease reads a release in its repository.
-func (c *Releases) GetRelease(ctx context.Context, repo domain.RepoName, id int64) (domain.Release, error) {
+// GetRelease reads the release relID of the repository of ID id.
+func (c *Releases) GetRelease(ctx context.Context, id domain.RepoID, relID int64) (domain.Release, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, repo, found, err := liveScope(ctx, snap, id)
 	if err != nil {
 		return domain.Release{}, err
 	}
 	if !found {
 		return domain.Release{}, domain.ErrNotFound
 	}
-	item, ok := snap.Get(ctx, relKey(sc, id))
+	item, ok := snap.Get(ctx, relKey(sc, relID))
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
 	return decodeRelease(item, repo)
 }
 
-// GetReleaseByTag resolves a repository tag.
-func (c *Releases) GetReleaseByTag(ctx context.Context, repo domain.RepoName, tag string) (domain.Release, error) {
+// GetReleaseByTag resolves a tag of the repository of ID id.
+func (c *Releases) GetReleaseByTag(ctx context.Context, id domain.RepoID, tag string) (domain.Release, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, repo, found, err := liveScope(ctx, snap, id)
 	if err != nil {
 		return domain.Release{}, err
 	}
@@ -260,22 +261,22 @@ func (c *Releases) GetReleaseByTag(ctx context.Context, repo domain.RepoName, ta
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
-	id, err := strconv.ParseInt(string(idx.Value), 10, 64)
+	relID, err := strconv.ParseInt(string(idx.Value), 10, 64)
 	if err != nil {
 		return domain.Release{}, err
 	}
-	item, ok := snap.Get(ctx, relKey(sc, id))
+	item, ok := snap.Get(ctx, relKey(sc, relID))
 	if !ok {
 		return domain.Release{}, domain.ErrNotFound
 	}
 	return decodeRelease(item, repo)
 }
 
-// ListReleases returns all releases by descending id; none for a repository
-// that does not exist.
-func (c *Releases) ListReleases(ctx context.Context, repo domain.RepoName) ([]domain.Release, error) {
+// ListReleases returns all releases of the repository of ID id by descending
+// id; none for a repository that does not exist.
+func (c *Releases) ListReleases(ctx context.Context, id domain.RepoID) ([]domain.Release, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, repo, found, err := liveScope(ctx, snap, id)
 	if err != nil || !found {
 		return nil, err
 	}
@@ -302,10 +303,10 @@ func (c *Releases) GetAsset(ctx context.Context, id int64) (domain.ReleaseAsset,
 	return decodeReleaseAsset(ctx, newScopeNames(snap), item)
 }
 
-// GetAssetByName resolves the unique name index.
-func (c *Releases) GetAssetByName(ctx context.Context, repo domain.RepoName, releaseID int64, name string) (domain.ReleaseAsset, error) {
+// GetAssetByName resolves the unique name index of the repository of ID id.
+func (c *Releases) GetAssetByName(ctx context.Context, id domain.RepoID, releaseID int64, name string) (domain.ReleaseAsset, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, _, found, err := liveScope(ctx, snap, id)
 	if err != nil {
 		return domain.ReleaseAsset{}, err
 	}
@@ -316,32 +317,33 @@ func (c *Releases) GetAssetByName(ctx context.Context, repo domain.RepoName, rel
 	if !ok {
 		return domain.ReleaseAsset{}, domain.ErrNotFound
 	}
-	id, err := strconv.ParseInt(string(idx.Value), 10, 64)
+	assetID, err := strconv.ParseInt(string(idx.Value), 10, 64)
 	if err != nil {
 		return domain.ReleaseAsset{}, err
 	}
-	item, ok := snap.Get(ctx, relAssetKey(id))
+	item, ok := snap.Get(ctx, relAssetKey(assetID))
 	if !ok {
 		return domain.ReleaseAsset{}, domain.ErrNotFound
 	}
 	return decodeReleaseAsset(ctx, newScopeNames(snap), item)
 }
 
-// ListAssets returns every state in name order.
-func (c *Releases) ListAssets(ctx context.Context, repo domain.RepoName, releaseID int64) ([]domain.ReleaseAsset, error) {
+// ListAssets returns every state of the assets of release releaseID of the
+// repository of ID id, in name order.
+func (c *Releases) ListAssets(ctx context.Context, id domain.RepoID, releaseID int64) ([]domain.ReleaseAsset, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, _, found, err := liveScope(ctx, snap, id)
 	if err != nil || !found {
 		return nil, err
 	}
 	var out []domain.ReleaseAsset
 	names := newScopeNames(snap)
 	for _, idx := range snap.Prefix(ctx, []byte(relNamePrefix(sc, releaseID))) {
-		id, err := strconv.ParseInt(string(idx.Value), 10, 64)
+		assetID, err := strconv.ParseInt(string(idx.Value), 10, 64)
 		if err != nil {
 			return nil, err
 		}
-		item, ok := snap.Get(ctx, relAssetKey(id))
+		item, ok := snap.Get(ctx, relAssetKey(assetID))
 		if !ok {
 			return nil, domain.ErrNotFound
 		}

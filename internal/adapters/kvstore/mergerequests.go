@@ -92,6 +92,22 @@ func indexKey(prefix string, sc repoScope, branch string, n int64) []byte {
 	return []byte(indexBranchPrefix(prefix, sc, branch) + fmt.Sprintf(numberFormat, n))
 }
 
+// scopeByID is liveScope for the per-repository reads by ID: the scope of
+// the repository of ID id and its current name, so that the records they
+// return carry the name the repository has now, never one stored with them.
+// It is domain.ErrNotFound when no repository has that ID (unknown, deleted,
+// being deleted, or replaced under its name).
+func scopeByID(ctx context.Context, r kvReader, id domain.RepoID) (repoScope, domain.RepoName, error) {
+	sc, name, found, err := liveScope(ctx, r, id)
+	if err != nil {
+		return "", domain.RepoName{}, err
+	}
+	if !found {
+		return "", domain.RepoName{}, domain.ErrNotFound
+	}
+	return sc, name, nil
+}
+
 // lookupScope is repoScopeOf for the reads that find nothing in a repository
 // that does not exist: found is false then, and err nil.
 func lookupScope(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName) (sc repoScope, found bool, err error) {
@@ -221,7 +237,7 @@ func (m *MergeRequests) Create(ctx context.Context, repoID domain.RepoID, mr dom
 	if err != nil {
 		return domain.MergeRequest{}, fmt.Errorf("create merge request of %q: %w", mr.Repo, err)
 	}
-	return m.Get(ctx, mr.Repo, mr.Number)
+	return m.Get(ctx, repoID, mr.Number)
 }
 
 // createNumbered takes the next number of the repository from mrseq/<scope>,
@@ -237,7 +253,7 @@ func (m *MergeRequests) Create(ctx context.Context, repoID domain.RepoID, mr dom
 // a burst of merge requests and issues never exhausts the retries; the version
 // checks still guard against any other writer.
 func createNumbered(ctx context.Context, db *kv.DB, locks *numberLocks, repo domain.RepoName, id domain.RepoID, add func(b *kv.Batch, sc repoScope, number int64) error) error {
-	unlock := locks.lock(repo)
+	unlock := locks.lock(id)
 	defer unlock()
 	for range createTries {
 		var b kv.Batch
@@ -277,29 +293,30 @@ func createNumbered(ctx context.Context, db *kv.DB, locks *numberLocks, repo dom
 const numberLockStripes = 64
 
 // numberLocks is a fixed table of mutexes, one stripe per hash of the
-// repository name, for createNumbered (in memory only: the hash names no
+// repository ID, for createNumbered (in memory only: the hash names no
 // stored key): the memory is bounded whatever the
 // number of repositories, and two repositories sharing a stripe only wait for
 // each other. One table is shared by every store of a Store, so the merge
 // requests and the issues of a repository are numbered one at a time.
 type numberLocks [numberLockStripes]sync.Mutex
 
-// lock locks the numbering of repo and returns the unlock function.
-func (l *numberLocks) lock(repo domain.RepoName) func() {
+// lock locks the numbering of the repository of ID id and returns the unlock
+// function.
+func (l *numberLocks) lock(id domain.RepoID) func() {
 	h := fnv.New32a()
-	_, _ = h.Write([]byte(repo.String()))
+	_, _ = h.Write([]byte(id))
 	mu := &l[h.Sum32()%numberLockStripes]
 	mu.Lock()
 	return mu.Unlock
 }
 
 // Get reads mr/<scope>/<number>.
-func (m *MergeRequests) Get(ctx context.Context, repo domain.RepoName, number int64) (domain.MergeRequest, error) {
+func (m *MergeRequests) Get(ctx context.Context, id domain.RepoID, number int64) (domain.MergeRequest, error) {
 	if number < 1 {
 		return domain.MergeRequest{}, domain.ErrNotFound
 	}
 	snap := m.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, repo)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -311,10 +328,10 @@ func (m *MergeRequests) Get(ctx context.Context, repo domain.RepoName, number in
 }
 
 // List returns the merge requests of the repository, highest number first.
-func (m *MergeRequests) List(ctx context.Context, repo domain.RepoName) ([]domain.MergeRequest, error) {
+func (m *MergeRequests) List(ctx context.Context, id domain.RepoID) ([]domain.MergeRequest, error) {
 	snap := m.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, repo, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	var out []domain.MergeRequest
@@ -358,10 +375,10 @@ func scanIndex(ctx context.Context, snap *kv.Snapshot, prefixes []string, limit 
 	return numbers, false, nil
 }
 
-func (m *MergeRequests) byBranch(ctx context.Context, index string, repo domain.RepoName, branches []string, limit int) ([]int64, bool, error) {
+func (m *MergeRequests) byBranch(ctx context.Context, index string, id domain.RepoID, branches []string, limit int) ([]int64, bool, error) {
 	snap := m.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, false, err
 	}
 	prefixes := make([]string, 0, len(branches))
@@ -375,23 +392,23 @@ func (m *MergeRequests) byBranch(ctx context.Context, index string, repo domain.
 // whose source branch is one of branches, from the index: a scan of the keys of
 // those branches only, whatever the number of merge requests the repository
 // ever had, stopping after limit of them (truncated).
-func (m *MergeRequests) OpenBySource(ctx context.Context, repo domain.RepoName, branches []string, limit int) ([]int64, bool, error) {
-	return m.byBranch(ctx, mrOpenPrefix, repo, branches, limit)
+func (m *MergeRequests) OpenBySource(ctx context.Context, id domain.RepoID, branches []string, limit int) ([]int64, bool, error) {
+	return m.byBranch(ctx, mrOpenPrefix, id, branches, limit)
 }
 
 // OpenByTarget is OpenBySource for the target branch.
-func (m *MergeRequests) OpenByTarget(ctx context.Context, repo domain.RepoName, branches []string, limit int) ([]int64, bool, error) {
-	return m.byBranch(ctx, mrTargetPrefix, repo, branches, limit)
+func (m *MergeRequests) OpenByTarget(ctx context.Context, id domain.RepoID, branches []string, limit int) ([]int64, bool, error) {
+	return m.byBranch(ctx, mrTargetPrefix, id, branches, limit)
 }
 
 // ListOpen returns the open merge requests of the repository, highest number
 // first, through the index: only the open ones are read.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter reads the open merge requests through their index: a storage concern, no policy
-func (m *MergeRequests) ListOpen(ctx context.Context, repo domain.RepoName) ([]domain.MergeRequest, error) {
+func (m *MergeRequests) ListOpen(ctx context.Context, id domain.RepoID) ([]domain.MergeRequest, error) {
 	snap := m.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, repo, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	numbers, _, err := scanIndex(ctx, snap, []string{mrOpenRepoPrefix(sc)}, 0)
@@ -464,10 +481,10 @@ func (m *MergeRequests) ListOpenAll(ctx context.Context) ([]domain.MergeRequest,
 
 // CountOpen counts the open merge requests of the repository from the keys of
 // the index: no request is decoded.
-func (m *MergeRequests) CountOpen(ctx context.Context, repo domain.RepoName) (int, error) {
+func (m *MergeRequests) CountOpen(ctx context.Context, id domain.RepoID) (int, error) {
 	snap := m.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return 0, err
 	}
 	numbers, _, err := scanIndex(ctx, snap, []string{mrOpenRepoPrefix(sc)}, 0)
@@ -525,10 +542,10 @@ func (m *MergeRequests) Update(ctx context.Context, repoID domain.RepoID, mr dom
 }
 
 // ListComments returns the comments of the merge request, oldest first.
-func (m *MergeRequests) ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.Comment, error) {
+func (m *MergeRequests) ListComments(ctx context.Context, id domain.RepoID, number int64) ([]domain.Comment, error) {
 	snap := m.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	var out []domain.Comment
@@ -543,12 +560,12 @@ func (m *MergeRequests) ListComments(ctx context.Context, repo domain.RepoName, 
 }
 
 // GetComment reads one comment.
-func (m *MergeRequests) GetComment(ctx context.Context, repo domain.RepoName, number, id int64) (domain.Comment, error) {
+func (m *MergeRequests) GetComment(ctx context.Context, repoID domain.RepoID, number, id int64) (domain.Comment, error) {
 	if number < 1 || id < 1 {
 		return domain.Comment{}, domain.ErrNotFound
 	}
 	snap := m.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, repo)
+	sc, _, err := scopeByID(ctx, snap, repoID)
 	if err != nil {
 		return domain.Comment{}, err
 	}
@@ -599,21 +616,21 @@ func (m *MergeRequests) SaveComment(ctx context.Context, repoID domain.RepoID, m
 }
 
 // GetRead reads mrread/<scope>/<number>: the id of a commit, or nothing.
-func (m *MergeRequests) GetRead(ctx context.Context, repo domain.RepoName, number int64) (domain.ObjectID, error) {
+func (m *MergeRequests) GetRead(ctx context.Context, id domain.RepoID, number int64) (domain.ObjectID, error) {
 	snap := m.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, repo, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return domain.ObjectID{}, err
 	}
 	item, ok := snap.Get(ctx, readKey(sc, number))
 	if !ok {
 		return domain.ObjectID{}, nil
 	}
-	id, err := domain.ParseObjectID(string(item.Value))
+	head, err := domain.ParseObjectID(string(item.Value))
 	if err != nil {
 		return domain.ObjectID{}, fmt.Errorf("decode read position of %d in %q: %w", number, repo, err)
 	}
-	return id, nil
+	return head, nil
 }
 
 // SetRead writes mrread/<scope>/<number>. The repository must still have the
@@ -636,9 +653,9 @@ func stageReadPosition(number int64, head domain.ObjectID) func(*kv.Batch, repoS
 }
 
 // GetMergeability returns the stored mergeability, or domain.ErrNotFound.
-func (m *MergeRequests) GetMergeability(ctx context.Context, repo domain.RepoName, number int64) (domain.Mergeability, error) {
+func (m *MergeRequests) GetMergeability(ctx context.Context, id domain.RepoID, number int64) (domain.Mergeability, error) {
 	snap := m.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, repo)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return domain.Mergeability{}, err
 	}

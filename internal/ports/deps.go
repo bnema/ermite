@@ -90,8 +90,10 @@ type DepsEcosystem interface {
 
 // DepsStore keeps repository records and ignores, and global first-seen times.
 type DepsStore interface {
-	// Get returns the record, or a zero RepoDeps{Repo: repo} (no error) when absent.
-	Get(ctx context.Context, repo domain.RepoName) (domain.RepoDeps, error)
+	// Get returns the record of the repository of ID id, named by its current
+	// name, or an empty one (no error) when absent. An ID no repository has is
+	// domain.ErrNotFound.
+	Get(ctx context.Context, id domain.RepoID) (domain.RepoDeps, error)
 	// List returns every stored record, ordered by repository.
 	List(ctx context.Context) ([]domain.RepoDeps, error)
 	// MutateForRepo applies fn under optimistic concurrency to the record of
@@ -106,7 +108,9 @@ type DepsStore interface {
 	// (idempotent), with the errors of MutateForRepo for a missing or
 	// replaced repository.
 	IgnoreForRepo(ctx context.Context, repo domain.RepoName, id domain.RepoID, refs []domain.DepRef) error
-	IsIgnored(ctx context.Context, repo domain.RepoName, ref domain.DepRef) (bool, error)
+	// IsIgnored reports whether ref is ignored for the repository of ID id;
+	// domain.ErrNotFound for an ID no repository has.
+	IsIgnored(ctx context.Context, id domain.RepoID, ref domain.DepRef) (bool, error)
 	// FirstSeen returns when version@sha of name was first seen, recording at
 	// when there is no record yet (put-if-absent). Global, not per repository.
 	FirstSeen(ctx context.Context, eco domain.DepsEcosystem, name, version, sha string, at time.Time) (time.Time, error)
@@ -137,12 +141,15 @@ type DepsRunner interface {
 	// StartDepsRun creates a run of one job, ready for a runner of the label.
 	// domain.ErrNotFound: the repository is gone.
 	StartDepsRun(ctx context.Context, p DepsRunParams) (domain.CIRun, error)
-	// CancelDepsRun cancels the run of a dependency job, without a principal
-	// (a server-side decision); a run that has completed is left alone.
-	CancelDepsRun(ctx context.Context, repo domain.RepoName, runID int64) error
-	// GetDepsRun returns the run, without a principal; domain.ErrNotFound when
-	// it is gone. (Not GetRun: CI's RunService.GetRun takes a principal.)
-	GetDepsRun(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error)
+	// CancelDepsRun cancels the run of a dependency job of the repository of
+	// ID repoID, without a principal (a server-side decision); a run that has
+	// completed is left alone. A run of another repository is
+	// domain.ErrNotFound.
+	CancelDepsRun(ctx context.Context, repoID domain.RepoID, runID int64) error
+	// GetDepsRun returns the run of the repository of ID repoID, without a
+	// principal; domain.ErrNotFound when it is gone. (Not GetRun: CI's
+	// RunService.GetRun takes a principal.)
+	GetDepsRun(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error)
 }
 
 // DepsRunObserver checks dependency reports before completion and is told

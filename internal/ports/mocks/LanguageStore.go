@@ -111,8 +111,8 @@ func (_c *LanguageStore_Delete_Call) RunAndReturn(run func(ctx context.Context, 
 }
 
 // Get provides a mock function for the type LanguageStore
-func (_mock *LanguageStore) Get(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error) {
-	ret := _mock.Called(ctx, repo)
+func (_mock *LanguageStore) Get(ctx context.Context, id domain.RepoID) (domain.RepoLanguages, bool, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Get")
@@ -121,21 +121,21 @@ func (_mock *LanguageStore) Get(ctx context.Context, repo domain.RepoName) (doma
 	var r0 domain.RepoLanguages
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (domain.RepoLanguages, bool, error)); ok {
-		return returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (domain.RepoLanguages, bool, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) domain.RepoLanguages); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) domain.RepoLanguages); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		r0 = ret.Get(0).(domain.RepoLanguages)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) bool); ok {
-		r1 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) bool); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName) error); ok {
-		r2 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID) error); ok {
+		r2 = returnFunc(ctx, id)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -149,20 +149,20 @@ type LanguageStore_Get_Call struct {
 
 // Get is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *LanguageStore_Expecter) Get(ctx any, repo any) *LanguageStore_Get_Call {
-	return &LanguageStore_Get_Call{Call: _e.mock.On("Get", ctx, repo)}
+//   - id domain.RepoID
+func (_e *LanguageStore_Expecter) Get(ctx any, id any) *LanguageStore_Get_Call {
+	return &LanguageStore_Get_Call{Call: _e.mock.On("Get", ctx, id)}
 }
 
-func (_c *LanguageStore_Get_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *LanguageStore_Get_Call {
+func (_c *LanguageStore_Get_Call) Run(run func(ctx context.Context, id domain.RepoID)) *LanguageStore_Get_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -177,7 +177,7 @@ func (_c *LanguageStore_Get_Call) Return(repoLanguages domain.RepoLanguages, b b
 	return _c
 }
 
-func (_c *LanguageStore_Get_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error)) *LanguageStore_Get_Call {
+func (_c *LanguageStore_Get_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) (domain.RepoLanguages, bool, error)) *LanguageStore_Get_Call {
 	_c.Call.Return(run)
 	return _c
 }

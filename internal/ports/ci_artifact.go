@@ -56,12 +56,14 @@ type CIArtifactStore interface {
 	// reused.
 	NextArtifactID(ctx context.Context) (int64, error)
 	// ArtifactUsage returns the bytes charged to the artifacts of the
-	// repository and the version of the record (0, 0 when there is none).
-	ArtifactUsage(ctx context.Context, repo domain.RepoName) (used int64, version uint64, err error)
+	// repository of ID id and the version of the record (0, 0 when there is
+	// none); domain.ErrNotFound for an ID no repository has.
+	ArtifactUsage(ctx context.Context, id domain.RepoID) (used int64, version uint64, err error)
 	// GetArtifact returns an artifact by id, or domain.ErrNotFound.
 	GetArtifact(ctx context.Context, id int64) (domain.CIArtifact, error)
-	// RunArtifacts returns the artifacts of a run in every state, by id.
-	RunArtifacts(ctx context.Context, repo domain.RepoName, runID int64) ([]domain.CIArtifact, error)
+	// RunArtifacts returns the artifacts of a run of the repository of ID id
+	// in every state, by id; domain.ErrNotFound for an ID no repository has.
+	RunArtifacts(ctx context.Context, id domain.RepoID, runID int64) ([]domain.CIArtifact, error)
 	// AllArtifacts returns every artifact, for the sweep.
 	AllArtifacts(ctx context.Context) ([]domain.CIArtifact, error)
 	// ArtifactBlocks returns the staged blocks of an artifact.

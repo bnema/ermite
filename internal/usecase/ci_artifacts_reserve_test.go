@@ -26,9 +26,9 @@ func reserveFixture(t *testing.T, limits ports.ArtifactLimits) (*CI, *mocks.CIAr
 	t.Helper()
 	repo, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
-	a := domain.CIArtifact{ID: 7, Repo: repo, RunID: 1, State: domain.CIArtifactPending}
+	a := domain.CIArtifact{ID: 7, Repo: repo, RepoID: "rid", RunID: 1, State: domain.CIArtifactPending}
 	store := mocks.NewCIArtifactStore(t)
-	store.EXPECT().ArtifactUsage(mock.Anything, repo).Return(0, 1, nil).Maybe()
+	store.EXPECT().ArtifactUsage(mock.Anything, a.RepoID).Return(0, 1, nil).Maybe()
 	store.EXPECT().GetArtifact(mock.Anything, a.ID).Return(a, nil).Maybe()
 	return &CI{cfg: CIConfig{Artifacts: store, ArtifactLimits: limits}}, store, a
 }
@@ -50,7 +50,7 @@ func TestReservationsPerMiB(t *testing.T) {
 	assert.EqualValues(t, 8<<20, rr.reserved, "never more reserved than needed at the end of a whole MiB")
 
 	c.release(a, rr.reserved)
-	assert.Zero(t, c.reservations.of(a.Repo).total, "all given back")
+	assert.Zero(t, c.reservations.of(a.RepoID).total, "all given back")
 }
 
 // Near the limit a read reserves just what it needs: an upload that fits is
@@ -80,10 +80,10 @@ func TestReservationsArePerRepository(t *testing.T) {
 
 	other, err := domain.ParseRepoName("other")
 	require.NoError(t, err)
-	b := domain.CIArtifact{ID: 8, Repo: other, RunID: 2, State: domain.CIArtifactPending}
+	b := domain.CIArtifact{ID: 8, Repo: other, RepoID: "other-id", RunID: 2, State: domain.CIArtifactPending}
 	store := c.cfg.Artifacts.(*mocks.CIArtifactStore)
-	store.EXPECT().ArtifactUsage(mock.Anything, other).Return(0, 1, nil)
+	store.EXPECT().ArtifactUsage(mock.Anything, b.RepoID).Return(0, 1, nil)
 	store.EXPECT().GetArtifact(mock.Anything, b.ID).Return(b, nil)
 	require.NoError(t, c.reserve(t.Context(), b, 1<<20), "the quota of another repository is its own")
-	assert.NotSame(t, c.reservations.of(a.Repo), c.reservations.of(b.Repo))
+	assert.NotSame(t, c.reservations.of(a.RepoID), c.reservations.of(b.RepoID))
 }

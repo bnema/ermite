@@ -571,9 +571,9 @@ func (c *CI) saveJob(ctx context.Context, j *domain.CIJob, anns ...ports.CIStepA
 		return fmt.Errorf("write job %s: %w", j.ID, err)
 	}
 	j.Version = v
-	if repo, err := c.cfg.Meta.Get(ctx, j.Repo); err == nil {
+	if repo, err := c.cfg.Meta.GetByID(ctx, j.RepoID); err == nil {
 		lines, _ := c.cfg.Logs.Count(ctx, logRef(*j))
-		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: *j, Lines: lines, At: c.now(), Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: *j, Lines: lines, At: c.now(), RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	}
 	c.jobs.notify(jobRef(*j))
 	return nil

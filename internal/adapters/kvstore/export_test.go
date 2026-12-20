@@ -134,10 +134,33 @@ func (s *Store) PutRawForTest(ctx context.Context, key string, value []byte) err
 }
 
 // RepoIDForTest returns the ID of the repository named repo, for the calls
-// that are pinned to it (CreateRun).
+// that are pinned to it (CreateRun) and the reads by ID; "" when none has it.
 func (c *CI) RepoIDForTest(t testing.TB, repo domain.RepoName) domain.RepoID {
 	t.Helper()
-	item, ok := c.db.Get(context.Background(), repoKey(repo))
+	return repoIDForTest(t, c.db, repo)
+}
+
+// RepoIDForTest is CI.RepoIDForTest for the dependency records.
+func (d *Deps) RepoIDForTest(t testing.TB, repo domain.RepoName) domain.RepoID {
+	t.Helper()
+	return repoIDForTest(t, d.db, repo)
+}
+
+// RepoIDForTest is CI.RepoIDForTest for the CI settings.
+func (s *Settings) RepoIDForTest(t testing.TB, repo domain.RepoName) domain.RepoID {
+	t.Helper()
+	return repoIDForTest(t, s.db, repo)
+}
+
+// RepoIDForTest is CI.RepoIDForTest for the artifacts.
+func (c *CIArtifacts) RepoIDForTest(t testing.TB, repo domain.RepoName) domain.RepoID {
+	t.Helper()
+	return repoIDForTest(t, c.db, repo)
+}
+
+func repoIDForTest(t testing.TB, db *kv.DB, repo domain.RepoName) domain.RepoID {
+	t.Helper()
+	item, ok := db.Get(context.Background(), repoKey(repo))
 	if !ok {
 		return ""
 	}

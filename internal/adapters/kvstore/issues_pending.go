@@ -73,9 +73,9 @@ func (s *PendingIssues) Put(ctx context.Context, repoID domain.RepoID, p domain.
 }
 
 // Get reads ispend/<scope>/<id>.
-func (s *PendingIssues) Get(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) (domain.PendingIssue, error) {
+func (s *PendingIssues) Get(ctx context.Context, repoID domain.RepoID, id domain.PendingIssueID) (domain.PendingIssue, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, repo)
+	sc, repo, err := scopeByID(ctx, snap, repoID)
 	if err != nil {
 		return domain.PendingIssue{}, err
 	}
@@ -86,19 +86,20 @@ func (s *PendingIssues) Get(ctx context.Context, repo domain.RepoName, id domain
 	return decodePending(repo, id, item)
 }
 
-// List reads the pending issues of the repository, or of all, sorted by
+// List reads the pending issues of the repository of ID repoID, or of all
+// when it is empty, sorted by
 // creation time then repository then id. There are at most
 // domain.MaxPendingIssues of them (a little more under a race), so they are
 // read and sorted. The page token is the position of the last item returned.
 // The repository of a key is named through the repo/ records of the same
 // snapshot; a key of an ID that no repository has is skipped.
-func (s *PendingIssues) List(ctx context.Context, repo domain.RepoName, page ports.ListPendingParams) (ports.PendingIssuePage, error) {
+func (s *PendingIssues) List(ctx context.Context, repoID domain.RepoID, page ports.ListPendingParams) (ports.PendingIssuePage, error) {
 	snap := s.db.Snapshot(ctx)
 	// One repository: its own scope only. Every repository: the names of
 	// all of them.
 	var names map[repoScope]domain.RepoName
 	prefix := pendingPrefix
-	if repo.IsZero() {
+	if repoID == "" {
 		var bad []badRepoRecord
 		var err error
 		if names, bad, err = repoNamesByScope(ctx, snap, pendingPrefix); err != nil {
@@ -106,8 +107,8 @@ func (s *PendingIssues) List(ctx context.Context, repo domain.RepoName, page por
 		}
 		warnBadRepoRecords(ctx, "pending issues of every repository", bad)
 	} else {
-		sc, found, err := lookupScope(ctx, snap, repo)
-		if !found {
+		sc, repo, err := scopeByID(ctx, snap, repoID)
+		if err != nil {
 			return ports.PendingIssuePage{}, err
 		}
 		prefix = pendingRepoPrefix(sc)
@@ -284,7 +285,7 @@ func (s *PendingIssues) Approve(ctx context.Context, repo domain.RepoName, repoI
 		}
 		return domain.Issue{}, fmt.Errorf("approve pending issue of %q: %w", repo, err)
 	}
-	return (&Issues{db: s.db, locks: s.locks}).Get(ctx, repo, number)
+	return (&Issues{db: s.db, locks: s.locks}).Get(ctx, repoID, number)
 }
 
 // Delete removes the pending record, or returns domain.ErrNotFound. Every

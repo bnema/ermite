@@ -369,10 +369,10 @@ func TestRepoTrafficRanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repos := mocks.NewRepoService(t)
-			repos.EXPECT().Get(mock.Anything, domain.Owner(), mustRepoName(t, "demo")).Return(domain.Repo{}, nil).Once()
+			repos.EXPECT().Get(mock.Anything, domain.Owner(), mustRepoName(t, "demo")).Return(domain.Repo{ID: "id-demo"}, nil).Once()
 			traffic := mocks.NewTrafficReportReader(t)
 			if tc.window > 0 {
-				traffic.EXPECT().RepoTraffic(mock.Anything, mustRepoName(t, "demo"), tc.window).Return(ports.TrafficReport{}, nil).Once()
+				traffic.EXPECT().RepoTraffic(mock.Anything, domain.RepoID("id-demo"), tc.window).Return(ports.TrafficReport{}, nil).Once()
 			}
 			out, err := (&repoService{repos: repos, traffic: traffic}).GetRepoTraffic(ownerCtx(), &pb.GetRepoTrafficRequest{Repo: "demo", Range: tc.r})
 			if tc.window == 0 {
@@ -396,9 +396,9 @@ func TestRepoTrafficMapsReport(t *testing.T) {
 		Referrers: []ports.TrafficReferrer{{Domain: "example.com", Count: 5}},
 	}
 	repos := mocks.NewRepoService(t)
-	repos.EXPECT().Get(mock.Anything, domain.Owner(), demo).Return(domain.Repo{}, nil).Once()
+	repos.EXPECT().Get(mock.Anything, domain.Owner(), demo).Return(domain.Repo{ID: "id-demo"}, nil).Once()
 	traffic := mocks.NewTrafficReportReader(t)
-	traffic.EXPECT().RepoTraffic(mock.Anything, demo, 30*24*time.Hour).Return(report, nil).Once()
+	traffic.EXPECT().RepoTraffic(mock.Anything, domain.RepoID("id-demo"), 30*24*time.Hour).Return(report, nil).Once()
 	out, err := (&repoService{repos: repos, traffic: traffic}).GetRepoTraffic(ownerCtx(), &pb.GetRepoTrafficRequest{Repo: "demo"})
 	require.NoError(t, err)
 	totals := out.GetTotals()
@@ -426,9 +426,9 @@ func TestRepoTrafficPropagatesErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			demo := mustRepoName(t, "demo")
 			repos := mocks.NewRepoService(t)
-			repos.EXPECT().Get(mock.Anything, domain.Owner(), demo).Return(domain.Repo{}, nil).Once()
+			repos.EXPECT().Get(mock.Anything, domain.Owner(), demo).Return(domain.Repo{ID: "id-demo"}, nil).Once()
 			traffic := mocks.NewTrafficReportReader(t)
-			traffic.EXPECT().RepoTraffic(mock.Anything, demo, 24*time.Hour).Return(ports.TrafficReport{}, tc.err).Once()
+			traffic.EXPECT().RepoTraffic(mock.Anything, domain.RepoID("id-demo"), 24*time.Hour).Return(ports.TrafficReport{}, tc.err).Once()
 			_, err := (&repoService{repos: repos, traffic: traffic}).GetRepoTraffic(ownerCtx(), &pb.GetRepoTrafficRequest{Repo: "demo", Range: pb.TrafficRange_TRAFFIC_RANGE_24H})
 			requireCode(t, tc.code, err)
 		})

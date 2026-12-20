@@ -22,7 +22,7 @@ func (b *Bernard) SetAutoOpen(ctx context.Context, p domain.Principal, repo doma
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	defer b.repoLock(repo)()
+	defer b.repoLock(r.ID)()
 	queued := false
 	rec, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		d.Repo, d.AutoOpenDisabled = repo, !on
@@ -32,7 +32,7 @@ func (b *Bernard) SetAutoOpen(ctx context.Context, p domain.Principal, repo doma
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("set the automatic merge requests: %w", err)
 	}
-	b.changed(ctx, repo)
+	b.changed(ctx, repo, r.ID)
 	if queued {
 		b.wakeQueue()
 	}
@@ -56,14 +56,14 @@ func (b *Bernard) SetGenerate(ctx context.Context, p domain.Principal, repo doma
 		generate.Paths = slices.Clone(generate.Paths)
 		setting = &generate
 	}
-	defer b.repoLock(repo)()
+	defer b.repoLock(r.ID)()
 	if _, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		d.Generate = setting
 		return true, nil
 	}); err != nil {
 		return fmt.Errorf("set the dependency generator: %w", err)
 	}
-	b.changed(ctx, repo)
+	b.changed(ctx, repo, r.ID)
 	return nil
 }
 

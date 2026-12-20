@@ -91,7 +91,7 @@ func TestGetTreeLastCommitCacheKey(t *testing.T) {
 	f := newBrowseFixture(t)
 	f.meta.EXPECT().Get(mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, n domain.RepoName) (domain.Repo, error) {
-			return domain.Repo{Name: n, Visibility: domain.VisibilityPublic}, nil
+			return domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPublic}, nil
 		})
 	for _, k := range keys {
 		f.reader.EXPECT().GetTree(mock.Anything, k.repo.Name, k.rev, k.path, true).Return(treeWithLast("b"), nil).Once()
@@ -113,8 +113,9 @@ func TestHistoryCacheNotServedAcrossRecreate(t *testing.T) {
 	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	rev, dir := domain.RevisionOf(oid("a")), treePath(t, "d")
 	n := name(t, "pub")
-	old := domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: created}
-	again := domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: created.Add(time.Hour)}
+	// Same creation time on purpose: the cache tells them apart by ID.
+	old := domain.Repo{ID: testRepoID("pub-old"), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: created}
+	again := domain.Repo{ID: testRepoID("pub-new"), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: created}
 
 	tests := []struct {
 		name string

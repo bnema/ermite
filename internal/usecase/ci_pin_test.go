@@ -149,7 +149,11 @@ func (r *pinRig) replace() {
 // runs returns the runs under the name, with the repository each is stored in.
 func (r *pinRig) runs() map[int64]domain.RepoID {
 	r.t.Helper()
-	ids, err := r.store.CI().RunIDs(r.ctx, r.repo)
+	cur := r.now // the repository under the name: the replacement once swapped
+	if cur == "" {
+		cur = r.old
+	}
+	ids, err := r.store.CI().RunIDs(r.ctx, cur)
 	require.NoError(r.t, err)
 	out := map[int64]domain.RepoID{}
 	for _, id := range ids {
@@ -213,8 +217,8 @@ func TestRunCreationIsPinnedForQueuedPushTriggers(t *testing.T) {
 	for _, via := range []string{"push", "merge", "release"} {
 		t.Run(via, func(t *testing.T) {
 			pinCases(t, swapBlob, func(t *testing.T, r *pinRig) error {
-				r.mrs.EXPECT().OpenByTarget(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
-				r.mrs.EXPECT().OpenBySource(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
+				r.mrs.EXPECT().OpenByTarget(mock.Anything, r.old, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
+				r.mrs.EXPECT().OpenBySource(mock.Anything, r.old, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
 				up := []domain.RefUpdate{{Ref: "refs/heads/main", Old: oid("b").String(), New: r.tip.String()}}
 				switch via {
 				case "push":
@@ -248,15 +252,15 @@ func TestRunCreationIsPinnedForPullRequestEvents(t *testing.T) {
 		t.Run(via, func(t *testing.T) {
 			pinCases(t, swapBlob, func(t *testing.T, r *pinRig) error {
 				mr := domain.MergeRequest{Repo: r.repo, Number: 1, Source: "feat", Target: "main", State: domain.MRStateOpen, HeadID: r.tip}
-				r.mrs.EXPECT().Get(mock.Anything, r.repo, mr.Number).Return(mr, nil).Maybe()
+				r.mrs.EXPECT().Get(mock.Anything, r.old, mr.Number).Return(mr, nil).Maybe()
 				// An agent: its activity is not trusted, so no record is read for it.
 				agent := domain.TokenPrincipal(domain.Token{ID: "agent", Scopes: []domain.Scope{domain.ScopeRepoRead, domain.ScopeMRWrite}})
 				switch via {
 				case "opened":
 					r.ci.OnPullRequest(r.ctx, r.repo, r.old, ports.PullRequestEvent{Number: mr.Number, Action: domain.PullOpened, Target: mr.Target, Head: r.tip, Base: oid("b")}, agent)
 				case "synchronize":
-					r.mrs.EXPECT().OpenByTarget(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(nil, false, nil).Once()
-					r.mrs.EXPECT().OpenBySource(mock.Anything, r.repo, []string{"feat"}, mock.Anything).Return([]int64{mr.Number}, false, nil).Once()
+					r.mrs.EXPECT().OpenByTarget(mock.Anything, r.old, mock.Anything, mock.Anything).Return(nil, false, nil).Once()
+					r.mrs.EXPECT().OpenBySource(mock.Anything, r.old, []string{"feat"}, mock.Anything).Return([]int64{mr.Number}, false, nil).Once()
 					// The push of the source: its own push trigger is not planned here.
 					r.ci.OnPush(r.ctx, r.repo, r.old, []domain.RefUpdate{{Ref: "refs/heads/feat", Old: oid("b").String(), New: r.tip.String()}}, agent)
 				}
@@ -281,7 +285,7 @@ func TestRunCreationIsPinnedForDispatch(t *testing.T) {
 // while its head commit is read, it starts nothing.
 func TestRunCreationIsPinnedForSchedule(t *testing.T) {
 	pinCases(t, swapRange, func(t *testing.T, r *pinRig) error {
-		return r.ci.ScheduleRepoForTest(r.ctx, r.repo, now)
+		return r.ci.ScheduleRepoForTest(r.ctx, domain.Repo{ID: r.old, Name: r.repo}, now)
 	})
 }
 
@@ -299,7 +303,7 @@ func TestRunCreationIsPinnedForWorkflowRun(t *testing.T) {
 		})
 		require.NoError(t, err)
 		r.ignored = map[int64]bool{d.Run.ID: true} // the triggering run is not the trigger's
-		return r.ci.HandleRunEventForTest(r.ctx, d.Run, "completed")
+		return r.ci.HandleRunEventForTest(r.ctx, r.old, d.Run, "completed")
 	})
 }
 

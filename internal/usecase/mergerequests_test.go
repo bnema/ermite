@@ -106,8 +106,8 @@ func TestMergeReturnsTheFailureToReadTheSettings(t *testing.T) {
 			t.Parallel()
 			u := newMRUnit(t)
 			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil).Once()
-			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(domain.Repo{}, tc.err).Once()
-			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.MergeRequest{
+			u.meta.EXPECT().GetByID(mock.Anything, u.repo.ID).Return(domain.Repo{}, tc.err).Once()
+			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.MergeRequest{
 				Repo: u.repo.Name, Number: 1, State: domain.MRStateOpen, Source: "feat", Target: "main",
 			}, nil)
 			_, err := u.mrs.Merge(context.Background(), domain.Root(), u.repo.Name, 1, ports.MergeParams{HeadID: someID(t)})
@@ -150,10 +150,10 @@ func TestNoteMutationRetries(t *testing.T) {
 			case "resolve":
 				want.Resolved = true
 			}
-			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(mr, nil).Once()
-			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(freshMR, nil).Once()
-			u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(c, nil).Once()
-			u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(fresh, nil).Once()
+			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(mr, nil).Once()
+			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(freshMR, nil).Once()
+			u.store.EXPECT().GetComment(mock.Anything, u.repo.ID, int64(1), int64(1)).Return(c, nil).Once()
+			u.store.EXPECT().GetComment(mock.Anything, u.repo.ID, int64(1), int64(1)).Return(fresh, nil).Once()
 			u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
 			u.store.EXPECT().SaveComment(mock.Anything, u.repo.ID, mock.MatchedBy(func(saved domain.MergeRequest) bool {
 				return saved.Version == freshMR.Version
@@ -193,9 +193,9 @@ func TestAddNoteRechecksReplyRootOnConflict(t *testing.T) {
 	u := newMRUnit(t)
 	u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
 	u.git.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything).Return(domain.ObjectID{}, domain.ErrNotFound)
-	u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.MergeRequest{State: domain.MRStateOpen}, nil).Twice()
-	u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(domain.Comment{ID: 1}, nil).Once()
-	u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(domain.Comment{ID: 1, Deleted: true}, nil).Once()
+	u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.MergeRequest{State: domain.MRStateOpen}, nil).Twice()
+	u.store.EXPECT().GetComment(mock.Anything, u.repo.ID, int64(1), int64(1)).Return(domain.Comment{ID: 1}, nil).Once()
+	u.store.EXPECT().GetComment(mock.Anything, u.repo.ID, int64(1), int64(1)).Return(domain.Comment{ID: 1, Deleted: true}, nil).Once()
 	u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
 	_, err := u.mrs.AddComment(context.Background(), domain.Root(), u.repo.Name, 1, ports.AddCommentParams{ReplyTo: 1, Text: "x"})
 	require.ErrorIs(t, err, domain.ErrInvalid)
@@ -220,13 +220,13 @@ func TestAddNoteValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			u := newMRUnit(t)
 			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.MergeRequest{State: domain.MRStateOpen}, nil)
+			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.MergeRequest{State: domain.MRStateOpen}, nil)
 			if tc.name == "reply to reply" || tc.name == "deleted root" || tc.missing {
 				var err error
 				if tc.missing {
 					err = domain.ErrNotFound
 				}
-				u.store.EXPECT().GetComment(mock.Anything, u.repo.Name, int64(1), int64(1)).Return(tc.target, err)
+				u.store.EXPECT().GetComment(mock.Anything, u.repo.ID, int64(1), int64(1)).Return(tc.target, err)
 			}
 			_, err := u.mrs.AddComment(context.Background(), domain.Root(), u.repo.Name, 1, tc.params)
 			require.ErrorIs(t, err, domain.ErrInvalid)
@@ -329,9 +329,9 @@ func TestReadTrackingSharedPosition(t *testing.T) {
 			}
 			mr := domain.MergeRequest{Repo: u.repo.Name, Number: 1, State: domain.MRStateClosed, HeadID: head}
 			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(mr, nil)
-			u.store.EXPECT().ListComments(mock.Anything, u.repo.Name, int64(1)).Return(nil, nil)
-			u.store.EXPECT().GetRead(mock.Anything, u.repo.Name, int64(1)).Return(read, nil)
+			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(mr, nil)
+			u.store.EXPECT().ListComments(mock.Anything, u.repo.ID, int64(1)).Return(nil, nil)
+			u.store.EXPECT().GetRead(mock.Anything, u.repo.ID, int64(1)).Return(read, nil)
 			u.git.EXPECT().HasCommit(mock.Anything, u.repo.Name, head).Return(true, nil)
 			commits := []domain.Commit{{ID: head}}
 			if tc.readIndex >= 0 {
@@ -389,14 +389,14 @@ func TestMergeRequestIssueDetails(t *testing.T) {
 			require.NoError(t, err)
 			mr := domain.MergeRequest{Repo: u.repo.Name, Number: 2, State: domain.MRStateClosed, Title: title}
 			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(2)).Return(mr, nil)
-			u.store.EXPECT().ListComments(mock.Anything, u.repo.Name, int64(2)).Return(nil, nil)
-			u.store.EXPECT().GetRead(mock.Anything, u.repo.Name, int64(2)).Return(domain.ObjectID{}, nil)
+			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(2)).Return(mr, nil)
+			u.store.EXPECT().ListComments(mock.Anything, u.repo.ID, int64(2)).Return(nil, nil)
+			u.store.EXPECT().GetRead(mock.Anything, u.repo.ID, int64(2)).Return(domain.ObjectID{}, nil)
 			event := domain.IssueEvent{Issue: 1, MergeRequest: 2, Kind: domain.IssueEventResolved}
 			if mode == domain.IssuesOwner {
-				links.EXPECT().LinksOfMergeRequest(mock.Anything, u.repo.Name, int64(2)).Return([]domain.IssueLink{{Issue: 1, Closes: true}}, nil)
-				issues.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.Issue{Number: 1, State: domain.IssueStateResolved}, nil)
-				links.EXPECT().EventsOfMergeRequest(mock.Anything, u.repo.Name, int64(2)).Return([]domain.IssueEvent{event}, nil)
+				links.EXPECT().LinksOfMergeRequest(mock.Anything, u.repo.ID, int64(2)).Return([]domain.IssueLink{{Issue: 1, Closes: true}}, nil)
+				issues.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.Issue{Number: 1, State: domain.IssueStateResolved}, nil)
+				links.EXPECT().EventsOfMergeRequest(mock.Anything, u.repo.ID, int64(2)).Return([]domain.IssueEvent{event}, nil)
 			}
 			d, err := mrs.Get(context.Background(), domain.Root(), u.repo.Name, 2, ports.GetMergeRequestOptions{})
 			require.NoError(t, err)
@@ -421,8 +421,8 @@ func TestAddCommentRejectsStaleAnchorAfterRetarget(t *testing.T) {
 	fresh.Target = "release"
 	base, head := oid("a"), oid("b")
 	u.meta.EXPECT().Get(mock.Anything, repo).Return(u.repo, nil)
-	u.store.EXPECT().Get(mock.Anything, repo, mr.Number).Return(mr, nil).Once()
-	u.store.EXPECT().Get(mock.Anything, repo, mr.Number).Return(fresh, nil).Once()
+	u.store.EXPECT().Get(mock.Anything, u.repo.ID, mr.Number).Return(mr, nil).Once()
+	u.store.EXPECT().Get(mock.Anything, u.repo.ID, mr.Number).Return(fresh, nil).Once()
 	u.git.EXPECT().BranchHead(mock.Anything, repo, mr.Source).Return(head, nil).Once()
 	u.git.EXPECT().BranchHead(mock.Anything, repo, mr.Target).Return(base, nil).Once()
 	u.git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(base, nil).Once()

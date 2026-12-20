@@ -48,16 +48,16 @@ func (_m *PullGate) EXPECT() *PullGate_Expecter {
 }
 
 // WhileOpen provides a mock function for the type PullGate
-func (_mock *PullGate) WhileOpen(ctx context.Context, repo domain.RepoName, number int64, fn func() error) error {
-	ret := _mock.Called(ctx, repo, number, fn)
+func (_mock *PullGate) WhileOpen(ctx context.Context, id domain.RepoID, number int64, fn func() error) error {
+	ret := _mock.Called(ctx, id, number, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for WhileOpen")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, func() error) error); ok {
-		r0 = returnFunc(ctx, repo, number, fn)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64, func() error) error); ok {
+		r0 = returnFunc(ctx, id, number, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -71,22 +71,22 @@ type PullGate_WhileOpen_Call struct {
 
 // WhileOpen is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - number int64
 //   - fn func() error
-func (_e *PullGate_Expecter) WhileOpen(ctx any, repo any, number any, fn any) *PullGate_WhileOpen_Call {
-	return &PullGate_WhileOpen_Call{Call: _e.mock.On("WhileOpen", ctx, repo, number, fn)}
+func (_e *PullGate_Expecter) WhileOpen(ctx any, id any, number any, fn any) *PullGate_WhileOpen_Call {
+	return &PullGate_WhileOpen_Call{Call: _e.mock.On("WhileOpen", ctx, id, number, fn)}
 }
 
-func (_c *PullGate_WhileOpen_Call) Run(run func(ctx context.Context, repo domain.RepoName, number int64, fn func() error)) *PullGate_WhileOpen_Call {
+func (_c *PullGate_WhileOpen_Call) Run(run func(ctx context.Context, id domain.RepoID, number int64, fn func() error)) *PullGate_WhileOpen_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -111,7 +111,7 @@ func (_c *PullGate_WhileOpen_Call) Return(err error) *PullGate_WhileOpen_Call {
 	return _c
 }
 
-func (_c *PullGate_WhileOpen_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, number int64, fn func() error) error) *PullGate_WhileOpen_Call {
+func (_c *PullGate_WhileOpen_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, number int64, fn func() error) error) *PullGate_WhileOpen_Call {
 	_c.Call.Return(run)
 	return _c
 }

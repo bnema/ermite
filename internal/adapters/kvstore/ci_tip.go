@@ -100,10 +100,11 @@ func (c *CI) writeRefTipsWithApply(ctx context.Context, repo domain.RepoName, id
 	return fmt.Errorf("store ref tips: %w", domain.ErrConflict)
 }
 
-// GetRefTip reads the record of a ref, or domain.ErrNotFound.
-func (c *CI) GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (domain.CIRefTip, error) {
+// GetRefTip reads the record of a ref of the repository of ID id, or
+// domain.ErrNotFound.
+func (c *CI) GetRefTip(ctx context.Context, id domain.RepoID, ref string) (domain.CIRefTip, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, repo)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return domain.CIRefTip{}, err
 	}

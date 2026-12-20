@@ -236,8 +236,8 @@ func (_c *CIArtifactStore_ArtifactBlocks_Call) RunAndReturn(run func(ctx context
 }
 
 // ArtifactUsage provides a mock function for the type CIArtifactStore
-func (_mock *CIArtifactStore) ArtifactUsage(ctx context.Context, repo domain.RepoName) (int64, uint64, error) {
-	ret := _mock.Called(ctx, repo)
+func (_mock *CIArtifactStore) ArtifactUsage(ctx context.Context, id domain.RepoID) (int64, uint64, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ArtifactUsage")
@@ -246,21 +246,21 @@ func (_mock *CIArtifactStore) ArtifactUsage(ctx context.Context, repo domain.Rep
 	var r0 int64
 	var r1 uint64
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (int64, uint64, error)); ok {
-		return returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (int64, uint64, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) int64); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) int64); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		r0 = ret.Get(0).(int64)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) uint64); ok {
-		r1 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) uint64); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Get(1).(uint64)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName) error); ok {
-		r2 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID) error); ok {
+		r2 = returnFunc(ctx, id)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -274,20 +274,20 @@ type CIArtifactStore_ArtifactUsage_Call struct {
 
 // ArtifactUsage is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *CIArtifactStore_Expecter) ArtifactUsage(ctx any, repo any) *CIArtifactStore_ArtifactUsage_Call {
-	return &CIArtifactStore_ArtifactUsage_Call{Call: _e.mock.On("ArtifactUsage", ctx, repo)}
+//   - id domain.RepoID
+func (_e *CIArtifactStore_Expecter) ArtifactUsage(ctx any, id any) *CIArtifactStore_ArtifactUsage_Call {
+	return &CIArtifactStore_ArtifactUsage_Call{Call: _e.mock.On("ArtifactUsage", ctx, id)}
 }
 
-func (_c *CIArtifactStore_ArtifactUsage_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *CIArtifactStore_ArtifactUsage_Call {
+func (_c *CIArtifactStore_ArtifactUsage_Call) Run(run func(ctx context.Context, id domain.RepoID)) *CIArtifactStore_ArtifactUsage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -302,7 +302,7 @@ func (_c *CIArtifactStore_ArtifactUsage_Call) Return(used int64, version uint64,
 	return _c
 }
 
-func (_c *CIArtifactStore_ArtifactUsage_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) (int64, uint64, error)) *CIArtifactStore_ArtifactUsage_Call {
+func (_c *CIArtifactStore_ArtifactUsage_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) (int64, uint64, error)) *CIArtifactStore_ArtifactUsage_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -553,8 +553,8 @@ func (_c *CIArtifactStore_NextArtifactID_Call) RunAndReturn(run func(ctx context
 }
 
 // RunArtifacts provides a mock function for the type CIArtifactStore
-func (_mock *CIArtifactStore) RunArtifacts(ctx context.Context, repo domain.RepoName, runID int64) ([]domain.CIArtifact, error) {
-	ret := _mock.Called(ctx, repo, runID)
+func (_mock *CIArtifactStore) RunArtifacts(ctx context.Context, id domain.RepoID, runID int64) ([]domain.CIArtifact, error) {
+	ret := _mock.Called(ctx, id, runID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RunArtifacts")
@@ -562,18 +562,18 @@ func (_mock *CIArtifactStore) RunArtifacts(ctx context.Context, repo domain.Repo
 
 	var r0 []domain.CIArtifact
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) ([]domain.CIArtifact, error)); ok {
-		return returnFunc(ctx, repo, runID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) ([]domain.CIArtifact, error)); ok {
+		return returnFunc(ctx, id, runID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) []domain.CIArtifact); ok {
-		r0 = returnFunc(ctx, repo, runID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) []domain.CIArtifact); ok {
+		r0 = returnFunc(ctx, id, runID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.CIArtifact)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
-		r1 = returnFunc(ctx, repo, runID)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
+		r1 = returnFunc(ctx, id, runID)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -587,21 +587,21 @@ type CIArtifactStore_RunArtifacts_Call struct {
 
 // RunArtifacts is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - runID int64
-func (_e *CIArtifactStore_Expecter) RunArtifacts(ctx any, repo any, runID any) *CIArtifactStore_RunArtifacts_Call {
-	return &CIArtifactStore_RunArtifacts_Call{Call: _e.mock.On("RunArtifacts", ctx, repo, runID)}
+func (_e *CIArtifactStore_Expecter) RunArtifacts(ctx any, id any, runID any) *CIArtifactStore_RunArtifacts_Call {
+	return &CIArtifactStore_RunArtifacts_Call{Call: _e.mock.On("RunArtifacts", ctx, id, runID)}
 }
 
-func (_c *CIArtifactStore_RunArtifacts_Call) Run(run func(ctx context.Context, repo domain.RepoName, runID int64)) *CIArtifactStore_RunArtifacts_Call {
+func (_c *CIArtifactStore_RunArtifacts_Call) Run(run func(ctx context.Context, id domain.RepoID, runID int64)) *CIArtifactStore_RunArtifacts_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -621,7 +621,7 @@ func (_c *CIArtifactStore_RunArtifacts_Call) Return(cIArtifacts []domain.CIArtif
 	return _c
 }
 
-func (_c *CIArtifactStore_RunArtifacts_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, runID int64) ([]domain.CIArtifact, error)) *CIArtifactStore_RunArtifacts_Call {
+func (_c *CIArtifactStore_RunArtifacts_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, runID int64) ([]domain.CIArtifact, error)) *CIArtifactStore_RunArtifacts_Call {
 	_c.Call.Return(run)
 	return _c
 }

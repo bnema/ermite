@@ -139,17 +139,18 @@ var rekeyFamilies = []rekeyFamily{
 	prefixFamily("releases", relUsePrefix, relLatestPrefix, relPrefix, relTagPrefix, relAssetsPrefix),
 }
 
-// repoScopeMarker starts the scope segment. Names never contain it, so a
-// scope never equals a name, not even one that looks like an ID, and the two
-// key spaces cannot collide while a family is partly moved.
-const repoScopeMarker = "@"
+// repoScopeMarker starts the scope segment (domain.RepoScopeMarker). Names
+// never contain it, so a scope never equals a name, not even one that looks
+// like an ID, and the two key spaces cannot collide while a family is partly
+// moved.
+const repoScopeMarker = domain.RepoScopeMarker
 
 // repoScope is the segment that names one repository in a per-repository key:
 // its immutable ID. Build it with scopeOf or repoScopeOf only.
 type repoScope string
 
 // scopeOf returns the scope of the repository with that ID.
-func scopeOf(id domain.RepoID) repoScope { return repoScope(repoScopeMarker + string(id)) }
+func scopeOf(id domain.RepoID) repoScope { return repoScope(id.Scope()) }
 
 // id is the repository ID of a scope, or empty for the instance scope.
 func (s repoScope) id() domain.RepoID {

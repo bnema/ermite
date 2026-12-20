@@ -97,15 +97,6 @@ func (b *Browse) authorize(ctx context.Context, p domain.Principal, name domain.
 	return repo, nil
 }
 
-// repoEpoch identifies one life of a repository name: its creation time in
-// nanoseconds, 0 if unknown.
-func repoEpoch(r domain.Repo) int64 {
-	if r.CreatedAt.IsZero() {
-		return 0
-	}
-	return r.CreatedAt.UnixNano()
-}
-
 func kindRank(k domain.RefKind) int {
 	switch k {
 	case domain.RefKindHead:
@@ -224,7 +215,7 @@ func (b *Browse) GetTree(ctx context.Context, p domain.Principal, repo domain.Re
 	if !includeLastCommit || !rev.IsObjectID() {
 		return b.reader.GetTree(ctx, repo, rev, path, includeLastCommit)
 	}
-	key := historyKey{repo: repo, created: repoEpoch(r), rev: rev.String(), path: path.String(), kind: kindTreeLast}
+	key := historyKey{repo: r.ID, rev: rev.String(), path: path.String(), kind: kindTreeLast}
 	if e, ok := b.history.get(key); ok {
 		return cloneTree(e.tree), nil
 	}
@@ -295,7 +286,7 @@ func (b *Browse) listCommits(ctx context.Context, r domain.Repo, q ports.CommitQ
 	if q.Limit != 1 || q.Skip != 0 || !q.Revision.IsObjectID() {
 		return b.reader.ListCommits(ctx, repo, q)
 	}
-	key := historyKey{repo: r.Name, created: repoEpoch(r), rev: q.Revision.String(), path: q.Path.String(), kind: kindPage, limit: q.Limit}
+	key := historyKey{repo: r.ID, rev: q.Revision.String(), path: q.Path.String(), kind: kindPage, limit: q.Limit}
 	if e, ok := b.history.get(key); ok {
 		return clonePage(e.page), nil
 	}

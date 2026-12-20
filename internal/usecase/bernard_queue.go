@@ -96,7 +96,7 @@ func (b *Bernard) drain(ctx context.Context) {
 			return
 		}
 		last = step{repo, key, state}
-		b.stepErr = b.queueStep(ctx, repo, key)
+		b.stepErr = b.queueStep(ctx, repo, depsRecordID(recs, repo), key)
 	}
 }
 
@@ -116,13 +116,26 @@ func (b *Bernard) workflowsWaiting(ctx context.Context) bool {
 	return slices.ContainsFunc(jobs, func(j domain.CIJob) bool { return j.Deps == nil })
 }
 
-// queueStep takes the step of the batch key of repo, under the repository
-// lock. A failure is recorded on the batch and returned.
-func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, key domain.DepBatchKey) error {
-	defer b.repoLock(repo)()
+// depsRecordID is the ID of the repository of the record of recs named repo.
+func depsRecordID(recs []domain.RepoDeps, repo domain.RepoName) domain.RepoID {
+	for _, d := range recs {
+		if d.Repo == repo {
+			return d.RepoID
+		}
+	}
+	return ""
+}
+
+// queueStep takes the step of the batch key of repo, of ID id, under the
+// repository lock. A failure is recorded on the batch and returned.
+func (b *Bernard) queueStep(ctx context.Context, repo domain.RepoName, id domain.RepoID, key domain.DepBatchKey) error {
+	defer b.repoLock(id)()
 	// A publication a failure or a crash interrupted is settled first: the
 	// branch checks below compare with the head it leaves.
-	d, err := b.settlePending(ctx, repo, key, nil, true)
+	d, err := b.settlePending(ctx, id, key, nil, true)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil // the repository was deleted since the queue listed it
+	}
 	if err != nil {
 		ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Msg("bernard: read the record of a queued batch")
 		return err

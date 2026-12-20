@@ -77,7 +77,7 @@ func newSlotFixture(t *testing.T, slots int) *slotFixture {
 	store.EXPECT().GetJob(mock.Anything, j.RunID, j.RunAttempt, j.ID).Return(j, nil).Maybe()
 	store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: repo, RepoID: "rid"}, nil).Maybe()
 	arts := mocks.NewCIArtifactStore(t)
-	arts.EXPECT().ArtifactUsage(mock.Anything, repo).Return(0, 1, nil).Maybe()
+	arts.EXPECT().ArtifactUsage(mock.Anything, a.RepoID).Return(0, 1, nil).Maybe()
 	arts.EXPECT().GetArtifact(mock.Anything, a.ID).Return(a, nil).Maybe()
 	arts.EXPECT().ArtifactBlocks(mock.Anything, a.ID).Return(nil, nil).Maybe()
 	arts.EXPECT().ApplyArtifacts(mock.Anything, mock.Anything).Return(nil).Maybe()
@@ -123,7 +123,7 @@ func TestArtifactUploadSlotsBound(t *testing.T) {
 			require.ErrorIs(t, err, domain.ErrResourceExhausted)
 			require.Zero(t, refused.reads)
 			require.Zero(t, *f.puts)
-			require.Zero(t, f.c.reservations.of(f.job.Repo).total)
+			require.Zero(t, f.c.reservations.of(f.job.RepoID).total)
 
 			switch mode {
 			case "ctx cancel":

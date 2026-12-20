@@ -353,7 +353,7 @@ func (s *IssueSubmissions) Submit(ctx context.Context, repo domain.RepoName, add
 		return err
 	}
 	log.Info().Str("repo", repo.String()).Msg("issue submitted for moderation")
-	s.bus.Publish(ctx, domain.IssueSubmitted{Repo: repo, ID: id, At: now})
+	s.bus.Publish(ctx, domain.IssueSubmitted{Repo: repo, RepoID: target.ID, ID: id, At: now})
 	return nil
 }
 

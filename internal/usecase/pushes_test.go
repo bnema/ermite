@@ -113,7 +113,7 @@ func TestPushesOpen(t *testing.T) {
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
-		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, Visibility: domain.VisibilityPrivate, At: now}).Return()
+		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return()
 
 		_, err := f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true)
 		require.NoError(t, err)
@@ -310,7 +310,7 @@ func TestPushesRecord(t *testing.T) {
 		repo := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-time.Hour)}
 		expectRepoMutation(t, f.meta, repo, domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, PushedAt: now, ActiveAt: now}).Once()
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
-		f.bus.EXPECT().Publish(ctx, domain.PushEvent{Repo: n, Updates: ups, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return()
+		f.bus.EXPECT().Publish(ctx, domain.PushEvent{Repo: n, RepoID: repo.ID, Updates: ups, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return()
 
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -333,7 +333,7 @@ func TestPushesRecord(t *testing.T) {
 		f := newPushFixture(t)
 		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
 		refs := mocks.NewRefsObserver(t)
-		told := refs.EXPECT().RefsChanged(n).Return().Once()
+		told := refs.EXPECT().RefsChanged(testRepoID(n.String())).Return().Once()
 		f.pushes.WithRefsObserver(refs)
 		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n}, nil)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
@@ -638,7 +638,7 @@ func TestPushCheckRefusesARepositoryReplacedAfterOpen(t *testing.T) {
 	const ref = "refs/heads/main"
 	updates := []domain.RefUpdate{{Ref: ref, Old: domain.ZeroOID, New: oidA}}
 	require.ErrorIs(t, f.pushes.Check(ctx, domain.Root(), e.repo, id, updates, ports.PushObjects{}), domain.ErrNotFound)
-	_, err = e.store.CI().GetRefTip(ctx, e.repo, ref)
+	_, err = e.store.CI().GetRefTip(ctx, replacement.ID, ref)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -727,10 +727,10 @@ func TestPushCheckOfAReplacedRepositoryLeavesEveryTip(t *testing.T) {
 	}
 	require.ErrorIs(t, f.pushes.Check(ctx, domain.Root(), e.repo, old.ID, updates, ports.PushObjects{}), domain.ErrNotFound)
 	for _, want := range before {
-		got, err := e.store.CI().GetRefTip(ctx, e.repo, want.Ref)
+		got, err := e.store.CI().GetRefTip(ctx, newID, want.Ref)
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
 	}
-	_, err = e.store.CI().GetRefTip(ctx, e.repo, "refs/heads/feat")
+	_, err = e.store.CI().GetRefTip(ctx, newID, "refs/heads/feat")
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }

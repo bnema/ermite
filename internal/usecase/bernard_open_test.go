@@ -102,6 +102,7 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 		events: make(chan domain.Event, 4),
 	}
 	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String())}
+	metaByID(r.meta, r.repo)
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(time.Date(2026, 10, 24, 8, 0, 0, 0, time.UTC)).Maybe()
 	r.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(isDepsChanged)).Run(func(_ context.Context, ev domain.Event) {
@@ -119,9 +120,12 @@ func newOpenRigWith(t *testing.T, ecos func(*openRig) []ports.DepsEcosystem) *op
 		}
 		return []domain.RepoDeps{cloneDeps(r.rec)}, nil
 	}).Maybe() // only the queue sees the record: Start settles nothing
-	r.store.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (domain.RepoDeps, error) {
+	r.store.EXPECT().Get(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID) (domain.RepoDeps, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		if id != r.rec.RepoID { // the store reads the scope of id
+			return domain.RepoDeps{}, domain.ErrNotFound
+		}
 		got := cloneDeps(r.rec)
 		r.step("Get")
 		return got, nil
@@ -240,7 +244,7 @@ func (r *openRig) happyGit(oldBranch domain.ObjectID, changes map[domain.TreePat
 }
 
 func (r *openRig) expectCreate(number int64) {
-	r.mrst.EXPECT().OpenBySource(mock.Anything, r.repo, []string{"bernard/deps"}, mock.Anything).Return(nil, false, nil).Maybe()
+	r.mrst.EXPECT().OpenBySource(mock.Anything, r.rec.RepoID, []string{"bernard/deps"}, mock.Anything).Return(nil, false, nil).Maybe()
 	r.mrs.EXPECT().Create(mock.Anything, mock.Anything, r.repo, mock.Anything).RunAndReturn(
 		func(_ context.Context, p domain.Principal, _ domain.RepoName, params ports.CreateMergeRequestParams) (domain.MergeRequest, error) {
 			r.creator, r.created = p, params
@@ -286,7 +290,7 @@ func TestBernardOpenUpdateKeepsMR(t *testing.T) {
 	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String()), Batches: []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4, State: domain.DepsFailed, Error: "boom"}}}
 	r.happy(oid("d")) // an earlier Bernard head, with no head recorded
 	r.git.EXPECT().ListRange(mock.Anything, r.repo, domain.ObjectID{}, oid("d"), 1).Return([]domain.Commit{{ID: oid("d"), Author: domain.Signature{Name: "Bernard", Email: "bernard@forge.test"}}}, false, nil)
-	r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateOpen}, nil)
+	r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateOpen}, nil)
 	var edited ports.EditMergeRequestParams
 	var editor domain.Principal
 	r.mrs.EXPECT().Edit(mock.Anything, mock.Anything, r.repo, int64(4), mock.Anything).RunAndReturn(
@@ -314,7 +318,7 @@ func TestBernardOpenRecreatesClosedMR(t *testing.T) {
 	up := actionUpdate()
 	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String()), Batches: []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4}}}
 	r.happy(domain.ObjectID{})
-	r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil)
+	r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil)
 	r.expectCreate(5)
 	got, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 	require.NoError(t, err)
@@ -360,7 +364,7 @@ func TestBernardOpenPreconditions(t *testing.T) {
 	})
 	t.Run("archived", func(t *testing.T) {
 		r := newOpenRig(t, domain.EcosystemActions, true)
-		r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, Archived: true}, nil)
+		r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String()), Archived: true}, nil)
 		_, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), nil)
 		assert.ErrorIs(t, err, domain.ErrArchived)
 	})
@@ -420,8 +424,8 @@ func TestBernardClosedMRIgnoresItsVersions(t *testing.T) {
 	r.startWatch()
 
 	// Another merge request is none of Bernard's business.
-	r.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: r.repo, Number: 5}}
-	r.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: r.repo, Number: 4}}
+	r.events <- domain.MergeRequestClosed{RepoID: r.rec.RepoID, MergeRequest: domain.MergeRequest{Repo: r.repo, Number: 5}}
+	r.events <- domain.MergeRequestClosed{RepoID: r.rec.RepoID, MergeRequest: domain.MergeRequest{Repo: r.repo, Number: 4}}
 	require.Eventually(t, func() bool { return r.snapshot().Batches[0].MR == 0 }, 5*time.Second, 5*time.Millisecond)
 
 	got := r.snapshot()
@@ -437,11 +441,10 @@ func TestBernardClosedMRIgnoresItsVersions(t *testing.T) {
 // A close whose repository is replaced after the event was checked ignores
 // nothing: the ignore is pinned to the repository of the event.
 func TestBernardClosedMRDoesNotIgnoreOnAReplacement(t *testing.T) {
-	created := time.Date(2026, 10, 24, 7, 0, 0, 0, time.UTC)
 	r := newOpenRig(t, domain.EcosystemActions, true)
 	up := actionUpdate()
 	r.rec.Batches = []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4, MRVersions: []domain.DepRef{up.DepRef}, MRUpdates: []domain.DepUpdate{up}}}
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID, CreatedAt: created}, nil).Once()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Once()
 	id := r.rec.RepoID
 	r.store.ExpectedCalls = slices.DeleteFunc(r.store.ExpectedCalls, func(c *mock.Call) bool { return c.Method == "IgnoreForRepo" })
 	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, id, []domain.DepRef{up.DepRef}).RunAndReturn(
@@ -451,7 +454,7 @@ func TestBernardClosedMRDoesNotIgnoreOnAReplacement(t *testing.T) {
 			r.rec.RepoID = domain.NewRepoID() // replaced between the read and the ignore
 			return domain.ErrNotFound
 		}).Once()
-	r.b.MREventForTest(domain.MergeRequest{Repo: r.repo, Number: 4}, false, created)
+	r.b.MREventForTest(domain.MergeRequest{Repo: r.repo, Number: 4}, false, id)
 	snap := r.snapshot()
 	assert.EqualValues(t, 4, snap.Base().MR, "the replacement's record is not cleared")
 	r.mu.Lock()
@@ -467,7 +470,7 @@ func TestBernardMergedMRClearsAndChecks(t *testing.T) {
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID, Archived: true}, nil)
 	r.startWatch()
 
-	r.events <- domain.MergeRequestMerged{MergeRequest: domain.MergeRequest{Repo: r.repo, Number: 4}}
+	r.events <- domain.MergeRequestMerged{RepoID: r.rec.RepoID, MergeRequest: domain.MergeRequest{Repo: r.repo, Number: 4}}
 	require.Eventually(t, func() bool { return r.registers.Load() == 1 }, 5*time.Second, 5*time.Millisecond)
 
 	got := r.snapshot()
@@ -488,7 +491,7 @@ func TestBernardReconcilesOnStartAndOnGap(t *testing.T) {
 	r.store.EXPECT().List(mock.Anything).RunAndReturn(func(context.Context) ([]domain.RepoDeps, error) {
 		return []domain.RepoDeps{r.snapshot(), {Repo: other}}, nil
 	})
-	r.store.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (domain.RepoDeps, error) { return r.snapshot(), nil }).Maybe()
+	r.store.EXPECT().Get(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID) (domain.RepoDeps, error) { return r.snapshot(), nil }).Maybe()
 	r.store.EXPECT().MutateForRepo(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, _ domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 			r.mu.Lock()
@@ -514,7 +517,7 @@ func TestBernardReconcilesOnStartAndOnGap(t *testing.T) {
 			return nil
 		}).Maybe()
 	states := make(chan domain.MRState, 4)
-	r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).RunAndReturn(func(context.Context, domain.RepoName, int64) (domain.MergeRequest, error) {
+	r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(4)).RunAndReturn(func(context.Context, domain.RepoID, int64) (domain.MergeRequest, error) {
 		select {
 		case s := <-states:
 			return domain.MergeRequest{Repo: r.repo, Number: 4, State: s}, nil
@@ -536,7 +539,7 @@ func TestBernardReconcilesOnStartAndOnGap(t *testing.T) {
 	r.mu.Unlock()
 	r.events <- domain.EventGap{}
 	// Merged unseen: a gap reconciles it as a merge (a check follows).
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, Archived: true}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String()), Archived: true}, nil)
 	states <- domain.MRStateMerged
 	r.events <- domain.EventGap{}
 	require.Eventually(t, func() bool { return r.registers.Load() == 1 }, 5*time.Second, 5*time.Millisecond)
@@ -550,8 +553,8 @@ func TestBernardOpenAdoptsAnOpenDepsMR(t *testing.T) {
 		r := newOpenRig(t, domain.EcosystemActions, true)
 		r.rec.Base().Updates = []domain.DepUpdate{up}
 		r.happy(domain.ObjectID{})
-		r.mrst.EXPECT().OpenBySource(mock.Anything, r.repo, []string{"bernard/deps"}, mock.Anything).Return([]int64{8}, false, nil)
-		r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(8)).Return(open, nil)
+		r.mrst.EXPECT().OpenBySource(mock.Anything, r.rec.RepoID, []string{"bernard/deps"}, mock.Anything).Return([]int64{8}, false, nil)
+		r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(8)).Return(open, nil)
 		r.mrs.EXPECT().Edit(mock.Anything, mock.Anything, r.repo, int64(8), mock.Anything).Return(open, nil) // the adopted request is refreshed
 		got, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 		require.NoError(t, err)
@@ -562,15 +565,15 @@ func TestBernardOpenAdoptsAnOpenDepsMR(t *testing.T) {
 		r.rec.Base().Updates = []domain.DepUpdate{up}
 		r.happy(domain.ObjectID{})
 		calls := 0
-		r.mrst.EXPECT().OpenBySource(mock.Anything, r.repo, []string{"bernard/deps"}, mock.Anything).RunAndReturn(
-			func(context.Context, domain.RepoName, []string, int) ([]int64, bool, error) {
+		r.mrst.EXPECT().OpenBySource(mock.Anything, r.rec.RepoID, []string{"bernard/deps"}, mock.Anything).RunAndReturn(
+			func(context.Context, domain.RepoID, []string, int) ([]int64, bool, error) {
 				calls++
 				if calls == 1 {
 					return nil, false, nil
 				}
 				return []int64{8}, false, nil
 			})
-		r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(8)).Return(open, nil)
+		r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(8)).Return(open, nil)
 		r.mrs.EXPECT().Create(mock.Anything, mock.Anything, r.repo, mock.Anything).Return(domain.MergeRequest{}, domain.ErrAlreadyExists)
 		got, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 		require.NoError(t, err)
@@ -668,24 +671,27 @@ func TestBernardExistingMRPreparationRejectsReplacement(t *testing.T) {
 // A push event delayed past the deletion of its repository does not adopt the
 // branch of the repository created under the same name since.
 func TestBernardStalePushDoesNotAdoptAReplacement(t *testing.T) {
-	created := time.Date(2026, 10, 24, 7, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		name    string
-		pushed  time.Time // the creation time of the repository pushed to
+		stale   bool // the push is to a repository deleted since
 		adopted bool
 	}{
-		{"stale event", created.Add(-time.Hour), false},
-		{"current event", created, true},
+		{"stale event", true, false},
+		{"current event", false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newOpenRig(t, domain.EcosystemActions, true)
 			batch := r.rec.Base()
 			batch.Updates, batch.MR, batch.Head, batch.Branch = []domain.DepUpdate{actionUpdate()}, 4, oid("d"), "bernard/deps"
-			r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID, CreatedAt: created}, nil).Once()
-			r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil).Maybe()
+			r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Once()
+			r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil).Maybe()
 			before := r.snapshot()
+			pushed := r.rec.RepoID
+			if c.stale {
+				pushed = domain.NewRepoID()
+			}
 			r.b.PushForTest(domain.PushEvent{
-				Repo: r.repo, CreatedAt: c.pushed,
+				Repo: r.repo, RepoID: pushed,
 				Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("d").String(), New: oid("5").String()}},
 			})
 			if !c.adopted {
@@ -703,30 +709,33 @@ func TestBernardStalePushDoesNotAdoptAReplacement(t *testing.T) {
 // since under the same name changes nothing, and a record replaced after the
 // event was checked is not written.
 func TestBernardMREventDoesNotActOnAReplacement(t *testing.T) {
-	created := time.Date(2026, 10, 24, 7, 0, 0, 0, time.UTC)
 	up := actionUpdate()
 	for _, c := range []struct {
 		name    string
 		merged  bool
-		event   time.Time     // the creation time of the repository of the event
-		metaID  domain.RepoID // the id the repository has when the event is handled
-		swapAt  string        // the step at which the record is replaced, "" for none
+		gone    bool   // the repository of the event was deleted
+		other   bool   // the event is about another repository than the record's
+		swapAt  string // the step at which the record is replaced, "" for none
 		applied bool
 	}{
-		{"stale close", false, created.Add(-time.Hour), "", "", false},
-		{"stale merge", true, created.Add(-time.Hour), "", "", false},
-		{"record of another repository", false, created, domain.NewRepoID(), "", false},
-		{"replaced before the write", true, created, "", "Get", false},
-		{"current close", false, created, "", "", true},
+		{"stale close", false, true, false, "", false},
+		{"stale merge", true, true, false, "", false},
+		{"record of another repository", false, false, true, "", false},
+		{"replaced before the write", true, false, false, "Get", false},
+		{"current close", false, false, false, "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newOpenRig(t, domain.EcosystemActions, true)
 			r.rec.Batches = []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4, MRVersions: []domain.DepRef{up.DepRef}, MRUpdates: []domain.DepUpdate{up}, State: domain.DepsApplying, RunID: 9}}
-			id := c.metaID
-			if id == "" {
-				id = r.rec.RepoID
+			id := r.rec.RepoID
+			if c.gone || c.other {
+				id = domain.NewRepoID()
 			}
-			r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: id, CreatedAt: created}, nil).Once()
+			if c.gone {
+				r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{}, domain.ErrNotFound).Once()
+			} else {
+				r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: id}, nil).Once()
+			}
 			replacement := r.snapshot()
 			replacement.RepoID = domain.NewRepoID()
 			if c.swapAt != "" {
@@ -739,10 +748,10 @@ func TestBernardMREventDoesNotActOnAReplacement(t *testing.T) {
 				}
 			}
 			if c.applied {
-				r.runs.EXPECT().CancelDepsRun(mock.Anything, r.repo, int64(9)).Return(nil).Once()
+				r.runs.EXPECT().CancelDepsRun(mock.Anything, r.rec.RepoID, int64(9)).Return(nil).Once()
 			}
 			before := r.snapshot()
-			r.b.MREventForTest(domain.MergeRequest{Repo: r.repo, Number: 4}, c.merged, c.event)
+			r.b.MREventForTest(domain.MergeRequest{Repo: r.repo, Number: 4}, c.merged, id)
 			r.mu.Lock()
 			ignored := slices.Clone(r.ignored)
 			r.mu.Unlock()
@@ -779,7 +788,7 @@ func TestBernardPushWithUnreadableRepositoryChangesNothing(t *testing.T) {
 			r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{}, c.err).Once()
 			before := r.snapshot()
 			r.b.PushForTest(domain.PushEvent{
-				Repo:    r.repo,
+				Repo: r.repo, RepoID: r.rec.RepoID,
 				Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("d").String(), New: oid("5").String()}},
 			})
 			assert.Equal(t, before, r.snapshot())
@@ -805,6 +814,7 @@ func TestBernardQueueStepOnAReplacedRepositoryIsARecordMove(t *testing.T) {
 			r.rec = cloneDeps(replacement)
 		}
 	}
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Once() // the test resolves the ID
 	var logs bytes.Buffer
 	ctx := zerowrap.WithCtx(t.Context(), zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &logs}))
 	err := r.b.QueueStepForTest(ctx, r.repo, "")
@@ -814,4 +824,18 @@ func TestBernardQueueStepOnAReplacedRepositoryIsARecordMove(t *testing.T) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	assert.Empty(t, r.changedEvents)
+}
+
+// A batch whose repository was deleted after the queue listed it is no failure:
+// the step takes nothing, returns nil and logs no error.
+func TestBernardQueueStepOfADeletedRepositoryIsNoFailure(t *testing.T) {
+	r := newOpenRig(t, domain.EcosystemActions, true)
+	gone := domain.NewRepoID()                                                                         // the store holds no record for it
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: gone}, nil).Once() // the test resolves the ID
+	before := r.snapshot()
+	var logs bytes.Buffer
+	ctx := zerowrap.WithCtx(t.Context(), zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &logs}))
+	require.NoError(t, r.b.QueueStepForTest(ctx, r.repo, ""))
+	assert.Equal(t, before, r.snapshot())
+	assert.NotContains(t, logs.String(), `"level":"error"`)
 }

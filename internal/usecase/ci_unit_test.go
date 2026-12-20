@@ -31,7 +31,7 @@ func newMergeUnit(t *testing.T) *mergeUnit {
 		store: mocks.NewMergeRequestStore(t),
 		repos: mocks.NewGitRepos(t),
 		git:   mocks.NewMergeGit(t),
-		repo:  domain.Repo{Name: name(t, "proj"), Visibility: domain.VisibilityPrivate},
+		repo:  domain.Repo{ID: "proj-id", Name: name(t, "proj"), Visibility: domain.VisibilityPrivate},
 	}
 	u.repo.Settings = domain.DefaultRepoSettings()
 	clock := mocks.NewClock(t)
@@ -45,7 +45,8 @@ func newMergeUnit(t *testing.T) *mergeUnit {
 		CI: m.trig, Checks: m.checks,
 	})
 	u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-	u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.MergeRequest{
+	u.meta.EXPECT().GetByID(mock.Anything, u.repo.ID).Return(u.repo, nil)
+	u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.MergeRequest{
 		Repo: u.repo.Name, Number: 1, State: domain.MRStateOpen, Source: "feat", Target: "main",
 	}, nil)
 	tip, err := domain.ParseObjectID("1111111111111111111111111111111111111111")
@@ -84,7 +85,7 @@ func TestMergeRuleOfChecksPolicy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := newMergeUnit(t)
-			m.checks.EXPECT().CommitChecks(mock.Anything, m.repo.Name, m.head.String()).Return(tt.checks, nil)
+			m.checks.EXPECT().CommitChecks(mock.Anything, m.repo.ID, m.head.String()).Return(tt.checks, nil)
 			// The merge stops at the rule: the branch mock expects no move.
 			err := m.merge()
 			require.ErrorIs(t, err, domain.ErrPreconditionFailed)
@@ -94,7 +95,7 @@ func TestMergeRuleOfChecksPolicy(t *testing.T) {
 	t.Run("too many checks to tell", func(t *testing.T) {
 		t.Parallel()
 		m := newMergeUnit(t)
-		m.checks.EXPECT().CommitChecks(mock.Anything, m.repo.Name, m.head.String()).Return(nil, domain.ErrResourceExhausted)
+		m.checks.EXPECT().CommitChecks(mock.Anything, m.repo.ID, m.head.String()).Return(nil, domain.ErrResourceExhausted)
 		err := m.merge()
 		require.ErrorIs(t, err, domain.ErrPreconditionFailed)
 		assert.Contains(t, err.Error(), "too many checks")
@@ -194,7 +195,7 @@ func TestMergeChecksAndOverride(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, mr, checks := autoRig(t)
 			if !tc.ignore {
-				checks.EXPECT().CommitChecks(mock.Anything, r.repo, r.head().String()).Return(tc.checks, nil).Once()
+				checks.EXPECT().CommitChecks(mock.Anything, r.repoID(t), r.head().String()).Return(tc.checks, nil).Once()
 			}
 			_, err := r.mrs.Merge(r.ctx, tc.principal, r.repo, mr.Number, ports.MergeParams{HeadID: r.head(), IgnoreChecks: tc.ignore})
 			if tc.want != nil {

@@ -48,8 +48,8 @@ func (_m *MergeabilityTrigger) EXPECT() *MergeabilityTrigger_Expecter {
 }
 
 // OnBranchesMoved provides a mock function for the type MergeabilityTrigger
-func (_mock *MergeabilityTrigger) OnBranchesMoved(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate) {
-	_mock.Called(ctx, repo, updates)
+func (_mock *MergeabilityTrigger) OnBranchesMoved(ctx context.Context, id domain.RepoID, updates []domain.RefUpdate) {
+	_mock.Called(ctx, id, updates)
 	return
 }
 
@@ -60,21 +60,21 @@ type MergeabilityTrigger_OnBranchesMoved_Call struct {
 
 // OnBranchesMoved is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - updates []domain.RefUpdate
-func (_e *MergeabilityTrigger_Expecter) OnBranchesMoved(ctx any, repo any, updates any) *MergeabilityTrigger_OnBranchesMoved_Call {
-	return &MergeabilityTrigger_OnBranchesMoved_Call{Call: _e.mock.On("OnBranchesMoved", ctx, repo, updates)}
+func (_e *MergeabilityTrigger_Expecter) OnBranchesMoved(ctx any, id any, updates any) *MergeabilityTrigger_OnBranchesMoved_Call {
+	return &MergeabilityTrigger_OnBranchesMoved_Call{Call: _e.mock.On("OnBranchesMoved", ctx, id, updates)}
 }
 
-func (_c *MergeabilityTrigger_OnBranchesMoved_Call) Run(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)) *MergeabilityTrigger_OnBranchesMoved_Call {
+func (_c *MergeabilityTrigger_OnBranchesMoved_Call) Run(run func(ctx context.Context, id domain.RepoID, updates []domain.RefUpdate)) *MergeabilityTrigger_OnBranchesMoved_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 []domain.RefUpdate
 		if args[2] != nil {
@@ -94,14 +94,14 @@ func (_c *MergeabilityTrigger_OnBranchesMoved_Call) Return() *MergeabilityTrigge
 	return _c
 }
 
-func (_c *MergeabilityTrigger_OnBranchesMoved_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)) *MergeabilityTrigger_OnBranchesMoved_Call {
+func (_c *MergeabilityTrigger_OnBranchesMoved_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, updates []domain.RefUpdate)) *MergeabilityTrigger_OnBranchesMoved_Call {
 	_c.Run(run)
 	return _c
 }
 
 // OnOpened provides a mock function for the type MergeabilityTrigger
-func (_mock *MergeabilityTrigger) OnOpened(ctx context.Context, mr domain.MergeRequest) {
-	_mock.Called(ctx, mr)
+func (_mock *MergeabilityTrigger) OnOpened(ctx context.Context, id domain.RepoID, mr domain.MergeRequest) {
+	_mock.Called(ctx, id, mr)
 	return
 }
 
@@ -112,24 +112,30 @@ type MergeabilityTrigger_OnOpened_Call struct {
 
 // OnOpened is a helper method to define mock.On call
 //   - ctx context.Context
+//   - id domain.RepoID
 //   - mr domain.MergeRequest
-func (_e *MergeabilityTrigger_Expecter) OnOpened(ctx any, mr any) *MergeabilityTrigger_OnOpened_Call {
-	return &MergeabilityTrigger_OnOpened_Call{Call: _e.mock.On("OnOpened", ctx, mr)}
+func (_e *MergeabilityTrigger_Expecter) OnOpened(ctx any, id any, mr any) *MergeabilityTrigger_OnOpened_Call {
+	return &MergeabilityTrigger_OnOpened_Call{Call: _e.mock.On("OnOpened", ctx, id, mr)}
 }
 
-func (_c *MergeabilityTrigger_OnOpened_Call) Run(run func(ctx context.Context, mr domain.MergeRequest)) *MergeabilityTrigger_OnOpened_Call {
+func (_c *MergeabilityTrigger_OnOpened_Call) Run(run func(ctx context.Context, id domain.RepoID, mr domain.MergeRequest)) *MergeabilityTrigger_OnOpened_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.MergeRequest
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.MergeRequest)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 domain.MergeRequest
+		if args[2] != nil {
+			arg2 = args[2].(domain.MergeRequest)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -140,7 +146,7 @@ func (_c *MergeabilityTrigger_OnOpened_Call) Return() *MergeabilityTrigger_OnOpe
 	return _c
 }
 
-func (_c *MergeabilityTrigger_OnOpened_Call) RunAndReturn(run func(ctx context.Context, mr domain.MergeRequest)) *MergeabilityTrigger_OnOpened_Call {
+func (_c *MergeabilityTrigger_OnOpened_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, mr domain.MergeRequest)) *MergeabilityTrigger_OnOpened_Call {
 	_c.Run(run)
 	return _c
 }

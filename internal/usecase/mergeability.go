@@ -47,20 +47,22 @@ type MergeabilityConfig struct {
 }
 
 // Mergeability reconciles derived records, with one writer per repository.
-// Its work and retry state are bounded by the number of repositories.
+// Its work and retry state are bounded by the number of repositories, and
+// keyed by repository ID: a repository deleted and created again under its
+// name shares nothing with the old one.
 type Mergeability struct {
 	cfg            MergeabilityConfig
 	ctx            context.Context
 	cancel         context.CancelFunc
 	wg             sync.WaitGroup
 	mu             sync.Mutex
-	dirty          map[domain.RepoName]bool
-	order          []domain.RepoName
-	running, again map[domain.RepoName]bool
+	dirty          map[domain.RepoID]bool
+	order          []domain.RepoID
+	running, again map[domain.RepoID]bool
 	wake           chan struct{}
 	retryMu        sync.Mutex
-	retries        map[domain.RepoName]int
-	scheduled      map[domain.RepoName]bool
+	retries        map[domain.RepoID]int
+	scheduled      map[domain.RepoID]bool
 	heap           []retryItem
 	retryKick      chan struct{}
 	closed         bool
@@ -84,8 +86,8 @@ func NewMergeability(ctx context.Context, cfg MergeabilityConfig) *Mergeability 
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &Mergeability{cfg: cfg, ctx: ctx, cancel: cancel,
-		dirty: map[domain.RepoName]bool{}, running: map[domain.RepoName]bool{}, again: map[domain.RepoName]bool{}, wake: make(chan struct{}, 1),
-		retries: map[domain.RepoName]int{}, scheduled: map[domain.RepoName]bool{}, retryKick: make(chan struct{}, 1)}
+		dirty: map[domain.RepoID]bool{}, running: map[domain.RepoID]bool{}, again: map[domain.RepoID]bool{}, wake: make(chan struct{}, 1),
+		retries: map[domain.RepoID]int{}, scheduled: map[domain.RepoID]bool{}, retryKick: make(chan struct{}, 1)}
 }
 
 // Start starts workers and discovers repositories, retrying failed discovery.
@@ -101,7 +103,7 @@ func (s *Mergeability) Start() {
 			}
 			if err == nil {
 				for _, repo := range repos {
-					s.markDirty(repo.Name)
+					s.markDirty(repo.ID)
 				}
 				return
 			}
@@ -136,7 +138,7 @@ func (s *Mergeability) signal() {
 	}
 }
 
-func (s *Mergeability) markDirty(repo domain.RepoName) {
+func (s *Mergeability) markDirty(repo domain.RepoID) {
 	s.mu.Lock()
 	if s.running[repo] {
 		s.again[repo] = true
@@ -148,11 +150,11 @@ func (s *Mergeability) markDirty(repo domain.RepoName) {
 	s.signal()
 }
 
-func (s *Mergeability) next() (domain.RepoName, bool) {
+func (s *Mergeability) next() (domain.RepoID, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.order) == 0 {
-		return domain.RepoName{}, false
+		return "", false
 	}
 	repo := s.order[0]
 	s.order = s.order[1:]
@@ -194,43 +196,51 @@ func (s *Mergeability) loop() {
 }
 
 // OnOpened implements ports.MergeabilityTrigger.
-func (s *Mergeability) OnOpened(_ context.Context, mr domain.MergeRequest) { s.markDirty(mr.Repo) }
+func (s *Mergeability) OnOpened(_ context.Context, id domain.RepoID, _ domain.MergeRequest) {
+	s.markDirty(id)
+}
 
 // OnBranchesMoved dirties the repository for any branch update.
-func (s *Mergeability) OnBranchesMoved(_ context.Context, repo domain.RepoName, updates []domain.RefUpdate) {
+func (s *Mergeability) OnBranchesMoved(_ context.Context, id domain.RepoID, updates []domain.RefUpdate) {
 	for _, update := range updates {
 		if strings.HasPrefix(update.Ref, "refs/heads/") {
-			s.markDirty(repo)
+			s.markDirty(id)
 			return
 		}
 	}
 }
 
 // Read returns a current record, or checking and requests reconciliation.
-func (s *Mergeability) Read(ctx context.Context, mr domain.MergeRequest, targetTip domain.ObjectID) domain.Mergeability {
+func (s *Mergeability) Read(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, targetTip domain.ObjectID) domain.Mergeability {
 	if !mr.HeadID.IsZero() && !targetTip.IsZero() {
-		rec, err := s.cfg.Store.GetMergeability(ctx, mr.Repo, mr.Number)
+		rec, err := s.cfg.Store.GetMergeability(ctx, id, mr.Number)
 		if err == nil && rec.IsFor(targetTip, mr.HeadID) {
 			return rec
 		}
 	}
-	s.markDirty(mr.Repo)
+	s.markDirty(id)
 	return domain.Mergeability{Repo: mr.Repo, Number: mr.Number, State: domain.MergeabilityChecking}
 }
 
 // reconcile settles each open request for the tips read in this pass. A push
 // during computation requests another pass; old-tip records are harmless.
-func (s *Mergeability) reconcile(repo domain.RepoName) bool {
+func (s *Mergeability) reconcile(id domain.RepoID) bool {
 	ctx := s.ctx
-	meta, err := s.cfg.Meta.Get(ctx, repo)
+	meta, err := s.cfg.Meta.GetByID(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
-		return true
+		return true // gone, or replaced under its name: nothing of ours left
 	}
 	if err != nil {
-		s.logFailure(ctx, err, "get the repository", repo, 0)
+		if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+			ctxLog(ctx).Error().Err(err).Str("repo_id", string(id)).Msg("mergeability: get the repository")
+		}
 		return false
 	}
-	mrs, err := s.cfg.Store.ListOpen(ctx, repo)
+	repo := meta.Name
+	mrs, err := s.cfg.Store.ListOpen(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return true // deleted since GetByID
+	}
 	if err != nil {
 		s.logFailure(ctx, err, "list the open merge requests", repo, 0)
 		return false
@@ -246,7 +256,7 @@ func (s *Mergeability) reconcile(repo domain.RepoName) bool {
 			ok = ok && !transient
 			continue
 		}
-		prev, err := s.cfg.Store.GetMergeability(ctx, repo, mr.Number)
+		prev, err := s.cfg.Store.GetMergeability(ctx, id, mr.Number)
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			s.logFailure(ctx, err, "get the mergeability", repo, mr.Number)
 			ok = false
@@ -275,12 +285,12 @@ func (s *Mergeability) reconcile(repo domain.RepoName) bool {
 		}
 		s.cfg.Bus.Publish(ctx, domain.MergeRequestMergeability{
 			Repo: repo, Number: mr.Number, Mergeability: res, At: res.CheckedAt,
-			Visibility: meta.Visibility, CreatedAt: meta.CreatedAt,
+			RepoID: meta.ID, Visibility: meta.Visibility, CreatedAt: meta.CreatedAt,
 		})
 		changed = true
 	}
 	if changed && s.cfg.AutoMerge != nil {
-		s.cfg.AutoMerge.OnRepoChanged(ctx, repo)
+		s.cfg.AutoMerge.OnRepoChanged(ctx, id)
 	}
 	return ok
 }
@@ -297,16 +307,16 @@ func (s *Mergeability) logFailure(ctx context.Context, err error, op string, rep
 	e.Msg("mergeability: " + op)
 }
 
-// retryItem is one scheduled retry.
+// retryItem is one scheduled retry of the repository of ID key.
 type retryItem struct {
 	due time.Time
-	key domain.RepoName
+	key domain.RepoID
 }
 
 // retry schedules a retry of key after a bounded exponential backoff. It is
 // deduplicated per key, gives up after mergeabilityRetries attempts and stops
 // on Close. All retries share one scheduler goroutine.
-func (s *Mergeability) retry(key domain.RepoName) {
+func (s *Mergeability) retry(key domain.RepoID) {
 	s.retryMu.Lock()
 	defer s.retryMu.Unlock()
 	if s.closed || s.scheduled[key] {
@@ -385,11 +395,11 @@ func (s *Mergeability) scheduler() {
 // popDue removes the waited item and the ones due as well. The waited item is
 // removed regardless of the clock only when both its key and its deadline
 // match: a replacement retry of the same repository is kept until it is due.
-func (s *Mergeability) popDue(waited retryItem) []domain.RepoName {
+func (s *Mergeability) popDue(waited retryItem) []domain.RepoID {
 	s.retryMu.Lock()
 	defer s.retryMu.Unlock()
 	now := s.cfg.Clock.Now()
-	var out []domain.RepoName
+	var out []domain.RepoID
 	s.heap = slices.DeleteFunc(s.heap, func(it retryItem) bool {
 		if (it.key != waited.key || !it.due.Equal(waited.due)) && it.due.After(now) {
 			return false
@@ -402,7 +412,7 @@ func (s *Mergeability) popDue(waited retryItem) []domain.RepoName {
 }
 
 // retryDone forgets the failures of key after a success.
-func (s *Mergeability) retryDone(key domain.RepoName) {
+func (s *Mergeability) retryDone(key domain.RepoID) {
 	s.retryMu.Lock()
 	delete(s.retries, key)
 	delete(s.scheduled, key)

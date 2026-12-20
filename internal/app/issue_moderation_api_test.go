@@ -75,6 +75,8 @@ func TestIssueModerationOverTheAPI(t *testing.T) {
 	res, err := owner.issue.ListPendingIssues(ctx, &pb.ListPendingIssuesRequest{Repo: "priv"})
 	require.NoError(t, err)
 	assert.Empty(t, res.GetIssues())
+	_, err = owner.issue.ListPendingIssues(ctx, &pb.ListPendingIssuesRequest{Repo: "unknown"})
+	assert.Equal(t, "not_found", codeName(err), "an unknown repository")
 
 	// An owner does learn that a repository name is malformed.
 	_, err = owner.issue.ApproveIssue(ctx, &pb.ApproveIssueRequest{Repo: "Bad Repo!", Id: p1.ID.String()})
@@ -108,7 +110,9 @@ func TestIssueModerationOverTheAPI(t *testing.T) {
 	banned, err = r.forge.IssueBans.Banned(ctx, p2.IPHash, time.Now().Add(domain.BanDuration+time.Hour))
 	require.NoError(t, err)
 	assert.False(t, banned, "the ban expires")
-	_, err = r.forge.PendingIssues.Get(ctx, p2.Repo, p2.ID)
+	p2Repo, err := r.forge.Repos.Get(ctx, domain.Root(), p2.Repo)
+	require.NoError(t, err)
+	_, err = r.forge.PendingIssues.Get(ctx, p2Repo.ID, p2.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Rejecting without a ban bans nobody.

@@ -36,19 +36,19 @@ func TestLanguagesRoundTrip(t *testing.T) {
 	id := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 
-	_, ok, err := l.Get(ctx, n)
+	_, ok, err := l.Get(ctx, id)
 	require.NoError(t, err)
 	require.False(t, ok)
 
 	want := fullLanguages(t, n)
 	require.NoError(t, l.Put(ctx, id, want))
-	got, ok, err := l.Get(ctx, n)
+	got, ok, err := l.Get(ctx, id)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, want, got)
 
 	require.NoError(t, l.Delete(ctx, n, id))
-	_, ok, err = l.Get(ctx, n)
+	_, ok, err = l.Get(ctx, id)
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.NoError(t, l.Delete(ctx, n, id)) // missing: not an error
@@ -72,15 +72,21 @@ func TestLanguagesPinnedToTheRepositoryID(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: cur, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	require.ErrorIs(t, l.Put(ctx, old, fullLanguages(t, n)), domain.ErrNotFound)
 	require.ErrorIs(t, l.Put(ctx, "", fullLanguages(t, n)), domain.ErrNotFound)
-	_, ok, err := l.Get(ctx, n)
+	_, ok, err := l.Get(ctx, cur)
 	require.NoError(t, err)
 	require.False(t, ok)
 
 	require.NoError(t, l.Put(ctx, cur, fullLanguages(t, n)))
 	require.NoError(t, l.Delete(ctx, n, old)) // another repository: not an error
-	_, ok, err = l.Get(ctx, n)
+	_, ok, err = l.Get(ctx, cur)
 	require.NoError(t, err)
 	require.True(t, ok, "the record of the replacement is kept")
+	_, ok, err = l.Get(ctx, old)
+	require.NoError(t, err)
+	require.False(t, ok, "the deleted ID reads nothing, not even the replacement's record")
+	_, ok, err = l.Get(ctx, "")
+	require.NoError(t, err)
+	require.False(t, ok)
 }
 
 func TestLanguagesDeletedWithRepository(t *testing.T) {
@@ -93,11 +99,17 @@ func TestLanguagesDeletedWithRepository(t *testing.T) {
 		require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: r, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 		require.NoError(t, l.Put(ctx, id, fullLanguages(t, r)))
 	}
+	ids := map[domain.RepoName]domain.RepoID{}
+	for _, r := range []domain.RepoName{n, keep} {
+		repo, err := s.Get(ctx, r)
+		require.NoError(t, err)
+		ids[r] = repo.ID
+	}
 	require.NoError(t, s.DeleteNamedForTest(ctx, n))
-	_, ok, err := l.Get(ctx, n)
+	_, ok, err := l.Get(ctx, ids[n])
 	require.NoError(t, err)
 	require.False(t, ok)
-	_, ok, err = l.Get(ctx, keep)
+	_, ok, err = l.Get(ctx, ids[keep])
 	require.NoError(t, err)
 	require.True(t, ok)
 }
@@ -130,7 +142,7 @@ func TestLanguagesPutRetriesAgainstConcurrentMutate(t *testing.T) {
 		}
 	}()
 	wg.Wait()
-	_, ok, err := l.Get(ctx, n)
+	_, ok, err := l.Get(ctx, id)
 	require.NoError(t, err)
 	require.True(t, ok)
 }

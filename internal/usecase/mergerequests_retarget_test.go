@@ -47,7 +47,7 @@ func TestMergeRequestRetarget(t *testing.T) {
 	t.Run("changes target and index", testRetargetIndex)
 	t.Run("same target", func(t *testing.T) {
 		r, mr := newRetargetRig(t)
-		before, err := r.store.MergeRequests().Get(r.ctx, r.repo, mr.Number)
+		before, err := r.store.MergeRequests().Get(r.ctx, r.repoID(t), mr.Number)
 		require.NoError(t, err)
 		got, err := editTarget(r, mr, "feat")
 		require.NoError(t, err)
@@ -83,10 +83,10 @@ func testRetargetIndex(t *testing.T) {
 	assert.Equal(t, mr.Number, edited.MergeRequest.Number)
 	assert.Equal(t, []string{"target_branch"}, edited.ChangedFields)
 	store := r.store.MergeRequests()
-	main, _, err := store.OpenByTarget(r.ctx, r.repo, []string{"main"}, 10)
+	main, _, err := store.OpenByTarget(r.ctx, r.repoID(t), []string{"main"}, 10)
 	require.NoError(t, err)
 	assert.Contains(t, main, mr.Number)
-	feat, _, err := store.OpenByTarget(r.ctx, r.repo, []string{"feat"}, 10)
+	feat, _, err := store.OpenByTarget(r.ctx, r.repoID(t), []string{"feat"}, 10)
 	require.NoError(t, err)
 	assert.NotContains(t, feat, mr.Number)
 }
@@ -292,12 +292,13 @@ func TestMergeWhenChildrenCannotBePlanned(t *testing.T) {
 			open := domain.MergeRequest{Repo: repo.Name, Number: 1, State: domain.MRStateOpen, Source: "feat", Target: "main"}
 
 			meta.EXPECT().Get(mock.Anything, repo.Name).Return(repo, nil)
-			store.EXPECT().Get(mock.Anything, repo.Name, int64(1)).Return(open, nil)
+			meta.EXPECT().GetByID(mock.Anything, repo.ID).Return(repo, nil)
+			store.EXPECT().Get(mock.Anything, repo.ID, int64(1)).Return(open, nil)
 			git.EXPECT().BranchHead(mock.Anything, repo.Name, "feat").Return(head, nil)
 			git.EXPECT().BranchHead(mock.Anything, repo.Name, "main").Return(tip, nil)
 			git.EXPECT().IsAncestor(mock.Anything, repo.Name, tip, head).Return(true, nil)
 			git.EXPECT().IsAncestor(mock.Anything, repo.Name, head, tip).Return(false, nil)
-			store.EXPECT().ListOpen(mock.Anything, repo.Name).Return(nil, boom).Once()
+			store.EXPECT().ListOpen(mock.Anything, repo.ID).Return(nil, boom).Once()
 
 			params := ports.MergeParams{HeadID: head, DeleteSource: tc.deleteSource}
 			if tc.deleteSource {

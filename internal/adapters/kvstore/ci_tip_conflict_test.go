@@ -48,7 +48,7 @@ func TestDeleteRefTipIfExhaustsRepositoryGuardConflicts(t *testing.T) {
 	err := ci.deleteRefTipWithApply(ctx, repo, id, tip.Ref, tip.Sha, competingApply(t, s, repo, updateAttemptsTip, &attempts))
 	require.ErrorIs(t, err, domain.ErrConflict)
 	require.Equal(t, updateAttemptsTip, attempts)
-	got, err := ci.GetRefTip(ctx, repo, tip.Ref)
+	got, err := ci.GetRefTip(ctx, scopeOfRepo(t, s, repo).id(), tip.Ref)
 	require.NoError(t, err)
 	require.Equal(t, tip, got)
 }
@@ -82,11 +82,11 @@ func TestWriteRefTipsExhaustedConflictsLeaveEveryRecord(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrConflict)
 	require.Equal(t, updateAttemptsTip, attempts)
 	for _, want := range before {
-		got, err := ci.GetRefTip(ctx, repo, want.Ref)
+		got, err := ci.GetRefTip(ctx, scopeOfRepo(t, s, repo).id(), want.Ref)
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 	}
-	_, err = ci.GetRefTip(ctx, repo, "refs/heads/feat")
+	_, err = ci.GetRefTip(ctx, scopeOfRepo(t, s, repo).id(), "refs/heads/feat")
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -101,11 +101,11 @@ func TestWriteRefTipsRetriesTheWholeBatchOnConflict(t *testing.T) {
 	require.NoError(t, ci.writeRefTipsWithApply(ctx, repo, before[0].RepoID, puts, deleted, competingApply(t, s, repo, 1, &attempts)))
 	require.Equal(t, 2, attempts)
 	for _, want := range puts {
-		got, err := ci.GetRefTip(ctx, repo, want.Ref)
+		got, err := ci.GetRefTip(ctx, scopeOfRepo(t, s, repo).id(), want.Ref)
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 	}
-	_, err := ci.GetRefTip(ctx, repo, deleted[0])
+	_, err := ci.GetRefTip(ctx, scopeOfRepo(t, s, repo).id(), deleted[0])
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -129,10 +129,10 @@ func TestWriteRefTipsTooLargeWritesNothing(t *testing.T) {
 	require.ErrorIs(t, err, ports.ErrRefTipsTooLarge)
 	require.ErrorIs(t, err, domain.ErrInvalid)
 	for _, want := range before {
-		got, err := ci.GetRefTip(ctx, repo, want.Ref)
+		got, err := ci.GetRefTip(ctx, scopeOfRepo(t, s, repo).id(), want.Ref)
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 	}
-	_, err = ci.GetRefTip(ctx, repo, puts[0].Ref)
+	_, err = ci.GetRefTip(ctx, scopeOfRepo(t, s, repo).id(), puts[0].Ref)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }

@@ -46,8 +46,8 @@ func (_m *RefsObserver) EXPECT() *RefsObserver_Expecter {
 }
 
 // RefsChanged provides a mock function for the type RefsObserver
-func (_mock *RefsObserver) RefsChanged(repo domain.RepoName) {
-	_mock.Called(repo)
+func (_mock *RefsObserver) RefsChanged(id domain.RepoID) {
+	_mock.Called(id)
 	return
 }
 
@@ -57,16 +57,16 @@ type RefsObserver_RefsChanged_Call struct {
 }
 
 // RefsChanged is a helper method to define mock.On call
-//   - repo domain.RepoName
-func (_e *RefsObserver_Expecter) RefsChanged(repo any) *RefsObserver_RefsChanged_Call {
-	return &RefsObserver_RefsChanged_Call{Call: _e.mock.On("RefsChanged", repo)}
+//   - id domain.RepoID
+func (_e *RefsObserver_Expecter) RefsChanged(id any) *RefsObserver_RefsChanged_Call {
+	return &RefsObserver_RefsChanged_Call{Call: _e.mock.On("RefsChanged", id)}
 }
 
-func (_c *RefsObserver_RefsChanged_Call) Run(run func(repo domain.RepoName)) *RefsObserver_RefsChanged_Call {
+func (_c *RefsObserver_RefsChanged_Call) Run(run func(id domain.RepoID)) *RefsObserver_RefsChanged_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 domain.RepoName
+		var arg0 domain.RepoID
 		if args[0] != nil {
-			arg0 = args[0].(domain.RepoName)
+			arg0 = args[0].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -80,7 +80,7 @@ func (_c *RefsObserver_RefsChanged_Call) Return() *RefsObserver_RefsChanged_Call
 	return _c
 }
 
-func (_c *RefsObserver_RefsChanged_Call) RunAndReturn(run func(repo domain.RepoName)) *RefsObserver_RefsChanged_Call {
+func (_c *RefsObserver_RefsChanged_Call) RunAndReturn(run func(id domain.RepoID)) *RefsObserver_RefsChanged_Call {
 	_c.Run(run)
 	return _c
 }

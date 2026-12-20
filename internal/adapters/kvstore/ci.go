@@ -941,10 +941,11 @@ func draftAt(draft ports.CIRunDraft, v uint64) ports.CIRunDraft {
 
 // --- reads ---
 
-// GetRun reads run/<scope>/<id>.
-func (c *CI) GetRun(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error) {
+// GetRun reads run/<scope>/<id> of the repository of ID repoID, named by its
+// current name.
+func (c *CI) GetRun(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, repo)
+	sc, repo, err := scopeByID(ctx, snap, repoID)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -979,11 +980,11 @@ func (c *CI) GetRunSource(ctx context.Context, runID int64) (domain.CIRunSource,
 	}, nil
 }
 
-// ListRuns returns the runs of the repository, newest first.
-func (c *CI) ListRuns(ctx context.Context, repo domain.RepoName, before int64, limit int) ([]domain.CIRun, error) {
+// ListRuns returns the runs of the repository of ID id, newest first.
+func (c *CI) ListRuns(ctx context.Context, id domain.RepoID, before int64, limit int) ([]domain.CIRun, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, repo, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	start := []byte(runsPrefix(sc))
@@ -1020,11 +1021,11 @@ func (c *CI) ListRuns(ctx context.Context, repo domain.RepoName, before int64, l
 	return all, nil
 }
 
-// RunIDs returns the ids of the runs of the repository.
-func (c *CI) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error) {
+// RunIDs returns the ids of the runs of the repository of ID id.
+func (c *CI) RunIDs(ctx context.Context, id domain.RepoID) ([]int64, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	var ids []int64
@@ -1180,12 +1181,12 @@ func (c *CI) ListActiveJobs(ctx context.Context) ([]domain.CIJob, error) {
 	return out, nil
 }
 
-// ListChecks returns the checks of a commit ordered by creation time then
-// name.
-func (c *CI) ListChecks(ctx context.Context, repo domain.RepoName, sha string, limit int) ([]domain.CICheck, bool, error) {
+// ListChecks returns the checks of a commit of the repository of ID id ordered
+// by creation time then name.
+func (c *CI) ListChecks(ctx context.Context, id domain.RepoID, sha string, limit int) ([]domain.CICheck, bool, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, repo, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, false, err
 	}
 	var out []domain.CICheck

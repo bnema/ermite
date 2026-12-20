@@ -21,14 +21,13 @@ const (
 	statsTTL = 10 * time.Minute
 )
 
-// statsKey names the figures of one state of a repository: its life (the
-// creation time), its last push or merge (which every ref change, tags
-// included, moves) and the head counted from.
+// statsKey names the figures of one state of a repository: its ID (one life
+// of a name), its last push or merge (which every ref change, tags included,
+// moves) and the head counted from.
 type statsKey struct {
-	repo    domain.RepoName
-	created int64
-	pushed  int64
-	head    domain.ObjectID
+	repo   domain.RepoID
+	pushed int64
+	head   domain.ObjectID
 }
 
 type statsEntry struct {
@@ -129,7 +128,7 @@ func (b *Browse) RepoStats(ctx context.Context, p domain.Principal, repo domain.
 	if err != nil {
 		return ports.RepoStats{}, err
 	}
-	key := statsKey{repo: r.Name, created: repoEpoch(r), pushed: r.PushedAt.UnixNano(), head: head}
+	key := statsKey{repo: r.ID, pushed: r.PushedAt.UnixNano(), head: head}
 	return b.stats.get(ctx, key, now, func() (ports.RepoStats, error) {
 		// The read outlives a caller that gives up: the others wait for it.
 		rctx := context.WithoutCancel(ctx)

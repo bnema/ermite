@@ -147,7 +147,7 @@ func (c *CI) jobRepoID(ctx context.Context, j domain.CIJob) (domain.RepoID, erro
 // another repository the write is domain.ErrNotFound.
 func (c *CI) updateArtifacts(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, fn func(used int64, w *ports.CIArtifactWrite) error) error {
 	for range artifactTries {
-		used, version, err := c.cfg.Artifacts.ArtifactUsage(ctx, repo)
+		used, version, err := c.cfg.Artifacts.ArtifactUsage(ctx, repoID)
 		if err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func (c *CI) errQuota(repo domain.RepoName) error {
 // one repository: repositories never wait for one another.
 type artifactReservations struct {
 	mu    sync.Mutex
-	repos map[domain.RepoName]*repoReservations
+	repos map[domain.RepoID]*repoReservations
 }
 
 // repoReservations are the reservations of one repository. An entry stays
@@ -209,11 +209,13 @@ type repoReservations struct {
 	art   map[int64]int64
 }
 
-func (r *artifactReservations) of(repo domain.RepoName) *repoReservations {
+// of returns the reservations of the repository of ID repo: a repository
+// created again under the name of a deleted one starts with none.
+func (r *artifactReservations) of(repo domain.RepoID) *repoReservations {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.repos == nil {
-		r.repos = map[domain.RepoName]*repoReservations{}
+		r.repos = map[domain.RepoID]*repoReservations{}
 	}
 	rr := r.repos[repo]
 	if rr == nil {
@@ -223,12 +225,19 @@ func (r *artifactReservations) of(repo domain.RepoName) *repoReservations {
 	return rr
 }
 
-// reserve takes n bytes for artifact a, or returns the limit it would cross.
-func (c *CI) reserve(ctx context.Context, a domain.CIArtifact, n int64) error {
-	r := c.reservations.of(a.Repo)
+// forget drops the reservations of the deleted repository of ID repo.
+func (r *artifactReservations) forget(repo domain.RepoID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	used, _, err := c.cfg.Artifacts.ArtifactUsage(ctx, a.Repo)
+	delete(r.repos, repo)
+}
+
+// reserve takes n bytes for artifact a, or returns the limit it would cross.
+func (c *CI) reserve(ctx context.Context, a domain.CIArtifact, n int64) error {
+	r := c.reservations.of(a.RepoID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	used, _, err := c.cfg.Artifacts.ArtifactUsage(ctx, a.RepoID)
 	if err != nil {
 		return err
 	}
@@ -253,7 +262,7 @@ func (c *CI) release(a domain.CIArtifact, n int64) {
 	if n == 0 {
 		return
 	}
-	r := c.reservations.of(a.Repo)
+	r := c.reservations.of(a.RepoID)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.total = max(r.total-n, 0)
@@ -341,7 +350,7 @@ type artifactLock struct {
 func (c *CI) removeArtifacts(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, runID int64, pick func(domain.CIArtifact) bool) ([]domain.CIArtifact, error) {
 	var removed []domain.CIArtifact
 	err := c.updateArtifacts(ctx, repo, repoID, func(used int64, w *ports.CIArtifactWrite) error {
-		arts, err := c.cfg.Artifacts.RunArtifacts(ctx, repo, runID)
+		arts, err := c.cfg.Artifacts.RunArtifacts(ctx, repoID, runID)
 		if err != nil {
 			return err
 		}
@@ -459,7 +468,7 @@ func (c *CI) CreateJobArtifact(ctx context.Context, secret string, params ports.
 		if used >= c.cfg.ArtifactLimits.Quota {
 			return c.errQuota(j.Repo)
 		}
-		arts, err := c.cfg.Artifacts.RunArtifacts(ctx, j.Repo, j.RunID)
+		arts, err := c.cfg.Artifacts.RunArtifacts(ctx, repoID, j.RunID)
 		if err != nil {
 			return err
 		}
@@ -753,7 +762,7 @@ func (c *CI) FinalizeJobArtifact(ctx context.Context, secret, jobID, name string
 	var out domain.CIArtifact
 	var replaced []domain.CIArtifact
 	err = c.updateArtifacts(ctx, j.Repo, repoID, func(used int64, w *ports.CIArtifactWrite) error {
-		arts, err := c.cfg.Artifacts.RunArtifacts(ctx, j.Repo, j.RunID)
+		arts, err := c.cfg.Artifacts.RunArtifacts(ctx, repoID, j.RunID)
 		if err != nil {
 			return err
 		}
@@ -816,11 +825,11 @@ func (c *CI) FinalizeJobArtifact(ctx context.Context, secret, jobID, name string
 
 // ListJobArtifacts lists the visible artifacts of the job's run.
 func (c *CI) ListJobArtifacts(ctx context.Context, secret, jobID, name string, artifactID int64) ([]domain.CIArtifact, error) {
-	j, _, err := c.artifactJob(ctx, secret, jobID)
+	j, repoID, err := c.artifactJob(ctx, secret, jobID)
 	if err != nil {
 		return nil, err
 	}
-	arts, err := c.visibleArtifacts(ctx, j.Repo, j.RunID)
+	arts, err := c.visibleArtifacts(ctx, repoID, j.RunID)
 	if err != nil {
 		return nil, err
 	}
@@ -833,8 +842,8 @@ func (c *CI) ListJobArtifacts(ctx context.Context, secret, jobID, name string, a
 	return out, nil
 }
 
-func (c *CI) visibleArtifacts(ctx context.Context, repo domain.RepoName, runID int64) ([]domain.CIArtifact, error) {
-	arts, err := c.cfg.Artifacts.RunArtifacts(ctx, repo, runID)
+func (c *CI) visibleArtifacts(ctx context.Context, repoID domain.RepoID, runID int64) ([]domain.CIArtifact, error) {
+	arts, err := c.cfg.Artifacts.RunArtifacts(ctx, repoID, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -955,17 +964,18 @@ func (c *CI) artifactRepo(ctx context.Context, p domain.Principal, name domain.R
 // ListArtifacts lists the visible artifacts of a run with the space of the
 // repository.
 func (c *CI) ListArtifacts(ctx context.Context, p domain.Principal, name domain.RepoName, runID int64) (ports.ArtifactList, error) {
-	if _, err := c.artifactRepo(ctx, p, name); err != nil {
-		return ports.ArtifactList{}, err
-	}
-	if _, err := c.runOf(ctx, name, runID); err != nil {
-		return ports.ArtifactList{}, err
-	}
-	arts, err := c.visibleArtifacts(ctx, name, runID)
+	repo, err := c.artifactRepo(ctx, p, name)
 	if err != nil {
 		return ports.ArtifactList{}, err
 	}
-	used, _, err := c.cfg.Artifacts.ArtifactUsage(ctx, name)
+	if _, err := c.runOf(ctx, repo.ID, runID); err != nil {
+		return ports.ArtifactList{}, err
+	}
+	arts, err := c.visibleArtifacts(ctx, repo.ID, runID)
+	if err != nil {
+		return ports.ArtifactList{}, err
+	}
+	used, _, err := c.cfg.Artifacts.ArtifactUsage(ctx, repo.ID)
 	if err != nil {
 		return ports.ArtifactList{}, err
 	}
@@ -1013,7 +1023,7 @@ func (c *CI) DeleteArtifact(ctx context.Context, p domain.Principal, name domain
 	if err != nil {
 		return err
 	}
-	run, err := c.runOf(ctx, name, a.RunID)
+	run, err := c.runOf(ctx, repo.ID, a.RunID)
 	if err != nil {
 		return err
 	}

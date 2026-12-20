@@ -42,13 +42,13 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 	if err := v.Err(); err != nil {
 		return domain.MergeRequest{}, err
 	}
-	unlock, err := m.lockRepo(ctx, name)
+	unlock, err := m.lockRepo(ctx, authorized.ID)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
 	defer unlock()
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, name, number)
+		mr, err := m.store.Get(ctx, authorized.ID, number)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
@@ -64,12 +64,11 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 		if !p.AllowsRef("refs/heads/" + mr.Target) {
 			return domain.MergeRequest{}, fmt.Errorf("%w: this token may not write %s", domain.ErrForbidden, mr.Target)
 		}
-		repo, err := m.meta.Get(ctx, name)
+		// The settings are read again under the lock, by ID: a repository
+		// replaced since the authorization is domain.ErrNotFound.
+		repo, err := m.meta.GetByID(ctx, authorized.ID)
 		if err != nil {
 			return domain.MergeRequest{}, err
-		}
-		if repo.ID != authorized.ID {
-			return domain.MergeRequest{}, domain.ErrNotFound // replaced since the authorization
 		}
 		settings := repo.EffectiveSettings()
 		if !settings.AllowAutoMerge {
@@ -96,9 +95,9 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 			return domain.MergeRequest{}, err
 		}
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
-		m.bus.Publish(ctx, domain.MergeRequestAutoMergeEnabled{MergeRequest: mr, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		m.bus.Publish(ctx, domain.MergeRequestAutoMergeEnabled{MergeRequest: mr, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		if m.autoMerge != nil {
-			m.autoMerge.OnAutoMergeEnabled(ctx, name)
+			m.autoMerge.OnAutoMergeEnabled(ctx, repo.ID)
 		}
 		return m.withHead(ctx, mr)
 	}
@@ -112,12 +111,12 @@ func (m *MergeRequests) CancelAutoMerge(ctx context.Context, p domain.Principal,
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	unlock, err := m.lockRepo(ctx, name)
+	unlock, err := m.lockRepo(ctx, authorized.ID)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
 	defer unlock()
-	mr, err := m.store.Get(ctx, name, number)
+	mr, err := m.store.Get(ctx, authorized.ID, number)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -130,7 +129,7 @@ func (m *MergeRequests) CancelAutoMerge(ctx context.Context, p domain.Principal,
 	if mr.AutoMerge == nil {
 		return domain.MergeRequest{}, fmt.Errorf("%w: auto-merge is not enabled", domain.ErrPreconditionFailed)
 	}
-	mr, err = m.cancelAutoLocked(ctx, authorized.ID, mr, "cancelled by "+domain.AuthorName(p))
+	mr, err = m.cancelAutoLocked(ctx, authorized, mr, "cancelled by "+domain.AuthorName(p))
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
@@ -138,39 +137,38 @@ func (m *MergeRequests) CancelAutoMerge(ctx context.Context, p domain.Principal,
 }
 
 // cancelAuto takes the merge lock and only cancels the intent evaluated by the
-// caller, in the repository of ID repoID it was read from. A concurrent
-// re-enable, close or merge must not be undone.
-func (m *MergeRequests) cancelAuto(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest, reason string) error {
-	unlock, err := m.lockRepo(ctx, mr.Repo)
+// caller, in the repository it was read from. A concurrent re-enable, close or
+// merge must not be undone.
+func (m *MergeRequests) cancelAuto(ctx context.Context, repo domain.Repo, mr domain.MergeRequest, reason string) error {
+	unlock, err := m.lockRepo(ctx, repo.ID)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	_, err = m.cancelAutoLocked(ctx, repoID, mr, reason)
+	_, err = m.cancelAutoLocked(ctx, repo, mr, reason)
 	return err
 }
 
-func (m *MergeRequests) cancelAutoLocked(ctx context.Context, repoID domain.RepoID, expected domain.MergeRequest, reason string) (domain.MergeRequest, error) {
+// cancelAutoLocked cancels the intent of expected in repo, the repository the
+// caller resolved: it is not looked up again.
+func (m *MergeRequests) cancelAutoLocked(ctx context.Context, repo domain.Repo, expected domain.MergeRequest, reason string) (domain.MergeRequest, error) {
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, expected.Repo, expected.Number)
+		mr, err := m.store.Get(ctx, repo.ID, expected.Number)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
 		if !mr.IsOpen() || mr.AutoMerge == nil || expected.AutoMerge == nil || *mr.AutoMerge != *expected.AutoMerge {
 			return mr, nil
 		}
-		repo, err := m.meta.Get(ctx, mr.Repo)
-		if err != nil {
-			return domain.MergeRequest{}, err
-		}
 		mr.AutoMerge, mr.UpdatedAt = nil, m.clock.Now().UTC()
-		if err := m.store.Update(ctx, repoID, mr); errors.Is(err, domain.ErrConflict) {
+		if err := m.store.Update(ctx, repo.ID, mr); errors.Is(err, domain.ErrConflict) {
 			continue
 		} else if err != nil {
 			return domain.MergeRequest{}, err
 		}
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
-		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: reason, At: mr.UpdatedAt, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
+		// repo was read before the lock; delivery checks canRead again.
+		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: reason, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return mr, nil
 	}
 	return domain.MergeRequest{}, fmt.Errorf("cancel auto-merge: %w", domain.ErrConflict)

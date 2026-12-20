@@ -25,7 +25,7 @@ func TestIssueEdit(t *testing.T) {
 
 			title, _ := domain.ParseIssueTitle("old")
 			old := domain.Issue{Repo: u.repo.Name, Number: 1, State: state, Title: title, UpdatedAt: now.Add(-time.Hour)}
-			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(old, nil)
+			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(old, nil)
 			if state != "pending" {
 				u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.Title.String() == "new" && i.UpdatedAt.Equal(now) }), mock.MatchedBy(func(events []domain.IssueEvent) bool {
 					return len(events) == 1 && events[0].Kind == domain.IssueEventEdited && len(events[0].ChangedFields) == 1 && events[0].ChangedFields[0] == "title"
@@ -33,7 +33,7 @@ func TestIssueEdit(t *testing.T) {
 				updated := old
 				updated.Title, _ = domain.ParseIssueTitle("new")
 				updated.UpdatedAt = now
-				u.bus.EXPECT().Publish(mock.Anything, domain.IssueEdited{Issue: updated, ChangedFields: []string{"title"}, At: now, Visibility: u.repo.Visibility, CreatedAt: u.repo.CreatedAt}).Return().Once()
+				u.bus.EXPECT().Publish(mock.Anything, domain.IssueEdited{Issue: updated, ChangedFields: []string{"title"}, At: now, RepoID: u.repo.ID, Visibility: u.repo.Visibility, CreatedAt: u.repo.CreatedAt}).Return().Once()
 			}
 			got, err := u.issues.Edit(context.Background(), domain.Root(), u.repo.Name, 1, ports.EditIssueParams{Title: textPtr("new")})
 			if state == "pending" {
@@ -48,7 +48,7 @@ func TestIssueEdit(t *testing.T) {
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		title, _ := domain.ParseIssueTitle("old")
 		old := domain.Issue{State: domain.IssueStateOpen, Title: title, UpdatedAt: now.Add(-time.Hour)}
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(old, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(old, nil)
 		got, err := u.issues.Edit(context.Background(), domain.Root(), u.repo.Name, 1, ports.EditIssueParams{Title: textPtr("old")})
 		require.NoError(t, err)
 		assert.Equal(t, old, got)
@@ -78,7 +78,7 @@ func TestMergeRequestEdit(t *testing.T) {
 			m := usecase.NewMergeRequests(usecase.MergeRequestsConfig{Meta: meta, Store: store, Bus: bus, Clock: clock, Links: links})
 			title, _ := domain.ParseMRTitle("old")
 			old := domain.MergeRequest{Repo: repo.Name, Number: 1, State: state, Title: title, UpdatedAt: now.Add(-time.Hour)}
-			store.EXPECT().Get(mock.Anything, repo.Name, int64(1)).Return(old, nil).Maybe()
+			store.EXPECT().Get(mock.Anything, repo.ID, int64(1)).Return(old, nil).Maybe()
 			if state != domain.MRStateMerged {
 				got, err := m.Edit(context.Background(), domain.Root(), repo.Name, 1, ports.EditMergeRequestParams{Title: textPtr("old")})
 				require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestMergeRequestEdit(t *testing.T) {
 				updated := old
 				updated.Description, _ = domain.ParsePlainText("Fixes #2")
 				updated.UpdatedAt = now
-				bus.EXPECT().Publish(mock.Anything, domain.MergeRequestEdited{MergeRequest: updated, ChangedFields: []string{"description"}, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return().Once()
+				bus.EXPECT().Publish(mock.Anything, domain.MergeRequestEdited{MergeRequest: updated, ChangedFields: []string{"description"}, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return().Once()
 				links.EXPECT().OnMergeRequestChanged(mock.Anything, domain.Root(), repo, int64(1)).Return()
 			}
 			_, err := m.Edit(context.Background(), domain.Root(), repo.Name, 1, ports.EditMergeRequestParams{Description: textPtr("Fixes #2")})

@@ -41,6 +41,9 @@ const (
 
 // runEvent is a change of a run that workflow_run workflows may be waiting for.
 type runEvent struct {
+	// repoID is the repository the run was created in: the event plans nothing
+	// in a repository created again under its name.
+	repoID domain.RepoID
 	run    domain.CIRun
 	action string
 	log    zerowrap.Logger
@@ -49,7 +52,7 @@ type runEvent struct {
 // onRunEvent queues the "requested" or "completed" event of a run and returns:
 // a worker handles it, so the run's lock is never held while workflows are read.
 // A full queue drops it, logged, like the queue of pushes.
-func (c *CI) onRunEvent(ctx context.Context, run domain.CIRun, action string) {
+func (c *CI) onRunEvent(ctx context.Context, repoID domain.RepoID, run domain.CIRun, action string) {
 	if run.IsDeps() {
 		return // a dependency run triggers no workflow
 	}
@@ -59,7 +62,7 @@ func (c *CI) onRunEvent(ctx context.Context, run domain.CIRun, action string) {
 	if closed {
 		return
 	}
-	e := runEvent{run: run, action: action, log: zerowrap.FromCtx(ctx)}
+	e := runEvent{repoID: repoID, run: run, action: action, log: zerowrap.FromCtx(ctx)}
 	select {
 	case c.runEvents <- e:
 	default:
@@ -130,7 +133,7 @@ func headBranchOf(run domain.CIRun, l runLinks) string {
 // workflowRunDepth is the number of workflow_run levels above and including run:
 // 0 for a run that is not a workflow_run run. The walk stops at a triggering
 // run that cannot be found, which counts for nothing more.
-func (c *CI) workflowRunDepth(ctx context.Context, run domain.CIRun) int {
+func (c *CI) workflowRunDepth(ctx context.Context, repoID domain.RepoID, run domain.CIRun) int {
 	depth := 0
 	for cur := run; cur.Event == eventWorkflowRun && depth <= maxWorkflowRunDepth; {
 		depth++
@@ -138,7 +141,7 @@ func (c *CI) workflowRunDepth(ctx context.Context, run domain.CIRun) int {
 		if err != nil || l.Event.WorkflowRun.ID == 0 {
 			break
 		}
-		parent, err := c.cfg.Store.GetRun(ctx, cur.Repo, l.Event.WorkflowRun.ID)
+		parent, err := c.cfg.Store.GetRun(ctx, repoID, l.Event.WorkflowRun.ID)
 		if err != nil {
 			break
 		}
@@ -184,20 +187,20 @@ func (c *CI) handleRunEvent(ctx context.Context, e runEvent) error {
 	if len(runners) == 0 {
 		return nil
 	}
-	if c.workflowRunDepth(ctx, e.run) >= maxWorkflowRunDepth {
+	if c.workflowRunDepth(ctx, e.repoID, e.run) >= maxWorkflowRunDepth {
 		e.log.Debug().Int64("run_id", e.run.ID).Msg("workflow_run chain limit reached: no run is triggered")
 		return nil
 	}
-	repo, err := c.cfg.Meta.Get(ctx, e.run.Repo)
+	repo, err := c.cfg.Meta.GetByID(ctx, e.repoID)
 	if err != nil {
 		return nil // deleted meanwhile
 	}
-	dt := c.defaultTipOf(ctx, repo.Name)
+	dt := c.defaultTipOf(ctx, repo.Name, repo.ID)
 	if dt.commit.IsZero() {
 		return nil // no default branch to run from
 	}
 	def, tip := dt.branch, dt.commit
-	files, err := c.workflowFiles(ctx, repo.Name, tip)
+	files, err := c.workflowFiles(ctx, repo.Name, repo.ID, tip)
 	if err != nil || len(files) == 0 {
 		return err
 	}

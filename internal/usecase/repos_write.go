@@ -43,9 +43,10 @@ func (r *Repos) View(ctx context.Context, repo domain.Repo) (ports.RepoView, err
 	}
 	view := ports.RepoView{Repo: repo, DefaultBranch: branch}
 	if r.langStore != nil {
-		// Best effort: a failure or a count of another repository of that name
-		// leaves the languages out.
-		rec, ok, err := r.langStore.Get(ctx, repo.Name)
+		// Best effort: a failure leaves the languages out. The record is read
+		// by the ID, never one of another repository of that name; its
+		// creation time guards a record left from before the re-key.
+		rec, ok, err := r.langStore.Get(ctx, repo.ID)
 		switch {
 		case err != nil:
 			if ctx.Err() == nil {
@@ -142,7 +143,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		// Archiving takes the merge lock too, so that a merge which read the
 		// repository as writable cannot move a branch once it is archived.
 		if r.mergeGate != nil && (params.AllowedMergeModes != nil || params.AllowAutoMerge != nil || params.Archived != nil) {
-			err = r.mergeGate.WithMergeLock(ctx, name, update)
+			err = r.mergeGate.WithMergeLock(ctx, before.ID, update)
 		} else {
 			err = update()
 		}
@@ -151,7 +152,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		}
 		metaDone = true
 		if r.autoMerge != nil {
-			r.autoMerge.OnRepoChanged(ctx, name)
+			r.autoMerge.OnRepoChanged(ctx, before.ID)
 		}
 	}
 	var headErr error
@@ -163,10 +164,10 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 			}
 		} else if r.mirror != nil {
 			// The default branch decides which refs are mirrored.
-			r.mirror.OnPush(ctx, name, []domain.RefUpdate{{Ref: "HEAD"}})
+			r.mirror.OnPush(ctx, repo.ID, []domain.RefUpdate{{Ref: "HEAD"}})
 		}
 		if headErr == nil && r.langs != nil {
-			r.langs.OnRepoChanged(ctx, name) // the count follows the default branch
+			r.langs.OnRepoChanged(ctx, repo.ID) // the count follows the default branch
 		}
 	}
 
@@ -182,7 +183,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		Msg("repository updated")
 	r.bus.Publish(ctx, domain.RepoUpdated{
 		Repo: name, At: r.clock.Now().UTC(),
-		Visibility: repo.Visibility, Previous: before.Visibility, CreatedAt: repo.CreatedAt,
+		RepoID: repo.ID, Visibility: repo.Visibility, Previous: before.Visibility, CreatedAt: repo.CreatedAt,
 	})
 	if headErr != nil {
 		return domain.Repo{}, headErr
@@ -233,25 +234,23 @@ func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, id domain.
 
 // Delete moves the repository directory to the trash, removes its metadata
 // and publishes RepoDeleted. The principal needs repo:admin on it (see
-// adminAccess) and no branch prefixes. A repository whose directory is already gone, left by a
-// delete that failed half way, loses its metadata.
+// adminAccess) and no branch prefixes. A repository whose directory is already
+// gone, left by a delete that failed half way, loses its metadata: calling
+// Delete again completes it.
 //
-// Every step is pinned to the repository authorized: one deleted and created
-// again under the name before its directory is trashed, or before its
-// metadata is deleted, is domain.ErrNotFound, and none of the replacement's
-// data (CI logs, release and attachment blobs) is removed and no RepoDeleted
-// is published. The Git directory is named by the repository name only: a
-// replacement created between the last check of the ID and the move to the
-// trash can still lose its directory (the Git side is not pinned yet).
+// The metadata delete is pinned to the ID authorized: when the name names
+// another repository by then (deleted and created again), it is
+// domain.ErrNotFound, none of the replacement's data (CI logs, release and
+// attachment blobs) is removed and no RepoDeleted is published. The Git
+// directory is named by the repository name only (the Git side is not pinned
+// yet): a replacement created between the authorization and the move to the
+// trash loses its directory.
 func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.RepoName) error {
 	repo, err := lookupRepo(ctx, r.meta, name)
 	if err != nil {
 		return err
 	}
 	if err := adminAccess(p, repo); err != nil {
-		return err
-	}
-	if err := r.stillNamed(ctx, repo); err != nil {
 		return err
 	}
 	log := zerowrap.FromCtx(ctx)
@@ -263,7 +262,7 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 	}
 	// Listed before the records go, since the logs are found by run id and
 	// the blobs by asset; acted on only once the metadata of repo.ID is gone.
-	runIDs, assets := r.repoContents(ctx, name)
+	runIDs, assets := r.repoContents(ctx, repo)
 	if err := r.meta.Delete(ctx, name, repo.ID); err != nil {
 		return fmt.Errorf("delete metadata of %q: %w", name, err)
 	}
@@ -273,26 +272,14 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 	return nil
 }
 
-// stillNamed is domain.ErrNotFound when the name of repo no longer names the
-// repository of its ID: deleted, or deleted and created again.
-func (r *Repos) stillNamed(ctx context.Context, repo domain.Repo) error {
-	cur, err := r.meta.Get(ctx, repo.Name)
-	if err != nil {
-		return err
-	}
-	if cur.ID != repo.ID {
-		return domain.ErrNotFound
-	}
-	return nil
-}
-
-// repoContents lists the CI runs and the release assets of the repository
-// named name; a listing that fails is logged and left to the sweeps.
-func (r *Repos) repoContents(ctx context.Context, name domain.RepoName) ([]int64, []domain.ReleaseAsset) {
+// repoContents lists the CI runs and the release assets of the repository;
+// a listing that fails is logged and left to the sweeps.
+func (r *Repos) repoContents(ctx context.Context, repo domain.Repo) ([]int64, []domain.ReleaseAsset) {
 	log := zerowrap.FromCtx(ctx)
+	name := repo.Name
 	var runIDs []int64
 	if r.ci != nil {
-		if ids, err := r.ci.RunIDs(ctx, name); err == nil {
+		if ids, err := r.ci.RunIDs(ctx, repo.ID); err == nil {
 			runIDs = ids
 		} else {
 			log.Warn().Err(err).Str("repo", name.String()).Msg("list the CI runs of the repository; their logs are left to the sweep")
@@ -319,7 +306,7 @@ func (r *Repos) removeRepoContents(ctx context.Context, repo domain.Repo, runIDs
 	if r.ci == nil {
 		return
 	}
-	r.ci.ForgetRepo(repo.Name)
+	r.ci.ForgetRepo(repo.ID)
 	if len(runIDs) > 0 {
 		if err := r.ci.RemoveLogs(ctx, runIDs); err != nil {
 			log := zerowrap.FromCtx(ctx)

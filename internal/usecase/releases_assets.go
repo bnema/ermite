@@ -51,14 +51,14 @@ func (r *Releases) UploadAsset(ctx context.Context, p domain.Principal, name dom
 		replaced = nil
 		// A release of another repository is as missing as one that never
 		// existed: the response does not tell them apart.
-		rel, err := r.store.GetRelease(ctx, name, a.ReleaseID)
+		rel, err := r.store.GetRelease(ctx, repo.ID, a.ReleaseID)
 		if err != nil {
 			return err
 		}
 		if err = access.draft(rel); err != nil {
 			return err
 		}
-		all, err := r.store.ListAssets(ctx, name, a.ReleaseID)
+		all, err := r.store.ListAssets(ctx, repo.ID, a.ReleaseID)
 		if err != nil {
 			return err
 		}
@@ -175,7 +175,7 @@ func (r *Releases) UploadAsset(ctx context.Context, p domain.Principal, name dom
 			return domain.ErrConflict
 		}
 		// The release may have been published while the bytes were streamed.
-		if err := r.draftRelease(ctx, access, name, current.ReleaseID); err != nil {
+		if err := r.draftRelease(ctx, access, repo.ID, current.ReleaseID); err != nil {
 			return err
 		}
 		current.State = domain.ReleaseAssetUploaded
@@ -191,7 +191,7 @@ func (r *Releases) UploadAsset(ctx context.Context, p domain.Principal, name dom
 	if err != nil {
 		return result, err
 	}
-	rel, e := r.store.GetRelease(ctx, name, a.ReleaseID)
+	rel, e := r.store.GetRelease(ctx, repo.ID, a.ReleaseID)
 	if e == nil {
 		r.emit(ctx, repo, rel, "updated")
 	}
@@ -237,9 +237,10 @@ func releaseBodyEnd(body io.Reader) error {
 	return err
 }
 
-// draftRelease refuses a draft-only writer an asset change on a release that is
-// not a draft. Call it inside a versioned release write.
-func (r *Releases) draftRelease(ctx context.Context, access releaseAccess, repo domain.RepoName, id int64) error {
+// draftRelease refuses a draft-only writer an asset change on a release of the
+// repository of ID repo that is not a draft. Call it inside a versioned
+// release write.
+func (r *Releases) draftRelease(ctx context.Context, access releaseAccess, repo domain.RepoID, id int64) error {
 	if !access.draftOnly {
 		return nil
 	}
@@ -294,10 +295,11 @@ func (r *Releases) removeAsset(ctx context.Context, repo domain.Repo, a domain.R
 
 // ListAssets returns completed assets only, ordered by name.
 func (r *Releases) ListAssets(ctx context.Context, p domain.Principal, repo domain.RepoName, id int64) ([]domain.ReleaseAsset, error) {
-	if _, err := r.GetRelease(ctx, p, repo, ports.ReleaseRef{ID: id}); err != nil {
+	meta, _, err := r.visibleRelease(ctx, p, repo, ports.ReleaseRef{ID: id})
+	if err != nil {
 		return nil, err
 	}
-	all, err := r.store.ListAssets(ctx, repo, id)
+	all, err := r.store.ListAssets(ctx, meta.ID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -327,12 +329,13 @@ func (r *Releases) GetAsset(ctx context.Context, p domain.Principal, repo domain
 		if ref.Name == "" {
 			return a, domain.ErrInvalid
 		}
+		var meta domain.Repo
 		var rel domain.Release
-		rel, err = r.GetRelease(ctx, p, repo, ports.ReleaseRef{Tag: ref.Tag, Latest: ref.Latest})
+		meta, rel, err = r.visibleRelease(ctx, p, repo, ports.ReleaseRef{Tag: ref.Tag, Latest: ref.Latest})
 		if err != nil {
 			return a, err
 		}
-		a, err = r.store.GetAssetByName(ctx, repo, rel.ID, ref.Name)
+		a, err = r.store.GetAssetByName(ctx, meta.ID, rel.ID, ref.Name)
 	}
 	if err == nil && a.State != domain.ReleaseAssetUploaded {
 		err = domain.ErrNotFound
@@ -367,7 +370,7 @@ func (r *Releases) UpdateAsset(ctx context.Context, p domain.Principal, repo dom
 		if current.State != domain.ReleaseAssetUploaded {
 			return domain.ErrNotFound
 		}
-		if err := r.draftRelease(ctx, access, repo, current.ReleaseID); err != nil {
+		if err := r.draftRelease(ctx, access, meta.ID, current.ReleaseID); err != nil {
 			return err
 		}
 		if params.Name != nil {
@@ -386,7 +389,7 @@ func (r *Releases) UpdateAsset(ctx context.Context, p domain.Principal, repo dom
 	if err != nil {
 		return a, err
 	}
-	if rel, e := r.store.GetRelease(ctx, repo, a.ReleaseID); e == nil {
+	if rel, e := r.store.GetRelease(ctx, meta.ID, a.ReleaseID); e == nil {
 		r.emit(ctx, meta, rel, "updated")
 	}
 	return a, nil
@@ -404,13 +407,15 @@ func (r *Releases) DeleteAsset(ctx context.Context, p domain.Principal, repo dom
 	}
 	var guard func(domain.ReleaseAsset) error
 	if access.draftOnly {
-		guard = func(current domain.ReleaseAsset) error { return r.draftRelease(ctx, access, repo, current.ReleaseID) }
+		guard = func(current domain.ReleaseAsset) error {
+			return r.draftRelease(ctx, access, meta.ID, current.ReleaseID)
+		}
 	}
 	if err = r.removeAsset(ctx, meta, a, guard); err != nil {
 		return err
 	}
 	r.removeAssetBlobs(context.WithoutCancel(ctx), []domain.ReleaseAsset{a})
-	if rel, e := r.store.GetRelease(ctx, repo, a.ReleaseID); e == nil {
+	if rel, e := r.store.GetRelease(ctx, meta.ID, a.ReleaseID); e == nil {
 		r.emit(ctx, meta, rel, "updated")
 	}
 	return nil
@@ -463,9 +468,10 @@ func (r *Releases) DownloadAsset(ctx context.Context, p domain.Principal, repo d
 
 // Usage reports quota and configured limits to a repository reader.
 func (r *Releases) Usage(ctx context.Context, p domain.Principal, repo domain.RepoName) (ports.ReleaseUsage, error) {
-	if _, err := r.readable(ctx, p, repo); err != nil {
+	meta, err := r.readable(ctx, p, repo)
+	if err != nil {
 		return ports.ReleaseUsage{}, err
 	}
-	used, _, err := r.store.ReleaseUsage(ctx, repo)
+	used, _, err := r.store.ReleaseUsage(ctx, meta.ID)
 	return ports.ReleaseUsage{Used: used, Limits: r.limits}, err
 }

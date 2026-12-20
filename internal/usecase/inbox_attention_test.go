@@ -93,7 +93,7 @@ func TestInboxAttentionReadyFollowsTheChecks(t *testing.T) {
 		"truncated": {checks: ok, more: true},
 	}
 	for src, a := range answers {
-		ci.EXPECT().ListChecks(mock.Anything, name(t, "alpha"), heads[src].String(), usecase.MaxCIChecks).Return(a.checks, a.more, nil).Once()
+		ci.EXPECT().ListChecks(mock.Anything, testRepoID("alpha"), heads[src].String(), usecase.MaxCIChecks).Return(a.checks, a.more, nil).Once()
 	}
 	a, err := in.Attention(t.Context(), domain.Owner())
 	require.NoError(t, err)
@@ -138,12 +138,12 @@ func TestInboxAttentionKindsOrderAndCounts(t *testing.T) {
 	archivedMR := inboxMR(t, "archived", 8, now)
 	archivedMR.HeadID = oid("d")
 	mrs.EXPECT().ListOpenAll(mock.Anything).Return([]domain.MergeRequest{mr, archivedMR}, nil)
-	ci.EXPECT().ListChecks(mock.Anything, beta, oid("c").String(), usecase.MaxCIChecks).Return(nil, false, nil)
+	ci.EXPECT().ListChecks(mock.Anything, testRepoID("beta"), oid("c").String(), usecase.MaxCIChecks).Return(nil, false, nil)
 	is.EXPECT().ListOpenAll(mock.Anything).Return([]domain.Issue{inboxIssue(t, "alpha", 1, now)}, nil)
 
 	ti, err := domain.ParseIssueTitle("hi")
 	require.NoError(t, err)
-	pending.EXPECT().List(mock.Anything, domain.RepoName{}, mock.Anything).Return(ports.PendingIssuePage{Issues: []domain.PendingIssue{
+	pending.EXPECT().List(mock.Anything, domain.RepoID(""), mock.Anything).Return(ports.PendingIssuePage{Issues: []domain.PendingIssue{
 		{ID: "old", Repo: beta, Title: ti, CreatedAt: now.Add(-2 * time.Hour)},
 		{ID: "new", Repo: alpha, Title: ti, CreatedAt: now.Add(-time.Hour)},
 	}}, nil)
@@ -152,13 +152,13 @@ func TestInboxAttentionKindsOrderAndCounts(t *testing.T) {
 	batch := func(key string, st domain.DepsState) domain.DepBatch {
 		return domain.DepBatch{Key: domain.DepBatchKey(key), Updates: upd, State: st, RunID: 5}
 	}
-	failed := domain.RepoDeps{Repo: alpha, CheckedAt: now.Add(-3 * time.Hour), Batches: []domain.DepBatch{batch("b", domain.DepsFailed), batch("a", domain.DepsFailed), batch("c", domain.DepsApplying)}}
-	snoozed := domain.RepoDeps{Repo: beta, SnoozedUntil: now.Add(time.Hour), Batches: []domain.DepBatch{batch("", domain.DepsFailed)}}
-	archived := domain.RepoDeps{Repo: arch, Batches: []domain.DepBatch{batch("", domain.DepsFailed)}}
+	failed := domain.RepoDeps{Repo: alpha, RepoID: testRepoID(alpha.String()), CheckedAt: now.Add(-3 * time.Hour), Batches: []domain.DepBatch{batch("b", domain.DepsFailed), batch("a", domain.DepsFailed), batch("c", domain.DepsApplying)}}
+	snoozed := domain.RepoDeps{Repo: beta, RepoID: testRepoID(beta.String()), SnoozedUntil: now.Add(time.Hour), Batches: []domain.DepBatch{batch("", domain.DepsFailed)}}
+	archived := domain.RepoDeps{Repo: arch, RepoID: testRepoID(arch.String()), Batches: []domain.DepBatch{batch("", domain.DepsFailed)}}
 	store.EXPECT().List(mock.Anything).Return([]domain.RepoDeps{failed, snoozed, archived}, nil)
 	// Only failed batches read their run: no GetRun for the applying one (the
 	// mock fails on an unexpected call).
-	ci.EXPECT().GetRun(mock.Anything, alpha, int64(5)).Return(domain.CIRun{ID: 5}, nil)
+	ci.EXPECT().GetRun(mock.Anything, testRepoID("alpha"), int64(5)).Return(domain.CIRun{ID: 5}, nil)
 
 	// Releases: alpha due (ten commits), beta soon (three), archived skipped.
 	tag := domain.TagInfo{Name: "v1", At: now.Add(-24 * time.Hour)}

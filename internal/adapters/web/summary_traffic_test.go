@@ -44,7 +44,7 @@ func TestSummaryTrafficRows(t *testing.T) {
 				cfg.Traffic = mocks.NewTrafficRecorder(t)
 			}
 			if cfg.Traffic == f {
-				f.EXPECT().RepoSummary(mock.Anything, repo.Name).Return(counts, trafficErr).Once()
+				f.EXPECT().RepoSummary(mock.Anything, repo.ID).Return(counts, trafficErr).Once()
 			}
 			srv := newTestServer(t, cfg)
 			r := httptest.NewRequest(http.MethodGet, "/proj", nil)

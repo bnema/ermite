@@ -22,12 +22,12 @@ func TestDeleteRefTipIfOnlyRemovesTheMatchingRecord(t *testing.T) {
 
 	require.NoError(t, ci.WriteRefTips(ctx, n, settingsRepoID(t, s, domain.RepoScope(n)), []domain.CIRefTip{{Repo: n, RepoID: settingsRepoID(t, s, domain.RepoScope(n)), Ref: ref, Sha: "aaa", Actor: "ada"}}, nil))
 	require.NoError(t, ci.DeleteRefTipIf(ctx, n, settingsRepoID(t, s, domain.RepoScope(n)), ref, "bbb"))
-	got, err := ci.GetRefTip(ctx, n, ref)
+	got, err := ci.GetRefTip(ctx, ci.RepoIDForTest(t, n), ref)
 	require.NoError(t, err)
 	assert.Equal(t, "aaa", got.Sha, "a record of another object stays")
 
 	require.NoError(t, ci.DeleteRefTipIf(ctx, n, settingsRepoID(t, s, domain.RepoScope(n)), ref, "aaa"))
-	_, err = ci.GetRefTip(ctx, n, ref)
+	_, err = ci.GetRefTip(ctx, ci.RepoIDForTest(t, n), ref)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	require.NoError(t, ci.DeleteRefTipIf(ctx, n, settingsRepoID(t, s, domain.RepoScope(n)), ref, "aaa"), "a missing record is not an error")
@@ -58,7 +58,7 @@ func TestRefTipWritesRejectAReplacementRepository(t *testing.T) {
 			}
 			require.ErrorIs(t, err, domain.ErrNotFound)
 			for _, want := range []domain.CIRefTip{tip, other} {
-				got, err := ci.GetRefTip(ctx, repo, want.Ref)
+				got, err := ci.GetRefTip(ctx, ci.RepoIDForTest(t, repo), want.Ref)
 				require.NoError(t, err)
 				assert.Equal(t, want, got)
 			}
@@ -80,11 +80,11 @@ func TestWriteRefTipsStoresAndRemovesTogether(t *testing.T) {
 	main.Sha, main.Actor, main.Trusted = "ddd", "bob", false
 	require.NoError(t, ci.WriteRefTips(ctx, repo, id, []domain.CIRefTip{main, tag}, []string{gone.Ref, "refs/heads/never"}))
 	for _, want := range []domain.CIRefTip{main, tag} {
-		got, err := ci.GetRefTip(ctx, repo, want.Ref)
+		got, err := ci.GetRefTip(ctx, ci.RepoIDForTest(t, repo), want.Ref)
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
 	}
-	_, err := ci.GetRefTip(ctx, repo, gone.Ref)
+	_, err := ci.GetRefTip(ctx, ci.RepoIDForTest(t, repo), gone.Ref)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -97,7 +97,7 @@ func TestWriteRefTipsRefusesATipOfAnotherRepository(t *testing.T) {
 	good := domain.CIRefTip{Repo: repo, RepoID: id, Ref: "refs/heads/main", Sha: "aaa"}
 	stray := domain.CIRefTip{Repo: repo, RepoID: domain.NewRepoID(), Ref: "refs/heads/feat", Sha: "bbb"}
 	require.ErrorIs(t, ci.WriteRefTips(ctx, repo, id, []domain.CIRefTip{good, stray}, nil), domain.ErrInvalid)
-	_, err := ci.GetRefTip(ctx, repo, good.Ref)
+	_, err := ci.GetRefTip(ctx, ci.RepoIDForTest(t, repo), good.Ref)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -117,7 +117,7 @@ func TestWriteRefTipsRefusesARefNamedTwice(t *testing.T) {
 		"stored and deleted": {tips: []domain.CIRefTip{tip("refs/heads/feat"), tip("refs/heads/main")}, deleted: []string{"refs/heads/main"}},
 	} {
 		require.ErrorIs(t, ci.WriteRefTips(ctx, repo, id, w.tips, w.deleted), domain.ErrInvalid, name)
-		_, err := ci.GetRefTip(ctx, repo, "refs/heads/feat")
+		_, err := ci.GetRefTip(ctx, ci.RepoIDForTest(t, repo), "refs/heads/feat")
 		require.ErrorIs(t, err, domain.ErrNotFound, name)
 	}
 }

@@ -65,7 +65,7 @@ func TestIssuesOffHidesEverything(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 		_, err = u.issues.Reopen(ctx, domain.Root(), n, 1)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
-		u.mrs.EXPECT().Get(mock.Anything, n, int64(1)).Return(domain.MergeRequest{Number: 1}, nil)
+		u.mrs.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.MergeRequest{Number: 1}, nil)
 		kind, err := u.issues.Kind(ctx, domain.Root(), n, 1)
 		require.NoError(t, err)
 		assert.Equal(t, domain.NumberMergeRequest, kind)
@@ -138,7 +138,7 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 	t.Run("close with every update conflicting is an error and publishes nothing", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(open, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(open, nil)
 		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
 		_, err := u.issues.Close(ctx, p, u.repo.Name, 3)
 		assert.ErrorIs(t, err, domain.ErrConflict)
@@ -147,7 +147,7 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 	t.Run("close retries a conflict then publishes", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(open, nil).Twice()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(open, nil).Twice()
 		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
 		u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.State == domain.IssueStateClosed }), mock.Anything).Return(nil).Once()
 		u.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(ev domain.Event) bool {
@@ -164,7 +164,7 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		closed := open
 		closed.State = domain.IssueStateClosed
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(closed, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(closed, nil)
 		_, err := u.issues.Close(ctx, p, u.repo.Name, 3)
 		assert.ErrorIs(t, err, domain.ErrPreconditionFailed)
 	})
@@ -174,7 +174,7 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		closed := open
 		closed.State = domain.IssueStateClosed
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(closed, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(closed, nil)
 		u.store.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 		u.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(ev domain.Event) bool { _, ok := ev.(domain.IssueReopened); return ok })).Return()
 		got, err := u.issues.Reopen(ctx, p, u.repo.Name, 3)
@@ -185,7 +185,7 @@ func TestIssueCreateAndTransitions(t *testing.T) {
 	t.Run("reopen of an open issue", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(open, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(open, nil)
 		_, err := u.issues.Reopen(ctx, p, u.repo.Name, 3)
 		assert.ErrorIs(t, err, domain.ErrPreconditionFailed)
 	})
@@ -200,7 +200,7 @@ func TestIssueAddComment(t *testing.T) {
 	t.Run("every save conflicting is an error and publishes nothing", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(issue, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(issue, nil)
 		u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
 		_, err := u.issues.AddComment(ctx, p, u.repo.Name, 3, "hi") // the bus mock fails on any Publish
 		assert.ErrorIs(t, err, domain.ErrConflict)
@@ -211,8 +211,8 @@ func TestIssueAddComment(t *testing.T) {
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		fresh := issue
 		fresh.CommentSeq = 5
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(issue, nil).Once()
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(fresh, nil).Once()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(issue, nil).Once()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(fresh, nil).Once()
 		u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
 		u.store.EXPECT().SaveComment(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.CommentSeq == 6 }),
 			mock.MatchedBy(func(c domain.IssueComment) bool { return c.ID == 6 && c.Author == "agent-1" && c.Text.String() == "hi" })).Return(nil).Once()
@@ -228,7 +228,7 @@ func TestIssueAddComment(t *testing.T) {
 	t.Run("blank", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(issue, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(issue, nil)
 		_, err := u.issues.AddComment(ctx, p, u.repo.Name, 3, " \n ")
 		var fe *domain.InvalidFieldsError
 		require.ErrorAs(t, err, &fe)
@@ -239,7 +239,7 @@ func TestIssueAddComment(t *testing.T) {
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		full := issue
 		full.CommentSeq = usecase.MaxCommentsPerIssue
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(full, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(full, nil)
 		_, err := u.issues.AddComment(ctx, p, u.repo.Name, 3, "x")
 		assert.ErrorIs(t, err, domain.ErrResourceExhausted)
 	})
@@ -251,7 +251,7 @@ func TestIssueKind(t *testing.T) {
 	t.Run("issue", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.Issue{Number: 1}, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.Issue{Number: 1}, nil)
 		k, err := u.issues.Kind(ctx, domain.Anonymous(), u.repo.Name, 1)
 		require.NoError(t, err)
 		assert.Equal(t, domain.NumberIssue, k)
@@ -259,8 +259,8 @@ func TestIssueKind(t *testing.T) {
 	t.Run("merge request", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.Issue{}, domain.ErrNotFound)
-		u.mrs.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.MergeRequest{Number: 1}, nil)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.Issue{}, domain.ErrNotFound)
+		u.mrs.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.MergeRequest{Number: 1}, nil)
 		k, err := u.issues.Kind(ctx, domain.Anonymous(), u.repo.Name, 1)
 		require.NoError(t, err)
 		assert.Equal(t, domain.NumberMergeRequest, k)
@@ -268,8 +268,8 @@ func TestIssueKind(t *testing.T) {
 	t.Run("none", func(t *testing.T) {
 		t.Parallel()
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.Issue{}, domain.ErrNotFound)
-		u.mrs.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.MergeRequest{}, domain.ErrNotFound)
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.Issue{}, domain.ErrNotFound)
+		u.mrs.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.MergeRequest{}, domain.ErrNotFound)
 		k, err := u.issues.Kind(ctx, domain.Anonymous(), u.repo.Name, 1)
 		require.NoError(t, err)
 		assert.Equal(t, domain.NumberNone, k)
@@ -288,7 +288,7 @@ func TestIssueTransitionMatrix(t *testing.T) {
 			t.Run(string(from)+"/"+string(to), func(t *testing.T) {
 				u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 				ctx, p := context.Background(), issuePrincipal(domain.ScopeIssueWrite)
-				u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(domain.Issue{Repo: u.repo.Name, Number: 3, State: from, ClosedByMergeRequest: 9}, nil)
+				u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(domain.Issue{Repo: u.repo.Name, Number: 3, State: from, ClosedByMergeRequest: 9}, nil)
 				allowed := (from == domain.IssueStateOpen && to != domain.IssueStateOpen) || (from != domain.IssueStateOpen && to == domain.IssueStateOpen)
 				kind := map[domain.IssueState]domain.IssueEventKind{domain.IssueStateOpen: domain.IssueEventReopened, domain.IssueStateClosed: domain.IssueEventClosed, domain.IssueStateResolved: domain.IssueEventResolved}[to]
 				if allowed {
@@ -320,14 +320,14 @@ func TestIssueTransitionMatrix(t *testing.T) {
 
 func TestIssueHistoryTitles(t *testing.T) {
 	u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
-	u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(domain.Issue{Number: 3}, nil)
-	u.store.EXPECT().ListComments(mock.Anything, u.repo.Name, int64(3)).Return(nil, nil)
+	u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(domain.Issue{Number: 3}, nil)
+	u.store.EXPECT().ListComments(mock.Anything, u.repo.ID, int64(3)).Return(nil, nil)
 	events := []domain.IssueEvent{{ID: 1, MergeRequest: 4}, {ID: 2, MergeRequest: 4}, {ID: 3, MergeRequest: 5}, {ID: 4}}
-	u.store.EXPECT().ListEvents(mock.Anything, u.repo.Name, int64(3)).Return(events, nil)
+	u.store.EXPECT().ListEvents(mock.Anything, u.repo.ID, int64(3)).Return(events, nil)
 	title, err := domain.ParseMRTitle("Fix crash")
 	require.NoError(t, err)
-	u.mrs.EXPECT().Get(mock.Anything, u.repo.Name, int64(4)).Return(domain.MergeRequest{Title: title}, nil).Once()
-	u.mrs.EXPECT().Get(mock.Anything, u.repo.Name, int64(5)).Return(domain.MergeRequest{}, domain.ErrNotFound).Once()
+	u.mrs.EXPECT().Get(mock.Anything, u.repo.ID, int64(4)).Return(domain.MergeRequest{Title: title}, nil).Once()
+	u.mrs.EXPECT().Get(mock.Anything, u.repo.ID, int64(5)).Return(domain.MergeRequest{}, domain.ErrNotFound).Once()
 	d, err := u.issues.Get(context.Background(), domain.Root(), u.repo.Name, 3)
 	require.NoError(t, err)
 	require.Len(t, d.Events, 4)
@@ -375,7 +375,7 @@ func TestIssueCountOpenAccess(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			u := newIssueUnit(t, tc.vis, tc.mode)
 			if tc.allowed {
-				u.store.EXPECT().CountOpen(mock.Anything, u.repo.Name).Return(3, nil).Once()
+				u.store.EXPECT().CountOpen(mock.Anything, u.repo.ID).Return(3, nil).Once()
 			}
 			n, err := u.issues.CountOpen(t.Context(), tc.p, u.repo.Name)
 			if tc.allowed {

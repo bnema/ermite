@@ -48,8 +48,8 @@ func (_m *AutoMergeTrigger) EXPECT() *AutoMergeTrigger_Expecter {
 }
 
 // OnAutoMergeEnabled provides a mock function for the type AutoMergeTrigger
-func (_mock *AutoMergeTrigger) OnAutoMergeEnabled(ctx context.Context, repo domain.RepoName) {
-	_mock.Called(ctx, repo)
+func (_mock *AutoMergeTrigger) OnAutoMergeEnabled(ctx context.Context, id domain.RepoID) {
+	_mock.Called(ctx, id)
 	return
 }
 
@@ -60,20 +60,20 @@ type AutoMergeTrigger_OnAutoMergeEnabled_Call struct {
 
 // OnAutoMergeEnabled is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *AutoMergeTrigger_Expecter) OnAutoMergeEnabled(ctx any, repo any) *AutoMergeTrigger_OnAutoMergeEnabled_Call {
-	return &AutoMergeTrigger_OnAutoMergeEnabled_Call{Call: _e.mock.On("OnAutoMergeEnabled", ctx, repo)}
+//   - id domain.RepoID
+func (_e *AutoMergeTrigger_Expecter) OnAutoMergeEnabled(ctx any, id any) *AutoMergeTrigger_OnAutoMergeEnabled_Call {
+	return &AutoMergeTrigger_OnAutoMergeEnabled_Call{Call: _e.mock.On("OnAutoMergeEnabled", ctx, id)}
 }
 
-func (_c *AutoMergeTrigger_OnAutoMergeEnabled_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *AutoMergeTrigger_OnAutoMergeEnabled_Call {
+func (_c *AutoMergeTrigger_OnAutoMergeEnabled_Call) Run(run func(ctx context.Context, id domain.RepoID)) *AutoMergeTrigger_OnAutoMergeEnabled_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -88,14 +88,14 @@ func (_c *AutoMergeTrigger_OnAutoMergeEnabled_Call) Return() *AutoMergeTrigger_O
 	return _c
 }
 
-func (_c *AutoMergeTrigger_OnAutoMergeEnabled_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName)) *AutoMergeTrigger_OnAutoMergeEnabled_Call {
+func (_c *AutoMergeTrigger_OnAutoMergeEnabled_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID)) *AutoMergeTrigger_OnAutoMergeEnabled_Call {
 	_c.Run(run)
 	return _c
 }
 
 // OnRepoChanged provides a mock function for the type AutoMergeTrigger
-func (_mock *AutoMergeTrigger) OnRepoChanged(ctx context.Context, repo domain.RepoName) {
-	_mock.Called(ctx, repo)
+func (_mock *AutoMergeTrigger) OnRepoChanged(ctx context.Context, id domain.RepoID) {
+	_mock.Called(ctx, id)
 	return
 }
 
@@ -106,20 +106,20 @@ type AutoMergeTrigger_OnRepoChanged_Call struct {
 
 // OnRepoChanged is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *AutoMergeTrigger_Expecter) OnRepoChanged(ctx any, repo any) *AutoMergeTrigger_OnRepoChanged_Call {
-	return &AutoMergeTrigger_OnRepoChanged_Call{Call: _e.mock.On("OnRepoChanged", ctx, repo)}
+//   - id domain.RepoID
+func (_e *AutoMergeTrigger_Expecter) OnRepoChanged(ctx any, id any) *AutoMergeTrigger_OnRepoChanged_Call {
+	return &AutoMergeTrigger_OnRepoChanged_Call{Call: _e.mock.On("OnRepoChanged", ctx, id)}
 }
 
-func (_c *AutoMergeTrigger_OnRepoChanged_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *AutoMergeTrigger_OnRepoChanged_Call {
+func (_c *AutoMergeTrigger_OnRepoChanged_Call) Run(run func(ctx context.Context, id domain.RepoID)) *AutoMergeTrigger_OnRepoChanged_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -134,7 +134,7 @@ func (_c *AutoMergeTrigger_OnRepoChanged_Call) Return() *AutoMergeTrigger_OnRepo
 	return _c
 }
 
-func (_c *AutoMergeTrigger_OnRepoChanged_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName)) *AutoMergeTrigger_OnRepoChanged_Call {
+func (_c *AutoMergeTrigger_OnRepoChanged_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID)) *AutoMergeTrigger_OnRepoChanged_Call {
 	_c.Run(run)
 	return _c
 }

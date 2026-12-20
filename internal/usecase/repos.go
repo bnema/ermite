@@ -140,7 +140,9 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 		return domain.Repo{}, fmt.Errorf("store repository %q: %w", repo.Name, err)
 	}
 	if err := r.git.Publish(ctx, id, repo.Name); err != nil {
-		if derr := r.meta.Delete(cleanup, repo.Name, repo.ID); derr != nil {
+		// ErrNotFound: the metadata is gone already, or another repository
+		// holds the name now; there is nothing of this one to remove.
+		if derr := r.meta.Delete(cleanup, repo.Name, repo.ID); derr != nil && !errors.Is(derr, domain.ErrNotFound) {
 			log.Error().Err(derr).Str("repo", repo.Name.String()).Msg("remove metadata after failed publish")
 		}
 		r.discard(cleanup, id)
@@ -150,7 +152,7 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 		return domain.Repo{}, fmt.Errorf("publish repository %q: %w", repo.Name, err)
 	}
 	log.Info().Str("repo", repo.Name.String()).Str("visibility", vis.String()).Msg("repository created")
-	r.bus.Publish(ctx, domain.RepoCreated{Repo: repo.Name, Visibility: repo.Visibility, At: repo.CreatedAt})
+	r.bus.Publish(ctx, domain.RepoCreated{Repo: repo.Name, RepoID: repo.ID, Visibility: repo.Visibility, At: repo.CreatedAt})
 	return repo, nil
 }
 
