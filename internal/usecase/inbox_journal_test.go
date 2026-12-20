@@ -84,9 +84,9 @@ func TestInboxJournalRangeAndStaleRepositories(t *testing.T) {
 		{ID: testRepoID(reborn.String()), Name: reborn, CreatedAt: r.now.Add(-time.Hour)},
 	}, nil)
 	entries := []domain.JournalEntry{
-		{At: r.now.Add(-10 * time.Minute), Repo: proj, Kind: domain.JournalMergeRequestMerged, Number: 3},
-		{At: r.now.Add(-20 * time.Minute), Repo: gone, Kind: domain.JournalIssueOpened, Number: 1},
-		{At: r.now.Add(-2 * time.Hour), Repo: reborn, Kind: domain.JournalTagCreated, Ref: "v1"},
+		{At: r.now.Add(-10 * time.Minute), Repo: proj, RepoID: testRepoID(proj.String()), Kind: domain.JournalMergeRequestMerged, Number: 3},
+		{At: r.now.Add(-20 * time.Minute), Repo: gone, RepoID: testRepoID(gone.String()), Kind: domain.JournalIssueOpened, Number: 1},
+		{At: r.now.Add(-2 * time.Hour), Repo: reborn, RepoID: testRepoID(reborn.String()), Kind: domain.JournalTagCreated, Ref: "v1"},
 	}
 	r.journal.EXPECT().ListSince(mock.Anything, r.now.Add(-7*24*time.Hour), "", domain.RepoName{}, mock.Anything, ports.MaxJournalEntries).RunAndReturn(scan(entries)).Once()
 	// reborn has no branch yet: nothing to measure. proj is archived.
@@ -112,9 +112,9 @@ func TestInboxJournalSkipsTheIssuesOfARepositoryWithIssuesOff(t *testing.T) {
 	off.Archived = true
 	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{off}, nil)
 	entries := []domain.JournalEntry{
-		{At: r.now.Add(-time.Minute), Repo: off.Name, Kind: domain.JournalIssueOpened, Title: "secret"},
-		{At: r.now.Add(-2 * time.Minute), Repo: off.Name, Kind: domain.JournalIssueClosed, Title: "secret"},
-		{At: r.now.Add(-3 * time.Minute), Repo: off.Name, Kind: domain.JournalTagCreated, Ref: "v1"},
+		{At: r.now.Add(-time.Minute), Repo: off.Name, RepoID: off.ID, Kind: domain.JournalIssueOpened, Title: "secret"},
+		{At: r.now.Add(-2 * time.Minute), Repo: off.Name, RepoID: off.ID, Kind: domain.JournalIssueClosed, Title: "secret"},
+		{At: r.now.Add(-3 * time.Minute), Repo: off.Name, RepoID: off.ID, Kind: domain.JournalTagCreated, Ref: "v1"},
 	}
 	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything, mock.Anything).RunAndReturn(scan(entries)).Once()
 	j, err := r.in.Journal(context.Background(), domain.Owner(), 24*time.Hour)
@@ -128,18 +128,18 @@ func TestInboxJournalCapsAfterFiltering(t *testing.T) {
 	t.Parallel()
 	r := newInboxJournalRig(t)
 	proj, gone := name(t, "proj"), name(t, "gone")
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: proj, Archived: true, CreatedAt: r.now.Add(-48 * time.Hour)}}, nil)
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{ID: testRepoID(proj.String()), Name: proj, Archived: true, CreatedAt: r.now.Add(-48 * time.Hour)}}, nil)
 	at := func(i int) time.Time { return r.now.Add(-time.Duration(i) * time.Second) }
 
 	// More than MaxJournalEntries newer entries of a deleted repository, then
 	// the two that remain.
 	var all []domain.JournalEntry
 	for i := range 2 * ports.MaxJournalEntries {
-		all = append(all, domain.JournalEntry{At: at(i), Repo: gone, Kind: domain.JournalTagCreated})
+		all = append(all, domain.JournalEntry{At: at(i), Repo: gone, RepoID: testRepoID(gone.String()), Kind: domain.JournalTagCreated})
 	}
 	kept := []domain.JournalEntry{
-		{At: at(len(all)), Repo: proj, Kind: domain.JournalTagCreated, Ref: "v2"},
-		{At: at(len(all) + 1), Repo: proj, Kind: domain.JournalTagCreated, Ref: "v1"},
+		{At: at(len(all)), Repo: proj, RepoID: testRepoID(proj.String()), Kind: domain.JournalTagCreated, Ref: "v2"},
+		{At: at(len(all) + 1), Repo: proj, RepoID: testRepoID(proj.String()), Kind: domain.JournalTagCreated, Ref: "v1"},
 	}
 	all = append(all, kept...)
 	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", domain.RepoName{}, mock.Anything, ports.MaxJournalEntries).RunAndReturn(scan(all)).Once()
@@ -156,14 +156,14 @@ func TestInboxJournalTruncatedCountsEligibleEntries(t *testing.T) {
 	t.Parallel()
 	r := newInboxJournalRig(t)
 	proj, gone := name(t, "proj"), name(t, "gone")
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: proj, Archived: true, CreatedAt: r.now.Add(-48 * time.Hour)}}, nil)
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{ID: testRepoID(proj.String()), Name: proj, Archived: true, CreatedAt: r.now.Add(-48 * time.Hour)}}, nil)
 	page := make([]domain.JournalEntry, 0, ports.MaxJournalEntries+1)
 	for i := range ports.MaxJournalEntries + 1 {
 		repo := proj
 		if i == 7 {
 			repo = gone
 		}
-		page = append(page, domain.JournalEntry{At: r.now.Add(-time.Duration(i) * time.Second), Repo: repo, Kind: domain.JournalTagCreated})
+		page = append(page, domain.JournalEntry{At: r.now.Add(-time.Duration(i) * time.Second), Repo: repo, RepoID: testRepoID(repo.String()), Kind: domain.JournalTagCreated})
 	}
 	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything, mock.Anything).RunAndReturn(scan(page)).Once()
 	j, err := r.in.Journal(context.Background(), domain.Owner(), 24*time.Hour)
@@ -176,10 +176,10 @@ func TestInboxJournalTruncates(t *testing.T) {
 	t.Parallel()
 	r := newInboxJournalRig(t)
 	proj := name(t, "proj")
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: proj, Archived: true, CreatedAt: r.now.Add(-time.Hour)}}, nil)
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{ID: testRepoID(proj.String()), Name: proj, Archived: true, CreatedAt: r.now.Add(-time.Hour)}}, nil)
 	many := make([]domain.JournalEntry, ports.MaxJournalEntries+1)
 	for i := range many {
-		many[i] = domain.JournalEntry{At: r.now.Add(-time.Duration(i) * time.Second), Repo: proj, Kind: domain.JournalTagCreated}
+		many[i] = domain.JournalEntry{At: r.now.Add(-time.Duration(i) * time.Second), Repo: proj, RepoID: testRepoID(proj.String()), Kind: domain.JournalTagCreated}
 	}
 	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything, mock.Anything).RunAndReturn(scan(many)).Once()
 	j, err := r.in.Journal(context.Background(), domain.Owner(), 24*time.Hour)

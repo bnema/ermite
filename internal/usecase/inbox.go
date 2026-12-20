@@ -201,16 +201,11 @@ func (in *Inbox) Journal(ctx context.Context, p domain.Principal, window time.Du
 }
 
 // journalRepos is what the journal is filtered with: the repositories as
-// they are now, by name and by ID, and the former names already resolved.
+// they are now, by name and by ID.
 type journalRepos struct {
-	ctx    context.Context
-	meta   ports.RepoMetaStore
 	all    []domain.Repo
 	byName map[domain.RepoName]domain.Repo
 	byID   map[domain.RepoID]domain.Repo
-	// former caches LookupFormerName for the entries written without an ID
-	// (the zero ID: no live repository had that name).
-	former map[domain.RepoName]domain.RepoID
 }
 
 func (in *Inbox) journalRepos(ctx context.Context) (journalRepos, error) {
@@ -219,9 +214,9 @@ func (in *Inbox) journalRepos(ctx context.Context) (journalRepos, error) {
 		return journalRepos{}, fmt.Errorf("list repositories: %w", err)
 	}
 	r := journalRepos{
-		ctx: ctx, meta: in.meta, all: all,
-		byName: make(map[domain.RepoName]domain.Repo, len(all)), byID: make(map[domain.RepoID]domain.Repo, len(all)),
-		former: make(map[domain.RepoName]domain.RepoID),
+		all:    all,
+		byName: make(map[domain.RepoName]domain.Repo, len(all)),
+		byID:   make(map[domain.RepoID]domain.Repo, len(all)),
 	}
 	for _, repo := range all {
 		r.byName[repo.Name] = repo
@@ -230,41 +225,25 @@ func (in *Inbox) journalRepos(ctx context.Context) (journalRepos, error) {
 	return r, nil
 }
 
-// repoOf is the live repository an entry is about. An entry with an ID is
-// about the repository of that ID, whatever its name now. One written before
-// the entries recorded the ID names the repository by the name it had then:
-// the repository of that name now, unless it was created after the entry
-// (created again since), else the repository that name is a former name of
-// (renamed since). A former name taken again by another repository leads to
-// it, so those older entries of the renamed repository are left out.
+// repoOf is the live repository an entry is about: the repository of its ID,
+// whatever its name now, when it existed at the time of the entry. An entry
+// without an ID, one the startup pass could not give one (its repository
+// deleted, or created again, before the pass), is about none: a name alone
+// may since lead to another repository.
 func (r journalRepos) repoOf(e domain.JournalEntry) (domain.Repo, bool) {
-	if e.RepoID != "" {
-		repo, ok := r.byID[e.RepoID]
-		return repo, ok && !repo.CreatedAt.After(e.At)
+	if e.RepoID == "" {
+		return domain.Repo{}, false
 	}
-	if repo, ok := r.byName[e.Repo]; ok {
-		return repo, !repo.CreatedAt.After(e.At)
-	}
-	id, seen := r.former[e.Repo]
-	if !seen && r.meta != nil {
-		var err error
-		if id, err = r.meta.LookupFormerName(r.ctx, e.Repo); err != nil {
-			if !errors.Is(err, domain.ErrNotFound) && r.ctx.Err() == nil {
-				ctxLog(r.ctx).Warn().Err(err).Str("repo", e.Repo.String()).Msg("journal: resolve a former repository name")
-			}
-			id = ""
-		}
-		r.former[e.Repo] = id
-	}
-	repo, ok := r.byID[id]
-	return repo, ok && id != "" && !repo.CreatedAt.After(e.At)
+	repo, ok := r.byID[e.RepoID]
+	return repo, ok && !repo.CreatedAt.After(e.At)
 }
 
 // eligible is the predicate of the journal scan: the entries of the
 // repositories p reads the journal of that still exist (not created again
 // since), of the repository only when it is not zero, without the issues of
 // a repository whose issues are off, and of the kinds when there are some.
-// The repository of an entry is found by repoOf: a rename keeps its entries.
+// The repository of an entry is found by its ID (repoOf): a rename keeps its
+// entries.
 func (r journalRepos) eligible(p domain.Principal, only domain.RepoName, kinds []domain.JournalKind) func(domain.JournalEntry) bool {
 	owner := p.HasOwnerRights()
 	return func(e domain.JournalEntry) bool {
