@@ -274,6 +274,7 @@ func TestWritesSurviveARename(t *testing.T) {
 				assert.NotEqual(t, string(repoKey(renamed)), ks)
 				assert.NotEqual(t, string(repoKey(old)), ks)
 			}
+			assert.Zero(t, s.CountKeysForTest(ctx, formerNamePrefix), "Delete leaves a rename record")
 		})
 	}
 }

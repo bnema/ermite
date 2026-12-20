@@ -26,7 +26,9 @@ import (
 // everything ermite owns about a repository except its Git data.
 type RepoMetaStore interface {
 	// Create stores repo with its assigned ID. It returns domain.ErrAlreadyExists if a repository
-	// with that name exists, including when a concurrent Create wins.
+	// with that name exists, including when a concurrent Create wins. A former
+	// name of another repository is free: the new repository takes it, and the
+	// name no longer leads to the other one (LookupFormerName).
 	Create(ctx context.Context, repo domain.Repo) error
 	// Get returns the repository, or domain.ErrNotFound.
 	Get(ctx context.Context, name domain.RepoName) (domain.Repo, error)
@@ -36,6 +38,20 @@ type RepoMetaStore interface {
 	GetByID(ctx context.Context, id domain.RepoID) (domain.Repo, error)
 	// List returns every repository ordered by name.
 	List(ctx context.Context) ([]domain.Repo, error)
+	// Rename gives the repository of ID id the name newName and records its
+	// current name as a former name that leads to it (LookupFormerName). The
+	// keys of the repository are named by its ID, so nothing else moves. The
+	// same name returns the repository unchanged. It returns
+	// domain.ErrAlreadyExists when another repository has newName,
+	// domain.ErrNotFound when no repository has the ID or it is being deleted,
+	// and domain.ErrConflict when concurrent writes keep it from committing.
+	Rename(ctx context.Context, id domain.RepoID, newName domain.RepoName) (domain.Repo, error)
+	// LookupFormerName returns the ID of the repository that had the name
+	// name before a rename, or domain.ErrNotFound when name is no former name
+	// of a live repository: never one, taken again by a repository, or its
+	// repository is deleted or being deleted. A repository keeps a bounded
+	// number of former names, the most recent ones.
+	LookupFormerName(ctx context.Context, name domain.RepoName) (domain.RepoID, error)
 	// MutateForRepo applies fn to the stored repository of ID id, found by
 	// that ID (name only names it in errors: a repository renamed since the
 	// caller read it is still mutated), and writes under the version read.
@@ -51,7 +67,8 @@ type RepoMetaStore interface {
 	// current name (name is the one the caller knows), and everything keyed
 	// to it: its merge requests, their comments and read positions, and its
 	// number sequence. A repository created again under the same name starts
-	// empty, with its numbers starting at 1. Deleting a missing one is not an
+	// empty, with its numbers starting at 1. Its former names lead nowhere
+	// once it is deleted. Deleting a missing one is not an
 	// error. When no repository has the ID and name names one of another ID,
 	// it is domain.ErrNotFound and removes nothing.
 	Delete(ctx context.Context, name domain.RepoName, id domain.RepoID) error

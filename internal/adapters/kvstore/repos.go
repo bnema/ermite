@@ -165,7 +165,10 @@ func repoFenced(ctx context.Context, r kvReader, sc repoScope) bool {
 // domain.ErrAlreadyExists. The ID must be able to name a scope (validRepoID,
 // checked by encodeRepo) and be used by no other repository: Create reserves
 // it in the same batch (repoIDKey), and an ID reserved already is
-// domain.ErrConflict.
+// domain.ErrConflict. A former name of another repository (rename/<name>) is
+// free: the new repository reclaims it, and the batch removes the rename
+// record and its entry in the reverse index (reclaimFormerName). A rename
+// record that changes meanwhile is retried up to repoMutationTries attempts.
 func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 	val, err := encodeRepo(repo)
 	if err != nil {
@@ -173,23 +176,45 @@ func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 	}
 	key := repoKey(repo.Name)
 	idKey := repoIDKey(scopeOf(repo.ID))
+	for range repoMutationTries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := s.createOnce(ctx, s.db.Snapshot(ctx), repo, val)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, kv.ErrConflict) {
+			return fmt.Errorf("create repository %q: %w", repo.Name, err)
+		}
+		snap := s.db.Snapshot(ctx)
+		_, named := snap.Get(ctx, key)
+		_, used := snap.Get(ctx, idKey)
+		switch {
+		case named:
+			return domain.ErrAlreadyExists
+		case used:
+			return fmt.Errorf("create repository %q: %w: its ID is used by another repository", repo.Name, domain.ErrConflict)
+		}
+		// A rename record or a reverse index moved: read them again.
+	}
+	return fmt.Errorf("create repository %q: %w", repo.Name, domain.ErrConflict)
+}
+
+// createOnce is one attempt of Create, its record encoded as val, with the
+// rename record of its name read from snap: kv.ErrConflict means a write
+// committed since snap.
+func (s *Store) createOnce(ctx context.Context, snap *kv.Snapshot, repo domain.Repo, val []byte) error {
+	key := repoKey(repo.Name)
+	idKey := repoIDKey(scopeOf(repo.ID))
 	var b kv.Batch
 	b.RequireAbsent(key)
 	b.RequireAbsent(idKey)
+	reclaimFormerName(ctx, snap, &b, repo.Name, nil, repo.ID)
 	b.Put(key, val)
 	b.Put(idKey, []byte(repo.Name.String()))
-	if _, err := s.db.Apply(ctx, &b); err != nil {
-		if errors.Is(err, kv.ErrConflict) {
-			snap := s.db.Snapshot(ctx)
-			_, named := snap.Get(ctx, key)
-			if _, used := snap.Get(ctx, idKey); used && !named {
-				return fmt.Errorf("create repository %q: %w: its ID is used by another repository", repo.Name, domain.ErrConflict)
-			}
-			return domain.ErrAlreadyExists
-		}
-		return fmt.Errorf("create repository %q: %w", repo.Name, err)
-	}
-	return nil
+	_, err := s.db.Apply(ctx, &b)
+	return err
 }
 
 // Get returns the repository or domain.ErrNotFound.
@@ -510,6 +535,7 @@ func (s *Store) deleteFenced(ctx context.Context, name domain.RepoName, sc repoS
 	for _, k := range keys {
 		b.Delete(k)
 	}
+	stageFormerNamesDelete(ctx, snap, &b, sc)
 	for _, k := range repoRecordKeys(name, sc) {
 		b.Delete(k)
 	}
@@ -520,12 +546,14 @@ func (s *Store) deleteFenced(ctx context.Context, name domain.RepoName, sc repoS
 // repoRecordKeys are the keys of the repository itself, which the last batch
 // of Delete removes after every other key (repoDataKeys): its repo/<name>
 // record and, under its scope sc ("" for a missing repository: none), its ID
-// reservation and its deletion fence.
+// reservation, the reverse index of its rename records (formerNamesKey, whose
+// records stageFormerNamesDelete removes in the same batch) and its deletion
+// fence.
 func repoRecordKeys(name domain.RepoName, sc repoScope) [][]byte {
 	if sc == "" {
 		return [][]byte{repoKey(name)}
 	}
-	return [][]byte{repoKey(name), repoIDKey(sc), repoFenceKey(sc)}
+	return [][]byte{repoKey(name), repoIDKey(sc), formerNamesKey(sc), repoFenceKey(sc)}
 }
 
 // repoKeyShape tells how the keys of a family name their repository.
