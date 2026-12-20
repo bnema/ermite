@@ -237,7 +237,7 @@ func newWatchCmd(env *cliEnv) *cobra.Command {
 			"(manually or automatically)/closed, auto-merge enabled/cancelled, and notes added/edited/\n" +
 			"deleted/resolved. The command reconnects with increasing delay after a disconnect; it resumes after the\n" +
 			"last printed event. If the server no longer has that event, the command prints a gap event: reload your display.\n" +
-			"A watch of [repo] ends with \"not found\" after the repository is deleted.\n" +
+			"A watch of [repo] ends with \"not found\" when the repository is deleted or you can no longer read it.\n" +
 			"Connection notices go to stderr. The command skips unknown event types.\n" +
 			"\n" +
 			"--json prints NDJSON, one object per line. Fields that do not apply to the type are absent.\n" +

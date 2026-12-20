@@ -37,9 +37,15 @@ func (c *Client) Describe(err error) error {
 		return err
 	}
 	msg := oneLine(ce.Message())
+	// with prefixes the message with what the code means, once: the server
+	// sends the text of its error, which often starts with it already
+	// ("not found: repository …").
 	with := func(prefix string) string {
-		if msg == "" {
+		if msg == "" || msg == prefix {
 			return prefix
+		}
+		if strings.HasPrefix(msg, prefix+": ") {
+			return msg
 		}
 		return prefix + ": " + msg
 	}

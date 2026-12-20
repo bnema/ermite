@@ -380,9 +380,10 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 
 // Watch calls send for the events the principal may see until ctx ends, the
 // buffer closes (both return nil) or send fails (its error is returned).
-// When a repository of a repository topic is deleted, the watch sends the
-// deletion, then ends with domain.ErrNotFound, whatever its other topics. A
-// topic follows the repository the name had when the watch started: a watch
+// When a repository of a repository topic is deleted, or an update makes it
+// unreadable for the principal, the watch sends the deletion or the notice of
+// the new visibility, then ends with domain.ErrNotFound, whatever its other
+// topics. A topic follows the repository the name had when the watch started: a watch
 // resumed after the repository was created again follows the new one, and is
 // not told of the deletion of the old one.
 //
@@ -661,17 +662,22 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 // it had. The deletion of a repository the watch follows by its topic then
 // ends the whole watch, whatever its other topics, with domain.ErrNotFound:
 // the repository is gone, and a watch of it opened now would get the same
-// answer.
+// answer. Only a watcher who could read the repository is told it was
+// deleted; the others get the bare domain.ErrNotFound (see deliverHidden).
 func deliverDeleted(w *watch, ev domain.RepoDeleted, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
-	if w.wantsEvent(ev.RepoID, ev) && canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID) {
+	readable := canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID)
+	if w.wantsEvent(ev.RepoID, ev) && readable {
 		if err := send(out); err != nil {
 			return err
 		}
 	}
-	if w.follows(ev.RepoID) {
+	switch {
+	case !w.follows(ev.RepoID):
+		return nil
+	case readable:
 		return fmt.Errorf("%w: repository %q was deleted", domain.ErrNotFound, ev.Repo)
 	}
-	return nil
+	return domain.ErrNotFound
 }
 
 // deliverOwnerOnly sends an owner-topic event: never home, never a repository
@@ -730,11 +736,7 @@ func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, 
 		return nil // the event is about a repository of this name that was deleted
 	}
 	if !canReadAs(w.p, name, be.vis, repo.ID) {
-		if up, ok := be.ev.(domain.RepoUpdated); ok && canReadAs(w.p, name, up.Previous, repo.ID) {
-			out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: name, Visibility: up.Visibility}}
-			return send(out)
-		}
-		return nil
+		return deliverHidden(w, repo, be, out, send)
 	}
 	if !canRead(w.p, repo) {
 		return nil
@@ -750,6 +752,30 @@ func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, 
 		out.Repo = &view
 	}
 	return send(out)
+}
+
+// deliverHidden handles an event of a repository the watcher may not read as
+// it was then. A repository that became private tells the watchers who could
+// read it before, once, with its ID, its name and its new visibility only.
+// An update that leaves the repository of a repository topic unreadable then
+// ends the whole watch with the bare domain.ErrNotFound: the answer a watch
+// opened now would get, which says nothing of what happened to it. A replayed
+// update of a repository the watcher may read again since ends nothing.
+func deliverHidden(w *watch, repo domain.Repo, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+	up, ok := be.ev.(domain.RepoUpdated)
+	if !ok {
+		return nil
+	}
+	if canReadAs(w.p, repo.Name, up.Previous, repo.ID) {
+		out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: repo.Name, Visibility: up.Visibility}}
+		if err := send(out); err != nil {
+			return err
+		}
+	}
+	if w.follows(repo.ID) && !canRead(w.p, repo) {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 // deliverRelease sends a release event. The event of a draft goes only to

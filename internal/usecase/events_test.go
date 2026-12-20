@@ -1401,3 +1401,71 @@ func TestWatchRepoTopicEndsWhenTheRepositoryIsDeleted(t *testing.T) {
 		})
 	})
 }
+
+// A repository watch ends when its watcher can no longer read the
+// repository: an anonymous watcher of a repository made private gets the
+// notice of the new visibility, then the bare not found a watch opened now
+// would get, which does not say what happened. The deletion of a repository
+// the watcher could read says it was deleted.
+func TestWatchRepoTopicEndsWhenAccessIsLost(t *testing.T) {
+	t.Parallel()
+	t.Run("made private: the notice, then a bare not found", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 0)
+			l, n := r.liveRepo("hide", domain.VisibilityPublic, now)
+			w := r.watch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:hide"}})
+			root := r.watch(ctx, domain.Root(), ports.WatchParams{Topics: []string{"repo:hide"}})
+			synctest.Wait()
+			require.Equal(t, 2, r.events.Watchers())
+
+			l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPrivate })
+			r.feed <- domain.RepoUpdated{Repo: n, RepoID: eventRepoID(n), At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic, CreatedAt: now}
+			synctest.Wait()
+			require.Len(t, w.got, 1, "the notice, then nothing")
+			e := <-w.got
+			require.IsType(t, domain.RepoUpdated{}, e.Event)
+			require.NotNil(t, e.Repo)
+			assert.Equal(t, domain.VisibilityPrivate, e.Repo.Visibility)
+			select {
+			case err := <-w.done:
+				require.ErrorIs(t, err, domain.ErrNotFound)
+				assert.Equal(t, domain.ErrNotFound.Error(), err.Error(), "nothing about the fate of the repository")
+			default:
+				t.Fatal("the watch did not end")
+			}
+
+			// The owner can still read it: the update, and the watch goes on.
+			require.IsType(t, domain.RepoUpdated{}, root.next(t).Event)
+			root.quiet(t, r, n)
+			assert.Equal(t, 1, r.events.Watchers())
+		})
+	})
+
+	t.Run("deleted, readable: was deleted", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 0)
+			n := r.repo("gone", domain.VisibilityPrivate)
+			w := r.watch(ctx, domain.Owner(), ports.WatchParams{Topics: []string{"repo:gone"}})
+			synctest.Wait()
+			require.Equal(t, 1, r.events.Watchers())
+
+			r.feed <- domain.RepoDeleted{Repo: n, RepoID: eventRepoID(n), Visibility: domain.VisibilityPrivate, At: now, CreatedAt: now}
+			synctest.Wait()
+			require.Len(t, w.got, 1)
+			require.IsType(t, domain.RepoDeleted{}, (<-w.got).Event)
+			select {
+			case err := <-w.done:
+				require.ErrorIs(t, err, domain.ErrNotFound)
+				assert.Contains(t, err.Error(), `repository "gone" was deleted`)
+			default:
+				t.Fatal("the watch did not end")
+			}
+		})
+	})
+}

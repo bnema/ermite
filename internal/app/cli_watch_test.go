@@ -143,6 +143,22 @@ func TestWatchPermanentErrorIsFriendly(t *testing.T) {
 	assert.Equal(t, "not found: repository \"zzz\" not found", res.err.Error())
 }
 
+// The server sends the text of its error, which starts with what the code
+// means: the CLI says it once.
+func TestWatchEndsOnceTheRepositoryIsGone(t *testing.T) {
+	for msg, want := range map[string]string{
+		`not found: repository "wtest" was deleted`: `not found: repository "wtest" was deleted`,
+		"not found": "not found",
+	} {
+		f := &fakeAPI{watch: func(context.Context, *ermite.WatchRequest, ermiteconnect.EventServiceWatchServerStream) error {
+			return connect.NewError(connect.CodeNotFound, msg)
+		}}
+		res := runCLI(t, envFor(f.serve(t)), "", "watch", "wtest")
+		require.Error(t, res.err)
+		assert.Equal(t, want, res.err.Error())
+	}
+}
+
 func TestWatchRejectsTooManyArgs(t *testing.T) {
 	res := runCLI(t, envFor("http://127.0.0.1:1"), "", "watch", "a", "b")
 	require.Error(t, res.err)
