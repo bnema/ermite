@@ -127,3 +127,48 @@ func TestTriggerOfARenamedRepositoryIsKept(t *testing.T) {
 	_, ok = c.triggerRepo(t.Context(), ciTrigger{repo: oldName, repoID: "id-gone"})
 	assert.False(t, ok)
 }
+
+// A reference to a former name of a repository of the server finds that
+// repository by the ID the rename record holds; a stored resolution of this
+// server is served from the repository of its ID, never from the name.
+func TestErmiteRepoOfFollowsTheRenameRecord(t *testing.T) {
+	t.Parallel()
+	oldName, err := domain.ParseRepoName("shared")
+	require.NoError(t, err)
+	newName, err := domain.ParseRepoName("shared2")
+	require.NoError(t, err)
+	renamed := domain.Repo{ID: "id-1", Name: newName}
+	ref := actionRef{owner: "Owner", repo: "Shared", ref: "main"}
+
+	t.Run("a former name", func(t *testing.T) {
+		t.Parallel()
+		meta := mocks.NewRepoMetaStore(t)
+		meta.EXPECT().Get(mock.Anything, oldName).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		meta.EXPECT().LookupFormerName(mock.Anything, oldName).Return(renamed.ID, nil).Once()
+		meta.EXPECT().GetByID(mock.Anything, renamed.ID).Return(renamed, nil).Once()
+		c := &CI{cfg: CIConfig{Owner: "owner", Meta: meta}}
+		repo, ok, err := c.ermiteRepoOf(t.Context(), ref)
+		require.NoError(t, err)
+		require.True(t, ok)
+		assert.Equal(t, renamed, repo)
+	})
+	t.Run("no record", func(t *testing.T) {
+		t.Parallel()
+		meta := mocks.NewRepoMetaStore(t)
+		meta.EXPECT().Get(mock.Anything, oldName).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		meta.EXPECT().LookupFormerName(mock.Anything, oldName).Return("", domain.ErrNotFound).Once()
+		c := &CI{cfg: CIConfig{Owner: "owner", Meta: meta}}
+		_, ok, err := c.ermiteRepoOf(t.Context(), ref)
+		require.NoError(t, err)
+		assert.False(t, ok, "github.com serves it")
+	})
+	t.Run("a stored resolution", func(t *testing.T) {
+		t.Parallel()
+		meta := mocks.NewRepoMetaStore(t)
+		meta.EXPECT().GetByID(mock.Anything, domain.RepoID("id-gone")).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		c := &CI{cfg: CIConfig{Owner: "owner", Meta: meta}}
+		_, ok, err := c.resolvedRepoOf(t.Context(), ref, domain.CIActionResolution{Source: domain.CIActionErmite, RepoID: "id-gone"})
+		require.NoError(t, err)
+		assert.False(t, ok, "its repository is gone: the name is not looked up")
+	})
+}

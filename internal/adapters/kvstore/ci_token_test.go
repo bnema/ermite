@@ -114,6 +114,17 @@ func TestCIActionResolutionsAreKeptPerAttemptAndSwept(t *testing.T) {
 	got, err := ci.GetActionResolution(ctx, d.Run.ID, 1, "actions/checkout@v4")
 	require.NoError(t, err)
 	assert.Equal(t, r, got)
+
+	// A resolution of this server keeps the ID of its repository.
+	own := domain.CIActionResolution{
+		RunID: d.Run.ID, RunAttempt: 1, Key: "owner/lib@v1", NameWithOwner: "owner/lib",
+		ResolvedSHA: "2222222222222222222222222222222222222222", Source: domain.CIActionErmite, RepoID: "0123456789abcdef0123456789abcdef",
+	}
+	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Resolutions: []domain.CIActionResolution{own}})
+	require.NoError(t, err)
+	got, err = ci.GetActionResolution(ctx, d.Run.ID, 1, "owner/lib@v1")
+	require.NoError(t, err)
+	assert.Equal(t, own, got)
 	_, err = ci.GetActionResolution(ctx, d.Run.ID, 2, "actions/checkout@v4")
 	assert.ErrorIs(t, err, domain.ErrNotFound, "another attempt resolves again")
 	_, err = ci.GetActionResolution(ctx, d.Run.ID, 1, "actions/checkout@v5")

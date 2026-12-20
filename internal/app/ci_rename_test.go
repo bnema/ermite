@@ -115,3 +115,150 @@ func TestCIRerunAfterRenameUsesTheCurrentName(t *testing.T) {
 	status, _, _ := c.get("/-/github/api/repos/owner/renamed/tarball/"+sha, basic(got[0].GetToken()))
 	assert.Equal(t, http.StatusOK, status)
 }
+
+// sharedLib seeds the private repository shared with the reusable workflow
+// lib.yml and an action, and returns its head and the work tree it was pushed
+// from.
+func (c *ciHarness) sharedLib() (sha, wt string) {
+	c.t.Helper()
+	c.seed("shared", domain.VisibilityPrivate)
+	wt = c.workTree("main")
+	c.writeFile(wt, ".github/workflows/lib.yml", []byte(ghCallee))
+	c.writeFile(wt, "action.yml", []byte("runs:\n  using: node20\n  main: index.js\n"))
+	c.mustGit(wt, "push", "-q", c.urlAuth(adminToken, "/shared.git"), "main")
+	return c.bareGit("shared", "rev-parse", "HEAD"), wt
+}
+
+// A "uses:" that names a former name of a repository of the server follows the
+// rename to that repository, for reusable workflows and actions alike, with the
+// access checks of the repository itself; github.com is never asked while the
+// rename record exists, not even when the pusher cannot read the repository.
+func TestCIUsesFollowsARenamedRepository(t *testing.T) {
+	const caller = "on: push\njobs:\n  lib:\n    uses: owner/shared/.github/workflows/lib.yml@main\n"
+	for _, tt := range []struct {
+		name  string
+		token func(c *ciHarness) string
+		reads bool
+	}{
+		{"an owner token", nil, true},
+		{"a token that lists the caller only", func(c *ciHarness) string {
+			s, _ := c.branchToken([]domain.Scope{domain.ScopeRepoRead, domain.ScopeRepoWrite}, nil, "proj")
+			return s
+		}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			remote, wf := newFakeRemote(t), newFakeWorkflows(t)
+			remote.set("owner/shared", ptrRef("refs/heads/main", shaMain)) // github.com would answer
+			wf.set("owner/shared@"+shaMain+":.github/workflows/lib.yml", ghCallee)
+			c, runner := newReusableHarness(t, remote, wf)
+			sha, _ := c.sharedLib()
+			c.renameRepo("shared", "shared2")
+
+			secret := adminToken
+			if tt.token != nil {
+				secret = tt.token(c)
+			}
+			c.pushAs(secret, "main", map[string]string{
+				".github/workflows/ci.yml": caller,
+				".github/workflows/act.yml": "on: push\njobs:\n  act:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n",
+			})
+			r := c.awaitRunOf(".github/workflows/ci.yml", 0)
+			act := c.awaitRunOf(".github/workflows/act.yml", 0)
+			if tt.reads {
+				j := awaitRecord(c, runner, r.GetId(), "lib/test")
+				assert.Contains(t, j.GetContexts(), `"workflow_ref":"owner/shared2/.github/workflows/lib.yml@main"`)
+				assert.Contains(t, j.GetContexts(), `"workflow_sha":"`+sha+`"`)
+				runner.runJob(j, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil)
+				assert.Equal(t, pb.CiConclusion_CI_CONCLUSION_SUCCESS, c.waitRunDone(r.GetId()).GetConclusion())
+			} else {
+				c.waitRunDone(r.GetId())
+				j := jobByKey(c, r.GetId(), "lib")
+				require.NotNil(t, j)
+				assert.Equal(t, pb.CiConclusion_CI_CONCLUSION_FAILURE, j.GetConclusion())
+				assert.Equal(t, "Unable to resolve action `owner/shared@main`, repository not found", j.GetError(),
+					"as for a repository the pusher cannot read under its own name")
+			}
+
+			aj := runner.awaitKey(act.GetId(), "act")
+			c.heartbeat(runner, aj)
+			got := c.resolve(runner, aj, "owner/shared@main", "owner/Shared/sub@main")
+			require.Len(t, got, 2)
+			for _, g := range got {
+				if !tt.reads {
+					assert.Equal(t, "Unable to resolve action `owner/shared@main`, repository not found", got[0].GetError())
+					assert.Empty(t, g.GetTarballUrl())
+					continue
+				}
+				require.Empty(t, g.GetError(), g.GetRef())
+				assert.Equal(t, pb.ActionSource_ACTION_SOURCE_ERMITE, g.GetSource())
+				assert.Equal(t, sha, g.GetResolvedSha())
+				assert.Equal(t, "owner/shared2", g.GetNameWithOwner())
+				status, _, _ := c.get("/-/github/api/repos/owner/shared2/tarball/"+sha, basic(g.GetToken()))
+				assert.Equal(t, http.StatusOK, status)
+			}
+
+			assert.False(t, remote.asked("owner/shared"), "github.com is not asked for a former name")
+			wf.mu.Lock()
+			assert.Empty(t, wf.calls, "nor its files")
+			wf.mu.Unlock()
+		})
+	}
+}
+
+// A re-run of the failed jobs reads a reusable workflow of another repository
+// of the server by the ID its call resolved to (issue #187): renamed since, it
+// is still read; deleted and created again under its name with the same
+// commit, the replacement is not.
+func TestCIRerunFailedReadsTheCalledRepositoryByID(t *testing.T) {
+	const caller = "on: push\njobs:\n  lib:\n    uses: owner/shared/.github/workflows/lib.yml@main\n"
+	for _, replaced := range []bool{false, true} {
+		name := "renamed"
+		if replaced {
+			name = "deleted and created again"
+		}
+		t.Run(name, func(t *testing.T) {
+			remote, wf := newFakeRemote(t), newFakeWorkflows(t)
+			c, runner := newReusableHarness(t, remote, wf)
+			sha, wt := c.sharedLib()
+			c.push("main", map[string]string{".github/workflows/ci.yml": caller}, "")
+			r := c.awaitRunOf(".github/workflows/ci.yml", 0)
+			j := awaitRecord(c, runner, r.GetId(), "lib/test")
+			runner.runJob(j, pb.CiConclusion_CI_CONCLUSION_FAILURE, nil)
+			require.Equal(t, pb.CiConclusion_CI_CONCLUSION_FAILURE, c.waitRunDone(r.GetId()).GetConclusion())
+
+			if replaced {
+				// The same commit in a new repository of the same name: read by
+				// name and SHA, the replacement would serve the callee.
+				first := c.repoIDOf("shared")
+				require.NoError(t, c.forge.Repos.Delete(c.ctx, domain.Root(), c.h("shared")))
+				c.seed("shared", domain.VisibilityPrivate)
+				c.mustGit(wt, "push", "-q", c.urlAuth(adminToken, "/shared.git"), "main")
+				require.NotEqual(t, first, c.repoIDOf("shared"))
+				require.Equal(t, sha, c.bareGit("shared", "rev-parse", "HEAD"))
+			} else {
+				c.renameRepo("shared", "shared2")
+			}
+			_, err := c.root.run.RerunRun(c.ctx, &pb.RerunRunRequest{Repo: "proj", RunId: r.GetId(), FailedOnly: true})
+			require.NoError(t, err)
+			if !replaced {
+				again := awaitRecord(c, runner, r.GetId(), "lib/test")
+				assert.EqualValues(t, 2, again.GetAttempt())
+				runner.runJob(again, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil)
+				assert.Equal(t, pb.CiConclusion_CI_CONCLUSION_SUCCESS, c.waitRunDone(r.GetId()).GetConclusion())
+				return
+			}
+			// The call fails, or (the bug) its job is planned from the
+			// replacement: either ends the wait.
+			c.waitFor("attempt 2", func() bool {
+				run := c.getRun(r.GetId()).GetRun()
+				return run.GetAttempt() == 2 && (run.GetStatus() == pb.CiStatus_CI_STATUS_COMPLETED || jobByKey(c, r.GetId(), "lib/test") != nil)
+			})
+			require.Nil(t, jobByKey(c, r.GetId(), "lib/test"), "nothing of the replacement is planned")
+			call := jobByKey(c, r.GetId(), "lib")
+			require.NotNil(t, call)
+			assert.Equal(t, pb.CiConclusion_CI_CONCLUSION_FAILURE, call.GetConclusion())
+			assert.Equal(t, "Unable to resolve action `owner/shared@main`, repository not found", call.GetError())
+			assert.False(t, remote.asked("owner/shared"))
+		})
+	}
+}

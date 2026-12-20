@@ -190,8 +190,9 @@ func (c *CI) loadCallee(ctx context.Context, rs *runState, home *domain.CICall, 
 	// The source guard of ResolveActions (answer), whatever the resolution came
 	// from: a repository of this server that the actor cannot read is never
 	// served from anywhere else, and a stored ermite resolution of a repository
-	// that is gone has nothing to serve.
-	repo, onErmite, err := c.ermiteRepoOf(ctx, ar)
+	// that is gone has nothing to serve: it is read by the ID it resolved to,
+	// never from a repository created again under the name.
+	repo, onErmite, err := c.resolvedRepoOf(ctx, ar, res)
 	if err != nil {
 		return f, err
 	}

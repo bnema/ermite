@@ -164,4 +164,8 @@ type CIActionResolution struct {
 	NameWithOwner string
 	ResolvedSHA   string
 	Source        CIActionSource
+	// RepoID is the repository of this server the reference resolved to
+	// (CIActionErmite); empty for github.com and for a resolution stored
+	// before the field existed.
+	RepoID RepoID
 }

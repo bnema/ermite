@@ -393,6 +393,11 @@ message CIActionResolution {
   string resolved_sha = 3;
   // 1 = github.com, 2 = this server (the numbers of ActionSource).
   int32 source = 4;
+  // repo_id is the repository of this server the reference resolved to
+  // (source 2): the answers and the calls of the attempt, and those a re-run
+  // of the failed jobs copies, read it by that ID. Empty for github.com, and
+  // for a resolution stored before the field existed (read by name).
+  string repo_id = 5;
 }
 
 // CIAnnotationLevel is the severity of an annotation.
