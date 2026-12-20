@@ -153,11 +153,14 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 	}
 	// Publish does not read the metadata: a Delete that ran between
 	// meta.Create and Publish found no directory to trash and left this one
-	// without metadata. Trash it and announce nothing, so no RepoCreated
-	// follows the RepoDeleted.
+	// without metadata. Reading the metadata back trashes it and announces
+	// nothing. This narrows the window without closing it: a Delete after
+	// this read can still publish RepoDeleted before RepoCreated, and
+	// watchers then read the repository again and drop the stale event.
 	switch _, err := r.meta.GetByID(cleanup, repo.ID); {
 	case errors.Is(err, domain.ErrNotFound):
-		if terr := r.git.Trash(cleanup, repo.ID); terr != nil {
+		// ErrNotFound: the directory is gone already (trashed meanwhile).
+		if terr := r.git.Trash(cleanup, repo.ID); terr != nil && !errors.Is(terr, domain.ErrNotFound) {
 			log.Error().Err(terr).Str("repo", repo.Name.String()).Msg("trash repository deleted while being created")
 		}
 		return domain.Repo{}, fmt.Errorf("repository %q deleted while being created: %w", repo.Name, domain.ErrConflict)

@@ -154,6 +154,9 @@ func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoN
 			return "", fmt.Errorf("get repository %q: %w", name, gerr)
 		}
 		return openExisting(p, repo)
+	case errors.Is(err, domain.ErrConflict):
+		// Deleted while being created: as if it had never been there.
+		return "", fmt.Errorf("repository %q deleted during its first push: %w", name, domain.ErrNotFound)
 	}
 	return "", err
 }

@@ -235,6 +235,33 @@ func TestCreate(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrConflict)
 	})
 
+	t.Run("a trash that finds no directory after a concurrent delete is a conflict", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		n := name(t, "tools")
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
+		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(domain.ErrNotFound).Once()
+		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
+		assert.ErrorIs(t, err, domain.ErrConflict)
+	})
+
+	t.Run("a failed metadata check after publish still creates", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		n := name(t, "tools")
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
+		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, errBoom)
+		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
+		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
+		require.NoError(t, err)
+		assert.Equal(t, fixtureRepoID, got.ID)
+	})
+
 	t.Run("a failed trash after a concurrent delete is still a conflict", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

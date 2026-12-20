@@ -88,7 +88,10 @@ func TestCreateConcurrentSameNameRealAdapters(t *testing.T) {
 // trash converges on the next Delete over the real adapters: the directory
 // stays in the trash, the metadata goes and RepoDeleted is published once.
 // The CI cleaner, called between Trash and the metadata delete, cancels the
-// first Delete so that the store refuses its write.
+// first Delete: the store then fails before writing anything (not even the
+// fence), so this covers a metadata delete that never started; a fenced
+// partial delete run again is covered by kvstore's
+// TestDeleteFenceStopsAJobUpdateBetweenChunks.
 func TestDeleteAfterFailedMetadataDeleteConvergesRealAdapters(t *testing.T) {
 	ctx := context.Background()
 	store, git, data := realAdapters(t)

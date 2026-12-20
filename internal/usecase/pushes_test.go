@@ -133,6 +133,21 @@ func TestPushesOpen(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("a repository deleted during its first push is not found", func(t *testing.T) {
+		t.Parallel()
+		f := newPushFixture(t) // the bus mock expects no Publish
+		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
+		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(nil).Once()
+
+		_, err := f.pushes.Open(ctx, domain.Root(), n, true)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		assert.NotErrorIs(t, err, domain.ErrConflict)
+	})
+
 	t.Run("store failure", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
