@@ -262,3 +262,34 @@ func TestCIRerunFailedReadsTheCalledRepositoryByID(t *testing.T) {
 		})
 	}
 }
+
+// A job planned before its repository was renamed, but given to a runner only
+// after, gets the current name: only the jobs already dispatched keep the old
+// one.
+func TestCIJobDispatchedAfterRenameUsesTheCurrentName(t *testing.T) {
+	c := newSecretsHarness(t, secretsKeyA)
+	runner := c.registerRunner("alpha", "ubuntu-latest") // runs are created for registered runners only
+	const wf = "on: push\njobs:\n  oidc:\n    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n    steps:\n      - run: echo\n"
+	c.push("main", map[string]string{".github/workflows/o.yml": wf}, "")
+	c.waitFor("the job is planned", func() bool {
+		rs := c.runs()
+		if len(rs) != 1 {
+			return false
+		}
+		jobs := c.getRun(rs[0].GetId()).GetJobs()
+		return len(jobs) == 1 && jobs[0].GetName() == "oidc" && jobs[0].GetStatus() == pb.CiStatus_CI_STATUS_QUEUED
+	})
+	c.renameRepo("proj", "renamed")
+
+	j := runner.await()
+	c.heartbeat(runner, j)
+	gh := c.ghContext(j)
+	assert.Equal(t, "owner/renamed", gh["repository"])
+	assert.Equal(t, "owner/renamed", j.GetCache().GetRepository())
+	var ctxs map[string]map[string]any
+	require.NoError(t, json.Unmarshal([]byte(j.GetContexts()), &ctxs))
+	assert.Equal(t, "owner/renamed", ctxs["job"]["workflow_repository"])
+	assert.Equal(t, "owner/renamed/.github/workflows/o.yml@refs/heads/main", ctxs["job"]["workflow_ref"])
+	assert.NotContains(t, j.GetContexts(), "owner/proj")
+	assert.Equal(t, "repo:owner/renamed:ref:refs/heads/main", c.idTokenClaims(j)["sub"])
+}

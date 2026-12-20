@@ -3,6 +3,8 @@
 package usecase
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 
 	"bnema.dev/ermite-actions/expr"
@@ -142,4 +144,91 @@ func (c *CI) withCurrentName(gh *expr.Dictionary, current domain.RepoName) *expr
 		out.Add(p.Key, val)
 	}
 	return out
+}
+
+// contextsWithCurrentName returns the contexts of a job planned before its
+// repository was renamed with the github context and the job keys under the
+// name the repository has now (withCurrentName), when they name it otherwise:
+// a job given to a runner after a rename gets the current name, as one planned
+// after it does. Contexts that do not read are returned as they are.
+func (c *CI) contextsWithCurrentName(contextsJSON string, current domain.RepoName) string {
+	stored := contextsRepository(contextsJSON)
+	r, renamed := c.renamedURLs(stored, current)
+	if current.IsZero() || !renamed {
+		return contextsJSON
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(contextsJSON), &m) != nil {
+		return contextsJSON
+	}
+	v, err := expr.FromJSON(m["github"])
+	gh, ok := v.(*expr.Dictionary)
+	if err != nil || !ok {
+		return contextsJSON
+	}
+	m["github"] = json.RawMessage(compactJSON(expr.ToJSON(c.withCurrentName(gh, current))))
+	var job ordered
+	if raw, ok := m["job"]; ok {
+		var keys map[string]json.RawMessage
+		if json.Unmarshal(raw, &keys) == nil {
+			job = r.jobKeys(raw, keys)
+		}
+	}
+	if job != nil {
+		if b, err := json.Marshal(job); err == nil {
+			m["job"] = b
+		}
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return contextsJSON
+	}
+	return string(out)
+}
+
+// jobKeys rewrites the job keys that name the repository by its former name
+// (workflow_ref, workflow_repository), in their order; nil when the keys do
+// not read.
+func (r renamedURLs) jobKeys(raw json.RawMessage, keys map[string]json.RawMessage) ordered {
+	order, err := jsonKeyOrder(raw)
+	if err != nil {
+		return nil
+	}
+	out := make(ordered, 0, len(order))
+	for _, k := range order {
+		var val any = keys[k]
+		var s string
+		if json.Unmarshal(keys[k], &s) == nil {
+			switch {
+			case k == "workflow_repository" && s == r.oldFull:
+				val = r.cur.full
+			case k == "workflow_ref" && strings.HasPrefix(s, r.oldFull+"/"):
+				val = r.cur.full + strings.TrimPrefix(s, r.oldFull)
+			}
+		}
+		out = append(out, pair{k, val})
+	}
+	return out
+}
+
+// jsonKeyOrder lists the keys of a JSON object in their order.
+func jsonKeyOrder(raw json.RawMessage) ([]string, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	var keys []string
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		k, _ := t.(string)
+		keys = append(keys, k)
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return nil, err
+		}
+	}
+	return keys, nil
 }

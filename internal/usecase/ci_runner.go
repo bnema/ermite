@@ -379,8 +379,8 @@ func (c *CI) runnerJob(rs *runState, j domain.CIJob, sec jobSecrets, settings po
 		Cache:       c.cacheScope(rs.run, rs.src),
 	}
 	// The runner requires the cache repository to be the github.repository of
-	// the job's contexts: a job planned before a rename of its repository keeps
-	// the name it was planned with (the cache is keyed by the ID anyway).
+	// the job's contexts: a job dispatched before a rename of its repository
+	// keeps the name it was given (the cache is keyed by the ID anyway).
 	if repo := contextsRepository(j.ContextsJSON); repo != "" {
 		out.Cache.Repository = repo
 	}
@@ -468,6 +468,12 @@ func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kind
 				if settings, err = c.settingsOf(ctx, rs, *j); err != nil {
 					return err
 				}
+			}
+			if j.Deps == nil {
+				// Planned before a rename of its repository: given under the
+				// name it has now. The contexts are stored with the assignment,
+				// so its ID tokens and a repeated poll read the same name.
+				j.ContextsJSON = c.contextsWithCurrentName(j.ContextsJSON, rs.run.Repo)
 			}
 			token := newToken(domain.JobTokenPrefix)
 			ghToken := rs.issueRepoToken(j)

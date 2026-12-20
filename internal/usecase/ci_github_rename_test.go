@@ -172,3 +172,27 @@ func TestErmiteRepoOfFollowsTheRenameRecord(t *testing.T) {
 		assert.False(t, ok, "its repository is gone: the name is not looked up")
 	})
 }
+
+// The contexts of a job planned before a rename are given under the current
+// name: the github context and the job keys of the run's repository, in their
+// order; the job keys of a workflow of another repository are left alone.
+func TestContextsWithCurrentName(t *testing.T) {
+	t.Parallel()
+	c := &CI{cfg: CIConfig{Owner: "owner", PublicURL: "https://forge.example"}}
+	cur, err := domain.ParseRepoName("fresh")
+	require.NoError(t, err)
+	const own = `{"github":{"repository":"owner/old","workflow_ref":"owner/old/.github/workflows/a.yml@refs/heads/main"},` +
+		`"job":{"check_run_id":5,"workflow_ref":"owner/old/.github/workflows/a.yml@refs/heads/main","workflow_sha":"s","workflow_repository":"owner/old","workflow_file_path":".github/workflows/a.yml"},"vars":{}}`
+	got := c.contextsWithCurrentName(own, cur)
+	assert.JSONEq(t, `{"github":{"repository":"owner/fresh","workflow_ref":"owner/fresh/.github/workflows/a.yml@refs/heads/main"},`+
+		`"job":{"check_run_id":5,"workflow_ref":"owner/fresh/.github/workflows/a.yml@refs/heads/main","workflow_sha":"s","workflow_repository":"owner/fresh","workflow_file_path":".github/workflows/a.yml"},"vars":{}}`, got)
+	assert.Contains(t, got, `"job":{"check_run_id":5,"workflow_ref"`, "the order of the job keys is kept")
+
+	const callee = `{"github":{"repository":"owner/old"},"job":{"workflow_ref":"owner/lib/.github/workflows/l.yml@v1","workflow_repository":"owner/lib"}}`
+	got = c.contextsWithCurrentName(callee, cur)
+	assert.JSONEq(t, `{"github":{"repository":"owner/fresh"},"job":{"workflow_ref":"owner/lib/.github/workflows/l.yml@v1","workflow_repository":"owner/lib"}}`, got)
+
+	same := `{"github":{"repository":"owner/fresh"}}`
+	assert.Equal(t, same, c.contextsWithCurrentName(same, cur), "not renamed: as stored")
+	assert.Equal(t, "not json", c.contextsWithCurrentName("not json", cur))
+}
