@@ -204,7 +204,7 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 		}
 		return fmt.Errorf("revalidate token: %w", err)
 	}
-	repo, err := u.authorizedRepo(ctx, name, id)
+	repo, err := u.authorizedRepo(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -218,10 +218,13 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 }
 
 // authorizedRepo reads the repository of ID id, the one Open authorized for
-// the push. It is domain.ErrNotFound when that repository is gone (deleted,
-// or being deleted) or no longer named name: the push and its records (the
-// ref tips, a bot's access) are about the repository of that name and ID.
-func (u *Pushes) authorizedRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (domain.Repo, error) {
+// the push, by that ID only: the push and its records (the ref tips, a bot's
+// access) are bound to the repository, not to the name it was opened under,
+// so a repository renamed since Open is still the one pushed to, and access
+// is decided on it as it is now. It is domain.ErrNotFound when that
+// repository is gone (deleted, even when created again under its name, or
+// being deleted).
+func (u *Pushes) authorizedRepo(ctx context.Context, id domain.RepoID) (domain.Repo, error) {
 	if id == "" {
 		return domain.Repo{}, domain.ErrNotFound
 	}
@@ -231,9 +234,6 @@ func (u *Pushes) authorizedRepo(ctx context.Context, name domain.RepoName, id do
 	}
 	if err != nil {
 		return domain.Repo{}, fmt.Errorf("get repository %s: %w", id, err)
-	}
-	if repo.Name != name {
-		return domain.Repo{}, domain.ErrNotFound
 	}
 	return repo, nil
 }
