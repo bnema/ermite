@@ -1587,7 +1587,7 @@ func encodeCall(c *domain.CICall) *storagepb.CICall {
 	}
 	return &storagepb.CICall{
 		Uses: c.Uses, Path: c.Path, Repository: c.Repository, Ref: c.Ref, Sha: c.Sha, Yaml: c.YAML, InputsJson: c.InputsJSON,
-		Secrets: c.Secrets, Inherit: c.Inherit, Depth: int32(c.Depth), Expanded: c.Expanded, Concurrency: encodeConcurrency(c.Concurrency), Admitted: c.Admitted, SecretCtx: c.SecretCtx, //nolint:gosec // at most 4
+		Secrets: c.Secrets, Inherit: c.Inherit, Depth: int32(c.Depth), Expanded: c.Expanded, Concurrency: encodeConcurrency(c.Concurrency), Admitted: c.Admitted, SecretCtx: c.SecretCtx, RepoId: string(c.RepoID), //nolint:gosec // at most 4
 	}
 }
 
@@ -1598,6 +1598,6 @@ func decodeCall(pb *storagepb.CICall) *domain.CICall {
 	return &domain.CICall{
 		Uses: pb.GetUses(), Path: pb.GetPath(), Repository: pb.GetRepository(), Ref: pb.GetRef(), Sha: pb.GetSha(), YAML: pb.GetYaml(),
 		InputsJSON: pb.GetInputsJson(), Secrets: pb.GetSecrets(), Inherit: pb.GetInherit(), Depth: int(pb.GetDepth()), Expanded: pb.GetExpanded(), Concurrency: decodeConcurrency(pb.GetConcurrency()),
-		Admitted: pb.GetAdmitted(), SecretCtx: pb.GetSecretCtx(),
+		Admitted: pb.GetAdmitted(), SecretCtx: pb.GetSecretCtx(), RepoID: domain.RepoID(pb.GetRepoId()),
 	}
 }
