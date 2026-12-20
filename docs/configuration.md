@@ -145,7 +145,7 @@ The hook socket and scripts git calls on each push live in `$ERMITE_DATA_DIR/run
 
 ## Storage schema
 
-This build uses storage schema 6. Once it has run on your data, an older ermite refuses to start. To downgrade, restore the backup taken before the upgrade.
+Each release that changes how ermite stores its data raises the storage schema; [storage](storage.md) describes the migrations. Once a build has run on your data, an older ermite refuses to start. To downgrade, restore the backup taken before the upgrade.
 
 ## README media
 
