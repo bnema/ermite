@@ -66,10 +66,9 @@ type warningCache struct {
 
 // warningKey is what a cached warning was computed from.
 type warningKey struct {
-	created time.Time
-	branch  string
-	head    domain.ObjectID
-	gen     uint64
+	branch string
+	head   domain.ObjectID
+	gen    uint64
 }
 
 type warningEntry struct {
@@ -397,7 +396,7 @@ func (in *Inbox) unreleased(ctx context.Context, repo domain.Repo) (ports.Unrele
 	if err != nil {
 		return ports.UnreleasedRepo{}, false, err
 	}
-	key := warningKey{created: repo.CreatedAt, branch: branch, head: head.CommitID, gen: gen}
+	key := warningKey{branch: branch, head: head.CommitID, gen: gen}
 	if e, ok := in.warnings.get(repo.ID, key); ok {
 		return e.u, e.ok, nil
 	}

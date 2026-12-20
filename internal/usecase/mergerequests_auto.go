@@ -167,6 +167,7 @@ func (m *MergeRequests) cancelAutoLocked(ctx context.Context, repo domain.Repo, 
 			return domain.MergeRequest{}, err
 		}
 		recordActivity(ctx, m.meta, repo, mr.UpdatedAt)
+		// repo was read before the lock; delivery checks canRead again.
 		m.bus.Publish(ctx, domain.MergeRequestAutoMergeCancelled{MergeRequest: mr, Reason: reason, At: mr.UpdatedAt, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 		return mr, nil
 	}

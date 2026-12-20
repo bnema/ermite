@@ -267,7 +267,7 @@ func TestInboxJournalCachesTagWarnings(t *testing.T) {
 	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("b"), domain.MaxTagDistance).Return(four, true, nil).Once()
 	assert.Equal(t, "trunk", journal().Unreleased[0].Branch, "another default branch")
 
-	repo.CreatedAt = r.now.Add(-time.Hour) // deleted and created again
+	repo.ID, repo.CreatedAt = testRepoID("proj-again"), r.now.Add(-time.Hour) // deleted and created again
 	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("b"), domain.MaxTagDistance).Return(four, true, nil).Once()
 	assert.Len(t, journal().Unreleased, 1)
 	assert.Len(t, journal().Unreleased, 1)

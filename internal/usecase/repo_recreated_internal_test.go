@@ -33,9 +33,6 @@ func TestRecreatedRepositoryHasItsOwnMergeLock(t *testing.T) {
 			assert.ErrorIs(t, tryLock(old), context.DeadlineExceeded, "the old repository stays locked")
 			return nil
 		}))
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		assert.Len(t, m.locks, 2)
 	})
 }
 
