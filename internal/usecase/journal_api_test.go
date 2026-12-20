@@ -78,7 +78,7 @@ func TestJournalAPIPaging(t *testing.T) {
 		{ID: journalID(3), At: r.now.Add(-time.Minute), Repo: proj, RepoID: testRepoID(proj.String()), Kind: domain.JournalTagCreated, Ref: "v2"},
 		{ID: journalID(2), At: r.now.Add(-2 * time.Minute), Repo: proj, RepoID: testRepoID(proj.String()), Kind: domain.JournalTagCreated, Ref: "v1"},
 	}
-	r.journal.EXPECT().ListSince(mock.Anything, since, "", domain.RepoName{}, mock.Anything, ports.DefaultActivityPageSize).
+	r.journal.EXPECT().ListSince(mock.Anything, since, "", mock.Anything, ports.DefaultActivityPageSize).
 		Return(ports.JournalList{Entries: first, Truncated: true}, nil).Once()
 	page, err := r.in.ListActivity(ctx, domain.Owner(), ports.ActivityQuery{Since: since})
 	require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestJournalAPIPaging(t *testing.T) {
 
 	// The repository is matched by the predicate (its entries under a former
 	// name are its own), not by the name of the store's keys.
-	r.journal.EXPECT().ListSince(mock.Anything, since, journalID(2), domain.RepoName{}, mock.Anything, ports.MaxActivityPageSize).
+	r.journal.EXPECT().ListSince(mock.Anything, since, journalID(2), mock.Anything, ports.MaxActivityPageSize).
 		Return(ports.JournalList{Entries: first[:0]}, nil).Once()
 	page, err = r.in.ListActivity(ctx, domain.Owner(), ports.ActivityQuery{Since: since, Repo: proj, PageSize: 5000, PageToken: page.NextPageToken})
 	require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestJournalAPIFilters(t *testing.T) {
 		{ID: journalID(3), At: r.now.Add(-4 * time.Minute), Repo: quiet.Name, RepoID: quiet.ID, Kind: domain.JournalIssueOpened, Number: 7},
 		{ID: journalID(2), At: r.now.Add(-5 * time.Minute), Repo: quiet.Name, RepoID: quiet.ID, Kind: domain.JournalTagCreated, Ref: "v1"},
 	}
-	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything, mock.Anything).RunAndReturn(scan(entries))
+	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything).RunAndReturn(scan(entries))
 
 	page, err := r.in.ListActivity(ctx, domain.Owner(), ports.ActivityQuery{Since: r.now.Add(-time.Hour)})
 	require.NoError(t, err)

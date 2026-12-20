@@ -49,7 +49,7 @@ func TestFillJournalRepoIDs(t *testing.T) {
 	}
 
 	require.NoError(t, fillJournalRepoIDs(ctx, j, store))
-	got, err := j.ListSince(ctx, at.Add(-24*time.Hour), "", domain.RepoName{}, nil, 10)
+	got, err := j.ListSince(ctx, at.Add(-24*time.Hour), "", nil, 10)
 	require.NoError(t, err)
 	ids := map[string]domain.RepoID{}
 	for _, e := range got.Entries {

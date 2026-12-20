@@ -191,7 +191,7 @@ func (in *Inbox) Journal(ctx context.Context, p domain.Principal, window time.Du
 	if err != nil {
 		return out, err
 	}
-	listed, err := in.journal.ListSince(ctx, in.clock.Now().Add(-window), "", domain.RepoName{}, repos.eligible(p, domain.RepoName{}, nil), ports.MaxJournalEntries)
+	listed, err := in.journal.ListSince(ctx, in.clock.Now().Add(-window), "", repos.eligible(p, domain.RepoName{}, nil), ports.MaxJournalEntries)
 	if err != nil {
 		return out, fmt.Errorf("read the journal: %w", err)
 	}
@@ -378,7 +378,7 @@ func (in *Inbox) ListActivity(ctx context.Context, p domain.Principal, q ports.A
 	}
 	// The repository is matched by the predicate, not by the name in the
 	// store's keys: its entries written under a former name are its own.
-	listed, err := in.journal.ListSince(ctx, q.Since, before, domain.RepoName{}, repos.eligible(p, q.Repo, q.Kinds), size)
+	listed, err := in.journal.ListSince(ctx, q.Since, before, repos.eligible(p, q.Repo, q.Kinds), size)
 	if err != nil {
 		return out, fmt.Errorf("read the journal: %w", err)
 	}

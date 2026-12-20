@@ -661,12 +661,11 @@ type JournalStore interface {
 	Append(ctx context.Context, e domain.JournalEntry) error
 	// ListSince returns, newest first, at most limit of the entries at or
 	// after since, and older than the entry with ID before when it is not
-	// empty, that keep accepts (all when keep is nil); those of repo only when
-	// it is not zero. Truncated tells that more were accepted. One forward
-	// scan: the memory is bounded by limit, not by the range. Entries come
-	// back with their ID. A before that is not an ID is
-	// domain.ErrInvalidPageToken.
-	ListSince(ctx context.Context, since time.Time, before string, repo domain.RepoName, keep func(domain.JournalEntry) bool, limit int) (JournalList, error)
+	// empty, that keep accepts (all when keep is nil). Truncated tells that
+	// more were accepted. One forward scan: the memory is bounded by limit,
+	// not by the range. Entries come back with their ID. A before that is not
+	// an ID is domain.ErrInvalidPageToken.
+	ListSince(ctx context.Context, since time.Time, before string, keep func(domain.JournalEntry) bool, limit int) (JournalList, error)
 	// Prune deletes the entries before the given time and returns how many.
 	Prune(ctx context.Context, before time.Time) (int, error)
 }

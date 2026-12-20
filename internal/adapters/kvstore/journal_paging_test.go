@@ -37,7 +37,7 @@ func TestJournalListSinceBefore(t *testing.T) {
 	var got []string
 	before := ""
 	for range 10 {
-		page, err := j.ListSince(ctx, base, before, a, nil, 2)
+		page, err := j.ListSince(ctx, base, before, of(a), 2)
 		require.NoError(t, err)
 		for _, e := range page.Entries {
 			require.True(t, domain.ValidJournalID(e.ID), e.ID)
@@ -50,18 +50,18 @@ func TestJournalListSinceBefore(t *testing.T) {
 	}
 	assert.Equal(t, want, got)
 
-	all, err := j.ListSince(ctx, base, "", domain.RepoName{}, nil, 10)
+	all, err := j.ListSince(ctx, base, "", nil, 10)
 	require.NoError(t, err)
 	require.Len(t, all.Entries, 7)
 	for i := 1; i < len(all.Entries); i++ {
 		assert.Greater(t, all.Entries[i-1].ID, all.Entries[i].ID, "IDs sort like the entries")
 	}
-	older, err := j.ListSince(ctx, base, all.Entries[0].ID, domain.RepoName{}, nil, 10)
+	older, err := j.ListSince(ctx, base, all.Entries[0].ID, nil, 10)
 	require.NoError(t, err)
 	assert.Equal(t, all.Entries[1:], older.Entries, "strictly older than the cursor")
 
 	for _, bad := range []string{"x", "0123456789abcdef0123456789ABCDEF", "0123456789abcdef0123456789abcde/"} {
-		_, err := j.ListSince(ctx, base, bad, domain.RepoName{}, nil, 10)
+		_, err := j.ListSince(ctx, base, bad, nil, 10)
 		assert.ErrorIs(t, err, domain.ErrInvalidPageToken, bad)
 	}
 }

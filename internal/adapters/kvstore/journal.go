@@ -140,11 +140,10 @@ func (j *Journal) Append(ctx context.Context, e domain.JournalEntry) error {
 
 // ListSince reads the keys from since to before (the end of the journal when
 // before is empty) once and keeps the newest limit accepted entries in a
-// ring: the cost in memory does not grow with the range. The repository is
-// read from the key. Without keep, the ring holds raw items, decoded at the
-// end; with it, each entry of the repository is decoded to be weighed, and
-// only the accepted ones stay.
-func (j *Journal) ListSince(ctx context.Context, since time.Time, before string, repo domain.RepoName, keep func(domain.JournalEntry) bool, limit int) (ports.JournalList, error) {
+// ring: the cost in memory does not grow with the range. Without keep, the
+// ring holds raw items, decoded at the end; with it, each entry is decoded to
+// be weighed, and only the accepted ones stay.
+func (j *Journal) ListSince(ctx context.Context, since time.Time, before string, keep func(domain.JournalEntry) bool, limit int) (ports.JournalList, error) {
 	var out ports.JournalList
 	if limit < 1 {
 		return out, fmt.Errorf("list journal: %w: limit %d", domain.ErrInvalidPageSize, limit)
@@ -165,15 +164,11 @@ func (j *Journal) ListSince(ctx context.Context, since time.Time, before string,
 	}
 	ring := make([]slot, 0, min(limit, 64))
 	next, accepted, read := 0, 0, 0
-	want := repo.String()
 	for key, item := range j.db.Snapshot(ctx).Range(ctx, start, end) {
 		if read++; read%journalCheckEvery == 0 {
 			if err := ctx.Err(); err != nil {
 				return out, fmt.Errorf("list journal: %w", err)
 			}
-		}
-		if want != "" && (len(key) <= journalRepoAt || string(key[journalRepoAt:]) != want) {
-			continue
 		}
 		s := slot{key: key, item: item}
 		if keep != nil {

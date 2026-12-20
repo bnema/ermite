@@ -23,10 +23,19 @@ func titles(es []domain.JournalEntry) []string {
 	return out
 }
 
-// list is ListSince without a predicate.
+// of keeps the entries of repo.
+func of(repo domain.RepoName) func(domain.JournalEntry) bool {
+	return func(e domain.JournalEntry) bool { return e.Repo == repo }
+}
+
+// list is ListSince keeping the entries of repo, or all when it is zero.
 func list(t *testing.T, j ports.JournalStore, since time.Time, repo domain.RepoName, limit int) []domain.JournalEntry {
 	t.Helper()
-	got, err := j.ListSince(context.Background(), since, "", repo, nil, limit)
+	var keep func(domain.JournalEntry) bool
+	if !repo.IsZero() {
+		keep = of(repo)
+	}
+	got, err := j.ListSince(context.Background(), since, "", keep, limit)
 	require.NoError(t, err)
 	return got.Entries
 }
@@ -59,7 +68,7 @@ func TestJournalOrderRangeAndFilter(t *testing.T) {
 	assert.Equal(t, []string{"a2", "a1-second", "a0"}, titles(list(t, j, base, a, 10)))
 	assert.Equal(t, []string{"a2", "a1-second"}, titles(list(t, j, base.Add(-24*time.Hour), domain.RepoName{}, 2)), "the limit keeps the newest")
 
-	_, err = j.ListSince(ctx, base, "", domain.RepoName{}, nil, 0)
+	_, err = j.ListSince(ctx, base, "", nil, 0)
 	assert.ErrorIs(t, err, domain.ErrInvalidPageSize)
 	assert.ErrorIs(t, j.Append(ctx, domain.JournalEntry{Repo: a}), domain.ErrInvalid, "no time")
 
@@ -112,7 +121,7 @@ func TestJournalManyEntriesAtOneTime(t *testing.T) {
 	assert.Equal(t, want, titles(list(t, s.Journal(), at, repo, 20)))
 }
 
-// The repository filter and the predicate apply before the limit: the result
+// The predicate applies before the limit: the result
 // is the newest limit accepted entries, and Truncated tells whether more
 // were accepted, whatever was refused.
 func TestJournalKeepLimitAndTruncated(t *testing.T) {
@@ -135,30 +144,31 @@ func TestJournalKeepLimitAndTruncated(t *testing.T) {
 		seen++
 		return e.Kind == domain.JournalIssueOpened
 	}
+	issuesOfA := func(e domain.JournalEntry) bool { return issuesOnly(e) && e.Repo == a }
 
-	got, err := j.ListSince(ctx, base, "", a, issuesOnly, 3)
+	got, err := j.ListSince(ctx, base, "", issuesOfA, 3)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a6", "a5", "a4"}, titles(got.Entries), "the newest accepted; refused ones hide nothing")
 	assert.True(t, got.Truncated)
 	assert.Equal(t, len(got.Entries), cap(got.Entries), "a right-sized slice")
-	assert.Equal(t, 57, seen, "each entry of the repository is weighed once")
+	assert.Equal(t, 64, seen, "each entry is weighed once")
 
-	got, err = j.ListSince(ctx, base, "", a, issuesOnly, 7)
+	got, err = j.ListSince(ctx, base, "", issuesOfA, 7)
 	require.NoError(t, err)
 	assert.Len(t, got.Entries, 7)
 	assert.False(t, got.Truncated, "exactly limit accepted")
 
-	got, err = j.ListSince(ctx, base, "", domain.RepoName{}, issuesOnly, 20)
+	got, err = j.ListSince(ctx, base, "", issuesOnly, 20)
 	require.NoError(t, err)
 	assert.Len(t, got.Entries, 14)
 	assert.False(t, got.Truncated)
 
-	got, err = j.ListSince(ctx, base, "", domain.RepoName{}, nil, 64)
+	got, err = j.ListSince(ctx, base, "", nil, 64)
 	require.NoError(t, err)
 	assert.Len(t, got.Entries, 64)
 	assert.Equal(t, "noise", got.Entries[0].Title)
 	assert.False(t, got.Truncated, "no predicate keeps all")
-	got, err = j.ListSince(ctx, base, "", domain.RepoName{}, nil, 63)
+	got, err = j.ListSince(ctx, base, "", nil, 63)
 	require.NoError(t, err)
 	assert.True(t, got.Truncated)
 }
@@ -207,7 +217,7 @@ func TestJournalCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	require.NoError(t, j.Append(ctx, domain.JournalEntry{At: time.Unix(1, 0), Repo: name(t, "alpha"), Kind: domain.JournalIssueOpened}))
 	cancel()
-	_, err := j.ListSince(ctx, time.Time{}, "", domain.RepoName{}, nil, 10)
+	_, err := j.ListSince(ctx, time.Time{}, "", nil, 10)
 	assert.ErrorIs(t, err, context.Canceled)
 	_, err = j.Prune(ctx, time.Unix(10, 0))
 	assert.ErrorIs(t, err, context.Canceled)
