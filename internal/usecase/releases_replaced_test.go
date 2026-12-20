@@ -272,6 +272,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 // repository deleted and created again under the same name is another ID, and
 // the assets still stored for the old one are not the new one's.
 func TestAssetsOfARecreatedRepositoryAreByID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
 	old, fresh := testRepoID("old"), testRepoID("fresh")

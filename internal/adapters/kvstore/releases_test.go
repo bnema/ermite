@@ -175,7 +175,7 @@ func TestApplyReleasesRefusesAForeignAssetDelete(t *testing.T) {
 		aid, err := st.NextReleaseID(ctx)
 		require.NoError(t, err)
 		r := domain.Release{ID: rid, Repo: f.repo, Tag: "v1"}
-		a := domain.ReleaseAsset{ID: aid, ReleaseID: rid, Repo: f.repo, Name: "bin", State: domain.ReleaseAssetUploaded, Charged: 1}
+		a := domain.ReleaseAsset{ID: aid, ReleaseID: rid, RepoID: f.id, Repo: f.repo, Name: "bin", State: domain.ReleaseAssetUploaded, Charged: 1}
 		require.NoError(t, st.ApplyReleases(ctx, ports.ReleaseWrite{Repo: f.repo, RepoID: f.id, Used: 1, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
 		f.asset, err = st.GetAsset(ctx, aid)
 		require.NoError(t, err)

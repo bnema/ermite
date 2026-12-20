@@ -196,8 +196,9 @@ func (g *Git) Trash(ctx context.Context, repo domain.RepoID) error {
 // they were named by ID, to repos/@<id>.git (RepoDir) and syncs repos/. Each
 // call is safe to run again: a directory already moved is skipped. When both
 // exist it moves nothing and returns an error naming both. A <name>.git that
-// is not a directory (a file, a symlink) is left in place with a warning, for
-// Reconcile to report.
+// is not a directory (a file, a symlink) is left in place and returned as an
+// error naming it, for the operator to fix by hand: the repository would
+// otherwise be left without a directory.
 func (g *Git) MoveNamedDir(ctx context.Context, name domain.RepoName, repo domain.RepoID) (bool, error) {
 	if name.IsZero() {
 		return false, fmt.Errorf("move repository directory of %s: empty name", repo)
@@ -212,9 +213,7 @@ func (g *Git) MoveNamedDir(ctx context.Context, name domain.RepoName, repo domai
 		return false, fmt.Errorf("move repository directory %s: %w", src, srcErr)
 	}
 	if srcErr == nil && !srcInfo.IsDir() {
-		log := zerowrap.FromCtx(ctx)
-		log.Warn().Str("repo", name.String()).Str("repo_id", string(repo)).Str("path", src).Str("mode", srcInfo.Mode().Type().String()).Msg("repository entry is not a directory; left in place")
-		return false, nil
+		return false, fmt.Errorf("move repository directory of %s: %s is not a directory (%s); replace it by hand with the bare repository, or remove it", name, src, srcInfo.Mode().Type())
 	}
 	_, dstErr := os.Lstat(dst)
 	if dstErr != nil && !errors.Is(dstErr, fs.ErrNotExist) {

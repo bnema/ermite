@@ -91,7 +91,7 @@ func TestReleaseAssetCountBoundary(t *testing.T) {
 	for range 999 {
 		id, err := r.store.Releases().NextReleaseID(r.ctx)
 		require.NoError(t, err)
-		w.PutAssets = append(w.PutAssets, domain.ReleaseAsset{ID: id, ReleaseID: rel.ID, Repo: r.repo, Name: fmt.Sprint(id), State: domain.ReleaseAssetUploaded})
+		w.PutAssets = append(w.PutAssets, domain.ReleaseAsset{ID: id, ReleaseID: rel.ID, RepoID: r.repoID, Repo: r.repo, Name: fmt.Sprint(id), State: domain.ReleaseAssetUploaded})
 	}
 	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, w))
 	r.upload(t, rel, "thousandth", nil)

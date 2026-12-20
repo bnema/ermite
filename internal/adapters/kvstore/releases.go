@@ -130,14 +130,14 @@ func decodeRelease(item kv.Item, repo domain.RepoName) (domain.Release, error) {
 	}, nil
 }
 
-// encodeReleaseAsset encodes the asset of the repository with ID repoID,
-// which readers name it by; the name of r is stored too, but not read.
-func encodeReleaseAsset(r domain.ReleaseAsset, repoID domain.RepoID) []byte {
+// encodeReleaseAsset encodes an asset with the ID of its repository, which
+// readers name it by; the name of r is stored too, but not read.
+func encodeReleaseAsset(r domain.ReleaseAsset) []byte {
 	return mustMarshal(&storagepb.ReleaseAsset{
 		Id:          r.ID,
 		ReleaseId:   r.ReleaseID,
 		Repo:        r.Repo.String(),
-		RepoId:      string(repoID),
+		RepoId:      string(r.RepoID),
 		Name:        r.Name,
 		Label:       r.Label,
 		ContentType: r.ContentType,
@@ -490,7 +490,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 	}
 	seenAssets := map[string]int64{}
 	for _, r := range w.PutAssets {
-		if r.Repo != w.Repo || r.ID < 1 {
+		if r.RepoID != w.RepoID || r.Repo != w.Repo || r.ID < 1 {
 			return domain.ErrInvalid
 		}
 		idxKey := relNameKey(sc, r.ReleaseID, r.Name)
@@ -514,7 +514,7 @@ func (c *Releases) ApplyReleases(ctx context.Context, w ports.ReleaseWrite) erro
 				b.Delete(oldKey)
 			}
 		}
-		stage(&b, relAssetKey(r.ID), encodeReleaseAsset(r, w.RepoID), r.Version)
+		stage(&b, relAssetKey(r.ID), encodeReleaseAsset(r), r.Version)
 		b.Put(idxKey, []byte(fmt.Sprintf(idFormat, r.ID)))
 	}
 	_, err = c.db.Apply(ctx, &b)

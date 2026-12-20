@@ -46,7 +46,7 @@ func fillReleases(t *testing.T, s *Store, repo domain.RepoName) releaseFixture {
 	require.NoError(t, err)
 	at := rekeyCreated
 	r := domain.Release{ID: rid, Repo: repo, Tag: "v1", Title: repo.String(), MakeLatest: true, TargetCommitish: "main", Author: "a", CreatedAt: at, PublishedAt: at, UpdatedAt: at, EverPublished: true}
-	a := domain.ReleaseAsset{ID: aid, ReleaseID: rid, Repo: repo, Name: repo.String() + ".bin", ContentType: "application/octet-stream", Size: 1, State: domain.ReleaseAssetUploading, Uploader: "a", Charged: 1, CreatedAt: at, UpdatedAt: at}
+	a := domain.ReleaseAsset{ID: aid, ReleaseID: rid, RepoID: meta.ID, Repo: repo, Name: repo.String() + ".bin", ContentType: "application/octet-stream", Size: 1, State: domain.ReleaseAssetUploading, Uploader: "a", Charged: 1, CreatedAt: at, UpdatedAt: at}
 	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: meta.ID, SetLatest: true, LatestID: rid, Used: 7, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{a}}))
 	return releaseFixture{release: rid, asset: aid}
 }
