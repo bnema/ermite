@@ -39,7 +39,7 @@ func (i *Issues) Edit(ctx context.Context, p domain.Principal, name domain.RepoN
 		return domain.Issue{}, err
 	}
 	for range maxWriteRetries {
-		issue, err := i.store.Get(ctx, name, number)
+		issue, err := i.store.Get(ctx, repo.ID, number)
 		if err != nil {
 			return domain.Issue{}, err
 		}
@@ -100,20 +100,20 @@ func (m *MergeRequests) Edit(ctx context.Context, p domain.Principal, name domai
 	if err := v.Err(); err != nil {
 		return domain.MergeRequest{}, err
 	}
-	unlock, err := m.lockRepo(ctx, name)
+	unlock, err := m.lockRepo(ctx, repo.ID)
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
 	defer unlock()
 	for range maxWriteRetries {
-		mr, err := m.store.Get(ctx, name, number)
+		mr, err := m.store.Get(ctx, repo.ID, number)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
 		if mr.State == domain.MRStateMerged {
 			return domain.MergeRequest{}, fmt.Errorf("%w: merged merge requests cannot be edited", domain.ErrPreconditionFailed)
 		}
-		changed, cancelled, err := m.applyEdit(ctx, name, &mr, params, title, desc)
+		changed, cancelled, err := m.applyEdit(ctx, repo, &mr, params, title, desc)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
@@ -134,7 +134,7 @@ func (m *MergeRequests) Edit(ctx context.Context, p domain.Principal, name domai
 	return domain.MergeRequest{}, domain.ErrConflict
 }
 
-func (m *MergeRequests) applyEdit(ctx context.Context, name domain.RepoName, mr *domain.MergeRequest, params ports.EditMergeRequestParams, title domain.MRTitle, desc domain.PlainText) (changed []string, cancelled bool, err error) {
+func (m *MergeRequests) applyEdit(ctx context.Context, repo domain.Repo, mr *domain.MergeRequest, params ports.EditMergeRequestParams, title domain.MRTitle, desc domain.PlainText) (changed []string, cancelled bool, err error) {
 	if params.Title != nil && title != mr.Title {
 		mr.Title = title
 		changed = append(changed, "title")
@@ -149,7 +149,7 @@ func (m *MergeRequests) applyEdit(ctx context.Context, name domain.RepoName, mr 
 	if !mr.IsOpen() {
 		return nil, false, fmt.Errorf("%w: only open merge requests can change their target", domain.ErrPreconditionFailed)
 	}
-	if err := m.checkNewTarget(ctx, name, *mr, *params.Target); err != nil {
+	if err := m.checkNewTarget(ctx, repo, *mr, *params.Target); err != nil {
 		return nil, false, err
 	}
 	cancelled = retarget(mr, *params.Target)

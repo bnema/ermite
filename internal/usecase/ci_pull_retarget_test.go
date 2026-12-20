@@ -98,31 +98,33 @@ func TestPullRefPublicationRejectsTargetChangeUnderGate(t *testing.T) {
 	mr := domain.MergeRequest{Repo: repo, Number: 1, Source: "sub", Target: "feat", State: domain.MRStateOpen}
 	fresh := mr
 	fresh.Target = "main"
+	const id = domain.RepoID("rid")
 	store := mocks.NewMergeRequestStore(t)
 	gate := mocks.NewPullGate(t)
-	gate.EXPECT().WhileOpen(mock.Anything, repo, mr.Number, mock.Anything).RunAndReturn(
-		func(ctx context.Context, _ domain.RepoName, _ int64, fn func() error) error {
-			store.EXPECT().Get(ctx, repo, mr.Number).Return(fresh, nil).Once()
+	gate.EXPECT().WhileOpen(mock.Anything, id, mr.Number, mock.Anything).RunAndReturn(
+		func(ctx context.Context, _ domain.RepoID, _ int64, fn func() error) error {
+			store.EXPECT().Get(ctx, id, mr.Number).Return(fresh, nil).Once()
 			return fn()
 		}).Once()
 	c := &CI{cfg: CIConfig{MRs: store, Git: mocks.NewMergeGit(t), Pull: mocks.NewPullGit(t)}}
 	c.pull = newPullQueue(1, 1, 1)
 	c.pull.gate = gate
 	st := pullState{head: head, base: head, merge: head, clean: true}
-	require.ErrorIs(t, c.publishPull(t.Context(), mr, st), errPullRetargeted)
+	require.ErrorIs(t, c.publishPull(t.Context(), id, mr, st), errPullRetargeted)
 }
 
-// retargetGate is a PullGate over a store mock: every WhileOpen makes the
-// request read under it return the next of targets.
-func retargetGate(t *testing.T, store *mocks.MergeRequestStore, mr domain.MergeRequest, targets ...string) *mocks.PullGate {
+// retargetGate is a PullGate over a store mock: every WhileOpen in the
+// repository of ID id makes the request read under it return the next of
+// targets.
+func retargetGate(t *testing.T, store *mocks.MergeRequestStore, id domain.RepoID, mr domain.MergeRequest, targets ...string) *mocks.PullGate {
 	t.Helper()
 	gate := mocks.NewPullGate(t)
 	for _, target := range targets {
 		fresh := mr
 		fresh.Target = target
-		gate.EXPECT().WhileOpen(mock.Anything, mr.Repo, mr.Number, mock.Anything).RunAndReturn(
-			func(ctx context.Context, _ domain.RepoName, _ int64, fn func() error) error {
-				store.EXPECT().Get(ctx, mr.Repo, mr.Number).Return(fresh, nil).Once()
+		gate.EXPECT().WhileOpen(mock.Anything, id, mr.Number, mock.Anything).RunAndReturn(
+			func(ctx context.Context, _ domain.RepoID, _ int64, fn func() error) error {
+				store.EXPECT().Get(ctx, id, mr.Number).Return(fresh, nil).Once()
 				return fn()
 			}).Once()
 	}
@@ -155,11 +157,11 @@ func TestCreateRunRejectsTargetChangeUnderGate(t *testing.T) {
 			c.pull = newPullQueue(1, 1, 1)
 			if tc.gated {
 				gate := mocks.NewPullGate(t)
-				gate.EXPECT().WhileOpen(mock.Anything, repo, mr.Number, mock.Anything).RunAndReturn(
-					func(ctx context.Context, _ domain.RepoName, _ int64, fn func() error) error {
+				gate.EXPECT().WhileOpen(mock.Anything, domain.RepoID("rid"), mr.Number, mock.Anything).RunAndReturn(
+					func(ctx context.Context, _ domain.RepoID, _ int64, fn func() error) error {
 						fresh := mr
 						fresh.Target = tc.target
-						mrs.EXPECT().Get(ctx, repo, mr.Number).Return(fresh, tc.getErr).Once()
+						mrs.EXPECT().Get(ctx, domain.RepoID("rid"), mr.Number).Return(fresh, tc.getErr).Once()
 						return fn()
 					}).Once()
 				c.pull.gate = gate
@@ -200,7 +202,8 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	repos := mocks.NewGitRepos(t)
 	reader := mocks.NewRepoReader(t)
 
-	mrs.EXPECT().Get(mock.Anything, repo, mr.Number).Return(mr, nil).Once()
+	const id = domain.RepoID("rid")
+	mrs.EXPECT().Get(mock.Anything, id, mr.Number).Return(mr, nil).Once()
 	// The merge ref already is the merge of the event: nothing to compute.
 	pull.EXPECT().PullRef(mock.Anything, repo, domain.PullMergeRef(mr.Number)).Return(merge, nil).Once()
 	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, merge, 1).
@@ -208,7 +211,7 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	// Publication sees the same target and a source that moved on: no ref moves.
 	git.EXPECT().BranchHead(mock.Anything, repo, "sub").Return(base, nil).Once()
 	store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil).Once()
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo}, nil).Once()
+	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{ID: id, Name: repo}, nil).Once()
 	repos.EXPECT().DefaultBranch(mock.Anything, repo).Return("main", true, nil).Once()
 	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, head, 1).Return([]domain.Commit{{ID: head, Message: "change"}}, false, nil).Once()
 	git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(domain.ObjectID{}, errors.New("unavailable")).Once()
@@ -221,7 +224,7 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	c.pull = newPullQueue(1, 1, 1)
 	// Under the gate: the target of the event when the refs are published,
 	// another one when the run is stored.
-	c.pull.gate = retargetGate(t, mrs, mr, "feat", "main")
-	e := pullEvent{repo: repo, number: mr.Number, action: domain.PullOpened, targetBranch: "feat", head: head, base: base, run: true}
+	c.pull.gate = retargetGate(t, mrs, id, mr, "feat", "main")
+	e := pullEvent{repo: repo, repoID: id, number: mr.Number, action: domain.PullOpened, targetBranch: "feat", head: head, base: base, run: true}
 	require.NoError(t, c.handlePullEvent(t.Context(), e))
 }

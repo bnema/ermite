@@ -38,8 +38,10 @@ type IssueLinks struct {
 	locks map[linkKey]*linkLock
 }
 
+// linkKey names one merge request by the ID of its repository: a repository
+// created again under the name never shares a lock with the old one.
 type linkKey struct {
-	repo   domain.RepoName
+	repo   domain.RepoID
 	number int64
 }
 
@@ -50,7 +52,7 @@ type linkLock struct {
 
 // lockMR serializes reindexes of one merge request, waiting until ctx ends.
 // Entries are removed when no one holds or waits for them.
-func (l *IssueLinks) lockMR(ctx context.Context, repo domain.RepoName, number int64) (func(), error) {
+func (l *IssueLinks) lockMR(ctx context.Context, repo domain.RepoID, number int64) (func(), error) {
 	key := linkKey{repo, number}
 	l.mu.Lock()
 	e, ok := l.locks[key]
@@ -88,16 +90,16 @@ func (l *IssueLinks) Reindex(ctx context.Context, p domain.Principal, repo domai
 	return err
 }
 func (l *IssueLinks) reindex(ctx context.Context, p domain.Principal, repo domain.Repo, number int64) ([]int64, error) {
-	unlock, err := l.lockMR(ctx, repo.Name, number)
+	unlock, err := l.lockMR(ctx, repo.ID, number)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	mr, err := l.cfg.MRs.Get(ctx, repo.Name, number)
+	mr, err := l.cfg.MRs.Get(ctx, repo.ID, number)
 	if err != nil {
 		return nil, err
 	}
-	notes, err := l.cfg.MRs.ListComments(ctx, repo.Name, number)
+	notes, err := l.cfg.MRs.ListComments(ctx, repo.ID, number)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +144,7 @@ func (l *IssueLinks) reindex(ctx context.Context, p domain.Principal, repo domai
 	refs := domain.ScanMergeRequest(mr.Title.String(), mr.Description.String(), texts, messages)
 	var mentions, closes []int64
 	for _, n := range refs.Mentions {
-		_, err := l.cfg.Issues.Get(ctx, repo.Name, n)
+		_, err := l.cfg.Issues.Get(ctx, repo.ID, n)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -194,7 +196,7 @@ func (l *IssueLinks) OnMergeRequestChanged(ctx context.Context, p domain.Princip
 	linkWarning(ctx, l.Reindex(ctx, p, repo, number))
 }
 func (l *IssueLinks) settled(ctx context.Context, repo domain.Repo, mr domain.MergeRequest) {
-	links, err := l.cfg.Links.LinksOfMergeRequest(ctx, repo.Name, mr.Number)
+	links, err := l.cfg.Links.LinksOfMergeRequest(ctx, repo.ID, mr.Number)
 	linkWarning(ctx, err)
 	if err == nil {
 		for _, link := range links {
@@ -207,7 +209,7 @@ func (l *IssueLinks) OnMergeRequestSettled(ctx context.Context, repo domain.Repo
 	defer cancel()
 	l.settled(ctx, repo, mr)
 }
-func (l *IssueLinks) OnBranchesMoved(ctx context.Context, p domain.Principal, name domain.RepoName, updates []domain.RefUpdate) {
+func (l *IssueLinks) OnBranchesMoved(ctx context.Context, p domain.Principal, id domain.RepoID, updates []domain.RefUpdate) {
 	ctx, cancel := linkContext(ctx)
 	defer cancel()
 	var branches []string
@@ -219,19 +221,19 @@ func (l *IssueLinks) OnBranchesMoved(ctx context.Context, p domain.Principal, na
 	if len(branches) == 0 {
 		return
 	}
-	repo, err := l.cfg.Meta.Get(ctx, name)
+	repo, err := l.cfg.Meta.GetByID(ctx, id)
 	if err != nil {
 		linkWarning(ctx, err)
 		return
 	}
-	numbers, truncated, err := l.cfg.MRs.OpenBySource(ctx, name, branches, maxLinkedMRsPerPush)
+	numbers, truncated, err := l.cfg.MRs.OpenBySource(ctx, id, branches, maxLinkedMRsPerPush)
 	if err != nil {
 		linkWarning(ctx, err)
 		return
 	}
 	if truncated {
 		log := zerowrap.FromCtx(ctx)
-		log.Warn().Str("repo", name.String()).Msg("issue link merge requests truncated")
+		log.Warn().Str("repo", repo.Name.String()).Msg("issue link merge requests truncated")
 	}
 	for _, n := range numbers {
 		linkWarning(ctx, l.Reindex(ctx, p, repo, n))
@@ -261,7 +263,7 @@ func (l *IssueLinks) OnMerged(ctx context.Context, p domain.Principal, repo doma
 }
 func (l *IssueLinks) resolve(ctx context.Context, p domain.Principal, repo domain.Repo, mr, n int64) error {
 	for range maxWriteRetries {
-		issue, err := l.cfg.Issues.Get(ctx, repo.Name, n)
+		issue, err := l.cfg.Issues.Get(ctx, repo.ID, n)
 		if err != nil {
 			return err
 		}

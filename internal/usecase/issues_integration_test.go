@@ -134,7 +134,7 @@ func TestModeratedIssueActivityOverStore(t *testing.T) {
 		repo, err := store.Get(ctx, n)
 		require.NoError(t, err)
 		require.Equal(t, initial, repo.ActiveAt)
-		page, err := store.PendingIssues().List(ctx, n, ports.ListPendingParams{PageSize: 10})
+		page, err := store.PendingIssues().List(ctx, repo.ID, ports.ListPendingParams{PageSize: 10})
 		require.NoError(t, err)
 		require.Len(t, page.Issues, 1)
 		return page.Issues[0].ID

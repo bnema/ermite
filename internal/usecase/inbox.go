@@ -52,15 +52,16 @@ var (
 	_ ports.RefsObserver   = (*Inbox)(nil)
 )
 
-// warningCache holds the last tag warning of each repository, valid while
-// the repository, its default branch, the head of that branch and its
-// generation are the same. A push bumps the generation (RefsChanged): a tag
-// created or deleted changes the warning without moving the head. Safe for
-// concurrent use.
+// warningCache holds the last tag warning of each repository, by ID, valid
+// while its default branch, the head of that branch and its generation are
+// the same. A push bumps the generation (RefsChanged): a tag created or
+// deleted changes the warning without moving the head. A repository created
+// again under a name has another ID, so it never reads the warning of the old
+// one. Safe for concurrent use.
 type warningCache struct {
 	mu      sync.Mutex
-	gen     map[domain.RepoName]uint64
-	entries map[domain.RepoName]warningEntry
+	gen     map[domain.RepoID]uint64
+	entries map[domain.RepoID]warningEntry
 }
 
 // warningKey is what a cached warning was computed from.
@@ -77,23 +78,23 @@ type warningEntry struct {
 	ok  bool
 }
 
-func (c *warningCache) generation(repo domain.RepoName) uint64 {
+func (c *warningCache) generation(repo domain.RepoID) uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.gen[repo]
 }
 
-func (c *warningCache) bump(repo domain.RepoName) {
+func (c *warningCache) bump(repo domain.RepoID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.gen == nil {
-		c.gen = make(map[domain.RepoName]uint64)
+		c.gen = make(map[domain.RepoID]uint64)
 	}
 	c.gen[repo]++
 	delete(c.entries, repo)
 }
 
-func (c *warningCache) get(repo domain.RepoName, key warningKey) (warningEntry, bool) {
+func (c *warningCache) get(repo domain.RepoID, key warningKey) (warningEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.entries[repo]
@@ -101,37 +102,42 @@ func (c *warningCache) get(repo domain.RepoName, key warningKey) (warningEntry, 
 }
 
 // put stores the warning unless a push came since key was read.
-func (c *warningCache) put(repo domain.RepoName, e warningEntry) {
+func (c *warningCache) put(repo domain.RepoID, e warningEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.gen[repo] != e.key.gen {
 		return
 	}
 	if c.entries == nil {
-		c.entries = make(map[domain.RepoName]warningEntry)
+		c.entries = make(map[domain.RepoID]warningEntry)
 	}
 	c.entries[repo] = e
 }
 
-// keep drops what is cached of the repositories that are gone.
-func (c *warningCache) keep(exists map[domain.RepoName]time.Time) {
+// keep drops what is cached of the repositories that are gone: those whose ID
+// no repository of all has.
+func (c *warningCache) keep(all []domain.Repo) {
+	exists := make(map[domain.RepoID]bool, len(all))
+	for _, r := range all {
+		exists[r.ID] = true
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for n := range c.entries {
-		if _, ok := exists[n]; !ok {
-			delete(c.entries, n)
+	for id := range c.entries {
+		if !exists[id] {
+			delete(c.entries, id)
 		}
 	}
-	for n := range c.gen {
-		if _, ok := exists[n]; !ok {
-			delete(c.gen, n)
+	for id := range c.gen {
+		if !exists[id] {
+			delete(c.gen, id)
 		}
 	}
 }
 
-// RefsChanged forgets the tag warning of the repository: a push moved its
-// refs, tags included.
-func (in *Inbox) RefsChanged(repo domain.RepoName) { in.warnings.bump(repo) }
+// RefsChanged forgets the tag warning of the repository of ID id: a push moved
+// its refs, tags included.
+func (in *Inbox) RefsChanged(id domain.RepoID) { in.warnings.bump(id) }
 
 // InboxConfig holds what the inbox needs; Pending and CI are optional.
 type InboxConfig struct {
@@ -247,7 +253,7 @@ func (in *Inbox) unreleasedOf(ctx context.Context, repos journalRepos, want func
 	if in.repos == nil || in.reader == nil {
 		return nil, nil
 	}
-	in.warnings.keep(repos.created)
+	in.warnings.keep(repos.all)
 	log := zerowrap.FromCtx(ctx)
 	var out []ports.UnreleasedRepo
 	for _, r := range repos.all {
@@ -376,7 +382,7 @@ func (in *Inbox) ListUnreleased(ctx context.Context, p domain.Principal, repo do
 // head or its generation (a push) changed.
 func (in *Inbox) unreleased(ctx context.Context, repo domain.Repo) (ports.UnreleasedRepo, bool, error) {
 	name := repo.Name
-	gen := in.warnings.generation(name)
+	gen := in.warnings.generation(repo.ID)
 	branch, err := in.repos.HeadBranch(ctx, name)
 	if errors.Is(err, domain.ErrNotFound) || (err == nil && branch == "") {
 		return ports.UnreleasedRepo{}, false, nil // gone, or a detached HEAD
@@ -392,7 +398,7 @@ func (in *Inbox) unreleased(ctx context.Context, repo domain.Repo) (ports.Unrele
 		return ports.UnreleasedRepo{}, false, err
 	}
 	key := warningKey{created: repo.CreatedAt, branch: branch, head: head.CommitID, gen: gen}
-	if e, ok := in.warnings.get(name, key); ok {
+	if e, ok := in.warnings.get(repo.ID, key); ok {
 		return e.u, e.ok, nil
 	}
 	d, ok, err := in.reader.TagDistance(ctx, name, head.CommitID, domain.MaxTagDistance)
@@ -403,7 +409,7 @@ func (in *Inbox) unreleased(ctx context.Context, repo domain.Repo) (ports.Unrele
 	if ok && d.Ahead() {
 		e.u, e.ok = ports.UnreleasedRepo{Repo: name, Branch: branch, Distance: d}, true
 	}
-	in.warnings.put(name, e)
+	in.warnings.put(repo.ID, e)
 	return e.u, e.ok, nil
 }
 
@@ -496,7 +502,7 @@ func (in *Inbox) pendingIssues(ctx context.Context, look *repoLook) ([]domain.Pe
 	if in.pending == nil {
 		return nil, nil
 	}
-	page, err := in.pending.List(ctx, domain.RepoName{}, ports.ListPendingParams{PageSize: domain.MaxPendingIssues})
+	page, err := in.pending.List(ctx, "", ports.ListPendingParams{PageSize: domain.MaxPendingIssues})
 	if err != nil {
 		return nil, fmt.Errorf("list pending issues: %w", err)
 	}

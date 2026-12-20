@@ -88,16 +88,16 @@ func (i *Issues) Create(ctx context.Context, repoID domain.RepoID, issue domain.
 	if err != nil {
 		return domain.Issue{}, fmt.Errorf("create issue of %q: %w", issue.Repo, err)
 	}
-	return i.Get(ctx, issue.Repo, issue.Number)
+	return i.Get(ctx, repoID, issue.Number)
 }
 
 // Get reads is/<scope>/<number>.
-func (i *Issues) Get(ctx context.Context, repo domain.RepoName, number int64) (domain.Issue, error) {
+func (i *Issues) Get(ctx context.Context, id domain.RepoID, number int64) (domain.Issue, error) {
 	if number < 1 {
 		return domain.Issue{}, domain.ErrNotFound
 	}
 	snap := i.db.Snapshot(ctx)
-	sc, _, err := repoScopeOf(ctx, snap, repo)
+	sc, repo, err := scopeByID(ctx, snap, id)
 	if err != nil {
 		return domain.Issue{}, err
 	}
@@ -110,7 +110,7 @@ func (i *Issues) Get(ctx context.Context, repo domain.RepoName, number int64) (d
 
 // List returns a page of the issues of the repository, highest number first. The
 // page token is the last number of the previous page.
-func (i *Issues) List(ctx context.Context, repo domain.RepoName, params ports.ListIssuesParams) (ports.IssuePage, error) {
+func (i *Issues) List(ctx context.Context, id domain.RepoID, params ports.ListIssuesParams) (ports.IssuePage, error) {
 	before := int64(0) // 0: from the highest
 	if params.PageToken != "" {
 		n, err := strconv.ParseInt(params.PageToken, 10, 64)
@@ -120,8 +120,8 @@ func (i *Issues) List(ctx context.Context, repo domain.RepoName, params ports.Li
 		before = n
 	}
 	snap := i.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, repo, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return ports.IssuePage{}, err
 	}
 	// The keys sort by number: walk [first, cursor) ascending, keep the last
@@ -174,10 +174,10 @@ func (i *Issues) List(ctx context.Context, repo domain.RepoName, params ports.Li
 }
 
 // CountOpen counts index keys without decoding issues.
-func (i *Issues) CountOpen(ctx context.Context, repo domain.RepoName) (int, error) {
+func (i *Issues) CountOpen(ctx context.Context, id domain.RepoID) (int, error) {
 	snap := i.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return 0, err
 	}
 	n := 0
@@ -246,7 +246,7 @@ func (i *Issues) Update(ctx context.Context, repoID domain.RepoID, issue domain.
 		return err
 	}
 	if issue.Version == 0 {
-		if _, err := i.Get(ctx, issue.Repo, issue.Number); err != nil {
+		if _, err := i.Get(ctx, repoID, issue.Number); err != nil {
 			return err
 		}
 		return fmt.Errorf("update issue %d of %q: read it first: %w", issue.Number, issue.Repo, domain.ErrConflict)
@@ -276,10 +276,10 @@ func (i *Issues) Update(ctx context.Context, repoID domain.RepoID, issue domain.
 }
 
 // ListComments returns the comments of the issue, oldest first.
-func (i *Issues) ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueComment, error) {
+func (i *Issues) ListComments(ctx context.Context, id domain.RepoID, number int64) ([]domain.IssueComment, error) {
 	snap := i.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	var out []domain.IssueComment
@@ -472,10 +472,10 @@ func decodeIssuesMode(m storagepb.IssuesMode) domain.IssuesMode {
 const MaxIssueEvents = 500
 
 // ListEvents returns the append-only issue history in sequence order.
-func (i *Issues) ListEvents(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueEvent, error) {
+func (i *Issues) ListEvents(ctx context.Context, id domain.RepoID, number int64) ([]domain.IssueEvent, error) {
 	snap := i.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	var out []domain.IssueEvent

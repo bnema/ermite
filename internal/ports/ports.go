@@ -261,10 +261,13 @@ type TokenStore interface {
 // share the number sequence of the merge requests of their repository, so that
 // "#n" names one record. Create and SaveComment return domain.ErrNotFound when
 // the repository does not exist, so that deleting a repository leaves nothing
-// for one created again under its name. *kvstore.Issues implements it.
+// for one created again under its name. The reads take the ID of the
+// repository and are domain.ErrNotFound when no repository has it (unknown,
+// deleted, being deleted); the records they return carry the current name of
+// the repository. *kvstore.Issues implements it.
 type IssueStore interface {
 	// CountOpen returns the number of open issues from the repository index.
-	CountOpen(ctx context.Context, repo domain.RepoName) (int, error)
+	CountOpen(ctx context.Context, id domain.RepoID) (int, error)
 	// Create stores the issue under the next number of its repository (the
 	// one merge requests draw from), which it sets, and returns it. A number
 	// is never given twice, to an issue or to a merge request, even by a
@@ -273,10 +276,10 @@ type IssueStore interface {
 	Create(ctx context.Context, repoID domain.RepoID, issue domain.Issue) (domain.Issue, error)
 	// Get returns the issue, or domain.ErrNotFound. Its Version tells Update
 	// which state it was read at.
-	Get(ctx context.Context, repo domain.RepoName, number int64) (domain.Issue, error)
+	Get(ctx context.Context, id domain.RepoID, number int64) (domain.Issue, error)
 	// List returns a page of the issues of the repository in the given state
 	// (any when empty), highest number first.
-	List(ctx context.Context, repo domain.RepoName, params ListIssuesParams) (IssuePage, error)
+	List(ctx context.Context, id domain.RepoID, params ListIssuesParams) (IssuePage, error)
 	// ListOpenAll returns the open issues of every repository, reading only
 	// the open ones (through the same index). The order is unspecified.
 	ListOpenAll(ctx context.Context) ([]domain.Issue, error)
@@ -289,7 +292,7 @@ type IssueStore interface {
 	// when issue.Repo names another one.
 	Update(ctx context.Context, repoID domain.RepoID, issue domain.Issue, events ...domain.IssueEvent) error
 	// ListEvents returns history oldest first.
-	ListEvents(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueEvent, error)
+	ListEvents(ctx context.Context, id domain.RepoID, number int64) ([]domain.IssueEvent, error)
 	// SaveComment writes a comment and the issue it belongs to in one batch: a
 	// new comment (Version 0) must not exist yet, an existing one must be
 	// unchanged since it was read, and so must issue. It returns
@@ -299,7 +302,7 @@ type IssueStore interface {
 	// repoID.
 	SaveComment(ctx context.Context, repoID domain.RepoID, issue domain.Issue, c domain.IssueComment) error
 	// ListComments returns the comments of the issue, oldest first.
-	ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueComment, error)
+	ListComments(ctx context.Context, id domain.RepoID, number int64) ([]domain.IssueComment, error)
 }
 
 // PendingIssueStore keeps the issues submitted through the public form until
@@ -312,12 +315,14 @@ type PendingIssueStore interface {
 	// repository the submission was accepted for: domain.ErrNotFound when
 	// p.Repo names another one.
 	Put(ctx context.Context, repoID domain.RepoID, p domain.PendingIssue) error
-	// Get returns the pending issue, or domain.ErrNotFound.
-	Get(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) (domain.PendingIssue, error)
-	// List returns a page of the pending issues of the repository, or of
-	// every repository when repo is zero, oldest first. A PageSize of 0
-	// means every one.
-	List(ctx context.Context, repo domain.RepoName, page ListPendingParams) (PendingIssuePage, error)
+	// Get returns the pending issue of the repository of ID repoID, or
+	// domain.ErrNotFound (also when no repository has that ID).
+	Get(ctx context.Context, repoID domain.RepoID, id domain.PendingIssueID) (domain.PendingIssue, error)
+	// List returns a page of the pending issues of the repository of ID
+	// repoID, or of every repository when repoID is empty, oldest first. A
+	// PageSize of 0 means every one. An ID no repository has is
+	// domain.ErrNotFound.
+	List(ctx context.Context, repoID domain.RepoID, page ListPendingParams) (PendingIssuePage, error)
 	// Count returns how many pending issues there are in all repositories,
 	// reading at most domain.MaxPendingIssues+1 of them.
 	Count(ctx context.Context) (int, error)
@@ -353,7 +358,10 @@ type IssueBanStore interface {
 // comments and the read position of the reviewer. A repository has no entry
 // until its first merge request. Create, SaveComment and SetRead return
 // domain.ErrNotFound when the repository does not exist, so that deleting a
-// repository leaves nothing for one created again under its name.
+// repository leaves nothing for one created again under its name. The reads
+// take the ID of the repository and are domain.ErrNotFound when no repository
+// has it (unknown, deleted, being deleted); the records they return carry the
+// current name of the repository.
 type MergeRequestStore interface {
 	// Create stores the merge request under the next number of its
 	// repository, which it sets, and returns it. Numbers start at 1 and are
@@ -363,20 +371,20 @@ type MergeRequestStore interface {
 	Create(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) (domain.MergeRequest, error)
 	// Get returns the merge request, or domain.ErrNotFound. Its Version
 	// tells Update which state it was read at.
-	Get(ctx context.Context, repo domain.RepoName, number int64) (domain.MergeRequest, error)
+	Get(ctx context.Context, id domain.RepoID, number int64) (domain.MergeRequest, error)
 	// List returns every merge request of the repository, highest number
 	// first.
-	List(ctx context.Context, repo domain.RepoName) ([]domain.MergeRequest, error)
+	List(ctx context.Context, id domain.RepoID) ([]domain.MergeRequest, error)
 	// ListOpen returns the open merge requests of the repository, highest
 	// number first, reading only the open ones (through an index).
-	ListOpen(ctx context.Context, repo domain.RepoName) ([]domain.MergeRequest, error)
+	ListOpen(ctx context.Context, id domain.RepoID) ([]domain.MergeRequest, error)
 	// ListOpenAll returns the open merge requests of every repository,
 	// reading only the open ones (through the same index). The order is
 	// unspecified.
 	ListOpenAll(ctx context.Context) ([]domain.MergeRequest, error)
 	// CountOpen returns the number of open merge requests of the repository
 	// from the index of keys: no request is read.
-	CountOpen(ctx context.Context, repo domain.RepoName) (int, error)
+	CountOpen(ctx context.Context, id domain.RepoID) (int, error)
 	// OpenBySource returns the numbers of the open merge requests whose source
 	// branch is one of branches (short names), from an index of keys: a push
 	// looks up the branches it moved, whatever the number of merge requests the
@@ -384,19 +392,19 @@ type MergeRequestStore interface {
 	// limit of 0 or less means none) and reports truncated when there are more,
 	// without counting them; the context is checked between keys, and a
 	// cancelled one ends the lookup with its error and what was found so far.
-	OpenBySource(ctx context.Context, repo domain.RepoName, branches []string, limit int) (numbers []int64, truncated bool, err error)
+	OpenBySource(ctx context.Context, id domain.RepoID, branches []string, limit int) (numbers []int64, truncated bool, err error)
 	// OpenByTarget is OpenBySource for the open merge requests whose target
 	// branch is one of branches.
-	OpenByTarget(ctx context.Context, repo domain.RepoName, branches []string, limit int) (numbers []int64, truncated bool, err error)
+	OpenByTarget(ctx context.Context, id domain.RepoID, branches []string, limit int) (numbers []int64, truncated bool, err error)
 	// Update replaces the stored merge request. It returns domain.ErrNotFound
 	// if there is none, or when mr.Repo does not name the repository of
 	// repoID, and domain.ErrConflict if another write changed it since mr was
 	// read.
 	Update(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest) error
 	// ListComments returns the comments of the merge request, oldest first.
-	ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.Comment, error)
+	ListComments(ctx context.Context, id domain.RepoID, number int64) ([]domain.Comment, error)
 	// GetComment returns one comment, or domain.ErrNotFound.
-	GetComment(ctx context.Context, repo domain.RepoName, number int64, id int64) (domain.Comment, error)
+	GetComment(ctx context.Context, repoID domain.RepoID, number int64, id int64) (domain.Comment, error)
 	// SaveComment writes a comment and the merge request it belongs to in one
 	// batch: a new comment (Version 0) must not exist yet, an existing one
 	// must be unchanged since it was read, and so must mr. It returns
@@ -406,7 +414,7 @@ type MergeRequestStore interface {
 	SaveComment(ctx context.Context, repoID domain.RepoID, mr domain.MergeRequest, c domain.Comment) error
 	// GetRead returns the head the reviewer last marked read, or the zero
 	// ObjectID when there is none.
-	GetRead(ctx context.Context, repo domain.RepoName, number int64) (domain.ObjectID, error)
+	GetRead(ctx context.Context, id domain.RepoID, number int64) (domain.ObjectID, error)
 	// SetRead records the head the reviewer has read. It returns
 	// domain.ErrNotFound when repo does not name the repository of repoID,
 	// and domain.ErrConflict when concurrent writes to the repository keep it
@@ -414,7 +422,7 @@ type MergeRequestStore interface {
 	SetRead(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, number int64, head domain.ObjectID) error
 	// GetMergeability returns the stored mergeability of an open merge request,
 	// or domain.ErrNotFound when there is none.
-	GetMergeability(ctx context.Context, repo domain.RepoName, number int64) (domain.Mergeability, error)
+	GetMergeability(ctx context.Context, id domain.RepoID, number int64) (domain.Mergeability, error)
 	// PutMergeability stores the mergeability. A Version of 0 requires that
 	// none is stored, otherwise the stored one must be unchanged since it was
 	// read (domain.ErrConflict). It returns domain.ErrNotFound when the merge
@@ -480,28 +488,29 @@ type MergeGit interface {
 	CountBehind(ctx context.Context, repo domain.RepoName, head, target domain.ObjectID, limit int) (n int, err error)
 }
 
-// AutoMergeTrigger asks the auto-merge evaluator to look at a repository
-// again. It only marks the repository and returns.
+// AutoMergeTrigger asks the auto-merge evaluator to look at the repository of
+// ID id again. It only marks the repository and returns.
 type AutoMergeTrigger interface {
-	OnRepoChanged(ctx context.Context, repo domain.RepoName)
-	OnAutoMergeEnabled(ctx context.Context, repo domain.RepoName)
+	OnRepoChanged(ctx context.Context, id domain.RepoID)
+	OnAutoMergeEnabled(ctx context.Context, id domain.RepoID)
 }
 
 // MergeabilityTrigger queues mergeability checks. It only queues the work and
 // returns.
 type MergeabilityTrigger interface {
-	// OnBranchesMoved queues the open merge requests whose source or target
-	// branch was moved or deleted by updates.
-	OnBranchesMoved(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate)
-	// OnOpened queues a newly opened merge request.
-	OnOpened(ctx context.Context, mr domain.MergeRequest)
+	// OnBranchesMoved queues the open merge requests of the repository of ID
+	// id whose source or target branch was moved or deleted by updates.
+	OnBranchesMoved(ctx context.Context, id domain.RepoID, updates []domain.RefUpdate)
+	// OnOpened queues a newly opened merge request of the repository of ID id.
+	OnOpened(ctx context.Context, id domain.RepoID, mr domain.MergeRequest)
 }
 
 // MergeabilityReader reads the mergeability of open merge requests.
 type MergeabilityReader interface {
-	// Read returns the stored mergeability for mr and targetTip, or a
-	// "checking" one (and queues a check) when there is none or it is stale.
-	Read(ctx context.Context, mr domain.MergeRequest, targetTip domain.ObjectID) domain.Mergeability
+	// Read returns the stored mergeability for mr, of the repository of ID
+	// id, and targetTip, or a "checking" one (and queues a check) when there
+	// is none or it is stale.
+	Read(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, targetTip domain.ObjectID) domain.Mergeability
 }
 
 // CommitSigner signs the commits ermite creates (ADR 0022). The private key
@@ -596,11 +605,11 @@ type IssueLinkStore interface {
 	// EventsOfMergeRequest returns at most 500 events, oldest CreatedAt first,
 	// breaking ties by issue number then sequence ID. Events can name issues
 	// absent from the current links.
-	EventsOfMergeRequest(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueEvent, error)
+	EventsOfMergeRequest(ctx context.Context, id domain.RepoID, mr int64) ([]domain.IssueEvent, error)
 	// LinksOfIssue returns links ascending by MR number, at most limit.
-	LinksOfIssue(ctx context.Context, repo domain.RepoName, issue int64, limit int) ([]domain.IssueLink, error)
+	LinksOfIssue(ctx context.Context, id domain.RepoID, issue int64, limit int) ([]domain.IssueLink, error)
 	// LinksOfMergeRequest returns the issues named by an MR.
-	LinksOfMergeRequest(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueLink, error)
+	LinksOfMergeRequest(ctx context.Context, id domain.RepoID, mr int64) ([]domain.IssueLink, error)
 }
 
 // Clock tells the time.
@@ -630,7 +639,7 @@ type JournalStore interface {
 // published, that refs of a repository moved: whatever it derived from them
 // is stale. *usecase.Inbox implements it (its tag warnings).
 type RefsObserver interface {
-	RefsChanged(repo domain.RepoName)
+	RefsChanged(id domain.RepoID)
 }
 
 // JournalRecorder writes what the use cases do to the activity journal, before
@@ -650,7 +659,9 @@ type JournalRecorder interface {
 type IssueLinkTrigger interface {
 	OnMergeRequestChanged(context.Context, domain.Principal, domain.Repo, int64)
 	OnMergeRequestSettled(context.Context, domain.Repo, domain.MergeRequest)
-	OnBranchesMoved(context.Context, domain.Principal, domain.RepoName, []domain.RefUpdate)
+	// OnBranchesMoved reindexes the open merge requests of the repository of
+	// ID id whose source branch updates moved.
+	OnBranchesMoved(ctx context.Context, p domain.Principal, id domain.RepoID, updates []domain.RefUpdate)
 	OnMerged(context.Context, domain.Principal, domain.Repo, domain.MergeRequest)
 }
 

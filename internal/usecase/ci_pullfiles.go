@@ -45,7 +45,7 @@ func (c *CI) ListPullFiles(ctx context.Context, p domain.Principal, owner, name 
 		perPage = DefaultPullFilesPerPage
 	}
 	perPage = min(perPage, MaxPullFilesPerPage)
-	mr, err := c.cfg.MRs.Get(ctx, repo.Name, number)
+	mr, err := c.cfg.MRs.Get(ctx, repo.ID, number)
 	if err != nil {
 		return nil, "", err
 	}

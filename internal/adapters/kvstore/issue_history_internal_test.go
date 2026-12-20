@@ -33,7 +33,7 @@ func TestPreparedEventSequenceConflict(t *testing.T) {
 	require.NoError(t, prepareIssueEvents(ctx, db, &retry, sc, 1, events))
 	_, err = db.Apply(ctx, &retry)
 	require.NoError(t, err)
-	history, err := (&Issues{db: db}).ListEvents(ctx, repo, 1)
+	history, err := (&Issues{db: db}).ListEvents(ctx, id, 1)
 	require.NoError(t, err)
 	require.Len(t, history, 2)
 	require.Equal(t, int64(2), history[1].ID)

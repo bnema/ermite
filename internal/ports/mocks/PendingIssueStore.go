@@ -263,8 +263,8 @@ func (_c *PendingIssueStore_Delete_Call) RunAndReturn(run func(ctx context.Conte
 }
 
 // Get provides a mock function for the type PendingIssueStore
-func (_mock *PendingIssueStore) Get(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) (domain.PendingIssue, error) {
-	ret := _mock.Called(ctx, repo, id)
+func (_mock *PendingIssueStore) Get(ctx context.Context, repoID domain.RepoID, id domain.PendingIssueID) (domain.PendingIssue, error) {
+	ret := _mock.Called(ctx, repoID, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Get")
@@ -272,16 +272,16 @@ func (_mock *PendingIssueStore) Get(ctx context.Context, repo domain.RepoName, i
 
 	var r0 domain.PendingIssue
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.PendingIssueID) (domain.PendingIssue, error)); ok {
-		return returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.PendingIssueID) (domain.PendingIssue, error)); ok {
+		return returnFunc(ctx, repoID, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.PendingIssueID) domain.PendingIssue); ok {
-		r0 = returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.PendingIssueID) domain.PendingIssue); ok {
+		r0 = returnFunc(ctx, repoID, id)
 	} else {
 		r0 = ret.Get(0).(domain.PendingIssue)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.PendingIssueID) error); ok {
-		r1 = returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.PendingIssueID) error); ok {
+		r1 = returnFunc(ctx, repoID, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -295,21 +295,21 @@ type PendingIssueStore_Get_Call struct {
 
 // Get is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - id domain.PendingIssueID
-func (_e *PendingIssueStore_Expecter) Get(ctx any, repo any, id any) *PendingIssueStore_Get_Call {
-	return &PendingIssueStore_Get_Call{Call: _e.mock.On("Get", ctx, repo, id)}
+func (_e *PendingIssueStore_Expecter) Get(ctx any, repoID any, id any) *PendingIssueStore_Get_Call {
+	return &PendingIssueStore_Get_Call{Call: _e.mock.On("Get", ctx, repoID, id)}
 }
 
-func (_c *PendingIssueStore_Get_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID)) *PendingIssueStore_Get_Call {
+func (_c *PendingIssueStore_Get_Call) Run(run func(ctx context.Context, repoID domain.RepoID, id domain.PendingIssueID)) *PendingIssueStore_Get_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.PendingIssueID
 		if args[2] != nil {
@@ -329,14 +329,14 @@ func (_c *PendingIssueStore_Get_Call) Return(pendingIssue domain.PendingIssue, e
 	return _c
 }
 
-func (_c *PendingIssueStore_Get_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.PendingIssueID) (domain.PendingIssue, error)) *PendingIssueStore_Get_Call {
+func (_c *PendingIssueStore_Get_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, id domain.PendingIssueID) (domain.PendingIssue, error)) *PendingIssueStore_Get_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // List provides a mock function for the type PendingIssueStore
-func (_mock *PendingIssueStore) List(ctx context.Context, repo domain.RepoName, page ports.ListPendingParams) (ports.PendingIssuePage, error) {
-	ret := _mock.Called(ctx, repo, page)
+func (_mock *PendingIssueStore) List(ctx context.Context, repoID domain.RepoID, page ports.ListPendingParams) (ports.PendingIssuePage, error) {
+	ret := _mock.Called(ctx, repoID, page)
 
 	if len(ret) == 0 {
 		panic("no return value specified for List")
@@ -344,16 +344,16 @@ func (_mock *PendingIssueStore) List(ctx context.Context, repo domain.RepoName, 
 
 	var r0 ports.PendingIssuePage
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, ports.ListPendingParams) (ports.PendingIssuePage, error)); ok {
-		return returnFunc(ctx, repo, page)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, ports.ListPendingParams) (ports.PendingIssuePage, error)); ok {
+		return returnFunc(ctx, repoID, page)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, ports.ListPendingParams) ports.PendingIssuePage); ok {
-		r0 = returnFunc(ctx, repo, page)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, ports.ListPendingParams) ports.PendingIssuePage); ok {
+		r0 = returnFunc(ctx, repoID, page)
 	} else {
 		r0 = ret.Get(0).(ports.PendingIssuePage)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, ports.ListPendingParams) error); ok {
-		r1 = returnFunc(ctx, repo, page)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, ports.ListPendingParams) error); ok {
+		r1 = returnFunc(ctx, repoID, page)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -367,21 +367,21 @@ type PendingIssueStore_List_Call struct {
 
 // List is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - page ports.ListPendingParams
-func (_e *PendingIssueStore_Expecter) List(ctx any, repo any, page any) *PendingIssueStore_List_Call {
-	return &PendingIssueStore_List_Call{Call: _e.mock.On("List", ctx, repo, page)}
+func (_e *PendingIssueStore_Expecter) List(ctx any, repoID any, page any) *PendingIssueStore_List_Call {
+	return &PendingIssueStore_List_Call{Call: _e.mock.On("List", ctx, repoID, page)}
 }
 
-func (_c *PendingIssueStore_List_Call) Run(run func(ctx context.Context, repo domain.RepoName, page ports.ListPendingParams)) *PendingIssueStore_List_Call {
+func (_c *PendingIssueStore_List_Call) Run(run func(ctx context.Context, repoID domain.RepoID, page ports.ListPendingParams)) *PendingIssueStore_List_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 ports.ListPendingParams
 		if args[2] != nil {
@@ -401,7 +401,7 @@ func (_c *PendingIssueStore_List_Call) Return(pendingIssuePage ports.PendingIssu
 	return _c
 }
 
-func (_c *PendingIssueStore_List_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, page ports.ListPendingParams) (ports.PendingIssuePage, error)) *PendingIssueStore_List_Call {
+func (_c *PendingIssueStore_List_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, page ports.ListPendingParams) (ports.PendingIssuePage, error)) *PendingIssueStore_List_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -49,8 +49,8 @@ func (_m *IssueStore) EXPECT() *IssueStore_Expecter {
 }
 
 // CountOpen provides a mock function for the type IssueStore
-func (_mock *IssueStore) CountOpen(ctx context.Context, repo domain.RepoName) (int, error) {
-	ret := _mock.Called(ctx, repo)
+func (_mock *IssueStore) CountOpen(ctx context.Context, id domain.RepoID) (int, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CountOpen")
@@ -58,16 +58,16 @@ func (_mock *IssueStore) CountOpen(ctx context.Context, repo domain.RepoName) (i
 
 	var r0 int
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (int, error)); ok {
-		return returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (int, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) int); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) int); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		r0 = ret.Get(0).(int)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -81,20 +81,20 @@ type IssueStore_CountOpen_Call struct {
 
 // CountOpen is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *IssueStore_Expecter) CountOpen(ctx any, repo any) *IssueStore_CountOpen_Call {
-	return &IssueStore_CountOpen_Call{Call: _e.mock.On("CountOpen", ctx, repo)}
+//   - id domain.RepoID
+func (_e *IssueStore_Expecter) CountOpen(ctx any, id any) *IssueStore_CountOpen_Call {
+	return &IssueStore_CountOpen_Call{Call: _e.mock.On("CountOpen", ctx, id)}
 }
 
-func (_c *IssueStore_CountOpen_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *IssueStore_CountOpen_Call {
+func (_c *IssueStore_CountOpen_Call) Run(run func(ctx context.Context, id domain.RepoID)) *IssueStore_CountOpen_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -109,7 +109,7 @@ func (_c *IssueStore_CountOpen_Call) Return(n int, err error) *IssueStore_CountO
 	return _c
 }
 
-func (_c *IssueStore_CountOpen_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) (int, error)) *IssueStore_CountOpen_Call {
+func (_c *IssueStore_CountOpen_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) (int, error)) *IssueStore_CountOpen_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -187,8 +187,8 @@ func (_c *IssueStore_Create_Call) RunAndReturn(run func(ctx context.Context, rep
 }
 
 // Get provides a mock function for the type IssueStore
-func (_mock *IssueStore) Get(ctx context.Context, repo domain.RepoName, number int64) (domain.Issue, error) {
-	ret := _mock.Called(ctx, repo, number)
+func (_mock *IssueStore) Get(ctx context.Context, id domain.RepoID, number int64) (domain.Issue, error) {
+	ret := _mock.Called(ctx, id, number)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Get")
@@ -196,16 +196,16 @@ func (_mock *IssueStore) Get(ctx context.Context, repo domain.RepoName, number i
 
 	var r0 domain.Issue
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) (domain.Issue, error)); ok {
-		return returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) (domain.Issue, error)); ok {
+		return returnFunc(ctx, id, number)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) domain.Issue); ok {
-		r0 = returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) domain.Issue); ok {
+		r0 = returnFunc(ctx, id, number)
 	} else {
 		r0 = ret.Get(0).(domain.Issue)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
-		r1 = returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
+		r1 = returnFunc(ctx, id, number)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -219,21 +219,21 @@ type IssueStore_Get_Call struct {
 
 // Get is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - number int64
-func (_e *IssueStore_Expecter) Get(ctx any, repo any, number any) *IssueStore_Get_Call {
-	return &IssueStore_Get_Call{Call: _e.mock.On("Get", ctx, repo, number)}
+func (_e *IssueStore_Expecter) Get(ctx any, id any, number any) *IssueStore_Get_Call {
+	return &IssueStore_Get_Call{Call: _e.mock.On("Get", ctx, id, number)}
 }
 
-func (_c *IssueStore_Get_Call) Run(run func(ctx context.Context, repo domain.RepoName, number int64)) *IssueStore_Get_Call {
+func (_c *IssueStore_Get_Call) Run(run func(ctx context.Context, id domain.RepoID, number int64)) *IssueStore_Get_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -253,14 +253,14 @@ func (_c *IssueStore_Get_Call) Return(issue domain.Issue, err error) *IssueStore
 	return _c
 }
 
-func (_c *IssueStore_Get_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, number int64) (domain.Issue, error)) *IssueStore_Get_Call {
+func (_c *IssueStore_Get_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, number int64) (domain.Issue, error)) *IssueStore_Get_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // List provides a mock function for the type IssueStore
-func (_mock *IssueStore) List(ctx context.Context, repo domain.RepoName, params ports.ListIssuesParams) (ports.IssuePage, error) {
-	ret := _mock.Called(ctx, repo, params)
+func (_mock *IssueStore) List(ctx context.Context, id domain.RepoID, params ports.ListIssuesParams) (ports.IssuePage, error) {
+	ret := _mock.Called(ctx, id, params)
 
 	if len(ret) == 0 {
 		panic("no return value specified for List")
@@ -268,16 +268,16 @@ func (_mock *IssueStore) List(ctx context.Context, repo domain.RepoName, params 
 
 	var r0 ports.IssuePage
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, ports.ListIssuesParams) (ports.IssuePage, error)); ok {
-		return returnFunc(ctx, repo, params)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, ports.ListIssuesParams) (ports.IssuePage, error)); ok {
+		return returnFunc(ctx, id, params)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, ports.ListIssuesParams) ports.IssuePage); ok {
-		r0 = returnFunc(ctx, repo, params)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, ports.ListIssuesParams) ports.IssuePage); ok {
+		r0 = returnFunc(ctx, id, params)
 	} else {
 		r0 = ret.Get(0).(ports.IssuePage)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, ports.ListIssuesParams) error); ok {
-		r1 = returnFunc(ctx, repo, params)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, ports.ListIssuesParams) error); ok {
+		r1 = returnFunc(ctx, id, params)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -291,21 +291,21 @@ type IssueStore_List_Call struct {
 
 // List is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - params ports.ListIssuesParams
-func (_e *IssueStore_Expecter) List(ctx any, repo any, params any) *IssueStore_List_Call {
-	return &IssueStore_List_Call{Call: _e.mock.On("List", ctx, repo, params)}
+func (_e *IssueStore_Expecter) List(ctx any, id any, params any) *IssueStore_List_Call {
+	return &IssueStore_List_Call{Call: _e.mock.On("List", ctx, id, params)}
 }
 
-func (_c *IssueStore_List_Call) Run(run func(ctx context.Context, repo domain.RepoName, params ports.ListIssuesParams)) *IssueStore_List_Call {
+func (_c *IssueStore_List_Call) Run(run func(ctx context.Context, id domain.RepoID, params ports.ListIssuesParams)) *IssueStore_List_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 ports.ListIssuesParams
 		if args[2] != nil {
@@ -325,14 +325,14 @@ func (_c *IssueStore_List_Call) Return(issuePage ports.IssuePage, err error) *Is
 	return _c
 }
 
-func (_c *IssueStore_List_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, params ports.ListIssuesParams) (ports.IssuePage, error)) *IssueStore_List_Call {
+func (_c *IssueStore_List_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, params ports.ListIssuesParams) (ports.IssuePage, error)) *IssueStore_List_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ListComments provides a mock function for the type IssueStore
-func (_mock *IssueStore) ListComments(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueComment, error) {
-	ret := _mock.Called(ctx, repo, number)
+func (_mock *IssueStore) ListComments(ctx context.Context, id domain.RepoID, number int64) ([]domain.IssueComment, error) {
+	ret := _mock.Called(ctx, id, number)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListComments")
@@ -340,18 +340,18 @@ func (_mock *IssueStore) ListComments(ctx context.Context, repo domain.RepoName,
 
 	var r0 []domain.IssueComment
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) ([]domain.IssueComment, error)); ok {
-		return returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) ([]domain.IssueComment, error)); ok {
+		return returnFunc(ctx, id, number)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) []domain.IssueComment); ok {
-		r0 = returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) []domain.IssueComment); ok {
+		r0 = returnFunc(ctx, id, number)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.IssueComment)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
-		r1 = returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
+		r1 = returnFunc(ctx, id, number)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -365,21 +365,21 @@ type IssueStore_ListComments_Call struct {
 
 // ListComments is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - number int64
-func (_e *IssueStore_Expecter) ListComments(ctx any, repo any, number any) *IssueStore_ListComments_Call {
-	return &IssueStore_ListComments_Call{Call: _e.mock.On("ListComments", ctx, repo, number)}
+func (_e *IssueStore_Expecter) ListComments(ctx any, id any, number any) *IssueStore_ListComments_Call {
+	return &IssueStore_ListComments_Call{Call: _e.mock.On("ListComments", ctx, id, number)}
 }
 
-func (_c *IssueStore_ListComments_Call) Run(run func(ctx context.Context, repo domain.RepoName, number int64)) *IssueStore_ListComments_Call {
+func (_c *IssueStore_ListComments_Call) Run(run func(ctx context.Context, id domain.RepoID, number int64)) *IssueStore_ListComments_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -399,14 +399,14 @@ func (_c *IssueStore_ListComments_Call) Return(issueComments []domain.IssueComme
 	return _c
 }
 
-func (_c *IssueStore_ListComments_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueComment, error)) *IssueStore_ListComments_Call {
+func (_c *IssueStore_ListComments_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, number int64) ([]domain.IssueComment, error)) *IssueStore_ListComments_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ListEvents provides a mock function for the type IssueStore
-func (_mock *IssueStore) ListEvents(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueEvent, error) {
-	ret := _mock.Called(ctx, repo, number)
+func (_mock *IssueStore) ListEvents(ctx context.Context, id domain.RepoID, number int64) ([]domain.IssueEvent, error) {
+	ret := _mock.Called(ctx, id, number)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListEvents")
@@ -414,18 +414,18 @@ func (_mock *IssueStore) ListEvents(ctx context.Context, repo domain.RepoName, n
 
 	var r0 []domain.IssueEvent
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) ([]domain.IssueEvent, error)); ok {
-		return returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) ([]domain.IssueEvent, error)); ok {
+		return returnFunc(ctx, id, number)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) []domain.IssueEvent); ok {
-		r0 = returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) []domain.IssueEvent); ok {
+		r0 = returnFunc(ctx, id, number)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.IssueEvent)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
-		r1 = returnFunc(ctx, repo, number)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
+		r1 = returnFunc(ctx, id, number)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -439,21 +439,21 @@ type IssueStore_ListEvents_Call struct {
 
 // ListEvents is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - number int64
-func (_e *IssueStore_Expecter) ListEvents(ctx any, repo any, number any) *IssueStore_ListEvents_Call {
-	return &IssueStore_ListEvents_Call{Call: _e.mock.On("ListEvents", ctx, repo, number)}
+func (_e *IssueStore_Expecter) ListEvents(ctx any, id any, number any) *IssueStore_ListEvents_Call {
+	return &IssueStore_ListEvents_Call{Call: _e.mock.On("ListEvents", ctx, id, number)}
 }
 
-func (_c *IssueStore_ListEvents_Call) Run(run func(ctx context.Context, repo domain.RepoName, number int64)) *IssueStore_ListEvents_Call {
+func (_c *IssueStore_ListEvents_Call) Run(run func(ctx context.Context, id domain.RepoID, number int64)) *IssueStore_ListEvents_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -473,7 +473,7 @@ func (_c *IssueStore_ListEvents_Call) Return(issueEvents []domain.IssueEvent, er
 	return _c
 }
 
-func (_c *IssueStore_ListEvents_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, number int64) ([]domain.IssueEvent, error)) *IssueStore_ListEvents_Call {
+func (_c *IssueStore_ListEvents_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, number int64) ([]domain.IssueEvent, error)) *IssueStore_ListEvents_Call {
 	_c.Call.Return(run)
 	return _c
 }

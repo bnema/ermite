@@ -92,7 +92,7 @@ func (b *Bernard) failRun(ctx context.Context, repo domain.RepoName, id domain.R
 			if batch.Adopted {
 				// The title and the branch are the human's: the description
 				// alone tells the failure.
-				b.noteAdopted(context.WithoutCancel(ctx), repo, batch)
+				b.noteAdopted(context.WithoutCancel(ctx), repo, id, batch)
 			} else {
 				b.refreshDraft(context.WithoutCancel(ctx), repo, id, batch)
 			}
@@ -108,7 +108,7 @@ func (b *Bernard) refreshDraft(ctx context.Context, repo domain.RepoName, id dom
 	if batch.MR == 0 || batch.Head.IsZero() || !b.canOpen() {
 		return
 	}
-	mr, err := b.cfg.MRStore.Get(ctx, repo, batch.MR)
+	mr, err := b.cfg.MRStore.Get(ctx, id, batch.MR)
 	if err != nil {
 		if !errors.Is(err, domain.ErrNotFound) {
 			ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Int64("mr", batch.MR).Msg("bernard: read the draft merge request")
@@ -151,7 +151,7 @@ func (b *Bernard) adoptedRunEnded(ctx context.Context, repo domain.RepoName, id 
 		return
 	}
 	if batch, _, ok := rec.Batch(key); ok {
-		b.noteAdopted(ctx, repo, batch)
+		b.noteAdopted(ctx, repo, id, batch)
 	}
 	b.changed(ctx, repo)
 }

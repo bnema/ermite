@@ -252,7 +252,7 @@ func TestInboxJournalCachesTagWarnings(t *testing.T) {
 	require.Len(t, journal().Unreleased, 1)
 	require.Len(t, journal().Unreleased, 1, "an unrelated refresh: no walk")
 
-	r.in.RefsChanged(proj) // a push (a tag deleted: the head is the same)
+	r.in.RefsChanged("") // the fixture repositories have no ID; // a push (a tag deleted: the head is the same)
 	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("a"), domain.MaxTagDistance).Return(domain.TagDistance{}, false, nil).Once()
 	assert.Empty(t, journal().Unreleased)
 	assert.Empty(t, journal().Unreleased, "no tag is cached too")

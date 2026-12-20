@@ -49,8 +49,8 @@ func (_m *IssueLinkStore) EXPECT() *IssueLinkStore_Expecter {
 }
 
 // EventsOfMergeRequest provides a mock function for the type IssueLinkStore
-func (_mock *IssueLinkStore) EventsOfMergeRequest(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueEvent, error) {
-	ret := _mock.Called(ctx, repo, mr)
+func (_mock *IssueLinkStore) EventsOfMergeRequest(ctx context.Context, id domain.RepoID, mr int64) ([]domain.IssueEvent, error) {
+	ret := _mock.Called(ctx, id, mr)
 
 	if len(ret) == 0 {
 		panic("no return value specified for EventsOfMergeRequest")
@@ -58,18 +58,18 @@ func (_mock *IssueLinkStore) EventsOfMergeRequest(ctx context.Context, repo doma
 
 	var r0 []domain.IssueEvent
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) ([]domain.IssueEvent, error)); ok {
-		return returnFunc(ctx, repo, mr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) ([]domain.IssueEvent, error)); ok {
+		return returnFunc(ctx, id, mr)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) []domain.IssueEvent); ok {
-		r0 = returnFunc(ctx, repo, mr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) []domain.IssueEvent); ok {
+		r0 = returnFunc(ctx, id, mr)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.IssueEvent)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
-		r1 = returnFunc(ctx, repo, mr)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
+		r1 = returnFunc(ctx, id, mr)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -83,21 +83,21 @@ type IssueLinkStore_EventsOfMergeRequest_Call struct {
 
 // EventsOfMergeRequest is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - mr int64
-func (_e *IssueLinkStore_Expecter) EventsOfMergeRequest(ctx any, repo any, mr any) *IssueLinkStore_EventsOfMergeRequest_Call {
-	return &IssueLinkStore_EventsOfMergeRequest_Call{Call: _e.mock.On("EventsOfMergeRequest", ctx, repo, mr)}
+func (_e *IssueLinkStore_Expecter) EventsOfMergeRequest(ctx any, id any, mr any) *IssueLinkStore_EventsOfMergeRequest_Call {
+	return &IssueLinkStore_EventsOfMergeRequest_Call{Call: _e.mock.On("EventsOfMergeRequest", ctx, id, mr)}
 }
 
-func (_c *IssueLinkStore_EventsOfMergeRequest_Call) Run(run func(ctx context.Context, repo domain.RepoName, mr int64)) *IssueLinkStore_EventsOfMergeRequest_Call {
+func (_c *IssueLinkStore_EventsOfMergeRequest_Call) Run(run func(ctx context.Context, id domain.RepoID, mr int64)) *IssueLinkStore_EventsOfMergeRequest_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -117,14 +117,14 @@ func (_c *IssueLinkStore_EventsOfMergeRequest_Call) Return(issueEvents []domain.
 	return _c
 }
 
-func (_c *IssueLinkStore_EventsOfMergeRequest_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueEvent, error)) *IssueLinkStore_EventsOfMergeRequest_Call {
+func (_c *IssueLinkStore_EventsOfMergeRequest_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, mr int64) ([]domain.IssueEvent, error)) *IssueLinkStore_EventsOfMergeRequest_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // LinksOfIssue provides a mock function for the type IssueLinkStore
-func (_mock *IssueLinkStore) LinksOfIssue(ctx context.Context, repo domain.RepoName, issue int64, limit int) ([]domain.IssueLink, error) {
-	ret := _mock.Called(ctx, repo, issue, limit)
+func (_mock *IssueLinkStore) LinksOfIssue(ctx context.Context, id domain.RepoID, issue int64, limit int) ([]domain.IssueLink, error) {
+	ret := _mock.Called(ctx, id, issue, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for LinksOfIssue")
@@ -132,18 +132,18 @@ func (_mock *IssueLinkStore) LinksOfIssue(ctx context.Context, repo domain.RepoN
 
 	var r0 []domain.IssueLink
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, int) ([]domain.IssueLink, error)); ok {
-		return returnFunc(ctx, repo, issue, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64, int) ([]domain.IssueLink, error)); ok {
+		return returnFunc(ctx, id, issue, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, int) []domain.IssueLink); ok {
-		r0 = returnFunc(ctx, repo, issue, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64, int) []domain.IssueLink); ok {
+		r0 = returnFunc(ctx, id, issue, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.IssueLink)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64, int) error); ok {
-		r1 = returnFunc(ctx, repo, issue, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64, int) error); ok {
+		r1 = returnFunc(ctx, id, issue, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -157,22 +157,22 @@ type IssueLinkStore_LinksOfIssue_Call struct {
 
 // LinksOfIssue is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - issue int64
 //   - limit int
-func (_e *IssueLinkStore_Expecter) LinksOfIssue(ctx any, repo any, issue any, limit any) *IssueLinkStore_LinksOfIssue_Call {
-	return &IssueLinkStore_LinksOfIssue_Call{Call: _e.mock.On("LinksOfIssue", ctx, repo, issue, limit)}
+func (_e *IssueLinkStore_Expecter) LinksOfIssue(ctx any, id any, issue any, limit any) *IssueLinkStore_LinksOfIssue_Call {
+	return &IssueLinkStore_LinksOfIssue_Call{Call: _e.mock.On("LinksOfIssue", ctx, id, issue, limit)}
 }
 
-func (_c *IssueLinkStore_LinksOfIssue_Call) Run(run func(ctx context.Context, repo domain.RepoName, issue int64, limit int)) *IssueLinkStore_LinksOfIssue_Call {
+func (_c *IssueLinkStore_LinksOfIssue_Call) Run(run func(ctx context.Context, id domain.RepoID, issue int64, limit int)) *IssueLinkStore_LinksOfIssue_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -197,14 +197,14 @@ func (_c *IssueLinkStore_LinksOfIssue_Call) Return(issueLinks []domain.IssueLink
 	return _c
 }
 
-func (_c *IssueLinkStore_LinksOfIssue_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, issue int64, limit int) ([]domain.IssueLink, error)) *IssueLinkStore_LinksOfIssue_Call {
+func (_c *IssueLinkStore_LinksOfIssue_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, issue int64, limit int) ([]domain.IssueLink, error)) *IssueLinkStore_LinksOfIssue_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // LinksOfMergeRequest provides a mock function for the type IssueLinkStore
-func (_mock *IssueLinkStore) LinksOfMergeRequest(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueLink, error) {
-	ret := _mock.Called(ctx, repo, mr)
+func (_mock *IssueLinkStore) LinksOfMergeRequest(ctx context.Context, id domain.RepoID, mr int64) ([]domain.IssueLink, error) {
+	ret := _mock.Called(ctx, id, mr)
 
 	if len(ret) == 0 {
 		panic("no return value specified for LinksOfMergeRequest")
@@ -212,18 +212,18 @@ func (_mock *IssueLinkStore) LinksOfMergeRequest(ctx context.Context, repo domai
 
 	var r0 []domain.IssueLink
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) ([]domain.IssueLink, error)); ok {
-		return returnFunc(ctx, repo, mr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) ([]domain.IssueLink, error)); ok {
+		return returnFunc(ctx, id, mr)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) []domain.IssueLink); ok {
-		r0 = returnFunc(ctx, repo, mr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) []domain.IssueLink); ok {
+		r0 = returnFunc(ctx, id, mr)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.IssueLink)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
-		r1 = returnFunc(ctx, repo, mr)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
+		r1 = returnFunc(ctx, id, mr)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -237,21 +237,21 @@ type IssueLinkStore_LinksOfMergeRequest_Call struct {
 
 // LinksOfMergeRequest is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - mr int64
-func (_e *IssueLinkStore_Expecter) LinksOfMergeRequest(ctx any, repo any, mr any) *IssueLinkStore_LinksOfMergeRequest_Call {
-	return &IssueLinkStore_LinksOfMergeRequest_Call{Call: _e.mock.On("LinksOfMergeRequest", ctx, repo, mr)}
+func (_e *IssueLinkStore_Expecter) LinksOfMergeRequest(ctx any, id any, mr any) *IssueLinkStore_LinksOfMergeRequest_Call {
+	return &IssueLinkStore_LinksOfMergeRequest_Call{Call: _e.mock.On("LinksOfMergeRequest", ctx, id, mr)}
 }
 
-func (_c *IssueLinkStore_LinksOfMergeRequest_Call) Run(run func(ctx context.Context, repo domain.RepoName, mr int64)) *IssueLinkStore_LinksOfMergeRequest_Call {
+func (_c *IssueLinkStore_LinksOfMergeRequest_Call) Run(run func(ctx context.Context, id domain.RepoID, mr int64)) *IssueLinkStore_LinksOfMergeRequest_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -271,7 +271,7 @@ func (_c *IssueLinkStore_LinksOfMergeRequest_Call) Return(issueLinks []domain.Is
 	return _c
 }
 
-func (_c *IssueLinkStore_LinksOfMergeRequest_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueLink, error)) *IssueLinkStore_LinksOfMergeRequest_Call {
+func (_c *IssueLinkStore_LinksOfMergeRequest_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, mr int64) ([]domain.IssueLink, error)) *IssueLinkStore_LinksOfMergeRequest_Call {
 	_c.Call.Return(run)
 	return _c
 }

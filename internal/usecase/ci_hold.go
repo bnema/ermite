@@ -84,7 +84,7 @@ func (c *CI) ReleaseHold(ctx context.Context, repo domain.RepoName, id domain.Re
 	}
 	updates := []domain.RefUpdate{{Ref: "refs/heads/" + branch, Old: old, New: sha.String()}}
 	actor, pusher, trusted := c.scheduleActor(ctx, repo, branch, sha)
-	done := c.pushLifecycle(ctx, repo, 2)
+	done := c.pushLifecycle(ctx, repo, id, 2)
 	defer done()
 	defer c.onBranchesMoved(ctx, repo, id, updates, actor, pusher, trusted, true, true)
 	c.enqueuePush(ctx, repo, id, updates, actor, pusher, trusted, done, true)

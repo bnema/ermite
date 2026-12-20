@@ -27,8 +27,8 @@ func TestSettledCountsQueuedPushesAndPullEvents(t *testing.T) {
 	u.ci.QueuePush(ctx, repo) // dropped: queue capacity is one
 	assert.False(t, settled(1))
 	assert.False(t, settled(2)) // pushes conservatively cover the whole repo
-	u.ci.QueuePull(repo, 1)
-	u.ci.QueuePull(repo, 1) // dropped: no counter leak
+	u.ci.QueuePull(repo, "", 1)
+	u.ci.QueuePull(repo, "", 1) // dropped: no counter leak
 	u.ci.PlanQueuedPush()
 	assert.False(t, settled(1))
 	assert.True(t, settled(2))

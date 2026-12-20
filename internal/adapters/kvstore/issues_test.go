@@ -63,38 +63,38 @@ func TestIssueRoundTripAndPaging(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), first.Number)
 	assert.NotZero(t, first.Version)
-	got, err := is.Get(ctx, n, 1)
+	got, err := is.Get(ctx, idOf(t, s, n), 1)
 	require.NoError(t, err)
 	assert.Equal(t, first, got)
-	_, err = is.Get(ctx, n, 2)
+	_, err = is.Get(ctx, idOf(t, s, n), 2)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	for _, title := range []string{"two", "three", "four"} {
 		_, err := is.Create(ctx, s.CI().RepoIDForTest(t, n), newIssue(t, n, title))
 		require.NoError(t, err)
 	}
-	closed, err := is.Get(ctx, n, 2)
+	closed, err := is.Get(ctx, idOf(t, s, n), 2)
 	require.NoError(t, err)
 	closed.State = domain.IssueStateClosed
 	require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, closed.Repo), closed))
 
-	page, err := is.List(ctx, n, ports.ListIssuesParams{PageSize: 3})
+	page, err := is.List(ctx, idOf(t, s, n), ports.ListIssuesParams{PageSize: 3})
 	require.NoError(t, err)
 	require.Len(t, page.Issues, 3)
 	assert.Equal(t, int64(4), page.Issues[0].Number)
 	require.NotEmpty(t, page.NextPageToken)
-	page, err = is.List(ctx, n, ports.ListIssuesParams{PageSize: 3, PageToken: page.NextPageToken})
+	page, err = is.List(ctx, idOf(t, s, n), ports.ListIssuesParams{PageSize: 3, PageToken: page.NextPageToken})
 	require.NoError(t, err)
 	require.Len(t, page.Issues, 1)
 	assert.Equal(t, int64(1), page.Issues[0].Number)
 	assert.Empty(t, page.NextPageToken)
 
-	page, err = is.List(ctx, n, ports.ListIssuesParams{State: domain.IssueStateClosed})
+	page, err = is.List(ctx, idOf(t, s, n), ports.ListIssuesParams{State: domain.IssueStateClosed})
 	require.NoError(t, err)
 	require.Len(t, page.Issues, 1)
 	assert.Equal(t, int64(2), page.Issues[0].Number)
 
-	_, err = is.List(ctx, n, ports.ListIssuesParams{PageToken: "x"})
+	_, err = is.List(ctx, idOf(t, s, n), ports.ListIssuesParams{PageToken: "x"})
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 
 	_, err = is.Create(ctx, s.CI().RepoIDForTest(t, name(t, "ghost")), newIssue(t, name(t, "ghost"), "x"))
@@ -126,12 +126,12 @@ func TestIssueCommentsAndSaveCommentPreconditions(t *testing.T) {
 	// The issue moved on: the same version is refused.
 	issue.CommentSeq = 2
 	assert.ErrorIs(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, newIssueComment(t, 2, "second")), domain.ErrConflict)
-	issue, err = is.Get(ctx, n, issue.Number)
+	issue, err = is.Get(ctx, idOf(t, s, n), issue.Number)
 	require.NoError(t, err)
 	issue.CommentSeq = 2
 	require.NoError(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, newIssueComment(t, 2, "second")))
 
-	comments, err := is.ListComments(ctx, n, issue.Number)
+	comments, err := is.ListComments(ctx, idOf(t, s, n), issue.Number)
 	require.NoError(t, err)
 	require.Len(t, comments, 2)
 	assert.Equal(t, "first", comments[0].Text.String())
@@ -194,14 +194,14 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 		require.NoError(t, is.SaveComment(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, newIssueComment(t, 1, "note")))
 	}
 	gone := []string{scoped(t, s, "is/", n), scoped(t, s, "isc/", n), scoped(t, s, "isopen/", n)}
+	old := idOf(t, s, n)
 	require.NoError(t, s.DeleteNamedForTest(ctx, n))
 
-	page, err := is.List(ctx, n, ports.ListIssuesParams{})
-	require.NoError(t, err)
-	assert.Empty(t, page.Issues)
-	comments, err := is.ListComments(ctx, n, 1)
-	require.NoError(t, err)
-	assert.Empty(t, comments)
+	// The ID of the deleted repository reads nothing: not found.
+	_, err := is.List(ctx, old, ports.ListIssuesParams{})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = is.ListComments(ctx, old, 1)
+	require.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Empty(t, openOf(t, is, n))
 	for _, prefix := range gone {
 		assert.Zero(t, countKeys(t, s, prefix), prefix)
@@ -209,7 +209,7 @@ func TestDeleteDropsTheIssuesOfTheRepository(t *testing.T) {
 
 	open := openOf(t, is, sib)
 	assert.Len(t, open, 1, "a repository whose name starts like the deleted one keeps its issues")
-	comments, err = is.ListComments(ctx, sib, 1)
+	comments, err := is.ListComments(ctx, idOf(t, s, sib), 1)
 	require.NoError(t, err)
 	assert.Len(t, comments, 1)
 
@@ -245,7 +245,7 @@ func TestOpenIssueIndexFollowsUpdates(t *testing.T) {
 	assert.Equal(t, []int64{2}, numbers())
 	assert.Equal(t, 1, countKeys(t, s, isopen))
 
-	a, err = is.Get(ctx, n, a.Number)
+	a, err = is.Get(ctx, idOf(t, s, n), a.Number)
 	require.NoError(t, err)
 	a.State = domain.IssueStateOpen
 	require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, a.Repo), a))
@@ -391,7 +391,7 @@ func TestDeleteVersusReopenLeavesNoIssueKeys(t *testing.T) {
 		require.NoError(t, err)
 		issue.State = domain.IssueStateClosed
 		require.NoError(t, is.Update(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue))
-		closed, err := is.Get(ctx, n, issue.Number)
+		closed, err := is.Get(ctx, idOf(t, s, n), issue.Number)
 		require.NoError(t, err)
 		closed.State = domain.IssueStateOpen
 		gone := []string{scoped(t, s, "is/", n), scoped(t, s, "isc/", n), scoped(t, s, "isopen/", n)}
@@ -505,7 +505,7 @@ func TestIssueListPagesThroughManyIssues(t *testing.T) {
 		require.NoError(t, err)
 	}
 	for i := 2; i <= total; i += 3 { // 2, 5, 8, ...
-		is, err := is.Get(ctx, n, int64(i))
+		is, err := is.Get(ctx, idOf(t, s, n), int64(i))
 		require.NoError(t, err)
 		is.State = domain.IssueStateClosed
 		require.NoError(t, s.Issues().Update(ctx, s.CI().RepoIDForTest(t, is.Repo), is))
@@ -515,7 +515,7 @@ func TestIssueListPagesThroughManyIssues(t *testing.T) {
 		var got []int64
 		token := ""
 		for {
-			page, err := s.Issues().List(ctx, n, ports.ListIssuesParams{State: state, PageSize: size, PageToken: token})
+			page, err := s.Issues().List(ctx, idOf(t, s, n), ports.ListIssuesParams{State: state, PageSize: size, PageToken: token})
 			require.NoError(t, err)
 			require.LessOrEqual(t, len(page.Issues), size)
 			for _, is := range page.Issues {
@@ -538,7 +538,7 @@ func TestIssueListPagesThroughManyIssues(t *testing.T) {
 		assert.Equal(t, all, walk("", size), "size %d", size)
 		assert.Equal(t, closed, walk(domain.IssueStateClosed, size), "closed, size %d", size)
 	}
-	page, err := s.Issues().List(ctx, n, ports.ListIssuesParams{PageSize: 10, PageToken: "1"})
+	page, err := s.Issues().List(ctx, idOf(t, s, n), ports.ListIssuesParams{PageSize: 10, PageToken: "1"})
 	require.NoError(t, err)
 	assert.Empty(t, page.Issues)
 	assert.Empty(t, page.NextPageToken)
@@ -566,11 +566,11 @@ func TestStoredPendingIssueStateIsCorrupt(t *testing.T) {
 	raw, err := proto.Marshal(&storagepb.Issue{Number: 1, Title: "x", State: storagepb.IssueState_ISSUE_STATE_PENDING})
 	require.NoError(t, err)
 	require.NoError(t, is.PutRawIssueForTest(ctx, n, 1, raw))
-	_, err = is.Get(ctx, n, 1)
+	_, err = is.Get(ctx, idOf(t, s, n), 1)
 	assert.ErrorContains(t, err, "pending")
-	_, err = is.List(ctx, n, ports.ListIssuesParams{})
+	_, err = is.List(ctx, idOf(t, s, n), ports.ListIssuesParams{})
 	assert.ErrorContains(t, err, "pending")
-	_, err = is.List(ctx, n, ports.ListIssuesParams{State: domain.IssueStateOpen})
+	_, err = is.List(ctx, idOf(t, s, n), ports.ListIssuesParams{State: domain.IssueStateOpen})
 	assert.ErrorContains(t, err, "pending")
 }
 
@@ -637,7 +637,7 @@ func TestIssueCountOpen(t *testing.T) {
 	store := s.Issues()
 	check := func(want int) {
 		t.Helper()
-		n, err := store.CountOpen(ctx, repo)
+		n, err := store.CountOpen(ctx, idOf(t, s, repo))
 		require.NoError(t, err)
 		assert.Equal(t, want, n)
 	}
@@ -648,7 +648,7 @@ func TestIssueCountOpen(t *testing.T) {
 	require.NoError(t, err)
 	check(2)
 	for _, state := range []domain.IssueState{domain.IssueStateClosed, domain.IssueStateResolved, domain.IssueStateOpen} {
-		issue, err = store.Get(ctx, repo, issue.Number)
+		issue, err = store.Get(ctx, idOf(t, s, repo), issue.Number)
 		require.NoError(t, err)
 		issue.State = state
 		require.NoError(t, store.Update(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue))
@@ -658,13 +658,10 @@ func TestIssueCountOpen(t *testing.T) {
 		}
 		check(want)
 	}
-	other, err := domain.ParseRepoName("other")
-	require.NoError(t, err)
-	n, err := store.CountOpen(ctx, other)
-	require.NoError(t, err)
-	assert.Zero(t, n)
+	_, err = store.CountOpen(ctx, domain.NewRepoID())
+	require.ErrorIs(t, err, domain.ErrNotFound, "an ID no repository has")
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	_, err = store.CountOpen(cancelled, repo)
+	_, err = store.CountOpen(cancelled, idOf(t, s, repo))
 	require.ErrorIs(t, err, context.Canceled)
 }

@@ -433,17 +433,17 @@ type readingMRs struct {
 	lists, opens, gets atomic.Int32
 }
 
-func (s *readingMRs) List(ctx context.Context, repo domain.RepoName) ([]domain.MergeRequest, error) {
+func (s *readingMRs) List(ctx context.Context, repo domain.RepoID) ([]domain.MergeRequest, error) {
 	s.lists.Add(1)
 	return s.MergeRequestStore.List(ctx, repo)
 }
 
-func (s *readingMRs) ListOpen(ctx context.Context, repo domain.RepoName) ([]domain.MergeRequest, error) {
+func (s *readingMRs) ListOpen(ctx context.Context, repo domain.RepoID) ([]domain.MergeRequest, error) {
 	s.opens.Add(1)
 	return s.MergeRequestStore.ListOpen(ctx, repo)
 }
 
-func (s *readingMRs) Get(ctx context.Context, repo domain.RepoName, n int64) (domain.MergeRequest, error) {
+func (s *readingMRs) Get(ctx context.Context, repo domain.RepoID, n int64) (domain.MergeRequest, error) {
 	s.gets.Add(1)
 	return s.MergeRequestStore.Get(ctx, repo, n)
 }

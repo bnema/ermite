@@ -312,16 +312,16 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		u.fresh.Refresh(ctx, name)
 	}
 	if u.refs != nil {
-		u.refs.RefsChanged(name)
+		u.refs.RefsChanged(id)
 	}
 	if u.ci != nil {
 		u.ci.OnPush(ctx, name, id, updates, p) // queues only: never slows or fails the push; id: the repository pushed
 	}
 	if u.mergeab != nil {
-		u.mergeab.OnBranchesMoved(ctx, name, updates) // queues only
+		u.mergeab.OnBranchesMoved(ctx, id, updates) // queues only
 	}
 	if u.links != nil {
-		u.links.OnBranchesMoved(ctx, p, name, updates)
+		u.links.OnBranchesMoved(ctx, p, id, updates)
 	}
 	if u.releases != nil {
 		u.releases.OnRefsMoved(ctx, name, repo.ID, updates) // the repository pushed (id)

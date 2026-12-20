@@ -19,8 +19,7 @@ import (
 func TestBernardFindOpenMRUsesBatchBranch(t *testing.T) {
 	for _, key := range []domain.DepBatchKey{"", "github-actions/.github/workflows/ci.yml/actions/checkout@v5"} {
 		t.Run(string(key), func(t *testing.T) {
-			repo, err := domain.ParseRepoName("proj")
-			require.NoError(t, err)
+			repo := domain.RepoID("proj-id")
 			store := mocks.NewMergeRequestStore(t)
 			branch := key.Branch()
 			store.EXPECT().OpenBySource(mock.Anything, repo, []string{branch}, 16).Return([]int64{3, 4}, false, nil)

@@ -617,7 +617,7 @@ func (rs *runState) flush(ctx context.Context) error {
 	}
 	if completing {
 		c.onRunEvent(ctx, rs.run, runCompleted) // it skips a dependency run
-		c.kickAutoMerge(ctx, rs.run.Repo)
+		c.kickAutoMerge(ctx, repo.ID)
 	}
 	return nil
 }
@@ -825,12 +825,12 @@ func (c *CI) SetAutoMergeTrigger(t ports.AutoMergeTrigger) {
 	c.mu.Unlock()
 }
 
-func (c *CI) kickAutoMerge(ctx context.Context, repo domain.RepoName) {
+func (c *CI) kickAutoMerge(ctx context.Context, id domain.RepoID) {
 	c.mu.Lock()
 	t := c.autoMerge
 	c.mu.Unlock()
 	if t != nil {
-		t.OnRepoChanged(ctx, repo)
+		t.OnRepoChanged(ctx, id)
 	}
 }
 

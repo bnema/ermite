@@ -29,21 +29,23 @@ type AutoMergeConfig struct {
 }
 
 // AutoMerge serializes evaluation within each repository. Triggers only enqueue
-// work, including when invoked while CI or merge-request locks are held.
+// work, including when invoked while CI or merge-request locks are held. Its
+// work and retry state are keyed by repository ID: a repository deleted and
+// created again under its name shares nothing with the old one.
 type AutoMerge struct {
 	cfg            AutoMergeConfig
 	ctx            context.Context
 	cancel         context.CancelFunc
 	wg             sync.WaitGroup
 	mu             sync.Mutex
-	pending        map[domain.RepoName]bool
-	dirty          map[domain.RepoName]bool
-	order          []domain.RepoName
-	running, again map[domain.RepoName]bool
+	pending        map[domain.RepoID]bool
+	dirty          map[domain.RepoID]bool
+	order          []domain.RepoID
+	running, again map[domain.RepoID]bool
 	wake           chan struct{}
 	retryMu        sync.Mutex
-	retries        map[domain.RepoName]int
-	scheduled      map[domain.RepoName]bool
+	retries        map[domain.RepoID]int
+	scheduled      map[domain.RepoID]bool
 	heap           []retryItem
 	retryKick      chan struct{}
 	closed         bool
@@ -58,8 +60,8 @@ func NewAutoMerge(ctx context.Context, cfg AutoMergeConfig) *AutoMerge {
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &AutoMerge{cfg: cfg, ctx: ctx, cancel: cancel,
-		pending: map[domain.RepoName]bool{}, dirty: map[domain.RepoName]bool{}, running: map[domain.RepoName]bool{}, again: map[domain.RepoName]bool{}, wake: make(chan struct{}, 1),
-		retries: map[domain.RepoName]int{}, scheduled: map[domain.RepoName]bool{}, retryKick: make(chan struct{}, 1)}
+		pending: map[domain.RepoID]bool{}, dirty: map[domain.RepoID]bool{}, running: map[domain.RepoID]bool{}, again: map[domain.RepoID]bool{}, wake: make(chan struct{}, 1),
+		retries: map[domain.RepoID]int{}, scheduled: map[domain.RepoID]bool{}, retryKick: make(chan struct{}, 1)}
 }
 
 // Start starts workers and discovers repositories, retrying failed discovery.
@@ -74,11 +76,7 @@ func (s *AutoMerge) Start() {
 				ctxLog(s.ctx).Error().Err(err).Int("attempt", attempt+1).Msg("auto-merge: list the repositories at startup")
 			}
 			if err == nil {
-				for _, repo := range repos {
-					if repo.AutoMerge != nil {
-						s.OnAutoMergeEnabled(s.ctx, repo.Repo)
-					}
-				}
+				s.discover(repos)
 				return
 			}
 			if attempt == mergeabilityRetries {
@@ -93,6 +91,27 @@ func (s *AutoMerge) Start() {
 	}()
 	for range defaultMergeabilityWorkers {
 		go s.loop()
+	}
+}
+
+// discover marks the repositories of the open merge requests that hold an
+// intent. ListOpenAll names them, so they are resolved to their IDs once each;
+// one gone meanwhile has nothing to merge.
+func (s *AutoMerge) discover(mrs []domain.MergeRequest) {
+	seen := map[domain.RepoName]bool{}
+	for _, mr := range mrs {
+		if mr.AutoMerge == nil || seen[mr.Repo] {
+			continue
+		}
+		seen[mr.Repo] = true
+		repo, err := s.cfg.Meta.Get(s.ctx, mr.Repo)
+		if err != nil {
+			if !errors.Is(err, domain.ErrNotFound) && s.ctx.Err() == nil {
+				ctxLog(s.ctx).Error().Err(err).Str("repo", mr.Repo.String()).Msg("auto-merge: read a repository at startup")
+			}
+			continue
+		}
+		s.OnAutoMergeEnabled(s.ctx, repo.ID)
 	}
 }
 
@@ -112,7 +131,7 @@ func (s *AutoMerge) signal() {
 	}
 }
 
-func (s *AutoMerge) markDirty(repo domain.RepoName) {
+func (s *AutoMerge) markDirty(repo domain.RepoID) {
 	s.mu.Lock()
 	if !s.pending[repo] {
 		s.mu.Unlock()
@@ -128,11 +147,11 @@ func (s *AutoMerge) markDirty(repo domain.RepoName) {
 	s.signal()
 }
 
-func (s *AutoMerge) next() (domain.RepoName, bool) {
+func (s *AutoMerge) next() (domain.RepoID, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.order) == 0 {
-		return domain.RepoName{}, false
+		return "", false
 	}
 	repo := s.order[0]
 	s.order = s.order[1:]
@@ -174,10 +193,10 @@ func (s *AutoMerge) loop() {
 }
 
 // OnRepoChanged marks and wakes only; it never merges on the caller's stack.
-func (s *AutoMerge) OnRepoChanged(_ context.Context, repo domain.RepoName) { s.markDirty(repo) }
+func (s *AutoMerge) OnRepoChanged(_ context.Context, id domain.RepoID) { s.markDirty(id) }
 
 // OnAutoMergeEnabled remembers an intent before queuing evaluation.
-func (s *AutoMerge) OnAutoMergeEnabled(_ context.Context, repo domain.RepoName) {
+func (s *AutoMerge) OnAutoMergeEnabled(_ context.Context, repo domain.RepoID) {
 	s.mu.Lock()
 	s.pending[repo] = true
 	if s.running[repo] {
@@ -187,24 +206,32 @@ func (s *AutoMerge) OnAutoMergeEnabled(_ context.Context, repo domain.RepoName) 
 	s.markDirty(repo)
 }
 
-func (s *AutoMerge) evaluate(repo domain.RepoName) bool {
+func (s *AutoMerge) evaluate(repo domain.RepoID) bool {
 	err := s.evaluateRepo(repo)
 	if err != nil && s.ctx.Err() == nil {
-		ctxLog(s.ctx).Error().Err(err).Str("repo", repo.String()).Msg("auto-merge: evaluate repository")
+		ctxLog(s.ctx).Error().Err(err).Str("repo_id", string(repo)).Msg("auto-merge: evaluate repository")
 	}
 	return err == nil || s.ctx.Err() != nil
 }
 
-func (s *AutoMerge) evaluateRepo(repo domain.RepoName) error {
+// evaluateRepo evaluates the intents of the repository of ID repo. A
+// repository gone (deleted, or replaced under its name) has nothing left to
+// merge: its marks are dropped.
+func (s *AutoMerge) evaluateRepo(repo domain.RepoID) error {
 	ctx := s.ctx
-	meta, err := s.cfg.Meta.Get(ctx, repo)
+	meta, err := s.cfg.Meta.GetByID(ctx, repo)
 	if errors.Is(err, domain.ErrNotFound) {
+		s.forget(repo)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	mrs, err := s.cfg.Store.ListOpen(ctx, repo)
+	if errors.Is(err, domain.ErrNotFound) {
+		s.forget(repo)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -236,7 +263,7 @@ func (s *AutoMerge) evaluateRepo(repo domain.RepoName) error {
 func (s *AutoMerge) evaluateMR(ctx context.Context, repo domain.Repo, mr domain.MergeRequest) error {
 	intent := mr.AutoMerge
 	settings := repo.EffectiveSettings()
-	cancel := func(reason string) error { return s.cfg.MRs.cancelAuto(ctx, repo.ID, mr, reason) }
+	cancel := func(reason string) error { return s.cfg.MRs.cancelAuto(ctx, repo, mr, reason) }
 	if !settings.AllowAutoMerge {
 		return cancel("auto-merge was turned off in the repository settings")
 	}
@@ -272,7 +299,7 @@ func (s *AutoMerge) evaluateMR(ctx context.Context, repo domain.Repo, mr domain.
 	if !hasSuccessfulCheck(checks) {
 		return nil
 	}
-	_, err = s.cfg.MRs.mergeAs(ctx, domain.Principal{}, mr.Repo, mr.Number, ports.MergeParams{Mode: intent.Mode, HeadID: intent.HeadID}, mergeOpts{auto: &autoMergeOpts{intent: intent, tokens: s.cfg.Tokens, activity: s.cfg.Activity}})
+	_, err = s.cfg.MRs.mergeAs(ctx, domain.Principal{}, mr.Repo, mr.Number, ports.MergeParams{Mode: intent.Mode, HeadID: intent.HeadID}, mergeOpts{auto: &autoMergeOpts{repoID: repo.ID, intent: intent, tokens: s.cfg.Tokens, activity: s.cfg.Activity}})
 	switch {
 	case err == nil, errors.Is(err, errAutoMergeWait):
 		return nil
@@ -281,6 +308,16 @@ func (s *AutoMerge) evaluateMR(ctx context.Context, repo domain.Repo, mr domain.
 	default:
 		return err
 	}
+}
+
+// forget drops the pending intent mark of a repository that is gone, unless an
+// enable arrived meanwhile (it asks for another pass, which finds it gone too).
+func (s *AutoMerge) forget(repo domain.RepoID) {
+	s.mu.Lock()
+	if !s.again[repo] {
+		delete(s.pending, repo)
+	}
+	s.mu.Unlock()
 }
 
 // Removing a known sentinel's presentation prefix is display formatting, not
@@ -293,7 +330,7 @@ func autoMergeReason(err error) string {
 	return text
 }
 
-func (s *AutoMerge) retry(key domain.RepoName) {
+func (s *AutoMerge) retry(key domain.RepoID) {
 	s.retryMu.Lock()
 	defer s.retryMu.Unlock()
 	if s.closed || s.scheduled[key] {
@@ -372,11 +409,11 @@ func (s *AutoMerge) scheduler() {
 // popDue removes the waited item and the ones due as well. The waited item is
 // removed regardless of the clock only when both its key and its deadline
 // match: a replacement retry of the same repository is kept until it is due.
-func (s *AutoMerge) popDue(waited retryItem) []domain.RepoName {
+func (s *AutoMerge) popDue(waited retryItem) []domain.RepoID {
 	s.retryMu.Lock()
 	defer s.retryMu.Unlock()
 	now := s.cfg.Clock.Now()
-	var out []domain.RepoName
+	var out []domain.RepoID
 	s.heap = slices.DeleteFunc(s.heap, func(it retryItem) bool {
 		if (it.key != waited.key || !it.due.Equal(waited.due)) && it.due.After(now) {
 			return false
@@ -389,7 +426,7 @@ func (s *AutoMerge) popDue(waited retryItem) []domain.RepoName {
 }
 
 // retryDone forgets the failures of key after a success.
-func (s *AutoMerge) retryDone(key domain.RepoName) {
+func (s *AutoMerge) retryDone(key domain.RepoID) {
 	s.retryMu.Lock()
 	delete(s.retries, key)
 	delete(s.scheduled, key)

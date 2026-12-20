@@ -21,7 +21,7 @@ func TestIssueLinksReplace(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []domain.IssueLink{{Issue: 2, MergeRequest: 9, Closes: true}, {Issue: 3, MergeRequest: 9}}, added)
 	assert.Empty(t, removed)
-	got, err := links.LinksOfMergeRequest(ctx, repo, 9)
+	got, err := links.LinksOfMergeRequest(ctx, idOf(t, s, repo), 9)
 	require.NoError(t, err)
 	assert.Equal(t, added, got)
 	added, removed, err = links.ReplaceLinks(ctx, repo, s.CI().RepoIDForTest(t, repo), 9, []int64{2, 3}, []int64{2}, ports.ReferenceEvent{})
@@ -32,7 +32,7 @@ func TestIssueLinksReplace(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []domain.IssueLink{{Issue: 3, MergeRequest: 9, Closes: true}, {Issue: 4, MergeRequest: 9}}, added)
 	assert.Equal(t, []domain.IssueLink{{Issue: 2, MergeRequest: 9, Closes: true}}, removed)
-	got, err = links.LinksOfIssue(ctx, repo, 2, 100)
+	got, err = links.LinksOfIssue(ctx, idOf(t, s, repo), 2, 100)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 	added, removed, err = links.ReplaceLinks(ctx, repo, s.CI().RepoIDForTest(t, repo), 9, []int64{3}, nil, ports.ReferenceEvent{})
@@ -43,7 +43,7 @@ func TestIssueLinksReplace(t *testing.T) {
 		_, _, err = links.ReplaceLinks(ctx, repo, s.CI().RepoIDForTest(t, repo), mr, []int64{3}, nil, ports.ReferenceEvent{})
 		require.NoError(t, err)
 	}
-	got, err = links.LinksOfIssue(ctx, repo, 3, 2)
+	got, err = links.LinksOfIssue(ctx, idOf(t, s, repo), 3, 2)
 	require.NoError(t, err)
 	assert.Equal(t, []domain.IssueLink{{Issue: 3, MergeRequest: 1}, {Issue: 3, MergeRequest: 5}}, got)
 	isref, mrref := scoped(t, s, "isref/", repo), scoped(t, s, "mrref/", repo)
@@ -67,7 +67,7 @@ func TestIssueClosedByRoundTrip(t *testing.T) {
 	assert.Equal(t, int64(17), stored.ClosedByMergeRequest)
 	stored.ClosedByMergeRequest = 0
 	require.NoError(t, s.Issues().Update(ctx, s.CI().RepoIDForTest(t, stored.Repo), stored))
-	stored, err = s.Issues().Get(ctx, repo, stored.Number)
+	stored, err = s.Issues().Get(ctx, idOf(t, s, repo), stored.Number)
 	require.NoError(t, err)
 	assert.Zero(t, stored.ClosedByMergeRequest)
 }
@@ -86,13 +86,13 @@ func TestMRHistoryKeepsEarliestEvents(t *testing.T) {
 			events = append(events, domain.IssueEvent{Kind: domain.IssueEventReferenced, MergeRequest: 9, CreatedAt: time.Unix(int64(240-j), 0)})
 		}
 		require.NoError(t, s.Issues().Update(ctx, s.CI().RepoIDForTest(t, issue.Repo), issue, events...))
-		stored, err := s.Issues().ListEvents(ctx, repo, issue.Number)
+		stored, err := s.Issues().ListEvents(ctx, idOf(t, s, repo), issue.Number)
 		require.NoError(t, err)
 		want = append(want, stored...)
 	}
 	slices.SortFunc(want, domain.CompareIssueEvents)
 	require.Greater(t, len(want), kvstore.MaxIssueEvents)
-	got, err := s.IssueLinks().EventsOfMergeRequest(ctx, repo, 9)
+	got, err := s.IssueLinks().EventsOfMergeRequest(ctx, idOf(t, s, repo), 9)
 	require.NoError(t, err)
 	assert.Equal(t, want[:kvstore.MaxIssueEvents], got)
 	assert.Equal(t, kvstore.MaxIssueEvents, cap(got))

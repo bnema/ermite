@@ -62,7 +62,7 @@ type ciTrigger struct {
 // with GITHUB_TOKEN start no run): that is what stops a workflow that pushes
 // from running itself again.
 func (c *CI) OnPush(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, pusher domain.Principal) {
-	done := c.pushLifecycle(ctx, repo, 2)
+	done := c.pushLifecycle(ctx, repo, id, 2)
 	defer done()
 
 	// Whoever pushed, the workflow files of the default branch may have changed.
@@ -87,7 +87,7 @@ func (c *CI) OnPush(ctx context.Context, repo domain.RepoName, id domain.RepoID,
 // merging. For the same reason the run is trusted (gets secrets) only when the
 // merger is: the displayed actor is not the one that decides.
 func (c *CI) OnMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, merger domain.Principal) {
-	done := c.pushLifecycle(ctx, repo, 2)
+	done := c.pushLifecycle(ctx, repo, id, 2)
 	defer done()
 
 	c.markSchedulesDirty(repo, updates)
@@ -105,11 +105,12 @@ func (c *CI) OnMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID
 }
 
 func (c *CI) enqueue(ctx context.Context, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, actor string, pusher domain.CIPusher, trusted bool) {
-	c.enqueuePush(ctx, repo, id, updates, actor, pusher, trusted, c.pushLifecycle(ctx, repo, 1), false)
+	c.enqueuePush(ctx, repo, id, updates, actor, pusher, trusted, c.pushLifecycle(ctx, repo, id, 1), false)
 }
 
-// pushLifecycle holds one repository activity count until all parts finish.
-func (c *CI) pushLifecycle(ctx context.Context, repo domain.RepoName, parts int32) func() {
+// pushLifecycle holds one repository activity count until all parts finish,
+// then wakes the auto-merge of the repository of ID id.
+func (c *CI) pushLifecycle(ctx context.Context, repo domain.RepoName, id domain.RepoID, parts int32) func() {
 	c.mu.Lock()
 	c.pushes[repo]++
 	c.mu.Unlock()
@@ -118,7 +119,7 @@ func (c *CI) pushLifecycle(ctx context.Context, repo domain.RepoName, parts int3
 	return func() {
 		if remaining.Add(-1) == 0 {
 			c.finishPush(repo)
-			c.kickAutoMerge(ctx, repo)
+			c.kickAutoMerge(ctx, id)
 		}
 	}
 }

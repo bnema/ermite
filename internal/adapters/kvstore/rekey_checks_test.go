@@ -204,15 +204,16 @@ func TestOpenIndexIsNotMarkedWithAnUndecodableRepository(t *testing.T) {
 	dir := t.TempDir()
 	goodID, badID := domain.NewRepoID(), domain.NewRepoID()
 	putRawMany(t, dir, map[string][]byte{
-		"meta/schema": mustProto(t, &storagepb.SchemaVersion{Version: kvstore.SchemaVersion}),
-		"repo/good":   mustProto(t, &storagepb.Repo{Name: "good", Id: string(goodID)}),
-		"repo/bad":    {0xff, 0xff},
+		"meta/schema":              mustProto(t, &storagepb.SchemaVersion{Version: kvstore.SchemaVersion}),
+		"repo/good":                mustProto(t, &storagepb.Repo{Name: "good", Id: string(goodID)}),
+		"repoid/" + goodID.Scope(): []byte("good"),
+		"repo/bad":                 {0xff, 0xff},
 		kvstore.ScopePrefixForTest("mr/", goodID) + "0000000001": mrRecord(t, 1, "good"),
 		kvstore.ScopePrefixForTest("mr/", badID) + "0000000001":  mrRecord(t, 1, "bad"),
 	})
 
 	s := openStore(t, dir)
-	assert.Equal(t, []int64{1}, bySource(t, s.MergeRequests(), name(t, "good"), "feat/a"), "the readable repository is indexed")
+	assert.Equal(t, []int64{1}, bySource(t, s, s.MergeRequests(), name(t, "good"), "feat/a"), "the readable repository is indexed")
 	require.NoError(t, s.Close(ctx))
 	_, ok := rawGet(t, dir, "meta/mropen")
 	assert.False(t, ok, "no completion marker")
@@ -222,8 +223,9 @@ func TestOpenIndexIsNotMarkedWithAnUndecodableRepository(t *testing.T) {
 	assert.Equal(t, "repo/bad", bad[0]["key"])
 
 	putRaw(t, dir, "repo/bad", mustProto(t, &storagepb.Repo{Name: "bad", Id: string(badID)}))
+	putRaw(t, dir, "repoid/"+badID.Scope(), []byte("bad"))
 	s = openStore(t, dir)
-	assert.Equal(t, []int64{1}, bySource(t, s.MergeRequests(), name(t, "bad"), "feat/a"), "built again on the next open")
+	assert.Equal(t, []int64{1}, bySource(t, s, s.MergeRequests(), name(t, "bad"), "feat/a"), "built again on the next open")
 	require.NoError(t, s.Close(ctx))
 	_, ok = rawGet(t, dir, "meta/mropen")
 	assert.True(t, ok)
@@ -253,7 +255,7 @@ func TestScansReportAnUndecodableRepository(t *testing.T) {
 	issues, err := s.Issues().ListOpenAll(ctx)
 	require.NoError(t, err)
 	assert.Len(t, issues, 1)
-	pending, err := s.PendingIssues().List(ctx, domain.RepoName{}, ports.ListPendingParams{})
+	pending, err := s.PendingIssues().List(ctx, "", ports.ListPendingParams{})
 	require.NoError(t, err)
 	assert.Len(t, pending.Issues, 1)
 	reported := w.attrs("does not decode")
@@ -263,7 +265,7 @@ func TestScansReportAnUndecodableRepository(t *testing.T) {
 	}
 
 	// The listing of one repository reads that one only.
-	own, err := s.PendingIssues().List(ctx, n, ports.ListPendingParams{})
+	own, err := s.PendingIssues().List(ctx, idOf(t, s, n), ports.ListPendingParams{})
 	require.NoError(t, err)
 	assert.Len(t, own.Issues, 1)
 	assert.Len(t, w.attrs("does not decode"), 3, "nothing more reported")

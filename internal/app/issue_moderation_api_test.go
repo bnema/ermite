@@ -108,7 +108,9 @@ func TestIssueModerationOverTheAPI(t *testing.T) {
 	banned, err = r.forge.IssueBans.Banned(ctx, p2.IPHash, time.Now().Add(domain.BanDuration+time.Hour))
 	require.NoError(t, err)
 	assert.False(t, banned, "the ban expires")
-	_, err = r.forge.PendingIssues.Get(ctx, p2.Repo, p2.ID)
+	p2Repo, err := r.forge.Repos.Get(ctx, domain.Root(), p2.Repo)
+	require.NoError(t, err)
+	_, err = r.forge.PendingIssues.Get(ctx, p2Repo.ID, p2.ID)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Rejecting without a ban bans nobody.

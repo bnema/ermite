@@ -142,7 +142,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		// Archiving takes the merge lock too, so that a merge which read the
 		// repository as writable cannot move a branch once it is archived.
 		if r.mergeGate != nil && (params.AllowedMergeModes != nil || params.AllowAutoMerge != nil || params.Archived != nil) {
-			err = r.mergeGate.WithMergeLock(ctx, name, update)
+			err = r.mergeGate.WithMergeLock(ctx, before.ID, update)
 		} else {
 			err = update()
 		}
@@ -151,7 +151,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		}
 		metaDone = true
 		if r.autoMerge != nil {
-			r.autoMerge.OnRepoChanged(ctx, name)
+			r.autoMerge.OnRepoChanged(ctx, before.ID)
 		}
 	}
 	var headErr error

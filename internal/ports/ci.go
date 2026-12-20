@@ -414,11 +414,11 @@ type PullRequestEvent struct {
 // (its refs/pull refs, the runs of its opening and updates) without racing a
 // close or a merge. *usecase.MergeRequests implements it.
 type PullGate interface {
-	// WhileOpen runs fn holding the merge lock of the repository (the one
+	// WhileOpen runs fn holding the merge lock of the repository of ID id (the one
 	// Close and Merge take) when merge request number is open, and returns
 	// domain.ErrPreconditionFailed without running fn when it is not. fn must
 	// be short and must not call the merge request use cases.
-	WhileOpen(ctx context.Context, repo domain.RepoName, number int64, fn func() error) error
+	WhileOpen(ctx context.Context, id domain.RepoID, number int64, fn func() error) error
 }
 
 // MergeGate serializes a change with the merges of a repository.
@@ -427,10 +427,10 @@ type PullGate interface {
 // store transaction or a CI lock may take the merge lock. MergeRequests never
 // calls Repos.Update.
 type MergeGate interface {
-	// WithMergeLock runs fn holding the repository merge lock (also taken by
+	// WithMergeLock runs fn holding the merge lock of the repository of ID id (also taken by
 	// Merge, Close and auto-merge). fn must be short and must not call the
 	// merge request use cases.
-	WithMergeLock(ctx context.Context, repo domain.RepoName, fn func() error) error
+	WithMergeLock(ctx context.Context, id domain.RepoID, fn func() error) error
 }
 
 // PullGit is what the refs/pull/<n>/{head,merge} of the merge requests need

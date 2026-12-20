@@ -221,7 +221,7 @@ func (c *CI) OnPullRequest(ctx context.Context, repo domain.RepoName, id domain.
 		actorTrusted: domain.TrustedActor(p), target: c.defaultTipOf(ctx, repo),
 	}
 	if e.actorTrusted {
-		e.trusted, e.merge = c.pullTipsTrusted(ctx, repo, ev)
+		e.trusted, e.merge = c.pullTipsTrusted(ctx, repo, id, ev)
 	}
 	c.queuePullEvent(e)
 }
@@ -251,8 +251,8 @@ func (c *CI) OnPullRequest(ctx context.Context, repo domain.RepoName, id domain.
 // A synchronize carries the trust of the push that set the source to its head
 // (onBranchesMoved), and its base is checked there. The closing a merge makes
 // is checked by mergedTrusted.
-func (c *CI) pullTipsTrusted(ctx context.Context, repo domain.RepoName, ev ports.PullRequestEvent) (bool, domain.ObjectID) {
-	mr, err := c.cfg.MRs.Get(ctx, repo, ev.Number)
+func (c *CI) pullTipsTrusted(ctx context.Context, repo domain.RepoName, id domain.RepoID, ev ports.PullRequestEvent) (bool, domain.ObjectID) {
+	mr, err := c.cfg.MRs.Get(ctx, id, ev.Number)
 	if err != nil {
 		pullUntrusted(ctx, repo, ev, err, "the merge request cannot be read")
 		return false, domain.ObjectID{}
@@ -392,7 +392,7 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, id domai
 	// and marks nothing. The lookup is bounded like the snapshot; past the bound
 	// or on an error the repository is marked dirty, and its rescan finds the
 	// stale ones.
-	targets, tgtTruncated, err := c.cfg.MRs.OpenByTarget(ctx, repo, branches, c.cfg.PullSnapshot)
+	targets, tgtTruncated, err := c.cfg.MRs.OpenByTarget(ctx, id, branches, c.cfg.PullSnapshot)
 	switch {
 	case err != nil:
 		log.Error().Err(err).Str("repo", repo.String()).Msg("ci: look up the merge requests targeting a pushed branch: the repository is rescanned")
@@ -412,7 +412,7 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, id domai
 	// bound or on cancellation the rest is skipped and logged (the overload policy
 	// of the event queue: those events are lost), and the repository is marked
 	// dirty, so that the refs of the skipped requests are repaired by the rescan.
-	numbers, truncated, err := c.cfg.MRs.OpenBySource(ctx, repo, branches, c.cfg.PullSnapshot)
+	numbers, truncated, err := c.cfg.MRs.OpenBySource(ctx, id, branches, c.cfg.PullSnapshot)
 	if err != nil {
 		log.Error().Err(err).Str("repo", repo.String()).Msg("ci: look up the merge requests of a push: its pull_request runs are not started; the repository is rescanned")
 		c.markPullDirty(repo)
@@ -429,7 +429,7 @@ func (c *CI) onBranchesMoved(ctx context.Context, repo domain.RepoName, id domai
 		tips: map[string]domain.ObjectID{}, baseTrusted: map[string]bool{},
 	}
 	for _, n := range numbers {
-		mr, err := c.cfg.MRs.Get(ctx, repo, n)
+		mr, err := c.cfg.MRs.Get(ctx, id, n)
 		if err != nil || !mr.IsOpen() {
 			continue // closed or gone since the index was read
 		}
@@ -595,7 +595,14 @@ func (c *CI) RescanPulls(ctx context.Context, repo domain.RepoName) error {
 // saturated queue, a failed discovery or a restart left behind.
 func (c *CI) rescanPulls(ctx context.Context, repo domain.RepoName) error {
 	c.stage(pullStageRescan)
-	mrs, err := c.cfg.MRs.ListOpen(ctx, repo)
+	id, err := c.pullRepoID(ctx, repo)
+	if err != nil {
+		return ignoreNotFound(err)
+	}
+	mrs, err := c.cfg.MRs.ListOpen(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("list the open merge requests: %w", err)
 	}
@@ -611,7 +618,7 @@ func (c *CI) rescanPulls(ctx context.Context, repo domain.RepoName) error {
 		if c.pull.attempts.tried(pullKey{repo, mr.Number}, base, head) || c.pullRefsCurrent(ctx, mr, head, base) {
 			continue
 		}
-		if err := c.refreshPull(ctx, pullKey{repo, mr.Number}); err != nil && !errors.Is(err, errPullClosed) {
+		if err := c.refreshPullOf(ctx, id, pullKey{repo, mr.Number}); err != nil && !errors.Is(err, errPullClosed) {
 			ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Int64("number", mr.Number).Msg("ci: refresh the refs of a merge request in a rescan")
 		}
 	}
@@ -660,7 +667,7 @@ func (c *CI) pullLoop() {
 		case e := <-c.pull.events:
 			c.guardPull(e.log, e.repo, func(ctx context.Context) error { return c.handlePullEvent(ctx, e) })
 			c.finishPull(pullKey{repo: e.repo, number: e.number})
-			c.kickAutoMerge(c.ctx, e.repo)
+			c.kickAutoMerge(c.ctx, e.repoID)
 		}
 	}
 }
@@ -699,16 +706,27 @@ func (c *CI) guardPull(log zerowrap.Logger, repo domain.RepoName, fn func(contex
 	}
 }
 
-// whileOpen runs fn under the merge lock while the request is open; errPullClosed
-// when it is not. Without a gate (tests of the CI alone) it checks and runs.
-func (c *CI) whileOpen(ctx context.Context, repo domain.RepoName, number int64, fn func() error) error {
+// pullRepoID resolves the name of a repository the pull request work names
+// (a refresh, a rescan) to its ID, once, for the merge request reads.
+func (c *CI) pullRepoID(ctx context.Context, repo domain.RepoName) (domain.RepoID, error) {
+	r, err := c.cfg.Meta.Get(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	return r.ID, nil
+}
+
+// whileOpen runs fn under the merge lock of the repository of ID id while the
+// request is open; errPullClosed when it is not. Without a gate (tests of the
+// CI alone) it checks and runs.
+func (c *CI) whileOpen(ctx context.Context, id domain.RepoID, number int64, fn func() error) error {
 	c.pull.mu.Lock()
 	gate := c.pull.gate
 	c.pull.mu.Unlock()
 	var err error
 	if gate != nil {
-		err = gate.WhileOpen(ctx, repo, number, fn)
-	} else if mr, gerr := c.cfg.MRs.Get(ctx, repo, number); gerr != nil {
+		err = gate.WhileOpen(ctx, id, number, fn)
+	} else if mr, gerr := c.cfg.MRs.Get(ctx, id, number); gerr != nil {
 		err = gerr
 	} else if !mr.IsOpen() {
 		err = domain.ErrPreconditionFailed
@@ -739,8 +757,8 @@ func (c *CI) createRun(ctx context.Context, f pushFacts, repo domain.RepoName, i
 		return c.cfg.Store.CreateRun(ctx, repo, id, wfPath, build)
 	}
 	var d ports.CIRunDraft
-	err = c.whileOpen(ctx, repo, f.pull.mr.Number, func() error {
-		fresh, err := c.cfg.MRs.Get(ctx, repo, f.pull.mr.Number)
+	err = c.whileOpen(ctx, id, f.pull.mr.Number, func() error {
+		fresh, err := c.cfg.MRs.Get(ctx, id, f.pull.mr.Number)
 		if err != nil {
 			return err
 		}
@@ -785,7 +803,7 @@ type pullState struct {
 
 func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 	c.stage(pullStageEvent)
-	mr, err := c.cfg.MRs.Get(ctx, e.repo, e.number)
+	mr, err := c.cfg.MRs.Get(ctx, e.repoID, e.number)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
@@ -807,7 +825,7 @@ func (c *CI) handlePullEvent(ctx context.Context, e pullEvent) error {
 			return err
 		}
 		c.stage(pullStageComputed)
-		err = c.publishPull(ctx, mr, st)
+		err = c.publishPull(ctx, e.repoID, mr, st)
 		if errors.Is(err, errPullRetargeted) {
 			return nil
 		}
@@ -856,9 +874,19 @@ func (c *CI) rebindPull(ctx context.Context, e pullEvent, mr domain.MergeRequest
 }
 
 // refreshPull brings the refs of a merge request to its branches as they are.
+// The key names the repository: it is resolved to its ID once.
 func (c *CI) refreshPull(ctx context.Context, k pullKey) error {
+	id, err := c.pullRepoID(ctx, k.repo)
+	if err != nil {
+		return ignoreNotFound(err)
+	}
+	return c.refreshPullOf(ctx, id, k)
+}
+
+// refreshPullOf is refreshPull in the repository of ID id.
+func (c *CI) refreshPullOf(ctx context.Context, id domain.RepoID, k pullKey) error {
 	c.stage(pullStageRefresh)
-	mr, err := c.cfg.MRs.Get(ctx, k.repo, k.number)
+	mr, err := c.cfg.MRs.Get(ctx, id, k.number)
 	if errors.Is(err, domain.ErrNotFound) || (err == nil && !mr.IsOpen()) {
 		return nil
 	}
@@ -883,7 +911,7 @@ func (c *CI) refreshPull(ctx context.Context, k pullKey) error {
 	if err != nil {
 		return err
 	}
-	err = c.publishPull(ctx, mr, st)
+	err = c.publishPull(ctx, id, mr, st)
 	if errors.Is(err, errPullRetargeted) {
 		return nil
 	}
@@ -933,13 +961,13 @@ func (c *CI) mergeOf(ctx context.Context, mr domain.MergeRequest, head, base dom
 // source branch, the merge ref when the target tip is st.base too, so that an
 // older event never moves a ref back. The gate also rejects results computed
 // for a superseded target or a request that has since closed.
-func (c *CI) publishPull(ctx context.Context, mr domain.MergeRequest, st pullState) error {
+func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, st pullState) error {
 	if st.head.IsZero() {
 		return nil
 	}
 	changed := false
-	err := c.whileOpen(ctx, mr.Repo, mr.Number, func() error {
-		fresh, err := c.cfg.MRs.Get(ctx, mr.Repo, mr.Number)
+	err := c.whileOpen(ctx, id, mr.Number, func() error {
+		fresh, err := c.cfg.MRs.Get(ctx, id, mr.Number)
 		if err != nil {
 			return err
 		}

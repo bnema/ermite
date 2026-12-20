@@ -22,6 +22,10 @@ import (
 	"bnema.dev/ermite/internal/usecase"
 )
 
+// mergeID is the ID of the repository "proj" of the mergeability tests over
+// mocks.
+const mergeID = domain.RepoID("proj-id")
+
 func fakeOID(t *testing.T, c string) domain.ObjectID {
 	t.Helper()
 	return oidFrom(t, strings.Repeat(c, 40))
@@ -51,7 +55,7 @@ func newMergeRig(t *testing.T) *mergeRig {
 }
 
 func (r *mergeRig) record(n int64) (domain.Mergeability, error) {
-	return r.store.MergeRequests().GetMergeability(r.ctx, r.repo, n)
+	return r.store.MergeRequests().GetMergeability(r.ctx, r.repoID(r.t), n)
 }
 
 func (r *mergeRig) waitState(n int64, want domain.MergeabilityState, target, head domain.ObjectID) domain.Mergeability {
@@ -128,7 +132,7 @@ func TestMergeabilityStatesEndToEnd(t *testing.T) {
 	r.sh("checkout", "-q", "main")
 	main2 := r.commit(author, "d.txt", "dee\n", "add d")
 	r.push("main")
-	r.svc.OnBranchesMoved(r.ctx, r.repo, []domain.RefUpdate{{Old: main.String(), New: main2.String(), Ref: "refs/heads/main"}})
+	r.svc.OnBranchesMoved(r.ctx, r.repoID(t), []domain.RefUpdate{{Old: main.String(), New: main2.String(), Ref: "refs/heads/main"}})
 	m = r.waitState(mr.Number, domain.MergeabilityBehind, main2, head)
 	assert.Equal(t, 1, m.Behind)
 	assert.False(t, m.BehindCapped)
@@ -136,7 +140,7 @@ func TestMergeabilityStatesEndToEnd(t *testing.T) {
 	// conflict: the target changes a line the head changed.
 	main3 := r.commit(author, "a.txt", "one\nTWO\nthree\n", "conflict a")
 	r.push("main")
-	r.svc.OnBranchesMoved(r.ctx, r.repo, []domain.RefUpdate{{Old: main2.String(), New: main3.String(), Ref: "refs/heads/main"}})
+	r.svc.OnBranchesMoved(r.ctx, r.repoID(t), []domain.RefUpdate{{Old: main2.String(), New: main3.String(), Ref: "refs/heads/main"}})
 	m = r.waitState(mr.Number, domain.MergeabilityConflict, main3, head)
 	assert.Equal(t, []string{"a.txt"}, m.ConflictPaths)
 
@@ -173,18 +177,18 @@ func TestMergeabilityPublishesEachSettledResultOnce(t *testing.T) {
 	r.seed()
 	r.feature("feat")
 	mr := r.open("feat")
-	r.svc.ReconcileForTest(r.repo)
+	r.svc.ReconcileForTest(r.repoID(t))
 	require.Len(t, r.events(), 1)
 
 	// Same tips: nothing is computed, nothing is published.
-	r.svc.ReconcileForTest(r.repo)
+	r.svc.ReconcileForTest(r.repoID(t))
 	assert.Empty(t, r.events())
 
 	// New tips publish even when the state and counts stay the same.
 	r.sh("checkout", "-q", "feat")
 	r.commit(author, "e.txt", "e\n", "more")
 	r.push("feat")
-	r.svc.ReconcileForTest(r.repo)
+	r.svc.ReconcileForTest(r.repoID(t))
 	assert.Len(t, r.events(), 1)
 	m, err := r.record(mr.Number)
 	require.NoError(t, err)
@@ -218,7 +222,7 @@ func TestMergeabilityClosedRequestRecordDeleted(t *testing.T) {
 	r.seed()
 	r.feature("feat")
 	mr := r.open("feat")
-	r.svc.ReconcileForTest(r.repo)
+	r.svc.ReconcileForTest(r.repoID(t))
 	_, err := r.record(mr.Number)
 	require.NoError(t, err)
 
@@ -226,7 +230,7 @@ func TestMergeabilityClosedRequestRecordDeleted(t *testing.T) {
 	require.NoError(t, err)
 	_, err = r.record(mr.Number)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	r.svc.ReconcileForTest(r.repo) // a late check writes nothing
+	r.svc.ReconcileForTest(r.repoID(t)) // a late check writes nothing
 	_, err = r.record(mr.Number)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
@@ -260,7 +264,7 @@ func TestMergeabilityNeedsNoCI(t *testing.T) {
 	r.sh("checkout", "-q", "main")
 	main2 := r.commit(author, "d.txt", "dee\n", "add d")
 	r.push("main")
-	r.svc.OnBranchesMoved(r.ctx, r.repo, []domain.RefUpdate{{Old: main.String(), New: main2.String(), Ref: "refs/heads/main"}})
+	r.svc.OnBranchesMoved(r.ctx, r.repoID(t), []domain.RefUpdate{{Old: main.String(), New: main2.String(), Ref: "refs/heads/main"}})
 	r.waitState(mr.Number, domain.MergeabilityBehind, main2, head)
 
 	assert.Empty(t, r.run(r.bare(), r.env(author), "for-each-ref", "refs/pull"))
@@ -284,10 +288,10 @@ func newMockRig(t *testing.T) *mockRig {
 		store: mocks.NewMergeRequestStore(t), meta: mocks.NewRepoMetaStore(t), git: mocks.NewMergeGit(t), bus: mocks.NewEventBus(t),
 		mr: domain.MergeRequest{Repo: repo, Number: 7, Source: "feat", Target: "main", State: domain.MRStateOpen},
 	}
-	r.store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{r.mr}, nil).Maybe()
-	r.store.EXPECT().GetMergeability(mock.Anything, repo, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound).Maybe()
+	r.store.EXPECT().ListOpen(mock.Anything, mergeID).Return([]domain.MergeRequest{r.mr}, nil).Maybe()
+	r.store.EXPECT().GetMergeability(mock.Anything, mergeID, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound).Maybe()
 	r.meta.EXPECT().List(mock.Anything).Return(nil, nil).Maybe()
-	r.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{ID: "proj-id", Name: repo, CreatedAt: now}, nil).Maybe()
+	r.meta.EXPECT().GetByID(mock.Anything, mergeID).Return(domain.Repo{ID: mergeID, Name: repo, CreatedAt: now}, nil).Maybe()
 	r.svc = usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
 		Store: r.store, Meta: r.meta, Git: r.git, Bus: r.bus, Clock: fixedClock{},
 	})
@@ -313,7 +317,7 @@ func TestMergeabilityDedupsTriggers(t *testing.T) {
 	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Return()
 
 	for range 50 {
-		r.svc.OnOpened(context.Background(), r.mr) // queued before any worker runs
+		r.svc.OnOpened(context.Background(), mergeID, r.mr) // queued before any worker runs
 	}
 	r.svc.Start()
 	<-computed
@@ -329,7 +333,7 @@ func TestMergeabilityNoWriteForClosedRequest(t *testing.T) {
 	r.git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
 	r.git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
 	r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).Return(domain.ErrNotFound).Once() // closed meanwhile
-	r.svc.ReconcileForTest(repo)                                                                                               // no event, no further write
+	r.svc.ReconcileForTest(mergeID)                                                                                               // no event, no further write
 }
 
 func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {
@@ -349,7 +353,7 @@ func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {
 		r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).RunAndReturn(
 			func(_ context.Context, _ domain.RepoID, m domain.Mergeability) error { put = m; return nil })
 		r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Return()
-		r.svc.ReconcileForTest(repo)
+		r.svc.ReconcileForTest(mergeID)
 		assert.Equal(t, domain.MergeabilityConflict, put.State)
 		assert.Len(t, put.ConflictPaths, domain.MaxConflictPaths)
 		assert.True(t, put.ConflictPathsTruncated)
@@ -367,7 +371,7 @@ func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {
 		r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).RunAndReturn(
 			func(_ context.Context, _ domain.RepoID, m domain.Mergeability) error { put = m; return nil })
 		r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Return()
-		r.svc.ReconcileForTest(repo)
+		r.svc.ReconcileForTest(mergeID)
 		assert.Equal(t, domain.MaxBehindCount, put.Behind)
 		assert.True(t, put.BehindCapped)
 	})
@@ -380,11 +384,11 @@ func TestMergeabilityRetriesATransientFailureWithBackoff(t *testing.T) {
 	head, tip := fakeOID(t, "a"), fakeOID(t, "b")
 	mr := domain.MergeRequest{Repo: repo, Number: 7, Source: "feat", Target: "main", State: domain.MRStateOpen}
 	store, meta, git, bus := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t), mocks.NewMergeGit(t), mocks.NewEventBus(t)
-	store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{mr}, nil)
-	store.EXPECT().GetMergeability(mock.Anything, repo, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
+	store.EXPECT().ListOpen(mock.Anything, mergeID).Return([]domain.MergeRequest{mr}, nil)
+	store.EXPECT().GetMergeability(mock.Anything, mergeID, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
 	store.EXPECT().PutMergeability(mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, CreatedAt: now}, nil)
+	meta.EXPECT().GetByID(mock.Anything, mergeID).Return(domain.Repo{ID: mergeID, Name: repo, CreatedAt: now}, nil)
 	var fails atomic.Int32
 	git.EXPECT().BranchHead(mock.Anything, repo, "feat").RunAndReturn(
 		func(context.Context, domain.RepoName, string) (domain.ObjectID, error) {
@@ -405,7 +409,7 @@ func TestMergeabilityRetriesATransientFailureWithBackoff(t *testing.T) {
 	})
 	t.Cleanup(func() { svc.Close(context.Background()) })
 	svc.Start()
-	svc.OnOpened(context.Background(), mr)
+	svc.OnOpened(context.Background(), mergeID, mr)
 
 	assert.Equal(t, time.Second, <-asked)
 	select {
@@ -423,8 +427,8 @@ func TestMergeabilityCloseStopsPendingRetries(t *testing.T) {
 	repo := name(t, "proj")
 	mr := domain.MergeRequest{Repo: repo, Number: 7, Source: "feat", Target: "main", State: domain.MRStateOpen}
 	store, meta, git, bus := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t), mocks.NewMergeGit(t), mocks.NewEventBus(t)
-	store.EXPECT().ListOpen(mock.Anything, repo).Return(nil, errors.New("db down"))
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo}, nil)
+	store.EXPECT().ListOpen(mock.Anything, mergeID).Return(nil, errors.New("db down"))
+	meta.EXPECT().GetByID(mock.Anything, mergeID).Return(domain.Repo{ID: mergeID, Name: repo}, nil)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
 	asked := make(chan time.Duration, 4)
 	svc := usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
@@ -432,7 +436,7 @@ func TestMergeabilityCloseStopsPendingRetries(t *testing.T) {
 		After: func(d time.Duration) <-chan time.Time { asked <- d; return make(chan time.Time) },
 	})
 	svc.Start()
-	svc.OnOpened(context.Background(), mr)
+	svc.OnOpened(context.Background(), mergeID, mr)
 	<-asked
 	done := make(chan struct{})
 	go func() { svc.Close(context.Background()); close(done) }()
@@ -446,11 +450,11 @@ func TestMergeabilityWorkersOutliveTheParentContext(t *testing.T) {
 	head, tip := fakeOID(t, "a"), fakeOID(t, "b")
 	mr := domain.MergeRequest{Repo: repo, Number: 7, Source: "feat", Target: "main", State: domain.MRStateOpen}
 	store, meta, git, bus := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t), mocks.NewMergeGit(t), mocks.NewEventBus(t)
-	store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{mr}, nil)
-	store.EXPECT().GetMergeability(mock.Anything, repo, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
+	store.EXPECT().ListOpen(mock.Anything, mergeID).Return([]domain.MergeRequest{mr}, nil)
+	store.EXPECT().GetMergeability(mock.Anything, mergeID, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
 	store.EXPECT().PutMergeability(mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, CreatedAt: now}, nil)
+	meta.EXPECT().GetByID(mock.Anything, mergeID).Return(domain.Repo{ID: mergeID, Name: repo, CreatedAt: now}, nil)
 	git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
 	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
 	git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
@@ -461,7 +465,7 @@ func TestMergeabilityWorkersOutliveTheParentContext(t *testing.T) {
 	svc := usecase.NewMergeability(parent, usecase.MergeabilityConfig{Store: store, Meta: meta, Git: git, Bus: bus, Clock: fixedClock{}})
 	svc.Start()
 	cancel()
-	svc.OnOpened(context.Background(), mr)
+	svc.OnOpened(context.Background(), mergeID, mr)
 	<-published // computed although the parent is cancelled
 	svc.Close(context.Background())
 }
@@ -471,11 +475,11 @@ func TestMergeabilityWorkersOutliveTheParentContext(t *testing.T) {
 func TestMergeabilityRetriesAreBounded(t *testing.T) {
 	const repos = 3
 	store, meta := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t)
-	barrier := name(t, "barrier")
+	barrier := domain.RepoID("barrier-id")
 	done := make(chan struct{})
-	store.EXPECT().ListOpen(mock.Anything, barrier).RunAndReturn(func(context.Context, domain.RepoName) ([]domain.MergeRequest, error) { close(done); return nil, nil }).Once()
+	store.EXPECT().ListOpen(mock.Anything, barrier).RunAndReturn(func(context.Context, domain.RepoID) ([]domain.MergeRequest, error) { close(done); return nil, nil }).Once()
 	store.EXPECT().ListOpen(mock.Anything, mock.Anything).Return(nil, errors.New("db down"))
-	meta.EXPECT().Get(mock.Anything, mock.Anything).Return(domain.Repo{}, nil)
+	meta.EXPECT().GetByID(mock.Anything, mock.Anything).Return(domain.Repo{}, nil)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
 	asked := make(chan time.Duration, repos)
 	svc := usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
@@ -484,12 +488,12 @@ func TestMergeabilityRetriesAreBounded(t *testing.T) {
 	})
 	svc.Start()
 	for r := range repos {
-		repo := name(t, "proj"+strconv.Itoa(r))
+		repo := domain.RepoID("proj" + strconv.Itoa(r))
 		for range 20 {
-			svc.OnOpened(context.Background(), domain.MergeRequest{Repo: repo})
+			svc.OnOpened(context.Background(), repo, domain.MergeRequest{})
 		}
 	}
-	svc.OnOpened(context.Background(), domain.MergeRequest{Repo: barrier})
+	svc.OnOpened(context.Background(), barrier, domain.MergeRequest{})
 	<-done
 	// The shared scheduler only arms the earliest pending retry.
 	<-asked
@@ -515,21 +519,20 @@ func newRetryRig(t *testing.T) *retryRig {
 	r := &retryRig{repo: name(t, "proj"), passes: make(chan struct{}, 32), afters: make(chan chan time.Time, 32), barrier: make(chan struct{})}
 	store, meta, git, bus := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t), mocks.NewMergeGit(t), mocks.NewEventBus(t)
 	r.failFor.Store(1 << 30)
-	meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
-	store.EXPECT().ListOpen(mock.Anything, r.repo).RunAndReturn(
-		func(context.Context, domain.RepoName) ([]domain.MergeRequest, error) {
+	meta.EXPECT().GetByID(mock.Anything, mergeID).Return(domain.Repo{ID: mergeID, Name: r.repo}, nil)
+	store.EXPECT().ListOpen(mock.Anything, mergeID).RunAndReturn(
+		func(context.Context, domain.RepoID) ([]domain.MergeRequest, error) {
 			defer func() { r.passes <- struct{}{} }()
 			if r.reads.Add(1) <= r.failFor.Load() {
 				return nil, errors.New("db down")
 			}
 			return nil, nil
 		})
-	barrier := name(t, "barrier")
-	meta.EXPECT().Get(mock.Anything, barrier).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) {
+	meta.EXPECT().GetByID(mock.Anything, domain.RepoID("barrier-id")).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
 		r.barrier <- struct{}{}
 		return domain.Repo{}, domain.ErrNotFound
 	})
-	meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}}, nil)
+	meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{ID: mergeID, Name: r.repo}}, nil)
 	r.svc = usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
 		Store: store, Meta: meta, Git: git, Bus: bus, Clock: fixedClock{}, Workers: 1,
 		After: func(time.Duration) <-chan time.Time { ch := make(chan time.Time, 1); r.afters <- ch; return ch },
@@ -547,7 +550,7 @@ func (r *retryRig) next() {
 
 func (r *retryRig) settled(t *testing.T) {
 	t.Helper()
-	r.svc.OnOpened(context.Background(), domain.MergeRequest{Repo: name(t, "barrier")})
+	r.svc.OnOpened(context.Background(), "barrier-id", domain.MergeRequest{})
 	<-r.barrier
 	require.Zero(t, r.svc.RetryAttempts())
 	require.Zero(t, r.svc.ScheduledRetries())
@@ -576,7 +579,7 @@ func TestMergeabilitySuccessfulPassForgetsTheRetryBudget(t *testing.T) {
 	r.next() // success
 	r.settled(t)
 	r.failFor.Store(1 << 30)
-	r.svc.OnOpened(context.Background(), domain.MergeRequest{Repo: r.repo})
+	r.svc.OnOpened(context.Background(), mergeID, domain.MergeRequest{Repo: r.repo})
 	<-r.passes
 	for range 5 {
 		r.next()
@@ -594,7 +597,6 @@ func (c *stepClock) advance(d time.Duration) { c.at.Add(int64(d)) }
 
 // An expired timer must not consume a replacement retry of its repository.
 func TestMergeabilityStaleTimerKeepsReplacementRetry(t *testing.T) {
-	repo := name(t, "proj")
 	meta := mocks.NewRepoMetaStore(t)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
 	clock := &stepClock{}
@@ -607,23 +609,23 @@ func TestMergeabilityStaleTimerKeepsReplacementRetry(t *testing.T) {
 	t.Cleanup(func() { svc.Close(context.Background()) })
 	svc.Start()
 
-	svc.RetryForTest(repo)
+	svc.RetryForTest(mergeID)
 	assert.Equal(t, time.Second, <-armed, "the scheduler armed the timer of retry A")
-	oldDue, ok := svc.RetryDueForTest(repo)
+	oldDue, ok := svc.RetryDueForTest(mergeID)
 	require.True(t, ok)
 
-	svc.RetryDoneForTest(repo)
+	svc.RetryDoneForTest(mergeID)
 	clock.advance(10 * time.Second)
-	svc.RetryForTest(repo)
-	newDue, ok := svc.RetryDueForTest(repo)
+	svc.RetryForTest(mergeID)
+	newDue, ok := svc.RetryDueForTest(mergeID)
 	require.True(t, ok)
 	require.True(t, newDue.After(oldDue))
 
 	// The old timer fires while the replacement is not yet due.
-	assert.Empty(t, svc.PopDueForTest(repo, oldDue))
+	assert.Empty(t, svc.PopDueForTest(mergeID, oldDue))
 	assert.Equal(t, 1, svc.ScheduledRetries())
 	// The timer armed for the replacement itself releases it.
-	assert.Equal(t, []domain.RepoName{repo}, svc.PopDueForTest(repo, newDue))
+	assert.Equal(t, []domain.RepoID{mergeID}, svc.PopDueForTest(mergeID, newDue))
 	assert.Zero(t, svc.ScheduledRetries())
 }
 
@@ -631,8 +633,8 @@ func reconcileMocks(t *testing.T, repo domain.RepoName) (*mocks.MergeRequestStor
 	t.Helper()
 	mr := domain.MergeRequest{Repo: repo, Number: 7, Source: "feat", Target: "main", State: domain.MRStateOpen}
 	store, meta, git := mocks.NewMergeRequestStore(t), mocks.NewRepoMetaStore(t), mocks.NewMergeGit(t)
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{ID: "proj-id", Name: repo, CreatedAt: now}, nil)
-	store.EXPECT().ListOpen(mock.Anything, repo).Return([]domain.MergeRequest{mr}, nil)
+	meta.EXPECT().GetByID(mock.Anything, mergeID).Return(domain.Repo{ID: mergeID, Name: repo, CreatedAt: now}, nil)
+	store.EXPECT().ListOpen(mock.Anything, mergeID).Return([]domain.MergeRequest{mr}, nil)
 	return store, meta, git, mr
 }
 
@@ -658,7 +660,7 @@ func TestMergeabilityDeleteOfAReplacedRepositoryIsDone(t *testing.T) {
 				Store: store, Meta: meta, Git: git, Clock: fixedClock{},
 			})
 			t.Cleanup(func() { svc.Close(context.Background()) })
-			assert.Equal(t, tc.ok, svc.ReconcileForTest(repo))
+			assert.Equal(t, tc.ok, svc.ReconcileForTest(mergeID))
 		})
 	}
 }
@@ -673,7 +675,7 @@ func TestMergeabilityDisappearedBranchDeletesTheRecord(t *testing.T) {
 		Store: store, Meta: meta, Git: git, Clock: fixedClock{},
 	})
 	t.Cleanup(func() { svc.Close(context.Background()) })
-	assert.True(t, svc.ReconcileForTest(repo))
+	assert.True(t, svc.ReconcileForTest(mergeID))
 }
 
 func TestMergeabilityConflictMakesThePassFailAndRetries(t *testing.T) {
@@ -684,7 +686,7 @@ func TestMergeabilityConflictMakesThePassFailAndRetries(t *testing.T) {
 	git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
 	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
 	git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
-	store.EXPECT().GetMergeability(mock.Anything, repo, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
+	store.EXPECT().GetMergeability(mock.Anything, mergeID, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
 	store.EXPECT().PutMergeability(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
 
 	asked := make(chan time.Duration, 4)
@@ -693,9 +695,9 @@ func TestMergeabilityConflictMakesThePassFailAndRetries(t *testing.T) {
 		After: func(d time.Duration) <-chan time.Time { asked <- d; return make(chan time.Time) },
 	})
 	t.Cleanup(func() { svc.Close(context.Background()) })
-	assert.False(t, svc.ReconcileForTest(repo))
+	assert.False(t, svc.ReconcileForTest(mergeID))
 
 	svc.Start()
-	svc.OnOpened(context.Background(), mr)
+	svc.OnOpened(context.Background(), mergeID, mr)
 	assert.Equal(t, time.Second, <-asked, "the conflict scheduled a retry")
 }

@@ -213,10 +213,10 @@ func TestMRIssueUpdatesRefuseAReplacedRepository(t *testing.T) {
 
 			require.ErrorIs(t, tc.write(t, s, old, mr, issue), domain.ErrNotFound)
 			assert.Equal(t, before, s.CountKeysForTest(ctx, ""), "nothing added")
-			gotMR, err := s.MergeRequests().Get(ctx, n, newMR.Number)
+			gotMR, err := s.MergeRequests().Get(ctx, sc.id(), newMR.Number)
 			require.NoError(t, err)
 			assert.Equal(t, newMR, gotMR)
-			gotIssue, err := s.Issues().Get(ctx, n, newIssue.Number)
+			gotIssue, err := s.Issues().Get(ctx, sc.id(), newIssue.Number)
 			require.NoError(t, err)
 			assert.Equal(t, newIssue, gotIssue)
 		})

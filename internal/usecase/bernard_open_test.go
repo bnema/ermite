@@ -514,7 +514,7 @@ func TestBernardReconcilesOnStartAndOnGap(t *testing.T) {
 			return nil
 		}).Maybe()
 	states := make(chan domain.MRState, 4)
-	r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).RunAndReturn(func(context.Context, domain.RepoName, int64) (domain.MergeRequest, error) {
+	r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).RunAndReturn(func(context.Context, domain.RepoID, int64) (domain.MergeRequest, error) {
 		select {
 		case s := <-states:
 			return domain.MergeRequest{Repo: r.repo, Number: 4, State: s}, nil
@@ -563,7 +563,7 @@ func TestBernardOpenAdoptsAnOpenDepsMR(t *testing.T) {
 		r.happy(domain.ObjectID{})
 		calls := 0
 		r.mrst.EXPECT().OpenBySource(mock.Anything, r.repo, []string{"bernard/deps"}, mock.Anything).RunAndReturn(
-			func(context.Context, domain.RepoName, []string, int) ([]int64, bool, error) {
+			func(context.Context, domain.RepoID, []string, int) ([]int64, bool, error) {
 				calls++
 				if calls == 1 {
 					return nil, false, nil

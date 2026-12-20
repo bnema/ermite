@@ -150,10 +150,11 @@ func (i *Issues) Create(ctx context.Context, p domain.Principal, name domain.Rep
 
 // CountOpen implements ports.IssueService.
 func (i *Issues) CountOpen(ctx context.Context, p domain.Principal, name domain.RepoName) (int, error) {
-	if _, err := i.readable(ctx, p, name); err != nil {
+	repo, err := i.readable(ctx, p, name)
+	if err != nil {
 		return 0, err
 	}
-	n, err := i.store.CountOpen(ctx, name)
+	n, err := i.store.CountOpen(ctx, repo.ID)
 	if err != nil {
 		return 0, fmt.Errorf("count open issues of %q: %w", name, err)
 	}
@@ -166,11 +167,12 @@ func (i *Issues) List(ctx context.Context, p domain.Principal, name domain.RepoN
 	if err != nil {
 		return ports.IssuePage{}, err
 	}
-	if _, err := i.readable(ctx, p, name); err != nil {
+	repo, err := i.readable(ctx, p, name)
+	if err != nil {
 		return ports.IssuePage{}, err
 	}
 	params.PageSize = size
-	page, err := i.store.List(ctx, name, params)
+	page, err := i.store.List(ctx, repo.ID, params)
 	if err != nil {
 		return ports.IssuePage{}, fmt.Errorf("list issues of %q: %w", name, err)
 	}
@@ -179,19 +181,20 @@ func (i *Issues) List(ctx context.Context, p domain.Principal, name domain.RepoN
 
 // Get returns an issue with its comments.
 func (i *Issues) Get(ctx context.Context, p domain.Principal, name domain.RepoName, number int64) (ports.IssueDetail, error) {
-	if _, err := i.readable(ctx, p, name); err != nil {
-		return ports.IssueDetail{}, err
-	}
-	issue, err := i.store.Get(ctx, name, number)
+	repo, err := i.readable(ctx, p, name)
 	if err != nil {
 		return ports.IssueDetail{}, err
 	}
-	comments, err := i.store.ListComments(ctx, name, number)
+	issue, err := i.store.Get(ctx, repo.ID, number)
+	if err != nil {
+		return ports.IssueDetail{}, err
+	}
+	comments, err := i.store.ListComments(ctx, repo.ID, number)
 	if err != nil {
 		return ports.IssueDetail{}, fmt.Errorf("list comments of #%d of %q: %w", number, name, err)
 	}
 	detail := ports.IssueDetail{Issue: issue, Comments: comments}
-	events, err := i.store.ListEvents(ctx, name, number)
+	events, err := i.store.ListEvents(ctx, repo.ID, number)
 	if err != nil {
 		return ports.IssueDetail{}, fmt.Errorf("list events of #%d of %q: %w", number, name, err)
 	}
@@ -199,7 +202,7 @@ func (i *Issues) Get(ctx context.Context, p domain.Principal, name domain.RepoNa
 	for _, event := range events {
 		if event.MergeRequest != 0 {
 			if _, ok := titles[event.MergeRequest]; !ok {
-				mr, err := i.mrs.Get(ctx, name, event.MergeRequest)
+				mr, err := i.mrs.Get(ctx, repo.ID, event.MergeRequest)
 				if err != nil && !errors.Is(err, domain.ErrNotFound) {
 					return ports.IssueDetail{}, err
 				}
@@ -209,12 +212,12 @@ func (i *Issues) Get(ctx context.Context, p domain.Principal, name domain.RepoNa
 		detail.Events = append(detail.Events, ports.IssueEventDetail{Event: event, MergeRequestTitle: titles[event.MergeRequest]})
 	}
 	if i.links != nil {
-		links, err := i.links.LinksOfIssue(ctx, name, number, MaxIssueLinksPerIssue)
+		links, err := i.links.LinksOfIssue(ctx, repo.ID, number, MaxIssueLinksPerIssue)
 		if err != nil {
 			return ports.IssueDetail{}, err
 		}
 		for _, link := range links {
-			mr, err := i.mrs.Get(ctx, name, link.MergeRequest)
+			mr, err := i.mrs.Get(ctx, repo.ID, link.MergeRequest)
 			if errors.Is(err, domain.ErrNotFound) {
 				continue
 			}
@@ -236,7 +239,7 @@ func (i *Issues) AddComment(ctx context.Context, p domain.Principal, name domain
 	if err != nil {
 		return domain.IssueComment{}, err
 	}
-	issue, err := i.store.Get(ctx, name, number)
+	issue, err := i.store.Get(ctx, repo.ID, number)
 	if err != nil {
 		return domain.IssueComment{}, err
 	}
@@ -267,7 +270,7 @@ func (i *Issues) AddComment(ctx context.Context, p domain.Principal, name domain
 		if !errors.Is(err, domain.ErrConflict) {
 			return domain.IssueComment{}, fmt.Errorf("save comment on #%d of %q: %w", number, name, err)
 		}
-		if issue, err = i.store.Get(ctx, name, number); err != nil {
+		if issue, err = i.store.Get(ctx, repo.ID, number); err != nil {
 			return domain.IssueComment{}, err
 		}
 	}
@@ -318,7 +321,7 @@ func (i *Issues) transition(ctx context.Context, p domain.Principal, name domain
 		kind = domain.IssueEventResolved
 	}
 	for range maxWriteRetries {
-		issue, err := i.store.Get(ctx, name, number)
+		issue, err := i.store.Get(ctx, repo.ID, number)
 		if err != nil {
 			return domain.Issue{}, err
 		}
@@ -366,13 +369,13 @@ func (i *Issues) Kind(ctx context.Context, p domain.Principal, name domain.RepoN
 		return domain.NumberNone, domain.ErrNotFound
 	}
 	if repo.Settings.IssuesEnabled() {
-		if _, err := i.store.Get(ctx, name, n); err == nil {
+		if _, err := i.store.Get(ctx, repo.ID, n); err == nil {
 			return domain.NumberIssue, nil
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return domain.NumberNone, fmt.Errorf("read #%d of %q: %w", n, name, err)
 		}
 	}
-	if _, err := i.mrs.Get(ctx, name, n); err == nil {
+	if _, err := i.mrs.Get(ctx, repo.ID, n); err == nil {
 		return domain.NumberMergeRequest, nil
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return domain.NumberNone, fmt.Errorf("read !%d of %q: %w", n, name, err)

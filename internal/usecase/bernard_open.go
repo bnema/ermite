@@ -137,7 +137,7 @@ func (b *Bernard) markAdopted(ctx context.Context, name domain.RepoName, id doma
 		return domain.RepoDeps{}, err
 	}
 	if batch, _, ok := rec.Batch(key); ok {
-		b.noteAdopted(ctx, name, batch)
+		b.noteAdopted(ctx, name, id, batch)
 	}
 	b.changed(ctx, name)
 	return rec, nil
@@ -145,11 +145,11 @@ func (b *Bernard) markAdopted(ctx context.Context, name domain.RepoName, id doma
 
 // noteAdopted refreshes only the description of the merge request of an
 // adopted batch: its title and its branch are the human's.
-func (b *Bernard) noteAdopted(ctx context.Context, name domain.RepoName, batch domain.DepBatch) {
+func (b *Bernard) noteAdopted(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch) {
 	if batch.MR == 0 || !b.canOpen() {
 		return
 	}
-	mr, err := b.cfg.MRStore.Get(ctx, name, batch.MR)
+	mr, err := b.cfg.MRStore.Get(ctx, id, batch.MR)
 	if err != nil || !mr.IsOpen() {
 		return
 	}
@@ -1100,7 +1100,7 @@ func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, id domain.
 	}
 	stored, branch := batch.MR, batch.BranchName()
 	if stored != 0 {
-		mr, err := b.cfg.MRStore.Get(ctx, name, stored)
+		mr, err := b.cfg.MRStore.Get(ctx, id, stored)
 		if err == nil && mr.IsOpen() {
 			if err := b.refreshPublicationMR(ctx, name, id, stored, mr, batch, effects, draft); err != nil {
 				return 0, err
@@ -1113,7 +1113,7 @@ func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, id domain.
 	}
 	// An open request from the branch may exist without being stored (a
 	// lost record, a request opened by hand): adopt it.
-	if mr, err := b.findOpenMRRecord(ctx, name, target, branch); err != nil {
+	if mr, err := b.findOpenMRRecord(ctx, id, target, branch); err != nil {
 		return 0, err
 	} else if mr.Number != 0 {
 		if err := b.refreshPublicationMR(ctx, name, id, mr.Number, mr, batch, effects, draft); err != nil {
@@ -1134,7 +1134,7 @@ func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, id domain.
 		Source:      branch, Target: target,
 	})
 	if errors.Is(err, domain.ErrAlreadyExists) {
-		n, ferr := b.findOpenMR(ctx, name, target, branch)
+		n, ferr := b.findOpenMR(ctx, id, target, branch)
 		if ferr != nil {
 			return 0, ferr
 		}
@@ -1202,20 +1202,20 @@ func (b *Bernard) refreshMR(ctx context.Context, name domain.RepoName, number in
 
 // findOpenMR returns the number of the open merge request from bernard/deps
 // into target, zero when there is none.
-func (b *Bernard) findOpenMR(ctx context.Context, name domain.RepoName, target, branch string) (int64, error) {
-	mr, err := b.findOpenMRRecord(ctx, name, target, branch)
+func (b *Bernard) findOpenMR(ctx context.Context, id domain.RepoID, target, branch string) (int64, error) {
+	mr, err := b.findOpenMRRecord(ctx, id, target, branch)
 	return mr.Number, err
 }
 
 // findOpenMRRecord is findOpenMR returning the merge request read, zero when
 // there is none.
-func (b *Bernard) findOpenMRRecord(ctx context.Context, name domain.RepoName, target, branch string) (domain.MergeRequest, error) {
-	nums, _, err := b.cfg.MRStore.OpenBySource(ctx, name, []string{branch}, 16)
+func (b *Bernard) findOpenMRRecord(ctx context.Context, id domain.RepoID, target, branch string) (domain.MergeRequest, error) {
+	nums, _, err := b.cfg.MRStore.OpenBySource(ctx, id, []string{branch}, 16)
 	if err != nil {
 		return domain.MergeRequest{}, fmt.Errorf("look for an open merge request: %w", err)
 	}
 	for _, n := range nums {
-		mr, err := b.cfg.MRStore.Get(ctx, name, n)
+		mr, err := b.cfg.MRStore.Get(ctx, id, n)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -1279,7 +1279,7 @@ func (b *Bernard) reconcileMergeRequests() {
 			if batch.MR == 0 || ctx.Err() != nil {
 				continue
 			}
-			mr, err := b.cfg.MRStore.Get(ctx, d.Repo, batch.MR)
+			mr, err := b.cfg.MRStore.Get(ctx, d.RepoID, batch.MR)
 			switch {
 			case errors.Is(err, domain.ErrNotFound):
 				continue

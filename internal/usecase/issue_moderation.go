@@ -46,7 +46,8 @@ func NewIssueModeration(cfg IssueModerationConfig) *IssueModeration {
 }
 
 // ListPending lists the pending issues of a repository, or of every repository
-// when repo is zero, oldest first.
+// when repo is zero, oldest first. A named repository is resolved to its ID
+// once; an unknown one is domain.ErrNotFound.
 func (m *IssueModeration) ListPending(ctx context.Context, p domain.Principal, repo domain.RepoName, page ports.ListPendingParams) (ports.PendingIssuePage, error) {
 	if !p.HasOwnerRights() {
 		return ports.PendingIssuePage{}, domain.ErrNotFound
@@ -56,7 +57,15 @@ func (m *IssueModeration) ListPending(ctx context.Context, p domain.Principal, r
 		return ports.PendingIssuePage{}, err
 	}
 	page.PageSize = size
-	out, err := m.pending.List(ctx, repo, page)
+	var id domain.RepoID
+	if !repo.IsZero() {
+		r, err := m.meta.Get(ctx, repo)
+		if err != nil {
+			return ports.PendingIssuePage{}, err
+		}
+		id = r.ID
+	}
+	out, err := m.pending.List(ctx, id, page)
 	if err != nil {
 		return ports.PendingIssuePage{}, fmt.Errorf("list pending issues: %w", err)
 	}
@@ -107,7 +116,7 @@ func (m *IssueModeration) Reject(ctx context.Context, p domain.Principal, repo d
 	if err != nil {
 		return err
 	}
-	pending, err := m.pending.Get(ctx, repo, id)
+	pending, err := m.pending.Get(ctx, r.ID, id)
 	if err != nil {
 		return err
 	}

@@ -48,8 +48,8 @@ func (_m *IssueLinkTrigger) EXPECT() *IssueLinkTrigger_Expecter {
 }
 
 // OnBranchesMoved provides a mock function for the type IssueLinkTrigger
-func (_mock *IssueLinkTrigger) OnBranchesMoved(context1 context.Context, principal domain.Principal, repoName domain.RepoName, refUpdates []domain.RefUpdate) {
-	_mock.Called(context1, principal, repoName, refUpdates)
+func (_mock *IssueLinkTrigger) OnBranchesMoved(ctx context.Context, p domain.Principal, id domain.RepoID, updates []domain.RefUpdate) {
+	_mock.Called(ctx, p, id, updates)
 	return
 }
 
@@ -59,15 +59,15 @@ type IssueLinkTrigger_OnBranchesMoved_Call struct {
 }
 
 // OnBranchesMoved is a helper method to define mock.On call
-//   - context1 context.Context
-//   - principal domain.Principal
-//   - repoName domain.RepoName
-//   - refUpdates []domain.RefUpdate
-func (_e *IssueLinkTrigger_Expecter) OnBranchesMoved(context1 any, principal any, repoName any, refUpdates any) *IssueLinkTrigger_OnBranchesMoved_Call {
-	return &IssueLinkTrigger_OnBranchesMoved_Call{Call: _e.mock.On("OnBranchesMoved", context1, principal, repoName, refUpdates)}
+//   - ctx context.Context
+//   - p domain.Principal
+//   - id domain.RepoID
+//   - updates []domain.RefUpdate
+func (_e *IssueLinkTrigger_Expecter) OnBranchesMoved(ctx any, p any, id any, updates any) *IssueLinkTrigger_OnBranchesMoved_Call {
+	return &IssueLinkTrigger_OnBranchesMoved_Call{Call: _e.mock.On("OnBranchesMoved", ctx, p, id, updates)}
 }
 
-func (_c *IssueLinkTrigger_OnBranchesMoved_Call) Run(run func(context1 context.Context, principal domain.Principal, repoName domain.RepoName, refUpdates []domain.RefUpdate)) *IssueLinkTrigger_OnBranchesMoved_Call {
+func (_c *IssueLinkTrigger_OnBranchesMoved_Call) Run(run func(ctx context.Context, p domain.Principal, id domain.RepoID, updates []domain.RefUpdate)) *IssueLinkTrigger_OnBranchesMoved_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -77,9 +77,9 @@ func (_c *IssueLinkTrigger_OnBranchesMoved_Call) Run(run func(context1 context.C
 		if args[1] != nil {
 			arg1 = args[1].(domain.Principal)
 		}
-		var arg2 domain.RepoName
+		var arg2 domain.RepoID
 		if args[2] != nil {
-			arg2 = args[2].(domain.RepoName)
+			arg2 = args[2].(domain.RepoID)
 		}
 		var arg3 []domain.RefUpdate
 		if args[3] != nil {
@@ -100,7 +100,7 @@ func (_c *IssueLinkTrigger_OnBranchesMoved_Call) Return() *IssueLinkTrigger_OnBr
 	return _c
 }
 
-func (_c *IssueLinkTrigger_OnBranchesMoved_Call) RunAndReturn(run func(context1 context.Context, principal domain.Principal, repoName domain.RepoName, refUpdates []domain.RefUpdate)) *IssueLinkTrigger_OnBranchesMoved_Call {
+func (_c *IssueLinkTrigger_OnBranchesMoved_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, id domain.RepoID, updates []domain.RefUpdate)) *IssueLinkTrigger_OnBranchesMoved_Call {
 	_c.Run(run)
 	return _c
 }

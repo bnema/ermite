@@ -216,7 +216,7 @@ func TestPullTipsTrustedFailsClosed(t *testing.T) {
 			git.EXPECT().MergeBase(mock.Anything, repo, mock.Anything, merged).Return(w.mb, w.mbErr).Maybe()
 
 			cfg := usecase.CIConfig{MRs: mrs, RefTips: tips, Pull: pull, Git: git}
-			got, _ := usecase.PullTipsTrusted(context.Background(), cfg, repo, tc.ev)
+			got, _ := usecase.PullTipsTrusted(context.Background(), cfg, repo, "proj-id", tc.ev)
 			assert.Equal(t, tc.want, got)
 		})
 	}

@@ -105,8 +105,8 @@ func FilePatch(f domain.FileDiff) (string, bool) { return filePatch(f) }
 
 // PullTipsTrusted exposes the trust check of an activity of a merge request to
 // the tests, on a CI that has cfg and no workers.
-func PullTipsTrusted(ctx context.Context, cfg CIConfig, repo domain.RepoName, ev ports.PullRequestEvent) (bool, domain.ObjectID) {
-	return (&CI{cfg: cfg}).pullTipsTrusted(ctx, repo, ev)
+func PullTipsTrusted(ctx context.Context, cfg CIConfig, repo domain.RepoName, id domain.RepoID, ev ports.PullRequestEvent) (bool, domain.ObjectID) {
+	return (&CI{cfg: cfg}).pullTipsTrusted(ctx, repo, id, ev)
 }
 
 // Thumbprint exposes thumbprint to the tests.
@@ -194,16 +194,16 @@ func (s *Mergeability) RetryAttempts() int {
 }
 
 // ReconcileForTest runs a repository pass synchronously without workers.
-func (s *Mergeability) ReconcileForTest(repo domain.RepoName) bool { return s.reconcile(repo) }
+func (s *Mergeability) ReconcileForTest(repo domain.RepoID) bool { return s.reconcile(repo) }
 
 // RetryForTest schedules a retry of repo as a failed pass does.
-func (s *Mergeability) RetryForTest(repo domain.RepoName) { s.retry(repo) }
+func (s *Mergeability) RetryForTest(repo domain.RepoID) { s.retry(repo) }
 
 // RetryDoneForTest forgets the retries of repo as a successful pass does.
-func (s *Mergeability) RetryDoneForTest(repo domain.RepoName) { s.retryDone(repo) }
+func (s *Mergeability) RetryDoneForTest(repo domain.RepoID) { s.retryDone(repo) }
 
 // RetryDueForTest gives the deadline of the retry scheduled for repo.
-func (s *Mergeability) RetryDueForTest(repo domain.RepoName) (time.Time, bool) {
+func (s *Mergeability) RetryDueForTest(repo domain.RepoID) (time.Time, bool) {
 	s.retryMu.Lock()
 	defer s.retryMu.Unlock()
 	for _, it := range s.heap {
@@ -216,7 +216,7 @@ func (s *Mergeability) RetryDueForTest(repo domain.RepoName) (time.Time, bool) {
 
 // PopDueForTest is the scheduler step taken when the timer armed for the
 // retry (repo, due) fires. It gives the repositories it released.
-func (s *Mergeability) PopDueForTest(repo domain.RepoName, due time.Time) []domain.RepoName {
+func (s *Mergeability) PopDueForTest(repo domain.RepoID, due time.Time) []domain.RepoID {
 	return s.popDue(retryItem{key: repo, due: due})
 }
 
@@ -227,7 +227,7 @@ var WindowLimits = windowLimits
 func (m *MergeRequests) SetChecks(checks ports.CIChecksReader) { m.checks = checks }
 
 // Evaluate exposes a single synchronous pass without starting workers.
-func (s *AutoMerge) Evaluate(repo domain.RepoName) bool { return s.evaluate(repo) }
+func (s *AutoMerge) Evaluate(repo domain.RepoID) bool { return s.evaluate(repo) }
 
 // QueuePush exposes the normal trigger queue for activity accounting tests.
 func (c *CI) QueuePush(ctx context.Context, repo domain.RepoName) {
@@ -245,15 +245,15 @@ func (c *CI) PlanQueuedPushUpdates() []domain.RefUpdate {
 }
 
 // QueuePull exposes the pull activity queue for accounting tests.
-func (c *CI) QueuePull(repo domain.RepoName, number int64) {
-	c.queuePullEvent(pullEvent{repo: repo, number: number})
+func (c *CI) QueuePull(repo domain.RepoName, id domain.RepoID, number int64) {
+	c.queuePullEvent(pullEvent{repo: repo, repoID: id, number: number})
 }
 
 // FinishQueuedPull completes one test activity without planning workflows.
 func (c *CI) FinishQueuedPull() {
 	e := <-c.pull.events
 	c.finishPull(pullKey{repo: e.repo, number: e.number})
-	c.kickAutoMerge(c.ctx, e.repo)
+	c.kickAutoMerge(c.ctx, e.repoID)
 }
 
 // SetWorkflowTrigger installs the merge hook before evaluation.
@@ -268,7 +268,7 @@ func (c *CI) UnderRunLock(id int64, fn func()) {
 }
 
 // UnderRepoLock holds the production merge lock while a test interleaves a kick.
-func (m *MergeRequests) UnderRepoLock(ctx context.Context, repo domain.RepoName, fn func()) error {
+func (m *MergeRequests) UnderRepoLock(ctx context.Context, repo domain.RepoID, fn func()) error {
 	unlock, err := m.lockRepo(ctx, repo)
 	if err != nil {
 		return err

@@ -45,7 +45,7 @@ func enableAuto(t *testing.T, r *mrRig, mr domain.MergeRequest) domain.MergeRequ
 
 func storedAuto(t *testing.T, r *mrRig, mr domain.MergeRequest) domain.MergeRequest {
 	t.Helper()
-	got, err := r.store.MergeRequests().Get(r.ctx, r.repo, mr.Number)
+	got, err := r.store.MergeRequests().Get(r.ctx, r.repoID(t), mr.Number)
 	require.NoError(t, err)
 	return got
 }
@@ -126,8 +126,8 @@ func TestAutoMergeWaitsWhileCINotSettledOrChecksPending(t *testing.T) {
 	checks.EXPECT().CommitChecks(mock.Anything, r.repo, r.head().String()).Return([]domain.CICheck{{Status: domain.CICompleted, Conclusion: domain.CISuccess}, {Status: domain.CIQueued, Name: "pending"}}, nil)
 	a := autoEvaluator(r, checks, activity, nil)
 	defer a.Close(r.ctx)
-	require.True(t, a.Evaluate(r.repo))
-	require.True(t, a.Evaluate(r.repo))
+	require.True(t, a.Evaluate(r.repoID(t)))
+	require.True(t, a.Evaluate(r.repoID(t)))
 	assert.True(t, storedAuto(t, r, mr).IsOpen())
 	assert.NotNil(t, storedAuto(t, r, mr).AutoMerge)
 }
@@ -143,7 +143,7 @@ func TestAutoMergeMergesAsEnablerWhenAChecksPassed(t *testing.T) {
 	a := autoEvaluator(r, checks, nil, nil)
 	defer a.Close(r.ctx)
 	r.drain()
-	require.True(t, a.Evaluate(r.repo))
+	require.True(t, a.Evaluate(r.repoID(t)))
 	got := storedAuto(t, r, mr)
 	assert.Equal(t, domain.MRStateMerged, got.State)
 	assert.True(t, got.AutoMerged)
@@ -173,7 +173,7 @@ func TestAutoMergeRequiresPassingChecks(t *testing.T) {
 			checks.EXPECT().CommitChecks(mock.Anything, r.repo, r.head().String()).Return([]domain.CICheck{{Status: domain.CICompleted, Conclusion: domain.CISuccess}, tc.check}, nil)
 			a := autoEvaluator(r, checks, nil, nil)
 			defer a.Close(r.ctx)
-			require.True(t, a.Evaluate(r.repo))
+			require.True(t, a.Evaluate(r.repoID(t)))
 			assert.True(t, storedAuto(t, r, mr).IsOpen())
 			assert.NotNil(t, storedAuto(t, r, mr).AutoMerge)
 		})
@@ -200,7 +200,7 @@ func testAutoCancellation(t *testing.T, change string) {
 	a := autoEvaluator(r, checks, nil, nil)
 	defer a.Close(r.ctx)
 	r.drain()
-	require.True(t, a.Evaluate(r.repo))
+	require.True(t, a.Evaluate(r.repoID(t)))
 	assert.Nil(t, storedAuto(t, r, mr).AutoMerge)
 	events := r.drain()
 	require.Len(t, events, 1)
@@ -224,7 +224,7 @@ func TestAutoMergeCancelsWhenEnablerTokenRevokedOrExpired(t *testing.T) {
 			}
 			a := autoEvaluator(r, checks, nil, tokens)
 			defer a.Close(r.ctx)
-			require.True(t, a.Evaluate(r.repo))
+			require.True(t, a.Evaluate(r.repoID(t)))
 			assert.Nil(t, storedAuto(t, r, mr).AutoMerge)
 			assert.True(t, storedAuto(t, r, mr).IsOpen())
 		})
@@ -244,7 +244,7 @@ func TestAutoMergeWaitsOnConflictingOrBehindHead(t *testing.T) {
 			checks.EXPECT().CommitChecks(mock.Anything, r.repo, head.String()).Return([]domain.CICheck{{Status: domain.CICompleted, Conclusion: domain.CISuccess}}, nil)
 			a := autoEvaluator(r, checks, nil, nil)
 			defer a.Close(r.ctx)
-			require.True(t, a.Evaluate(r.repo))
+			require.True(t, a.Evaluate(r.repoID(t)))
 			assert.NotNil(t, storedAuto(t, r, mr).AutoMerge)
 			assert.True(t, storedAuto(t, r, mr).IsOpen())
 		})
@@ -279,7 +279,7 @@ func TestAutoMergeStartupRescan(t *testing.T) {
 	a.Start()
 	defer a.Close(r.ctx)
 	require.Eventually(t, func() bool {
-		got, err := r.store.MergeRequests().Get(r.ctx, r.repo, mr.Number)
+		got, err := r.store.MergeRequests().Get(r.ctx, r.repoID(t), mr.Number)
 		return err == nil && got.AutoMerged
 	}, 5*time.Second, time.Millisecond)
 	a.Close(r.ctx)
@@ -292,12 +292,13 @@ func TestAutoMergeRetriesTransientErrors(t *testing.T) {
 	meta := mocks.NewRepoMetaStore(t)
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(now).Maybe()
-	repo := name(t, "proj")
+	repo, id := name(t, "proj"), domain.RepoID("proj-id")
 	store.EXPECT().ListOpenAll(mock.Anything).Return([]domain.MergeRequest{{Repo: repo, AutoMerge: &domain.AutoMerge{}}}, nil)
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{}, errors.New("temporary read error")).Once()
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo}, nil).Once()
+	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{ID: id, Name: repo}, nil).Once()
+	meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{}, errors.New("temporary read error")).Once()
+	meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: repo}, nil).Once()
 	done := make(chan struct{}, 1)
-	store.EXPECT().ListOpen(mock.Anything, repo).Run(func(context.Context, domain.RepoName) { done <- struct{}{} }).Return(nil, nil).Once()
+	store.EXPECT().ListOpen(mock.Anything, id).Run(func(context.Context, domain.RepoID) { done <- struct{}{} }).Return(nil, nil).Once()
 	timer := make(chan time.Time, 1)
 	armed := make(chan time.Duration, 1)
 	a := usecase.NewAutoMerge(ctx, usecase.AutoMergeConfig{Store: store, Meta: meta, Clock: clock, After: func(d time.Duration) <-chan time.Time { armed <- d; return timer }})
@@ -328,11 +329,11 @@ func TestAutoMergeKickFromUnderRunLockDoesNotDeadlock(t *testing.T) {
 	entered := make(chan struct{})
 	r.mrs.SetAfterMergeGate(func() { close(entered); <-gate })
 	defer func() { close(gate); a.Close(r.ctx); r.mrs.Wait(r.ctx) }()
-	require.NoError(t, r.mrs.UnderRepoLock(r.ctx, r.repo, func() {
+	require.NoError(t, r.mrs.UnderRepoLock(r.ctx, r.repoID(t), func() {
 		a.Start()
 		done := make(chan struct{})
 		go func() {
-			ci.UnderRunLock(1, func() { a.OnRepoChanged(r.ctx, r.repo) })
+			ci.UnderRunLock(1, func() { a.OnRepoChanged(r.ctx, r.repoID(t)) })
 			close(done)
 		}()
 		select {
@@ -354,7 +355,7 @@ func TestAutoMergeRequiresSuccessfulCheck(t *testing.T) {
 		enableAuto(t, r, mr)
 		checks.EXPECT().CommitChecks(mock.Anything, r.repo, r.head().String()).Return(checksOnHead, nil)
 		a := autoEvaluator(r, checks, nil, nil)
-		require.True(t, a.Evaluate(r.repo))
+		require.True(t, a.Evaluate(r.repoID(t)))
 		a.Close(r.ctx)
 		assert.True(t, storedAuto(t, r, mr).IsOpen())
 		assert.NotNil(t, storedAuto(t, r, mr).AutoMerge)
@@ -392,7 +393,7 @@ func TestMergeGateSettingsUpdateWaits(t *testing.T) {
 		r.repos.WithMergeGate(r.mrs)
 		entered, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 		go func() {
-			done <- r.mrs.WithMergeLock(r.ctx, r.repo, func() error { close(entered); <-release; return nil })
+			done <- r.mrs.WithMergeLock(r.ctx, r.repoID(t), func() error { close(entered); <-release; return nil })
 		}()
 		<-entered
 		ctx, cancel := context.WithTimeout(r.ctx, 20*time.Millisecond)
@@ -423,8 +424,8 @@ func TestAutoMergeResolvesEnablerAfterMergeGate(t *testing.T) {
 	a := autoEvaluator(r, checks, nil, tokens)
 	defer a.Close(r.ctx)
 	done := make(chan bool, 1)
-	require.NoError(t, r.mrs.WithMergeLock(r.ctx, r.repo, func() error {
-		go func() { done <- a.Evaluate(r.repo) }()
+	require.NoError(t, r.mrs.WithMergeLock(r.ctx, r.repoID(t), func() error {
+		go func() { done <- a.Evaluate(r.repoID(t)) }()
 		<-reached
 		// Evaluation has passed its fast-path checks with the then-valid token
 		// and waits for this lock. The token is revoked meanwhile (second Get).
@@ -445,7 +446,7 @@ func TestAutoMergeRechecksSettledUnderMergeGate(t *testing.T) {
 	checks.EXPECT().CommitChecks(mock.Anything, r.repo, r.head().String()).Return([]domain.CICheck{{Status: domain.CICompleted, Conclusion: domain.CISuccess}}, nil).Once()
 	a := autoEvaluator(r, checks, activity, nil)
 	defer a.Close(r.ctx)
-	require.True(t, a.Evaluate(r.repo))
+	require.True(t, a.Evaluate(r.repoID(t)))
 	require.True(t, storedAuto(t, r, mr).IsOpen())
 	require.NotNil(t, storedAuto(t, r, mr).AutoMerge)
 }
@@ -460,7 +461,7 @@ func TestAutoMergeArchivedRepositoryDoesNotMoveTarget(t *testing.T) {
 	checks.EXPECT().CommitChecks(mock.Anything, r.repo, r.head().String()).Return([]domain.CICheck{{Status: domain.CICompleted, Conclusion: domain.CISuccess}}, nil).Once()
 	a := autoEvaluator(r, checks, nil, nil)
 	defer a.Close(r.ctx)
-	require.True(t, a.Evaluate(r.repo))
+	require.True(t, a.Evaluate(r.repoID(t)))
 	got := storedAuto(t, r, mr)
 	require.True(t, got.IsOpen())
 	require.Nil(t, got.AutoMerge)

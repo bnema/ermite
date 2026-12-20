@@ -128,13 +128,13 @@ func (rr *runnerRig) fakeForge() {
 			}
 		}
 	}).Maybe()
-	rr.mrst.EXPECT().OpenBySource(mock.Anything, rr.repo, mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, []string, int) ([]int64, bool, error) {
+	rr.mrst.EXPECT().OpenBySource(mock.Anything, rr.repo, mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID, []string, int) ([]int64, bool, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()
 		rr.step("OpenBySource")
 		return nil, false, nil
 	}).Maybe()
-	rr.mrst.EXPECT().Get(mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, n int64) (domain.MergeRequest, error) {
+	rr.mrst.EXPECT().Get(mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoID, n int64) (domain.MergeRequest, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()
 		rr.step("MRGet")

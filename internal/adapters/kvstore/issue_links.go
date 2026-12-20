@@ -144,10 +144,10 @@ func pinnedScopeOf(ctx context.Context, snap *kv.Snapshot, repo domain.RepoName,
 }
 
 // LinksOfIssue returns links ordered by merge request number.
-func (l *IssueLinks) LinksOfIssue(ctx context.Context, repo domain.RepoName, issue int64, limit int) ([]domain.IssueLink, error) {
+func (l *IssueLinks) LinksOfIssue(ctx context.Context, id domain.RepoID, issue int64, limit int) ([]domain.IssueLink, error) {
 	snap := l.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	var result []domain.IssueLink
@@ -173,10 +173,10 @@ func (l *IssueLinks) LinksOfIssue(ctx context.Context, repo domain.RepoName, iss
 }
 
 // LinksOfMergeRequest returns the links recorded by its last rebuild.
-func (l *IssueLinks) LinksOfMergeRequest(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueLink, error) {
+func (l *IssueLinks) LinksOfMergeRequest(ctx context.Context, id domain.RepoID, mr int64) ([]domain.IssueLink, error) {
 	snap := l.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	item, ok := snap.Get(ctx, mrRefKey(sc, mr))
@@ -204,10 +204,10 @@ func toSet(numbers []int64) map[int64]struct{} {
 
 // EventsOfMergeRequest returns history, including references no longer linked,
 // ordered by time, then issue and sequence, capped at MaxIssueEvents.
-func (l *IssueLinks) EventsOfMergeRequest(ctx context.Context, repo domain.RepoName, mr int64) ([]domain.IssueEvent, error) {
+func (l *IssueLinks) EventsOfMergeRequest(ctx context.Context, id domain.RepoID, mr int64) ([]domain.IssueEvent, error) {
 	snap := l.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := scopeByID(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	out := make(issueEventMaxHeap, 0, MaxIssueEvents)
