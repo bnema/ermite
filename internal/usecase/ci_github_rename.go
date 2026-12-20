@@ -54,18 +54,26 @@ func (c *CI) renamedURLs(oldFull string, current domain.RepoName) (renamedURLs, 
 
 // url rewrites one URL of the former name; any other string is returned as it
 // is. A prefix only matches a whole repository path: followed by nothing, "/",
-// a URL template, or ".git".
+// a URL template, a query, a fragment, or ".git" (alone or before one of
+// those).
 func (r renamedURLs) url(s string) string {
 	for _, p := range r.prefixes {
 		rest, ok := strings.CutPrefix(s, p[0])
 		if !ok {
 			continue
 		}
-		if rest == "" || rest == ".git" || strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "{") {
+		if pathEnds(strings.TrimPrefix(rest, ".git")) {
 			return p[1] + rest
 		}
 	}
 	return s
+}
+
+// pathEnds reports whether rest, what follows a repository path in a URL,
+// starts a new part of it: nothing, a path, a URL template, a query or a
+// fragment.
+func pathEnds(rest string) bool {
+	return rest == "" || strings.ContainsRune("/{?#", rune(rest[0]))
 }
 
 // urlKey reports whether a key of the payload holds a URL of the repository.
@@ -97,7 +105,7 @@ func (r renamedURLs) value(v expr.Value) expr.Value {
 			switch {
 			case repoObj && p.Key == "full_name":
 				val = expr.String(r.cur.full)
-			case repoObj && p.Key == "name" && isStr && string(s) == r.oldName:
+			case repoObj && p.Key == "name" && isStr && strings.EqualFold(string(s), r.oldName):
 				val = expr.String(r.cur.name)
 			case isStr && urlKey(p.Key):
 				val = expr.String(r.url(string(s)))
@@ -134,8 +142,8 @@ func (c *CI) withCurrentName(gh *expr.Dictionary, current domain.RepoName) *expr
 		switch {
 		case p.Key == "repository":
 			val = expr.String(r.cur.full)
-		case p.Key == "workflow_ref" && isStr && strings.HasPrefix(string(str), r.oldFull+"/"):
-			val = expr.String(r.cur.full + strings.TrimPrefix(string(str), r.oldFull))
+		case p.Key == "workflow_ref" && isStr && len(str) > len(r.oldFull) && strings.EqualFold(string(str[:len(r.oldFull)+1]), r.oldFull+"/"):
+			val = expr.String(r.cur.full + string(str[len(r.oldFull):]))
 		case isStr && urlKey(p.Key):
 			val = expr.String(r.url(string(str)))
 		case p.Key == "event":
@@ -200,10 +208,10 @@ func (r renamedURLs) jobKeys(raw json.RawMessage, keys map[string]json.RawMessag
 		var s string
 		if json.Unmarshal(keys[k], &s) == nil {
 			switch {
-			case k == "workflow_repository" && s == r.oldFull:
+			case k == "workflow_repository" && strings.EqualFold(s, r.oldFull):
 				val = r.cur.full
-			case k == "workflow_ref" && strings.HasPrefix(s, r.oldFull+"/"):
-				val = r.cur.full + strings.TrimPrefix(s, r.oldFull)
+			case k == "workflow_ref" && len(s) > len(r.oldFull) && strings.EqualFold(s[:len(r.oldFull)+1], r.oldFull+"/"):
+				val = r.cur.full + s[len(r.oldFull):]
 			}
 		}
 		out = append(out, pair{k, val})

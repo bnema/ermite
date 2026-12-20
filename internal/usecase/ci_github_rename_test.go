@@ -196,3 +196,61 @@ func TestContextsWithCurrentName(t *testing.T) {
 	assert.Equal(t, same, c.contextsWithCurrentName(same, cur), "not renamed: as stored")
 	assert.Equal(t, "not json", c.contextsWithCurrentName("not json", cur))
 }
+
+// A URL is rewritten only where it names the whole former repository path:
+// not a repository whose name starts with it, not the former path inside
+// another path, not a suffix that is not ".git". A query, a fragment and the
+// case of the stored names do not stop it.
+func TestRenamedURLsMatchWholePaths(t *testing.T) {
+	t.Parallel()
+	c := &CI{cfg: CIConfig{Owner: "owner", PublicURL: "https://forge.example"}}
+	cur, err := domain.ParseRepoName("fresh")
+	require.NoError(t, err)
+	r, ok := c.renamedURLs("owner/old", cur)
+	require.True(t, ok)
+	for in, want := range map[string]string{
+		"https://forge.example/owner/old":                        "https://forge.example/owner/fresh",
+		"https://forge.example/owner/old/commit/abc":             "https://forge.example/owner/fresh/commit/abc",
+		"https://forge.example/owner/old.git":                    "https://forge.example/owner/fresh.git",
+		"https://forge.example/owner/old?tab=ci":                 "https://forge.example/owner/fresh?tab=ci",
+		"https://forge.example/owner/old#readme":                 "https://forge.example/owner/fresh#readme",
+		"https://forge.example/owner/old.git?x=1":                "https://forge.example/owner/fresh.git?x=1",
+		"https://forge.example/-/github/api/repos/owner/old{/x}": "https://forge.example/-/github/api/repos/owner/fresh{/x}",
+		"git://forge.example/owner/old.git":                      "git://forge.example/owner/fresh.git",
+		"git@forge.example:owner/old.git":                        "git@forge.example:owner/fresh.git",
+		// Left alone.
+		"https://forge.example/owner/oldx":                    "https://forge.example/owner/oldx",
+		"https://forge.example/owner/old.gitx":                "https://forge.example/owner/old.gitx",
+		"https://forge.example/owner/old-two/commit/abc":      "https://forge.example/owner/old-two/commit/abc",
+		"https://forge.example/owner/other/owner/old":         "https://forge.example/owner/other/owner/old",
+		"https://elsewhere.example/owner/old":                 "https://elsewhere.example/owner/old",
+		"https://forge.example/-/github/api/repos/owner/oldx": "https://forge.example/-/github/api/repos/owner/oldx",
+	} {
+		assert.Equal(t, want, r.url(in), in)
+	}
+
+	// The names of a repository object, whatever their case; another
+	// repository object (a name that starts with the former one) is kept.
+	obj := func(name, full string) *expr.Dictionary {
+		d := expr.NewDictionary()
+		d.Add("name", expr.String(name))
+		d.Add("full_name", expr.String(full))
+		return d
+	}
+	got := r.value(obj("Old", "Owner/Old")).(*expr.Dictionary)
+	n, _ := got.Get("name")
+	f, _ := got.Get("full_name")
+	assert.Equal(t, expr.String("fresh"), n)
+	assert.Equal(t, expr.String("owner/fresh"), f)
+	got = r.value(obj("oldx", "owner/oldx")).(*expr.Dictionary)
+	n, _ = got.Get("name")
+	assert.Equal(t, expr.String("oldx"), n)
+
+	// The job keys too, whatever their case, and only for the whole name.
+	ctxs := `{"github":{"repository":"owner/old"},"job":{"workflow_ref":"Owner/Old/.github/workflows/a.yml@main","workflow_repository":"Owner/Old"}}`
+	assert.JSONEq(t, `{"github":{"repository":"owner/fresh"},"job":{"workflow_ref":"owner/fresh/.github/workflows/a.yml@main","workflow_repository":"owner/fresh"}}`,
+		c.contextsWithCurrentName(ctxs, cur))
+	ctxs = `{"github":{"repository":"owner/old"},"job":{"workflow_ref":"owner/oldx/.github/workflows/a.yml@main","workflow_repository":"owner/oldx"}}`
+	assert.JSONEq(t, `{"github":{"repository":"owner/fresh"},"job":{"workflow_ref":"owner/oldx/.github/workflows/a.yml@main","workflow_repository":"owner/oldx"}}`,
+		c.contextsWithCurrentName(ctxs, cur))
+}
