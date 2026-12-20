@@ -192,6 +192,47 @@ func (g *Git) Trash(ctx context.Context, repo domain.RepoID) error {
 	return fmt.Errorf("trash repository %s: no free name in trash", repo)
 }
 
+// MoveNamedDir moves repos/<name>.git, the directory of a repository before
+// they were named by ID, to repos/@<id>.git (RepoDir) and syncs repos/. Each
+// call is safe to run again: a directory already moved is skipped. When both
+// exist it moves nothing and returns an error naming both.
+func (g *Git) MoveNamedDir(ctx context.Context, name domain.RepoName, repo domain.RepoID) (bool, error) {
+	if name.IsZero() {
+		return false, fmt.Errorf("move repository directory of %s: empty name", repo)
+	}
+	dst, err := RepoDir(g.dataDir, repo)
+	if err != nil {
+		return false, fmt.Errorf("move repository directory of %s: %w", name, err)
+	}
+	src := filepath.Join(g.reposDir(), name.String()+gitSuffix)
+	_, srcErr := os.Lstat(src)
+	if srcErr != nil && !errors.Is(srcErr, fs.ErrNotExist) {
+		return false, fmt.Errorf("move repository directory %s: %w", src, srcErr)
+	}
+	_, dstErr := os.Lstat(dst)
+	if dstErr != nil && !errors.Is(dstErr, fs.ErrNotExist) {
+		return false, fmt.Errorf("move repository directory to %s: %w", dst, dstErr)
+	}
+	switch {
+	case srcErr != nil:
+		return false, nil // moved already, or missing: Reconcile reports it
+	case dstErr == nil:
+		return false, fmt.Errorf("move repository directory of %s: both %s and %s exist; keep one by hand", name, src, dst)
+	}
+	if err := renameNoReplace(src, dst); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return false, fmt.Errorf("move repository directory of %s: both %s and %s exist; keep one by hand", name, src, dst)
+		}
+		return false, fmt.Errorf("move repository directory of %s: %w", name, err)
+	}
+	if err := syncDir(g.reposDir()); err != nil {
+		return true, fmt.Errorf("move repository directory of %s: sync %s: %w", name, g.reposDir(), err)
+	}
+	log := zerowrap.FromCtx(ctx)
+	log.Debug().Str("repo", name.String()).Str("repo_id", string(repo)).Str("from", filepath.Base(src)).Str("to", filepath.Base(dst)).Msg("repository directory renamed")
+	return true, nil
+}
+
 // stagedPath returns the directory of a staged repository, rejecting
 // identifiers that are not the hex names Stage produces.
 func (g *Git) stagedPath(id ports.StagedID) (string, error) {

@@ -190,7 +190,7 @@ func TestRekeyMovesCIData(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close(ctx) })
 	v, _ := readSchemaInternal(t, s)
-	assert.Equal(t, uint32(schemaRekeyed), v)
+	assert.Equal(t, uint32(schemaDirsPending), v)
 	got := map[string]string{}
 	for _, p := range ciPrefixes(t) {
 		for key, item := range s.db.Snapshot(ctx).Prefix(ctx, []byte(p)) {

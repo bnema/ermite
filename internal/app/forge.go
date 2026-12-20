@@ -200,6 +200,22 @@ func serverVersion() string {
 	return "devel"
 }
 
+// moveRepoDirs moves the Git directories from their name to their ID while
+// the store says they may still be named (kvstore.Store.RepoDirsPending),
+// then records that they all moved. An older build refuses the store from the
+// moment Open marked the move pending, and a crash half way moves the rest on
+// the next start.
+func moveRepoDirs(ctx context.Context, store *kvstore.Store, repos *usecase.Repos) error {
+	pending, err := store.RepoDirsPending(ctx)
+	if err != nil || !pending {
+		return err
+	}
+	if _, err := repos.MoveNamedDirs(ctx); err != nil {
+		return fmt.Errorf("move repository directories to their ID: %w", err)
+	}
+	return store.FinishRepoDirs(ctx)
+}
+
 // newForge opens the metadata store, resets run/, checks git, reconciles the repositories,
 // writes the hook scripts, opens the hook socket and builds the HTTP server.
 // The data directory must be prepared (prepareDataDir). Close it after the
@@ -249,6 +265,9 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	}
 	f.Bus = eventbus.New()
 	f.Repos = usecase.NewRepos(store, git, f.Bus, clock)
+	if err := moveRepoDirs(ctx, store, f.Repos); err != nil {
+		return nil, err
+	}
 	report, err := f.Repos.Reconcile(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reconcile repositories: %w", err)

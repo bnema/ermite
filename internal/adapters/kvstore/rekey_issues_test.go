@@ -209,8 +209,7 @@ func TestRekeyMovesMergeRequestsAndIssues(t *testing.T) {
 	assert.Equal(t, int64(5), approved.Number)
 	require.NoError(t, s.Close(ctx))
 
-	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
-	assert.Equal(t, uint32(18), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 	for _, prefix := range rekeyedPrefixes {
 		keys := rawPrefix(t, dir, prefix)
 		assert.NotEmpty(t, keys, prefix)

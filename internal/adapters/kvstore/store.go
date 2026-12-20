@@ -75,7 +75,10 @@ import (
 // Versions 17 and 18 move the per-repository keys from names to IDs
 // (schemaRekeyStarted, schemaRekeyed, see rekeyRepos): an older build would
 // look for them under the name and find nothing.
-const SchemaVersion = schemaRekeyed
+// Versions 19 and 20 move the Git directories from repos/<name>.git to
+// repos/@<id>.git (schemaDirsPending, schemaDirsMoved, see FinishRepoDirs): an
+// older build would look for them under the name and find nothing.
+const SchemaVersion = schemaDirsMoved
 
 const (
 	// schemaRepoIDs is the schema that assigns repository IDs, see upgradeRepoIDs.
@@ -107,8 +110,9 @@ type Store struct {
 var _ ports.RepoMetaStore = (*Store)(nil)
 
 // Open opens (or creates) the database in dir and checks the storage schema:
-// a lower version is upgraded to SchemaVersion, a higher one stops with
-// ErrSchemaTooNew. A store without a schema key is initialized: at
+// a lower version is upgraded up to schemaDirsPending, where the caller moves
+// the Git directories (RepoDirsPending, FinishRepoDirs), a higher one stops
+// with ErrSchemaTooNew. A store without a schema key is initialized: at
 // SchemaVersion when it holds no repository, otherwise at schemaTokenRepoIDs
 // (its repositories given IDs), from where the re-key moves its keys by name
 // in the same Open. dir must exist.
@@ -164,11 +168,20 @@ func (s *Store) Check(ctx context.Context) error {
 	return nil
 }
 
+// refuseNewer is the check of a build that supports up to schema supported:
+// ErrSchemaTooNew when it finds a higher one.
+func refuseNewer(found, supported uint32) error {
+	if found > supported {
+		return fmt.Errorf("%w: found %d, supported %d", ErrSchemaTooNew, found, supported)
+	}
+	return nil
+}
+
 func (s *Store) checkSchema(ctx context.Context) error {
 	log := zerowrap.FromCtx(ctx)
 	key := []byte(schemaKey)
 	// One round per step of the longest upgrade, plus room for conflicts.
-	for range 8 {
+	for range 12 {
 		item, ok := s.db.Get(ctx, key)
 		if !ok {
 			// The schema key predates the tokens, so a store without it
@@ -209,19 +222,22 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		if err := proto.Unmarshal(item.Value, &sv); err != nil {
 			return fmt.Errorf("decode storage schema: %w", err)
 		}
-		switch {
-		case sv.GetVersion() > SchemaVersion:
-			return fmt.Errorf("%w: found %d, supported %d", ErrSchemaTooNew, sv.GetVersion(), SchemaVersion)
-		case sv.GetVersion() == 0:
+		if err := refuseNewer(sv.GetVersion(), SchemaVersion); err != nil {
+			return err
+		}
+		if sv.GetVersion() == 0 {
 			return fmt.Errorf("decode storage schema: invalid version 0")
 		}
-		if sv.GetVersion() >= schemaTokenRepoIDs && sv.GetVersion() < SchemaVersion {
+		if sv.GetVersion() >= schemaTokenRepoIDs && sv.GetVersion() < schemaRekeyed {
 			// The re-key commits its own batches (see rekeyRepos).
-			if err := s.rekeyRepos(ctx, item, sv.GetVersion()); errors.Is(err, kv.ErrConflict) {
-				continue // changed meanwhile: read it again
-			} else if err != nil {
+			if err := s.rekeyRepos(ctx, item, sv.GetVersion()); err != nil && !errors.Is(err, kv.ErrConflict) {
 				return err
 			}
+			continue // re-keyed, or changed meanwhile: read it again
+		}
+		if sv.GetVersion() == schemaDirsPending {
+			// The Git directories move after Open (see FinishRepoDirs).
+			log.Info().Uint32("schema", sv.GetVersion()).Msg("storage schema checked, repository directories to move")
 			return nil
 		}
 		if sv.GetVersion() < SchemaVersion {
@@ -246,6 +262,8 @@ func (s *Store) checkSchema(ctx context.Context) error {
 				target = 6
 			case sv.GetVersion() < schemaRepoIDs:
 				target = schemaRepoIDs
+			case sv.GetVersion() == schemaRekeyed:
+				target = schemaDirsPending
 			}
 			if target == schemaRepoIDs {
 				if err := s.upgradeRepoIDs(ctx); errors.Is(err, kv.ErrConflict) {

@@ -101,6 +101,12 @@ type GitRepos interface {
 	SetDefaultBranch(ctx context.Context, repo domain.RepoID, branch string) error
 	// Maintain refreshes the commit-graph of the repository.
 	Maintain(ctx context.Context, repo domain.RepoID) error
+	// MoveNamedDir moves the directory of the repository named name, from
+	// before directories were named by ID, to the directory of repo. It
+	// reports whether it moved one: nothing moves when only the directory of
+	// repo exists, or neither. When both exist it moves nothing and returns
+	// an error naming both.
+	MoveNamedDir(ctx context.Context, name domain.RepoName, repo domain.RepoID) (moved bool, err error)
 }
 
 // RepoFreshener is implemented by a RepoReader that keeps repositories open

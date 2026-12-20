@@ -161,7 +161,11 @@ func TestRekeyWarnsAboutOrphanKeys(t *testing.T) {
 
 			s := openStore(t, dir)
 			require.NoError(t, s.Close(ctx))
-			assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+			want := uint32(kvstore.SchemaVersion) // no repository: no directory to move
+			if withSchema {
+				want = kvstore.SchemaDirsPendingForTest
+			}
+			assert.Equal(t, want, readSchema(t, dir))
 			for _, k := range []string{"mr/old/0000000001", "mr/old/0000000002", "mrseq/old"} {
 				got, ok := rawGet(t, dir, k)
 				require.True(t, ok, k)

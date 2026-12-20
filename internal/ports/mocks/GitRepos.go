@@ -432,6 +432,78 @@ func (_c *GitRepos_Maintain_Call) RunAndReturn(run func(ctx context.Context, rep
 	return _c
 }
 
+// MoveNamedDir provides a mock function for the type GitRepos
+func (_mock *GitRepos) MoveNamedDir(ctx context.Context, name domain.RepoName, repo domain.RepoID) (bool, error) {
+	ret := _mock.Called(ctx, name, repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MoveNamedDir")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID) (bool, error)); ok {
+		return returnFunc(ctx, name, repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.RepoID) bool); ok {
+		r0 = returnFunc(ctx, name, repo)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, name, repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// GitRepos_MoveNamedDir_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MoveNamedDir'
+type GitRepos_MoveNamedDir_Call struct {
+	*mock.Call
+}
+
+// MoveNamedDir is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name domain.RepoName
+//   - repo domain.RepoID
+func (_e *GitRepos_Expecter) MoveNamedDir(ctx any, name any, repo any) *GitRepos_MoveNamedDir_Call {
+	return &GitRepos_MoveNamedDir_Call{Call: _e.mock.On("MoveNamedDir", ctx, name, repo)}
+}
+
+func (_c *GitRepos_MoveNamedDir_Call) Run(run func(ctx context.Context, name domain.RepoName, repo domain.RepoID)) *GitRepos_MoveNamedDir_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.RepoName
+		if args[1] != nil {
+			arg1 = args[1].(domain.RepoName)
+		}
+		var arg2 domain.RepoID
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *GitRepos_MoveNamedDir_Call) Return(moved bool, err error) *GitRepos_MoveNamedDir_Call {
+	_c.Call.Return(moved, err)
+	return _c
+}
+
+func (_c *GitRepos_MoveNamedDir_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName, repo domain.RepoID) (bool, error)) *GitRepos_MoveNamedDir_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Publish provides a mock function for the type GitRepos
 func (_mock *GitRepos) Publish(ctx context.Context, id ports.StagedID, repo domain.RepoID) error {
 	ret := _mock.Called(ctx, id, repo)

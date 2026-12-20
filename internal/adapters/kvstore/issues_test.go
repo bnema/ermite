@@ -356,7 +356,7 @@ func TestSchema4UpgradesTheTokensWithAllScopes(t *testing.T) {
 	assert.Equal(t, "full", full.ID)
 
 	require.NoError(t, s.Close(ctx))
-	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 
 	// A second open changes nothing.
 	s2, err := kvstore.Open(ctx, dir)
@@ -627,7 +627,7 @@ func TestSchema5UpgradesOwnerEquivalentTokens(t *testing.T) {
 			}
 		}
 		require.NoError(t, s.Close(ctx))
-		assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+		assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 	}
 }
 

@@ -58,6 +58,9 @@ type harnessOpts struct {
 	publicURL string
 	// env adds or overrides variables of the server's environment.
 	env map[string]string
+	// data is the data directory to start on, kept after the test; empty
+	// makes a fresh one.
+	data string
 }
 
 // newHarness starts a forge. The data directory is short: the hook socket
@@ -71,9 +74,13 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 func newHarnessWith(t *testing.T, o harnessOpts, tweak func(*options)) *harness {
 	t.Helper()
 	gitBin := requireGit(t)
-	data, err := os.MkdirTemp("", "ermite")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(data) })
+	data := o.data
+	if data == "" {
+		var err error
+		data, err = os.MkdirTemp("", "ermite")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = os.RemoveAll(data) })
+	}
 
 	env := map[string]string{
 		config.EnvDataDir:    data,

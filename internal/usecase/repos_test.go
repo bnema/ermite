@@ -354,6 +354,44 @@ func TestGetAndListAccess(t *testing.T) {
 	})
 }
 
+func TestMoveNamedDirs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const a, b, c = domain.RepoID("0000000000000000000000000000000a"), domain.RepoID("0000000000000000000000000000000b"), domain.RepoID("0000000000000000000000000000000c")
+
+	t.Run("moves every repository with metadata, counts the moves", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: a, Name: name(t, "alpha")}, {ID: b, Name: name(t, "beta")}}, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "alpha"), a).Return(true, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "beta"), b).Return(false, nil) // moved before a crash
+		moved, err := f.repos.MoveNamedDirs(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, 1, moved)
+	})
+
+	t.Run("a conflict stops the moves", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t) // mockery: a call for gamma fails the test
+		boom := errors.New("both exist")
+		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: a, Name: name(t, "alpha")}, {ID: b, Name: name(t, "beta")}, {ID: c, Name: name(t, "gamma")}}, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "alpha"), a).Return(true, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "beta"), b).Return(false, boom)
+		moved, err := f.repos.MoveNamedDirs(ctx)
+		require.ErrorIs(t, err, boom)
+		assert.Equal(t, 1, moved)
+	})
+
+	t.Run("metadata failure moves nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		boom := errors.New("boom")
+		f.meta.EXPECT().List(ctx).Return(nil, boom)
+		_, err := f.repos.MoveNamedDirs(ctx)
+		require.ErrorIs(t, err, boom)
+	})
+}
+
 func TestReconcile(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
