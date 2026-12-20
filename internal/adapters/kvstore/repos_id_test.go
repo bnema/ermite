@@ -34,8 +34,8 @@ func TestCreateRefusesAnInvalidRepoID(t *testing.T) {
 }
 
 // Create reserves the ID: a second repository with the same ID is
-// domain.ErrConflict, whose text leaves the ID out, and writes nothing; once the first one is deleted, its
-// ID is free again.
+// domain.ErrConflict, whose text leaves the ID out, and writes nothing; once
+// the first one is deleted, its ID is free again.
 func TestCreateRefusesAnIDInUse(t *testing.T) {
 	ctx := context.Background()
 	s := openInternal(t)

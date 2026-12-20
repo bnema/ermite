@@ -56,6 +56,32 @@ func (l *lockedBuffer) entries(t *testing.T, msg string) []map[string]any {
 	return out
 }
 
+// logServer serves cfg with a JSON logger writing to logs in the context of
+// every request; a nil logs serves with no logger at all.
+func logServer(t *testing.T, cfg Config, logs *lockedBuffer) *httptest.Server {
+	t.Helper()
+	cfg.Sessions = mocks.NewSessionService(t)
+	cfg.SigningKey = mocks.NewSigningKeyService(t)
+	srv := httptest.NewUnstartedServer(New(cfg).Handler())
+	if logs != nil {
+		log := zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: logs})
+		srv.Config.BaseContext = func(net.Listener) context.Context { return zerowrap.WithCtx(context.Background(), log) }
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func gitClient(srv *httptest.Server) ermiteconnect.GitServiceClient {
+	return ermiteconnect.NewGitServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL, connecthttp.WithReadMaxBytes(0))))
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 // An internal error is logged with the procedure of the call and the
 // repository of its request, unary or streamed, and nothing else of the
 // request.
@@ -68,13 +94,7 @@ func TestInternalErrorLogNamesTheCallAndRepository(t *testing.T) {
 		Return(domain.Tree{}, errors.New("disk on fire")).Once()
 	browse.EXPECT().OpenBlob(mock.Anything, domain.Anonymous(), demo, mock.Anything, mock.Anything).
 		Return(domain.BlobInfo{}, nil, errors.New("disk on fire")).Once()
-
-	srv := httptest.NewUnstartedServer(New(Config{Browse: browse, Sessions: mocks.NewSessionService(t), SigningKey: mocks.NewSigningKeyService(t)}).Handler())
-	log := zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &logs})
-	srv.Config.BaseContext = func(net.Listener) context.Context { return zerowrap.WithCtx(context.Background(), log) }
-	srv.Start()
-	t.Cleanup(srv.Close)
-	c := ermiteconnect.NewGitServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL, connecthttp.WithReadMaxBytes(0))))
+	c := gitClient(logServer(t, Config{Browse: browse}, &logs))
 	ctx := context.Background()
 
 	_, err := c.GetTree(ctx, &pb.GetTreeRequest{Repo: "demo", Revision: "main", Path: "secret-path"})
@@ -102,8 +122,81 @@ func TestInternalErrorLogNamesTheCallAndRepository(t *testing.T) {
 		assert.Equal(t, procedures[i], e["procedure"], "the call log names the procedure once")
 		assert.Equal(t, "demo", e["repo"])
 	}
-	logs.mu.Lock()
-	defer logs.mu.Unlock()
-	assert.NotContains(t, logs.b.String(), "secret-path", "nothing of the request but its repository")
+	assert.NotContains(t, logs.String(), "secret-path", "nothing of the request but its repository")
 }
 
+// A repository that is not a valid name is never logged: the call log has the
+// procedure and no repo.
+func TestCallLogLeavesAnInvalidRepositoryOut(t *testing.T) {
+	t.Parallel()
+	var logs lockedBuffer
+	c := gitClient(logServer(t, Config{Browse: mocks.NewBrowseService(t)}, &logs))
+
+	_, err := c.GetTree(context.Background(), &pb.GetTreeRequest{Repo: "../x"})
+	requireCode(t, connect.CodeInvalidArgument, err)
+	calls := logs.entries(t, "api call")
+	require.Len(t, calls, 1)
+	assert.Equal(t, ermiteconnect.GitServiceGetTreeProcedure, calls[0]["procedure"])
+	assert.NotContains(t, calls[0], "repo")
+	assert.NotContains(t, logs.String(), "../x")
+}
+
+// A client stream has several request messages: its logs name the procedure
+// and no repository.
+func TestCallLogOfAClientStreamHasNoRepository(t *testing.T) {
+	t.Parallel()
+	var logs lockedBuffer
+	rel := mocks.NewReleaseService(t)
+	rel.EXPECT().UploadAsset(mock.Anything, domain.Anonymous(), mustRepoName(t, "demo"), mock.Anything, mock.Anything).
+		Return(domain.ReleaseAsset{}, errors.New("disk on fire")).Once()
+	srv := logServer(t, Config{Releases: rel}, &logs)
+	c := ermiteconnect.NewReleaseServiceClient(connect.NewClient(connecthttp.NewTransport(srv.Client(), srv.URL, connecthttp.WithReadMaxBytes(0))))
+
+	stream, err := c.UploadReleaseAsset(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, stream.Send(&pb.UploadReleaseAssetRequest{Repo: "demo", ReleaseId: 7, Name: "a", Size: 1, Data: []byte("x")}))
+	_, err = stream.CloseAndReceive()
+	requireCode(t, connect.CodeInternal, err)
+
+	for _, msg := range []string{"api request failed", "api call"} {
+		e := logs.entries(t, msg)
+		require.Len(t, e, 1, msg)
+		assert.Equal(t, ermiteconnect.ReleaseServiceUploadReleaseAssetProcedure, e[0]["procedure"], msg)
+		assert.NotContains(t, e[0], "repo", msg)
+	}
+}
+
+// A panic is logged with the procedure and the repository of the call.
+func TestPanicLogNamesTheCall(t *testing.T) {
+	t.Parallel()
+	var logs lockedBuffer
+	browse := mocks.NewBrowseService(t)
+	browse.EXPECT().GetTree(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, false).
+		RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, domain.Revision, domain.TreePath, bool) (domain.Tree, error) {
+			panic("boom")
+		}).Once()
+	c := gitClient(logServer(t, Config{Browse: browse}, &logs))
+
+	_, err := c.GetTree(context.Background(), &pb.GetTreeRequest{Repo: "demo"})
+	requireCode(t, connect.CodeInternal, err)
+	e := logs.entries(t, "api handler panicked")
+	require.Len(t, e, 1)
+	assert.Equal(t, ermiteconnect.GitServiceGetTreeProcedure, e[0]["procedure"])
+	assert.Equal(t, "demo", e[0]["repo"])
+}
+
+// A server whose context carries no logger serves the calls all the same.
+func TestCallsWithoutALogger(t *testing.T) {
+	t.Parallel()
+	browse := mocks.NewBrowseService(t)
+	browse.EXPECT().GetTree(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, false).
+		Return(domain.Tree{}, errors.New("disk on fire")).Once()
+	browse.EXPECT().ListPaths(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(domain.PathList{}, nil).Once()
+	c := gitClient(logServer(t, Config{Browse: browse}, nil))
+
+	_, err := c.GetTree(context.Background(), &pb.GetTreeRequest{Repo: "demo"})
+	requireCode(t, connect.CodeInternal, err)
+	_, err = c.ListPaths(context.Background(), &pb.ListPathsRequest{Repo: "demo"})
+	require.NoError(t, err)
+}
