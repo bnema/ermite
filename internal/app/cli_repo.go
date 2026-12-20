@@ -25,6 +25,7 @@ const (
 
 // jsonRepo is the stable JSON shape of a repository.
 type jsonRepo struct {
+	ID            string      `json:"id" help:"stable, never changes, rename included"`
 	Name          string      `json:"name"`
 	Description   string      `json:"description"`
 	Topics        []string    `json:"topics"`
@@ -83,6 +84,7 @@ func toJSONRepo(r *ermite.Repo) jsonRepo {
 		CIAutoCancel:       r.GetSettings().GetCiAutoCancel(),
 		Archived:           r.GetArchived(),
 		Issues:             issuesModeName(r.GetSettings().GetIssues()),
+		ID:                 r.GetId(),
 		Name:               r.GetName(),
 		Description:        r.GetDescription(),
 		Topics:             append([]string{}, r.GetTopics()...),
