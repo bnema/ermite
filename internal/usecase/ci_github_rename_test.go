@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package usecase
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"bnema.dev/ermite-actions/expr"
+
+	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports/mocks"
+)
+
+// stripIDs removes the numeric and node ids that are derived from a name
+// (stableID of the workflow or of a merge request): they stay as stored.
+func stripIDs(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, val := range x {
+			if k == "id" || k == "node_id" || k == "workflow_id" {
+				delete(x, k)
+				continue
+			}
+			x[k] = stripIDs(val)
+		}
+	case []any:
+		for i := range x {
+			x[i] = stripIDs(x[i])
+		}
+	}
+	return v
+}
+
+func decodeContext(t *testing.T, s string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	require.NoError(t, json.Unmarshal([]byte(s), &m))
+	return stripIDs(m).(map[string]any)
+}
+
+// A github context stored under a former name of the repository, given the
+// current name, is the context the run would have under that name: every
+// name, URL and workflow_ref, in the event payload too. Texts that are not
+// names (a description that holds the old name) are left alone.
+func TestWithCurrentNameRewritesEveryNameOfTheRepository(t *testing.T) {
+	t.Parallel()
+	c := &CI{cfg: CIConfig{Owner: "owner", PublicURL: "https://forge.example:8443", Retention: 90 * 24 * time.Hour}}
+	oldName, err := domain.ParseRepoName("old")
+	require.NoError(t, err)
+	newName, err := domain.ParseRepoName("fresh")
+	require.NoError(t, err)
+	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	repoAs := func(n domain.RepoName) domain.Repo {
+		return domain.Repo{ID: "0123456789abcdef0123456789abcdef", Name: n, Visibility: domain.VisibilityPrivate, Description: "the old repository", CreatedAt: at}
+	}
+	runAs := func(n domain.RepoName) domain.CIRun {
+		return domain.CIRun{
+			Repo: n, ID: 7, Number: 3, Attempt: 1, WorkflowPath: ".github/workflows/ci.yml", WorkflowName: "ci",
+			Event: "pull_request", Ref: "refs/pull/2/merge", Sha: "a", Actor: "owner", CreatedAt: at,
+		}
+	}
+	mr := domain.MergeRequest{Number: 2, Source: "feat", Target: "main", State: domain.MRStateOpen, Author: "owner", CreatedAt: at, UpdatedAt: at}
+	head, err := domain.ParseObjectID(strings.Repeat("1", 40))
+	require.NoError(t, err)
+	base, err := domain.ParseObjectID(strings.Repeat("2", 40))
+	require.NoError(t, err)
+	facts := func() pushFacts {
+		return pushFacts{defaultBranch: "main", pull: &pullFacts{mr: mr, action: domain.PullOpened, head: head, base: base, merge: head}}
+	}
+	dispatch := func() pushFacts {
+		return pushFacts{defaultBranch: "main", custom: &customEvent{name: eventDispatch}}
+	}
+	for name, f := range map[string]func() pushFacts{"pull_request": facts, "workflow_dispatch": dispatch} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stored := c.githubJSON(t.Context(), repoAs(oldName), runAs(oldName), f())
+			want := c.githubJSON(t.Context(), repoAs(newName), runAs(newName), f())
+			v, err := expr.FromJSON([]byte(stored))
+			require.NoError(t, err)
+			got := c.withCurrentName(v.(*expr.Dictionary), newName)
+			gotJSON := expr.ToJSON(got)
+			assert.Equal(t, decodeContext(t, want), decodeContext(t, gotJSON))
+			assert.NotContains(t, gotJSON, "owner/old")
+			assert.Contains(t, gotJSON, "the old repository", "a description is not a name")
+
+			same := c.withCurrentName(v.(*expr.Dictionary), oldName)
+			assert.Same(t, v, expr.Value(same), "the current name: the stored context as it is")
+		})
+	}
+}
+
+// A dependency run has no github.repository: its context is not touched.
+func TestWithCurrentNameWithoutRepository(t *testing.T) {
+	t.Parallel()
+	c := &CI{cfg: CIConfig{Owner: "owner", PublicURL: "https://forge.example"}}
+	n, err := domain.ParseRepoName("new")
+	require.NoError(t, err)
+	d := expr.NewDictionary()
+	assert.Same(t, d, c.withCurrentName(d, n))
+}
+
+// A trigger of a repository renamed between the push and its planning still
+// runs, under the name the repository has now; one deleted meanwhile (another
+// created under its name has another ID) does not.
+func TestTriggerOfARenamedRepositoryIsKept(t *testing.T) {
+	t.Parallel()
+	oldName, err := domain.ParseRepoName("old")
+	require.NoError(t, err)
+	newName, err := domain.ParseRepoName("fresh")
+	require.NoError(t, err)
+	meta := mocks.NewRepoMetaStore(t)
+	meta.EXPECT().GetByID(mock.Anything, domain.RepoID("id-1")).Return(domain.Repo{ID: "id-1", Name: newName}, nil).Once()
+	meta.EXPECT().GetByID(mock.Anything, domain.RepoID("id-gone")).Return(domain.Repo{}, domain.ErrNotFound).Once()
+	c := &CI{cfg: CIConfig{Meta: meta}}
+
+	repo, ok := c.triggerRepo(t.Context(), ciTrigger{repo: oldName, repoID: "id-1"})
+	require.True(t, ok, "renamed since the push: the same repository")
+	assert.Equal(t, newName, repo.Name)
+
+	_, ok = c.triggerRepo(t.Context(), ciTrigger{repo: oldName, repoID: "id-gone"})
+	assert.False(t, ok)
+}

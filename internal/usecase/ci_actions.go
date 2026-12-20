@@ -207,7 +207,10 @@ func (c *CI) answer(ctx context.Context, rs *runState, j *domain.CIJob, p action
 		if !onErmite {
 			return notFound, nil
 		}
-		ra.TarballURL = c.cfg.PublicURL + apiPath + "/repos/" + res.NameWithOwner + "/tarball/" + res.ResolvedSHA
+		// The name the repository has now: the archive token is bound to it,
+		// whatever name the stored resolution was made under.
+		ra.NameWithOwner = c.repoFullName(repo.Name)
+		ra.TarballURL = c.cfg.PublicURL + apiPath + "/repos/" + ra.NameWithOwner + "/tarball/" + res.ResolvedSHA
 		ra.Token = c.archiveToken(rs, j, repo, res.ResolvedSHA)
 	}
 	return ra, nil

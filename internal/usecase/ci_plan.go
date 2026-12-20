@@ -213,7 +213,9 @@ func setKey(d *expr.Dictionary, k string, v expr.Value) {
 	}
 }
 
-// githubValue is the github context of the run with the keys of the job.
+// githubValue is the github context of the run with the keys of the job,
+// under the name the repository has now (withCurrentName): rs.run names it by
+// its current name.
 func (rs *runState) githubValue(key string, attempt int32) (*expr.Dictionary, error) {
 	v, err := expr.FromJSON([]byte(rs.src.GithubJSON))
 	if err != nil {
@@ -223,6 +225,7 @@ func (rs *runState) githubValue(key string, attempt int32) (*expr.Dictionary, er
 	if !ok {
 		return nil, fmt.Errorf("the stored github context is not an object")
 	}
+	d = rs.c.withCurrentName(d, rs.run.Repo)
 	setKey(d, "job", expr.String(key))
 	setKey(d, "run_attempt", expr.String(strconv.Itoa(int(attempt))))
 	return d, nil

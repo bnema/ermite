@@ -378,6 +378,12 @@ func (c *CI) runnerJob(rs *runState, j domain.CIJob, sec jobSecrets, settings po
 		Permissions: domain.TokenPermissions(j.Permissions, rs.run.TrustedNow()),
 		Cache:       c.cacheScope(rs.run, rs.src),
 	}
+	// The runner requires the cache repository to be the github.repository of
+	// the job's contexts: a job planned before a rename of its repository keeps
+	// the name it was planned with (the cache is keyed by the ID anyway).
+	if repo := contextsRepository(j.ContextsJSON); repo != "" {
+		out.Cache.Repository = repo
+	}
 	if sec.idToken != "" && c.cfg.OIDC.Enabled() {
 		out.IDTokenURL, out.IDTokenRequestToken = c.cfg.OIDC.TokenURL(), sec.idToken
 	}
