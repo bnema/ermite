@@ -21,6 +21,10 @@ import (
 // recorded their repository ID went through FillRepoIDs.
 const journalIDsKey = "meta/journal-ids"
 
+// journalFillTries bounds the passes FillRepoIDs makes when a write
+// conflicts with its snapshot.
+const journalFillTries = 8
+
 var (
 	_ ports.JournalIDFillStore = (*Journal)(nil)
 	_ ports.RenameReadiness    = (*Store)(nil)
@@ -57,22 +61,27 @@ func (j *Journal) MarkJournalIDsFilled(ctx context.Context) error {
 
 // FillRepoIDs rewrites each entry without a repository ID that resolve
 // gives one to, in batches of at most rekeyChunkBudget encoded bytes, each
-// requiring its entries at the versions read: an entry pruned meanwhile is
-// not written back (the batch conflicts and the pass fails, to be run
-// again). Only the ID changes; the other fields, unknown ones included, are
-// kept as stored.
+// requiring its entries at the versions read. A batch that conflicts (an
+// entry pruned or rewritten since the snapshot) ends the pass, and a new one
+// starts from a new snapshot, at most journalFillTries times: the entries
+// already filled are skipped. Only the ID changes; the other fields, unknown
+// ones included, are kept as stored.
 func (j *Journal) FillRepoIDs(ctx context.Context, resolve func(name domain.RepoName, at time.Time) domain.RepoID) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, fmt.Errorf("fill journal repository IDs: %w", err)
+	done := 0
+	for range journalFillTries {
+		if err := ctx.Err(); err != nil {
+			return done, fmt.Errorf("fill journal repository IDs: %w", err)
+		}
+		n, err := j.fillOnce(ctx, resolve)
+		done += n
+		if !errors.Is(err, kv.ErrConflict) {
+			if err != nil {
+				return done, fmt.Errorf("fill journal repository IDs: %w", err)
+			}
+			return done, nil
+		}
 	}
-	n, err := j.fillOnce(ctx, resolve)
-	if errors.Is(err, kv.ErrConflict) {
-		err = domain.ErrConflict
-	}
-	if err != nil {
-		return n, fmt.Errorf("fill journal repository IDs: %w", err)
-	}
-	return n, nil
+	return done, fmt.Errorf("fill journal repository IDs: %w", domain.ErrConflict)
 }
 
 // journalFill is the pending batch of one pass of FillRepoIDs and its

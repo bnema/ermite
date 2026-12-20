@@ -90,3 +90,45 @@ func TestJournalFillSkipsAnEntryLargerThanABatch(t *testing.T) {
 	assert.Empty(t, journalRepoIDOf(t, s, big))
 	assert.Contains(t, logs.String(), "journal entry too large to rewrite")
 }
+
+// GO-009: a write between the snapshot of the fill and its batch makes the
+// batch conflict; the fill takes a new snapshot and fills the entry. A write
+// at every pass ends with domain.ErrConflict after journalFillTries passes.
+func TestJournalFillRetriesOnAConflict(t *testing.T) {
+	ctx := context.Background()
+	s := openJournalTestStore(t)
+	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	id := domain.NewRepoID()
+	key := putLegacyJournalEntry(t, s, at, 1, "proj", 10)
+	touch := func() { // the same value, a new version
+		item, ok := s.db.Get(ctx, key)
+		require.True(t, ok)
+		var b kv.Batch
+		b.Put(key, item.Value)
+		_, err := s.db.Apply(ctx, &b)
+		require.NoError(t, err)
+	}
+	passes := 0
+	n, err := s.Journal().FillRepoIDs(ctx, func(domain.RepoName, time.Time) domain.RepoID {
+		if passes++; passes == 1 {
+			touch()
+		}
+		return id
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, 2, passes)
+	assert.Equal(t, id, journalRepoIDOf(t, s, key))
+
+	other := putLegacyJournalEntry(t, s, at.Add(time.Second), 2, "other", 10)
+	passes = 0
+	_, err = s.Journal().FillRepoIDs(ctx, func(domain.RepoName, time.Time) domain.RepoID {
+		passes++
+		key = other
+		touch()
+		return id
+	})
+	require.ErrorIs(t, err, domain.ErrConflict)
+	assert.Equal(t, journalFillTries, passes)
+	assert.Empty(t, journalRepoIDOf(t, s, other))
+}
