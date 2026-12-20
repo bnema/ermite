@@ -51,7 +51,7 @@ func TestChangedWorkflow(t *testing.T) {
 		return domain.RefUpdate{Old: old, New: new, Ref: "refs/heads/x"}
 	}
 	changed := func(ups ...domain.RefUpdate) string {
-		p, err := changedWorkflow(g, ctx, f.Name, ups, ports.PushObjects{})
+		p, err := changedWorkflow(g, ctx, f.ID, ups, ports.PushObjects{})
 		require.NoError(t, err)
 		return p
 	}
@@ -68,7 +68,7 @@ func TestChangedWorkflow(t *testing.T) {
 	assert.Equal(t, ".github/workflows/ci.yml", changed(up(oid(base), oid(docs)), up(oid(docs), oid(edited))), "the first ref that changes one")
 	assert.Equal(t, "", changed(), "no update")
 
-	_, err := changedWorkflow(g, ctx, f.Name, []domain.RefUpdate{up(oid(base), "1111111111111111111111111111111111111111")}, ports.PushObjects{})
+	_, err := changedWorkflow(g, ctx, f.ID, []domain.RefUpdate{up(oid(base), "1111111111111111111111111111111111111111")}, ports.PushObjects{})
 	assert.Error(t, err, "an object git does not have is a failure, not a pass")
 }
 
@@ -90,17 +90,17 @@ func TestPushSubtreesReadsTheQuarantineOfThePushOnly(t *testing.T) {
 		"an alternate outside":     {Dir: objects + "/incoming-1", Alternates: "/tmp"},
 		"alternates without a dir": {Alternates: objects},
 	} {
-		_, err := g.PushSubtrees(ctx, f.Name, up, o, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+		_, err := g.PushSubtrees(ctx, f.ID, up, o, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 		assert.ErrorIs(t, err, domain.ErrInvalid, name)
 	}
 	// An existing directory inside the repository is accepted as a location
 	// (the object is missing: a refusal of the object, not of the path).
 	require.NoError(t, os.Mkdir(filepath.Join(objects, "incoming-1"), 0o700))
-	_, err := g.PushSubtrees(ctx, f.Name, up, ports.PushObjects{Dir: objects + "/incoming-1", Alternates: objects}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	_, err := g.PushSubtrees(ctx, f.ID, up, ports.PushObjects{Dir: objects + "/incoming-1", Alternates: objects}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "outside the repository")
 	// One that does not exist is refused.
-	_, err = g.PushSubtrees(ctx, f.Name, up, ports.PushObjects{Dir: objects + "/incoming-2"}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	_, err = g.PushSubtrees(ctx, f.ID, up, ports.PushObjects{Dir: objects + "/incoming-2"}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 }
 
@@ -119,15 +119,15 @@ func TestPushSubtreesResolvesSymbolicLinks(t *testing.T) {
 	// Inside objects/, a link to elsewhere is outside once resolved.
 	elsewhere := t.TempDir()
 	require.NoError(t, os.Symlink(elsewhere, filepath.Join(objects, "incoming-link")))
-	_, err := g.PushSubtrees(ctx, f.Name, up, ports.PushObjects{Dir: filepath.Join(objects, "incoming-link")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	_, err := g.PushSubtrees(ctx, f.ID, up, ports.PushObjects{Dir: filepath.Join(objects, "incoming-link")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	assert.ErrorIs(t, err, domain.ErrInvalid, "a link out of objects/")
-	_, err = g.PushSubtrees(ctx, f.Name, up, ports.PushObjects{Dir: objects + "/pack", Alternates: filepath.Join(objects, "incoming-link")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	_, err = g.PushSubtrees(ctx, f.ID, up, ports.PushObjects{Dir: objects + "/pack", Alternates: filepath.Join(objects, "incoming-link")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	assert.ErrorIs(t, err, domain.ErrInvalid, "an alternate that is a link out of objects/")
 
 	// A link to somewhere inside objects/ is fine.
 	require.NoError(t, os.Mkdir(filepath.Join(objects, "q1"), 0o700))
 	require.NoError(t, os.Symlink(filepath.Join(objects, "q1"), filepath.Join(objects, "q-link")))
-	_, err = g.PushSubtrees(ctx, f.Name, up, ports.PushObjects{Dir: filepath.Join(objects, "q-link")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	_, err = g.PushSubtrees(ctx, f.ID, up, ports.PushObjects{Dir: filepath.Join(objects, "q-link")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "outside the repository")
 }
@@ -147,12 +147,12 @@ func TestPushSubtreesThroughALinkedDataDirectory(t *testing.T) {
 	require.NoError(t, os.Symlink(data, link))
 	bin, err := exec.LookPath("git")
 	require.NoError(t, err)
-	g2 := gitcli.New(gitcli.Config{Bin: bin, DataDir: link, Path: os.Getenv("PATH")})
+	g2 := gitcli.New(gitcli.Config{Bin: bin, DataDir: link, Path: os.Getenv("PATH"), RepoDirOf: dirOf(link)})
 	t.Cleanup(func() { _ = g2.Close(ctx) })
 	q := filepath.Join(f.Bare, "objects", "incoming-9")
 	require.NoError(t, os.Mkdir(q, 0o700))
 	for _, dir := range []string{q, filepath.Join(link, "repos", "proj.git", "objects", "incoming-9")} {
-		p, err := g2.PushSubtrees(ctx, f.Name, []domain.RefUpdate{{Old: oidOf(t, base).String(), New: oidOf(t, wf).String(), Ref: "refs/heads/x"}},
+		p, err := g2.PushSubtrees(ctx, f.ID, []domain.RefUpdate{{Old: oidOf(t, base).String(), New: oidOf(t, wf).String(), Ref: "refs/heads/x"}},
 			ports.PushObjects{Dir: dir, Alternates: filepath.Join(link, "repos", "proj.git", "objects")}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 		require.NoError(t, err, dir)
 		assert.Equal(t, domain.EntryDirectory, p.Subtrees[oidOf(t, wf).String()].Kind, dir)
@@ -202,7 +202,7 @@ func TestFirstDifferentEntryDoesNotBufferTheDiff(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	start := time.Now()
-	p, err := g.FirstDifferentEntry(ctx, f.Name, ports.PushObjects{}, domain.ObjectID{}, oidOf(t, level))
+	p, err := g.FirstDifferentEntry(ctx, f.ID, ports.PushObjects{}, domain.ObjectID{}, oidOf(t, level))
 	took := time.Since(start)
 	runtime.ReadMemStats(&after)
 	require.NoError(t, err)
@@ -222,7 +222,7 @@ func TestFirstDifferentEntryRefusesAnEndlessPath(t *testing.T) {
 	t.Cleanup(func() { _ = g.Close(ctx) })
 	level := treeOf(t, f, "100644 blob "+f.WriteObject("blob", "x\n")+"\tf")
 	level = treeOf(t, f, "040000 tree "+level+"\t"+strings.Repeat("d", 5000)) // an entry name of 5000 bytes
-	_, err := g.FirstDifferentEntry(ctx, f.Name, ports.PushObjects{}, domain.ObjectID{}, oidOf(t, level))
+	_, err := g.FirstDifferentEntry(ctx, f.ID, ports.PushObjects{}, domain.ObjectID{}, oidOf(t, level))
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 }
 
@@ -244,7 +244,7 @@ func TestPushSubtreesPeelsAndClassifiesBothEnds(t *testing.T) {
 		id   string
 		kind domain.PushObjectType
 	}{{plain, domain.PushObjectCommit}, {tag(plain, "commit"), domain.PushObjectCommit}, {blob, domain.PushObjectBlob}, {tag(blob, "blob"), domain.PushObjectBlob}, {tree, domain.PushObjectTree}, {tag(tag(plain, "commit"), "tag"), domain.PushObjectCommit}} {
-		got, err := g.PushSubtrees(ctx, f.Name, []domain.RefUpdate{{Old: domain.ZeroOID, New: r.id}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+		got, err := g.PushSubtrees(ctx, f.ID, []domain.RefUpdate{{Old: domain.ZeroOID, New: r.id}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 		require.NoError(t, err)
 		assert.Equal(t, r.kind, got.Ends[r.id])
 		if r.kind == domain.PushObjectBlob {
@@ -252,10 +252,10 @@ func TestPushSubtreesPeelsAndClassifiesBothEnds(t *testing.T) {
 		}
 	}
 	for _, r := range []domain.RefUpdate{{Old: domain.ZeroOID, New: strings.Repeat("1", 40)}, {Old: strings.Repeat("2", 40), New: plain}, {Old: domain.ZeroOID, New: "ZZZZ"}} {
-		_, err := g.PushSubtrees(ctx, f.Name, []domain.RefUpdate{r}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+		_, err := g.PushSubtrees(ctx, f.ID, []domain.RefUpdate{r}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 		assert.ErrorIs(t, err, domain.ErrInvalid)
 	}
-	got, err := g.PushSubtrees(ctx, f.Name, []domain.RefUpdate{{Old: "invalid but deleted", New: domain.ZeroOID}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	got, err := g.PushSubtrees(ctx, f.ID, []domain.RefUpdate{{Old: "invalid but deleted", New: domain.ZeroOID}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	require.NoError(t, err)
 	assert.Empty(t, got.Ends)
 	assert.Empty(t, got.Commits)
@@ -294,7 +294,7 @@ func TestPushSubtreesEntryKinds(t *testing.T) {
 			gh := rawTree(t, f, [3]string{r.mode, "workflows", r.id})
 			root := rawTree(t, f, [3]string{"040000", ".github", gh})
 			oid := commitOf(t, f, root)
-			got, err := g.PushSubtrees(ctx, f.Name, []domain.RefUpdate{{Old: domain.ZeroOID, New: oid}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+			got, err := g.PushSubtrees(ctx, f.ID, []domain.RefUpdate{{Old: domain.ZeroOID, New: oid}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 			require.NoError(t, err)
 			assert.Equal(t, r.kind, got.Subtrees[oid].Kind)
 			assert.Equal(t, r.id, got.Subtrees[oid].ID.String())
@@ -302,7 +302,7 @@ func TestPushSubtreesEntryKinds(t *testing.T) {
 			if r.mode != "040000" {
 				root = rawTree(t, f, [3]string{r.mode, ".github", r.id})
 				oid = commitOf(t, f, root)
-				got, err = g.PushSubtrees(ctx, f.Name, []domain.RefUpdate{{Old: domain.ZeroOID, New: oid}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+				got, err = g.PushSubtrees(ctx, f.ID, []domain.RefUpdate{{Old: domain.ZeroOID, New: oid}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 				require.NoError(t, err)
 				assert.NotContains(t, got.Subtrees, oid)
 			}
@@ -358,7 +358,7 @@ func TestPushSubtreesCommitsAndParents(t *testing.T) {
 	t.Cleanup(func() { _ = g.Close(ctx) })
 	side := h.commit("B", "", h.o)
 	merge := h.commit("A", "", h.m, side)
-	got, err := g.PushSubtrees(ctx, h.f.Name, []domain.RefUpdate{{Old: h.m, New: merge}, {Old: domain.ZeroOID, New: merge}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	got, err := g.PushSubtrees(ctx, h.f.ID, []domain.RefUpdate{{Old: h.m, New: merge}, {Old: domain.ZeroOID, New: merge}}, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	require.NoError(t, err)
 	want := h.f.Git("rev-list", "--parents", merge, "--not", "--all")
 	var lines []string
@@ -374,7 +374,7 @@ func TestPushSubtreesCommitsAndParents(t *testing.T) {
 	assert.Equal(t, h.trees["A"], got.Subtrees[domain.HeadKey].ID.String())
 	assert.Equal(t, h.trees["B"], got.Subtrees[h.o].ID.String())
 	// Any directory path is accepted; the reader has no workflow path policy.
-	other, err := g.PushSubtrees(ctx, h.f.Name, []domain.RefUpdate{{Old: h.m, New: merge}}, ports.PushObjects{}, "README", domain.DefaultPushWalkBounds())
+	other, err := g.PushSubtrees(ctx, h.f.ID, []domain.RefUpdate{{Old: h.m, New: merge}}, ports.PushObjects{}, "README", domain.DefaultPushWalkBounds())
 	require.NoError(t, err)
 	assert.Equal(t, domain.EntryFile, other.Subtrees[merge].Kind)
 	assert.NotContains(t, other.Subtrees, domain.HeadKey, "HEAD is lazy for non-creates")
@@ -404,10 +404,10 @@ func TestPushSubtreesBoundsThePushedCommits(t *testing.T) {
 	}
 	// Plain commits carry the workflows of main (the fast-import tree has none,
 	// so the chain is "removing" them): allowed, whatever their number, up to the bound.
-	p, err := g.PushSubtrees(ctx, h.f.Name, []domain.RefUpdate{{Old: h.m, New: chain(20), Ref: "refs/heads/main"}}, ports.PushObjects{}, domain.WorkflowDir, domain.PushWalkBounds{Commits: 20, IDs: 80})
+	p, err := g.PushSubtrees(ctx, h.f.ID, []domain.RefUpdate{{Old: h.m, New: chain(20), Ref: "refs/heads/main"}}, ports.PushObjects{}, domain.WorkflowDir, domain.PushWalkBounds{Commits: 20, IDs: 80})
 	require.NoError(t, err)
 	assert.Len(t, p.Commits, 20)
-	_, err = g.PushSubtrees(ctx, h.f.Name, []domain.RefUpdate{{Old: h.m, New: chain(21), Ref: "refs/heads/main"}}, ports.PushObjects{}, domain.WorkflowDir, domain.PushWalkBounds{Commits: 20, IDs: 80})
+	_, err = g.PushSubtrees(ctx, h.f.ID, []domain.RefUpdate{{Old: h.m, New: chain(21), Ref: "refs/heads/main"}}, ports.PushObjects{}, domain.WorkflowDir, domain.PushWalkBounds{Commits: 20, IDs: 80})
 	assert.ErrorIs(t, err, domain.ErrInvalid, "more commits than the bound refuses the push")
 }
 
@@ -470,7 +470,7 @@ func TestParseRevListRejectsManyParentsEarly(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalid, "a line over the bound")
 }
 
-func changedWorkflow(g *gitcli.Git, ctx context.Context, repo domain.RepoName, ups []domain.RefUpdate, objects ports.PushObjects) (string, error) {
+func changedWorkflow(g *gitcli.Git, ctx context.Context, repo domain.RepoID, ups []domain.RefUpdate, objects ports.PushObjects) (string, error) {
 	t, err := g.PushSubtrees(ctx, repo, ups, objects, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	if err != nil {
 		return "", err
@@ -495,13 +495,13 @@ func TestFirstDifferentEntry(t *testing.T) {
 	f := readertest.NewFixture(t, data, "proj")
 	t.Cleanup(func() { _ = g.Close(ctx) })
 	tree := oidOf(t, treeOf(t, f, "100644 blob "+f.WriteObject("blob", "x\n")+"\tci.yml"))
-	entry, err := g.FirstDifferentEntry(ctx, f.Name, ports.PushObjects{}, domain.ObjectID{}, tree)
+	entry, err := g.FirstDifferentEntry(ctx, f.ID, ports.PushObjects{}, domain.ObjectID{}, tree)
 	require.NoError(t, err)
 	assert.Equal(t, "ci.yml", entry)
-	entry, err = g.FirstDifferentEntry(ctx, f.Name, ports.PushObjects{}, tree, tree)
+	entry, err = g.FirstDifferentEntry(ctx, f.ID, ports.PushObjects{}, tree, tree)
 	require.NoError(t, err)
 	assert.Empty(t, entry)
-	_, err = g.FirstDifferentEntry(ctx, f.Name, ports.PushObjects{Dir: t.TempDir()}, domain.ObjectID{}, tree)
+	_, err = g.FirstDifferentEntry(ctx, f.ID, ports.PushObjects{Dir: t.TempDir()}, domain.ObjectID{}, tree)
 	assert.ErrorIs(t, err, domain.ErrInvalid)
 }
 
@@ -512,7 +512,7 @@ func TestChangedWorkflowPushHistories(t *testing.T) {
 	t.Cleanup(func() { _ = g.Close(ctx) })
 	run := func(old, tip, want string) {
 		t.Helper()
-		got, err := changedWorkflow(g, ctx, h.f.Name, []domain.RefUpdate{{Old: old, New: tip, Ref: "refs/heads/pushed"}}, ports.PushObjects{})
+		got, err := changedWorkflow(g, ctx, h.f.ID, []domain.RefUpdate{{Old: old, New: tip, Ref: "refs/heads/pushed"}}, ports.PushObjects{})
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
 	}
@@ -524,7 +524,7 @@ func TestChangedWorkflowPushHistories(t *testing.T) {
 	h.f.Git("symbolic-ref", "HEAD", "refs/heads/nothing")
 	run(domain.ZeroOID, h.m, ".github/workflows/ci.yml")
 	ups := []domain.RefUpdate{{Old: domain.ZeroOID, New: h.m, Ref: "refs/tags/t"}}
-	trees, err := g.PushSubtrees(ctx, h.f.Name, ups, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	trees, err := g.PushSubtrees(ctx, h.f.ID, ups, ports.PushObjects{}, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	require.NoError(t, err)
 	assert.NotContains(t, trees.Subtrees, domain.HeadKey)
 	plain := h.commit("", "")

@@ -427,7 +427,7 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, id domain.RepoID
 		f.filesTruncated = more
 	}
 	if !more && base != f.commit {
-		paths, _, err := c.cfg.Diff.ChangedPaths(ctx, repo, base, f.commit, workflow.MaxFilesEvaluated)
+		paths, _, err := c.cfg.Diff.ChangedPaths(ctx, id, base, f.commit, workflow.MaxFilesEvaluated)
 		if err != nil {
 			f.filesTruncated = true // diff unavailable: runs
 		} else {
@@ -448,7 +448,7 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, id domain.RepoID
 // that a branch has lists that commit alone (not recorded). No file list:
 // paths filters are not evaluated for tags.
 func (c *CI) collectTag(ctx context.Context, repo domain.RepoName, id domain.RepoID, f pushFacts) (pushFacts, error) {
-	cs, _, err := c.cfg.Diff.CommitsOffBranches(ctx, repo, f.commit, ports.MaxCommitLimit)
+	cs, _, err := c.cfg.Diff.CommitsOffBranches(ctx, id, f.commit, ports.MaxCommitLimit)
 	if err != nil {
 		return f, fmt.Errorf("read the commits of the tag: %w", err)
 	}

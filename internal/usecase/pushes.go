@@ -233,7 +233,7 @@ func (u *Pushes) CheckRefRules(ctx context.Context, p domain.Principal, name dom
 		}
 	}
 	if p.ViaJobToken() {
-		if err := u.checkWorkflows(ctx, name, updates, objects); err != nil {
+		if err := u.checkWorkflows(ctx, name, id, updates, objects); err != nil {
 			return err
 		}
 	}
@@ -254,11 +254,11 @@ func (u *Pushes) CheckRefRules(ctx context.Context, p domain.Principal, name dom
 // "workflows" permission, which no job token can have).
 const workflowRefusal = "refusing to allow a GitHub App to create or update workflow `%s` without `workflows` permission"
 
-func (u *Pushes) checkWorkflows(ctx context.Context, name domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects) error {
+func (u *Pushes) checkWorkflows(ctx context.Context, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects) error {
 	if u.trees == nil {
 		return fmt.Errorf("%w: the token of a job may not push here", domain.ErrRejected)
 	}
-	t, err := u.trees.PushSubtrees(ctx, name, updates, objects, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	t, err := u.trees.PushSubtrees(ctx, id, updates, objects, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	if err != nil {
 		return workflowReadError(name, err)
 	}
@@ -269,7 +269,7 @@ func (u *Pushes) checkWorkflows(ctx context.Context, name domain.RepoName, updat
 	if !found {
 		return nil
 	}
-	entry, err := u.trees.FirstDifferentEntry(ctx, name, objects, c.Old, c.New)
+	entry, err := u.trees.FirstDifferentEntry(ctx, id, objects, c.Old, c.New)
 	if err != nil {
 		return workflowReadError(name, err)
 	}

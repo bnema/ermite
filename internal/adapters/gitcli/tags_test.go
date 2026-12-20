@@ -15,17 +15,17 @@ func TestCreateReleaseTag(t *testing.T) {
 	ctx := context.Background()
 	m := newMergeFixture(t, data)
 	t.Cleanup(func() { _ = g.Close(ctx) })
-	require.NoError(t, g.CreateTag(ctx, m.f.Name, "v1.0", m.a))
+	require.NoError(t, g.CreateTag(ctx, m.f.ID, "v1.0", m.a))
 	rev, err := domain.ParseRevision("refs/tags/v1.0")
 	require.NoError(t, err)
 	got, err := g.ResolveRevision(ctx, m.f.ID, rev)
 	require.NoError(t, err)
 	require.Equal(t, m.a, got.CommitID)
-	require.ErrorIs(t, g.CreateTag(ctx, m.f.Name, "v1.0", m.d), domain.ErrAlreadyExists)
+	require.ErrorIs(t, g.CreateTag(ctx, m.f.ID, "v1.0", m.d), domain.ErrAlreadyExists)
 	got, err = g.ResolveRevision(ctx, m.f.ID, rev)
 	require.NoError(t, err)
 	require.Equal(t, m.a, got.CommitID)
 	for _, tag := range []string{"", "../bad", "bad^{commit}", "bad\\name"} {
-		require.ErrorIs(t, g.CreateTag(ctx, m.f.Name, tag, m.d), domain.ErrInvalid, tag)
+		require.ErrorIs(t, g.CreateTag(ctx, m.f.ID, tag, m.d), domain.ErrInvalid, tag)
 	}
 }

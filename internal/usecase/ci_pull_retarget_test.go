@@ -40,9 +40,9 @@ func TestPullEventFollowsRetarget(t *testing.T) {
 			const id = domain.RepoID("rid")
 			store.EXPECT().Get(mock.Anything, id, mr.Number).Return(mr, nil)
 			git.EXPECT().BranchHead(mock.Anything, domain.RepoID("rid"), "main").Return(newBase, nil).Once()
-			pull.EXPECT().PullRef(mock.Anything, repo, domain.PullMergeRef(mr.Number)).Return(domain.ObjectID{}, domain.ErrNotFound).Once()
+			pull.EXPECT().PullRef(mock.Anything, domain.RepoID("rid"), domain.PullMergeRef(mr.Number)).Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 			// The test merge is of the new target's tip; a conflict ends the event here.
-			pull.EXPECT().TestMerge(mock.Anything, repo, newBase, head).Return(domain.ObjectID{}, false, nil).Once()
+			pull.EXPECT().TestMerge(mock.Anything, domain.RepoID("rid"), newBase, head).Return(domain.ObjectID{}, false, nil).Once()
 			git.EXPECT().BranchHead(mock.Anything, domain.RepoID("rid"), "sub").Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 			c := &CI{cfg: CIConfig{MRs: store, Git: git, Pull: pull}}
 			c.pull = newPullQueue(1, 1, 1)
@@ -206,7 +206,7 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	const id = domain.RepoID("rid")
 	mrs.EXPECT().Get(mock.Anything, id, mr.Number).Return(mr, nil).Once()
 	// The merge ref already is the merge of the event: nothing to compute.
-	pull.EXPECT().PullRef(mock.Anything, repo, domain.PullMergeRef(mr.Number)).Return(merge, nil).Once()
+	pull.EXPECT().PullRef(mock.Anything, domain.RepoID("rid"), domain.PullMergeRef(mr.Number)).Return(merge, nil).Once()
 	git.EXPECT().ListRange(mock.Anything, domain.RepoID("rid"), domain.ObjectID{}, merge, 1).
 		Return([]domain.Commit{{ID: merge, Parents: []domain.ObjectID{base, head}}}, false, nil).Once()
 	// Publication sees the same target and a source that moved on: no ref moves.

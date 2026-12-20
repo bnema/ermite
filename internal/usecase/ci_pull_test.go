@@ -211,7 +211,7 @@ func TestPullTipsTrustedFailsClosed(t *testing.T) {
 			if refErr == nil && w.mergeRef.IsZero() {
 				refErr = domain.ErrNotFound
 			}
-			pull.EXPECT().PullRef(mock.Anything, repo, domain.PullMergeRef(1)).Return(w.mergeRef, refErr).Maybe()
+			pull.EXPECT().PullRef(mock.Anything, id, domain.PullMergeRef(1)).Return(w.mergeRef, refErr).Maybe()
 			git := mocks.NewMergeGit(t)
 			git.EXPECT().ListRange(mock.Anything, id, domain.ObjectID{}, merge, 1).Return(w.commits, false, w.listErr).Maybe()
 			git.EXPECT().MergeBase(mock.Anything, id, mock.Anything, merged).Return(w.mb, w.mbErr).Maybe()

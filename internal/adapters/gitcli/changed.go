@@ -21,11 +21,11 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // renames not detected (a rename lists both paths, as GitHub's push filters
 // see it), and stops reading after max paths: truncated tells there were more.
 // A zero base diffs against the empty tree.
-func (g *Git) ChangedPaths(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID, limit int) ([]string, bool, error) {
+func (g *Git) ChangedPaths(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID, limit int) ([]string, bool, error) {
 	if limit < 1 || head.IsZero() {
 		return nil, false, fmt.Errorf("changed paths: %w: limit %d", domain.ErrInvalid, limit)
 	}
-	dir, err := g.repoDir(repo)
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return nil, false, err
 	}
@@ -61,7 +61,7 @@ func (g *Git) ChangedPaths(ctx context.Context, repo domain.RepoName, base, head
 // (refs/heads/*), newest first, at most limit. It runs
 // `git log --not --branches --not <head>`: tags do not count, so the commit of
 // another tag that no branch has is listed.
-func (g *Git) CommitsOffBranches(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) ([]domain.Commit, bool, error) {
+func (g *Git) CommitsOffBranches(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) ([]domain.Commit, bool, error) {
 	if head.IsZero() {
 		return nil, false, fmt.Errorf("commits off branches: %w: no head", domain.ErrInvalid)
 	}
@@ -70,9 +70,9 @@ func (g *Git) CommitsOffBranches(ctx context.Context, repo domain.RepoName, head
 	if limit < 1 || limit > ports.MaxCommitLimit {
 		return nil, false, fmt.Errorf("list range: %w: limit %d", domain.ErrInvalidPageSize, limit)
 	}
-	dir, err := g.repoDir(repo)
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return nil, false, err
 	}
-	return g.logCommits(ctx, dir, repo.String(), head, limit, []string{"--not", "--branches", "--not"}, nil)
+	return g.logCommits(ctx, dir, string(repo), head, limit, []string{"--not", "--branches", "--not"}, nil)
 }

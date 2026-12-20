@@ -24,9 +24,9 @@ const (
 )
 
 // PushSubtrees peels push endpoints, walks new commits, and reads entries at path.
-func (g *Git) PushSubtrees(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error) {
+func (g *Git) PushSubtrees(ctx context.Context, repo domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error) {
 	out := domain.PushSubtrees{Ends: map[string]domain.PushObjectType{}, Subtrees: map[string]domain.Subtree{}}
-	dir, err := g.repoDir(repo)
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return out, err
 	}
@@ -247,8 +247,8 @@ func (g *Git) subtreesAt(ctx context.Context, dir string, extra []string, ids []
 }
 
 // FirstDifferentEntry streams the first differing top-level entry of two trees.
-func (g *Git) FirstDifferentEntry(ctx context.Context, repo domain.RepoName, objects ports.PushObjects, oldID, newID domain.ObjectID) (string, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) FirstDifferentEntry(ctx context.Context, repo domain.RepoID, objects ports.PushObjects, oldID, newID domain.ObjectID) (string, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return "", err
 	}

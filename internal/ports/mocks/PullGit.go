@@ -48,7 +48,7 @@ func (_m *PullGit) EXPECT() *PullGit_Expecter {
 }
 
 // PullRef provides a mock function for the type PullGit
-func (_mock *PullGit) PullRef(ctx context.Context, repo domain.RepoName, ref string) (domain.ObjectID, error) {
+func (_mock *PullGit) PullRef(ctx context.Context, repo domain.RepoID, ref string) (domain.ObjectID, error) {
 	ret := _mock.Called(ctx, repo, ref)
 
 	if len(ret) == 0 {
@@ -57,15 +57,15 @@ func (_mock *PullGit) PullRef(ctx context.Context, repo domain.RepoName, ref str
 
 	var r0 domain.ObjectID
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) (domain.ObjectID, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) (domain.ObjectID, error)); ok {
 		return returnFunc(ctx, repo, ref)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) domain.ObjectID); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) domain.ObjectID); ok {
 		r0 = returnFunc(ctx, repo, ref)
 	} else {
 		r0 = ret.Get(0).(domain.ObjectID)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, string) error); ok {
 		r1 = returnFunc(ctx, repo, ref)
 	} else {
 		r1 = ret.Error(1)
@@ -80,21 +80,21 @@ type PullGit_PullRef_Call struct {
 
 // PullRef is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - ref string
 func (_e *PullGit_Expecter) PullRef(ctx any, repo any, ref any) *PullGit_PullRef_Call {
 	return &PullGit_PullRef_Call{Call: _e.mock.On("PullRef", ctx, repo, ref)}
 }
 
-func (_c *PullGit_PullRef_Call) Run(run func(ctx context.Context, repo domain.RepoName, ref string)) *PullGit_PullRef_Call {
+func (_c *PullGit_PullRef_Call) Run(run func(ctx context.Context, repo domain.RepoID, ref string)) *PullGit_PullRef_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -114,13 +114,13 @@ func (_c *PullGit_PullRef_Call) Return(objectID domain.ObjectID, err error) *Pul
 	return _c
 }
 
-func (_c *PullGit_PullRef_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, ref string) (domain.ObjectID, error)) *PullGit_PullRef_Call {
+func (_c *PullGit_PullRef_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, ref string) (domain.ObjectID, error)) *PullGit_PullRef_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // SetPullRef provides a mock function for the type PullGit
-func (_mock *PullGit) SetPullRef(ctx context.Context, repo domain.RepoName, ref string, id domain.ObjectID) error {
+func (_mock *PullGit) SetPullRef(ctx context.Context, repo domain.RepoID, ref string, id domain.ObjectID) error {
 	ret := _mock.Called(ctx, repo, ref, id)
 
 	if len(ret) == 0 {
@@ -128,7 +128,7 @@ func (_mock *PullGit) SetPullRef(ctx context.Context, repo domain.RepoName, ref 
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string, domain.ObjectID) error); ok {
 		r0 = returnFunc(ctx, repo, ref, id)
 	} else {
 		r0 = ret.Error(0)
@@ -143,22 +143,22 @@ type PullGit_SetPullRef_Call struct {
 
 // SetPullRef is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - ref string
 //   - id domain.ObjectID
 func (_e *PullGit_Expecter) SetPullRef(ctx any, repo any, ref any, id any) *PullGit_SetPullRef_Call {
 	return &PullGit_SetPullRef_Call{Call: _e.mock.On("SetPullRef", ctx, repo, ref, id)}
 }
 
-func (_c *PullGit_SetPullRef_Call) Run(run func(ctx context.Context, repo domain.RepoName, ref string, id domain.ObjectID)) *PullGit_SetPullRef_Call {
+func (_c *PullGit_SetPullRef_Call) Run(run func(ctx context.Context, repo domain.RepoID, ref string, id domain.ObjectID)) *PullGit_SetPullRef_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -183,13 +183,13 @@ func (_c *PullGit_SetPullRef_Call) Return(err error) *PullGit_SetPullRef_Call {
 	return _c
 }
 
-func (_c *PullGit_SetPullRef_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, ref string, id domain.ObjectID) error) *PullGit_SetPullRef_Call {
+func (_c *PullGit_SetPullRef_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, ref string, id domain.ObjectID) error) *PullGit_SetPullRef_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // TestMerge provides a mock function for the type PullGit
-func (_mock *PullGit) TestMerge(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID) (domain.ObjectID, bool, error) {
+func (_mock *PullGit) TestMerge(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID) (domain.ObjectID, bool, error) {
 	ret := _mock.Called(ctx, repo, base, head)
 
 	if len(ret) == 0 {
@@ -199,20 +199,20 @@ func (_mock *PullGit) TestMerge(ctx context.Context, repo domain.RepoName, base 
 	var r0 domain.ObjectID
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) (domain.ObjectID, bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) (domain.ObjectID, bool, error)); ok {
 		return returnFunc(ctx, repo, base, head)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) domain.ObjectID); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) domain.ObjectID); ok {
 		r0 = returnFunc(ctx, repo, base, head)
 	} else {
 		r0 = ret.Get(0).(domain.ObjectID)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) bool); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) bool); ok {
 		r1 = returnFunc(ctx, repo, base, head)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) error); ok {
 		r2 = returnFunc(ctx, repo, base, head)
 	} else {
 		r2 = ret.Error(2)
@@ -227,22 +227,22 @@ type PullGit_TestMerge_Call struct {
 
 // TestMerge is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - base domain.ObjectID
 //   - head domain.ObjectID
 func (_e *PullGit_Expecter) TestMerge(ctx any, repo any, base any, head any) *PullGit_TestMerge_Call {
 	return &PullGit_TestMerge_Call{Call: _e.mock.On("TestMerge", ctx, repo, base, head)}
 }
 
-func (_c *PullGit_TestMerge_Call) Run(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID)) *PullGit_TestMerge_Call {
+func (_c *PullGit_TestMerge_Call) Run(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID)) *PullGit_TestMerge_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -267,7 +267,7 @@ func (_c *PullGit_TestMerge_Call) Return(tree domain.ObjectID, clean bool, err e
 	return _c
 }
 
-func (_c *PullGit_TestMerge_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID) (domain.ObjectID, bool, error)) *PullGit_TestMerge_Call {
+func (_c *PullGit_TestMerge_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID) (domain.ObjectID, bool, error)) *PullGit_TestMerge_Call {
 	_c.Call.Return(run)
 	return _c
 }

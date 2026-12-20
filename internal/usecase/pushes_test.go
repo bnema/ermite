@@ -471,7 +471,7 @@ type fakePushTrees struct {
 	change      bool
 }
 
-func (g *fakePushTrees) PushSubtrees(_ context.Context, _ domain.RepoName, ups []domain.RefUpdate, o ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error) {
+func (g *fakePushTrees) PushSubtrees(_ context.Context, _ domain.RepoID, ups []domain.RefUpdate, o ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error) {
 	g.got, g.objs, g.subtreePath, g.bounds = ups, o, path, bounds
 	if g.data != nil {
 		return *g.data, g.err
@@ -488,7 +488,7 @@ func (g *fakePushTrees) PushSubtrees(_ context.Context, _ domain.RepoName, ups [
 	return t, g.err
 }
 
-func (g *fakePushTrees) FirstDifferentEntry(_ context.Context, _ domain.RepoName, _ ports.PushObjects, old, new domain.ObjectID) (string, error) {
+func (g *fakePushTrees) FirstDifferentEntry(_ context.Context, _ domain.RepoID, _ ports.PushObjects, old, new domain.ObjectID) (string, error) {
 	g.calls++
 	g.old, g.new = old, new
 	return strings.TrimPrefix(g.path, domain.WorkflowDir+"/"), g.diffErr

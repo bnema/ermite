@@ -248,11 +248,6 @@ func RepoDir(dataDir string, name domain.RepoName) string {
 // wiring, before the adapter serves.
 func (g *Git) OnTrash(fn func(id domain.RepoID)) { g.onTrash.Store(&fn) }
 
-// repoDir returns repos/<name>.git, or domain.ErrNotFound if it is missing.
-func (g *Git) repoDir(name domain.RepoName) (string, error) {
-	return existingDir(RepoDir(g.dataDir, name), name.String())
-}
-
 // errNoResolver is the failure of the ID-taking methods of an adapter built
 // without Config.RepoDirOf.
 var errNoResolver = errors.New("gitcli: no RepoDirOf configured")

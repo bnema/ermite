@@ -376,7 +376,7 @@ type countingPull struct {
 	merges atomic.Int32
 }
 
-func (p *countingPull) TestMerge(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID) (domain.ObjectID, bool, error) {
+func (p *countingPull) TestMerge(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (domain.ObjectID, bool, error) {
 	p.merges.Add(1)
 	return p.PullGit.TestMerge(ctx, repo, base, head)
 }

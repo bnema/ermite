@@ -252,7 +252,7 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 		if _, err := r.authorizedRepo(ctx, rel.Repo, id); err != nil {
 			return err
 		}
-		err = r.tags.CreateTag(ctx, rel.Repo, rel.Tag, oid)
+		err = r.tags.CreateTag(ctx, id, rel.Tag, oid)
 		if errors.Is(err, domain.ErrAlreadyExists) {
 			oid, err = r.resolve(ctx, id, "refs/tags/"+rel.Tag)
 		} else if err == nil {

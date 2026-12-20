@@ -100,7 +100,7 @@ func newPinRig(t *testing.T, o pinOpts) *pinRig {
 			return []domain.Commit{{ID: r.tip, Message: "change"}}, false, nil
 		}).Maybe()
 	diff := mocks.NewCIGit(t)
-	diff.EXPECT().ChangedPaths(mock.Anything, r.repo, mock.Anything, mock.Anything, mock.Anything).Return([]string{"a"}, false, nil).Maybe()
+	diff.EXPECT().ChangedPaths(mock.Anything, r.old, mock.Anything, mock.Anything, mock.Anything).Return([]string{"a"}, false, nil).Maybe()
 	reader := mocks.NewRepoReader(t)
 	if !o.noReader {
 		// Every read is of the repository the trigger is for, even once replaced.

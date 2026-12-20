@@ -310,7 +310,7 @@ func pullUntrusted(ctx context.Context, repo domain.RepoName, ev ports.PullReque
 // lastMerge returns the last merge commit published for a request and its two
 // parents (base, head); zero and no error when there is none.
 func (c *CI) lastMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID, number int64) (domain.ObjectID, []domain.ObjectID, error) {
-	merge, err := c.cfg.Pull.PullRef(ctx, repo, domain.PullMergeRef(number))
+	merge, err := c.cfg.Pull.PullRef(ctx, id, domain.PullMergeRef(number))
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.ObjectID{}, nil, nil
 	}
@@ -647,10 +647,10 @@ func (c *CI) rescanPulls(ctx context.Context, r domain.Repo) error {
 // there is one, merges base and head. A head that conflicts has no merge ref and
 // counts as current once the head ref is right: the next push or move tries again.
 func (c *CI) pullRefsCurrent(ctx context.Context, id domain.RepoID, mr domain.MergeRequest, head, base domain.ObjectID) bool {
-	if cur, err := c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullHeadRef(mr.Number)); err != nil || cur != head {
+	if cur, err := c.cfg.Pull.PullRef(ctx, id, domain.PullHeadRef(mr.Number)); err != nil || cur != head {
 		return false
 	}
-	merge, err := c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullMergeRef(mr.Number))
+	merge, err := c.cfg.Pull.PullRef(ctx, id, domain.PullMergeRef(mr.Number))
 	if err != nil {
 		return false // none: a refresh decides whether the merge is clean
 	}
@@ -923,7 +923,7 @@ func (c *CI) mergeOf(ctx context.Context, k pullKey, mr domain.MergeRequest, hea
 	if head.IsZero() || base.IsZero() {
 		return st, nil
 	}
-	if old, err := c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullMergeRef(mr.Number)); err == nil {
+	if old, err := c.cfg.Pull.PullRef(ctx, k.id, domain.PullMergeRef(mr.Number)); err == nil {
 		cs, _, err := c.cfg.Git.ListRange(ctx, k.id, domain.ObjectID{}, old, 1)
 		if err == nil && len(cs) == 1 && len(cs[0].Parents) == 2 && cs[0].Parents[0] == base && cs[0].Parents[1] == head {
 			st.merge, st.clean = old, true
@@ -932,7 +932,7 @@ func (c *CI) mergeOf(ctx context.Context, k pullKey, mr domain.MergeRequest, hea
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return st, err
 	}
-	tree, clean, err := c.cfg.Pull.TestMerge(ctx, mr.Repo, base, head)
+	tree, clean, err := c.cfg.Pull.TestMerge(ctx, k.id, base, head)
 	if err != nil {
 		return st, err
 	}
@@ -975,7 +975,7 @@ func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeR
 		if err != nil || curHead != st.head {
 			return ignoreNotFound(err)
 		}
-		moved, err := c.movePullRef(ctx, mr.Repo, domain.PullHeadRef(mr.Number), st.head)
+		moved, err := c.movePullRef(ctx, id, domain.PullHeadRef(mr.Number), st.head)
 		if err != nil {
 			return err
 		}
@@ -987,7 +987,7 @@ func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeR
 		if err != nil || curBase != st.base {
 			return ignoreNotFound(err)
 		}
-		moved, err = c.movePullRef(ctx, mr.Repo, domain.PullMergeRef(mr.Number), st.merge)
+		moved, err = c.movePullRef(ctx, id, domain.PullMergeRef(mr.Number), st.merge)
 		changed = changed || moved
 		return err
 	})
@@ -999,7 +999,7 @@ func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeR
 
 // movePullRef points the pull ref ref of repo at to unless it is there
 // already, and reports whether it moved.
-func (c *CI) movePullRef(ctx context.Context, repo domain.RepoName, ref string, to domain.ObjectID) (bool, error) {
+func (c *CI) movePullRef(ctx context.Context, repo domain.RepoID, ref string, to domain.ObjectID) (bool, error) {
 	old, err := c.cfg.Pull.PullRef(ctx, repo, ref)
 	if err == nil && old == to {
 		return false, nil
@@ -1032,7 +1032,7 @@ func ignoreNotFound(err error) error {
 // computed again. ok is false when the request has neither (its branch never
 // existed).
 func (c *CI) closedPull(ctx context.Context, e pullEvent, mr domain.MergeRequest) (st pullState, ok bool, err error) {
-	if st.merge, err = c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullMergeRef(mr.Number)); err != nil && !errors.Is(err, domain.ErrNotFound) {
+	if st.merge, err = c.cfg.Pull.PullRef(ctx, e.repoID, domain.PullMergeRef(mr.Number)); err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return st, false, err
 	}
 	st.head = e.head
@@ -1040,7 +1040,7 @@ func (c *CI) closedPull(ctx context.Context, e pullEvent, mr domain.MergeRequest
 		st.head = mr.HeadID
 	}
 	if st.head.IsZero() {
-		if st.head, err = c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullHeadRef(mr.Number)); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		if st.head, err = c.cfg.Pull.PullRef(ctx, e.repoID, domain.PullHeadRef(mr.Number)); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return st, false, err
 		}
 	}
@@ -1116,7 +1116,7 @@ func (c *CI) startPullRuns(ctx context.Context, e pullEvent, mr domain.MergeRequ
 	f.filesTruncated = true // unavailable unless read below: a paths filter then passes
 	if !st.base.IsZero() {
 		if mb, err := c.cfg.Git.MergeBase(ctx, e.repoID, st.base, st.head); err == nil {
-			if paths, truncated, err := c.cfg.Diff.ChangedPaths(ctx, e.repo, mb, st.head, workflow.MaxFilesEvaluated); err == nil {
+			if paths, truncated, err := c.cfg.Diff.ChangedPaths(ctx, e.repoID, mb, st.head, workflow.MaxFilesEvaluated); err == nil {
 				f.files, f.filesTruncated = paths, truncated
 			}
 		}
