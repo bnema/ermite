@@ -279,7 +279,7 @@ func recoverPanic(next connect.ServerFunc) connect.ServerFunc {
 					panic(p)
 				}
 				log := zerowrap.FromCtx(ctx)
-				log.Error().Interface("panic", p).Str("procedure", spec.Procedure).Msg("api handler panicked")
+				log.Error().Interface("panic", p).Msg("api handler panicked") // the logger names the procedure
 				err = connect.NewError(connect.CodeInternal, "internal error")
 			}
 		}()
