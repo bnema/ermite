@@ -181,7 +181,7 @@ func (g *Git) Trash(ctx context.Context, repo domain.RepoID) error {
 		// before: a rename that fails leaves the repository where it was, with
 		// its process still serving it, and a process dropped first would only
 		// be started again by the next read. Reads between the rename and the
-		// forget find no directory (repoDir fails first), and the pool is keyed
+		// forget find no directory (repoDirOf fails first), and the pool is keyed
 		// by directory, so the stale process cannot answer for a new repository
 		// before it is dropped here.
 		g.cat.forget(src)
@@ -262,11 +262,15 @@ func (g *Git) resolve(ctx context.Context, repo domain.RepoID) (string, error) {
 }
 
 // repoDirOf returns the directory of repo, or domain.ErrNotFound if the ID is
-// unknown or the directory is missing.
+// unknown or the directory is missing. Another failure of the resolver is
+// returned wrapped with the ID.
 func (g *Git) repoDirOf(ctx context.Context, repo domain.RepoID) (string, error) {
 	dir, err := g.resolve(ctx, repo)
-	if err != nil {
+	if errors.Is(err, domain.ErrNotFound) {
 		return "", err
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve repository %s: %w", repo, err)
 	}
 	return existingDir(dir, string(repo))
 }

@@ -213,6 +213,10 @@ func (p *Pusher) repoDir(ctx context.Context, id domain.RepoID) (string, error) 
 		return "", fmt.Errorf("mirror push of repository %s: %w", id, err)
 	}
 	if err != nil {
+		// A failed push is a classified MirrorError (ports.MirrorPusher), which
+		// carries no cause: the cause is logged.
+		log := zerowrap.FromCtx(ctx)
+		log.Error().Err(fmt.Errorf("resolve repository %s: %w", id, err)).Msg("mirror push")
 		return "", &domain.MirrorError{Class: domain.MirrorClassInternal, Detail: "resolve the repository directory"}
 	}
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {

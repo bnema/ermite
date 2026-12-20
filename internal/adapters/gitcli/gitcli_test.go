@@ -376,3 +376,20 @@ func TestUnknownIDIsNotFound(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 }
+
+// A resolver failure other than an unknown ID is returned wrapped with the ID,
+// and is not domain.ErrNotFound.
+func TestResolverFailureNamesTheID(t *testing.T) {
+	bin, err := exec.LookPath("git")
+	if err != nil {
+		unusable(t, "git not found")
+	}
+	boom := errors.New("kv: store unavailable")
+	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: t.TempDir(), Path: os.Getenv("PATH"),
+		RepoDirOf: func(context.Context, domain.RepoID) (string, error) { return "", boom }})
+	t.Cleanup(func() { _ = g.Close(context.Background()) })
+	_, err = g.ListRefs(context.Background(), "id-x")
+	require.ErrorIs(t, err, boom)
+	assert.NotErrorIs(t, err, domain.ErrNotFound)
+	assert.Contains(t, err.Error(), "resolve repository id-x")
+}

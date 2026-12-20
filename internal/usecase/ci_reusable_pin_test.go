@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package usecase
+
+import (
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports/mocks"
+)
+
+// A local "uses: ./..." is read in the repository of the run, by its ID, even
+// when the name now names another repository; a call from a file of another
+// repository of the server looks that repository up by name.
+func TestLocalReusableWorkflowIsReadInTheRunsRepository(t *testing.T) {
+	name, err := domain.ParseRepoName("proj")
+	require.NoError(t, err)
+	other, err := domain.ParseRepoName("lib")
+	require.NoError(t, err)
+	const runID, replacement, otherID = domain.RepoID("id-run"), domain.RepoID("id-replacement"), domain.RepoID("id-lib")
+	sha := strings.Repeat("a", 40)
+	commit, err := domain.ParseObjectID(sha)
+	require.NoError(t, err)
+	rev := domain.RevisionOf(commit)
+	tp, err := domain.ParseTreePath(".github/workflows/called.yml")
+	require.NoError(t, err)
+	ref := callRef{local: true, path: tp.String()}
+	rs := &runState{run: domain.CIRun{Repo: name, Sha: sha}, src: &domain.CIRunSource{RepoID: runID}}
+	yaml := "on: workflow_call\n"
+	blob := func(id domain.RepoID, r *mocks.RepoReader) {
+		r.EXPECT().OpenBlob(mock.Anything, id, rev, tp).Return(domain.BlobInfo{Size: int64(len(yaml))}, io.NopCloser(strings.NewReader(yaml)), nil).Once()
+	}
+	for _, tc := range []struct {
+		name string
+		home *domain.CICall
+		want domain.RepoID
+	}{
+		{name: "the run's workflow", want: runID},
+		{name: "a file of the run's repository", home: &domain.CICall{Repository: name.String(), Sha: sha}, want: runID},
+		{name: "a file of another repository", home: &domain.CICall{Repository: other.String(), Sha: sha}, want: otherID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			meta, reader := mocks.NewRepoMetaStore(t), mocks.NewRepoReader(t)
+			// The name of the run now names a replacement: never read.
+			meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{ID: replacement, Name: name}, nil).Maybe()
+			meta.EXPECT().Get(mock.Anything, other).Return(domain.Repo{ID: otherID, Name: other}, nil).Maybe()
+			blob(tc.want, reader)
+			c := &CI{cfg: CIConfig{Meta: meta, Reader: reader}}
+			f, err := c.loadCallee(t.Context(), rs, tc.home, domain.CIJob{}, ref)
+			require.NoError(t, err)
+			require.Equal(t, yaml, string(f.yaml))
+		})
+	}
+}

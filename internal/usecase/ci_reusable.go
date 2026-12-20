@@ -139,6 +139,12 @@ func (c *CI) loadCallee(ctx context.Context, rs *runState, home *domain.CICall, 
 		} else {
 			f.repository, f.sha = home.Repository, home.Sha
 		}
+		// A file of the run's repository is read in the repository of the
+		// run, by its ID: a repository created again under the name since
+		// is not read. A file of another repository looks the name up.
+		if home == nil || home.Repository == rs.run.Repo.String() {
+			f.repoID = rs.repoID()
+		}
 		return f, c.readCallee(ctx, &f)
 	}
 	f.path, f.ref = ref.path, ref.ref

@@ -248,8 +248,11 @@ func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoID, fn func(*
 		return zero, err
 	}
 	dir, err := a.dirOf(ctx, repo)
-	if err != nil {
+	if errors.Is(err, domain.ErrNotFound) {
 		return zero, err
+	}
+	if err != nil {
+		return zero, fmt.Errorf("resolve repository %s: %w", repo, err)
 	}
 	h, err := a.cache.get(ctx, repo, dir)
 	if err != nil {
