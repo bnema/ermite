@@ -122,17 +122,17 @@ func bearer(h http.Header) (secret string, present bool) {
 	return strings.TrimSpace(rest), true
 }
 
-// logCall logs a finished call at debug level: procedure, code, caller and
-// duration. Never headers or messages: they can carry credentials.
-func logCall(ctx context.Context, procedure string, start time.Time, err error) {
+// logCall logs a finished call at debug level: code, caller and duration, with
+// the procedure and repository of the call (callLog). Never headers or
+// messages: they can carry credentials.
+func logCall(ctx context.Context, start time.Time, err error) {
 	code := "ok"
 	if err != nil {
 		code = connect.CodeOf(err).String()
 	}
 	p, _ := domain.PrincipalFromContext(ctx)
-	log := zerowrap.FromCtx(ctx)
+	log := callLog(ctx)
 	log.Debug().
-		Str("procedure", procedure).
 		Str("code", code).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).
 		Dur("duration", time.Since(start)).
@@ -142,6 +142,7 @@ func logCall(ctx context.Context, procedure string, start time.Time, err error) 
 func (i *interceptor) intercept(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) (err error) {
 		start := time.Now()
+		ctx, stream = withCallLog(ctx, spec, stream)
 		info, _ := connect.CallInfoForServerContext(ctx)
 		h := make(http.Header)
 		for k, v := range info.RequestHeader().All() {
@@ -151,7 +152,64 @@ func (i *interceptor) intercept(next connect.ServerFunc) connect.ServerFunc {
 		if err == nil {
 			err = next(ctx, spec, stream)
 		}
-		logCall(ctx, spec.Procedure, start, err)
+		logCall(ctx, start, err)
 		return err
 	}
+}
+
+// withCallLog gives the call a logger of its own that names its procedure, so
+// that whatever the call logs, the lines of the use cases included, says which
+// call it was. For a call with one request message (unary or server stream),
+// the returned stream records the repository of that message when it has one:
+// the field repo, a valid repository name, never anything else of the
+// message.
+//
+// The repository is not put on the shared logger: the use cases name it on
+// their own lines, which the web and Git routes log too. Only the lines of
+// this package add it, through callLog, so that every line has one repo.
+func withCallLog(ctx context.Context, spec connect.Spec, stream connect.ServerStream) (context.Context, connect.ServerStream) {
+	ctx = zerowrap.CtxWithField(ctx, "procedure", spec.Procedure)
+	if stream == nil || spec.StreamType&connect.StreamTypeClient != 0 {
+		return ctx, stream // several request messages: no one repository
+	}
+	rs := &repoLogStream{ServerStream: stream}
+	return context.WithValue(ctx, callRepoKey{}, rs), rs
+}
+
+type callRepoKey struct{}
+
+// callLog returns the logger of the call with the repository of its request,
+// for the lines this package logs.
+func callLog(ctx context.Context) zerowrap.Logger {
+	log := zerowrap.FromCtx(ctx)
+	if rs, ok := ctx.Value(callRepoKey{}).(*repoLogStream); ok && rs.repo != "" {
+		return zerowrap.Logger{Logger: log.With().Str("repo", rs.repo).Logger()}
+	}
+	return log
+}
+
+// repoLogStream records the repository of the request when it is received.
+// The generated handlers receive the request before they run the method, in
+// the goroutine of the call, so nothing reads it concurrently.
+type repoLogStream struct {
+	connect.ServerStream
+	repo     string
+	received bool
+}
+
+// repoRequest is a request message about a repository: most of the API.
+type repoRequest interface{ GetRepo() string }
+
+func (s *repoLogStream) Receive(msg any) error {
+	err := s.ServerStream.Receive(msg)
+	if err != nil || s.received {
+		return err
+	}
+	s.received = true
+	if r, ok := msg.(repoRequest); ok {
+		if name, perr := domain.ParseRepoName(r.GetRepo()); perr == nil {
+			s.repo = name.String()
+		}
+	}
+	return nil
 }

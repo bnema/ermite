@@ -63,7 +63,7 @@ func (g *Git) ReadCommitObjects(ctx context.Context, repo domain.RepoID, ids []d
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read commit objects of %q: %w", repo, err)
+		return nil, fmt.Errorf("read commit objects: %w", err)
 	}
 	return out, nil
 }

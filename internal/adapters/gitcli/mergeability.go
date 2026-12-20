@@ -39,7 +39,7 @@ func (g *Git) mergeTreeOutput(ctx context.Context, repo domain.RepoID, base, hea
 	out, err = g.runCapture(ctx, nil, readArgs(dir, "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", "--end-of-options", base.String(), head.String())...)
 	conflict = exitCode(err) == 1
 	if err != nil && !conflict {
-		return "", false, fmt.Errorf("merge %s into %s in %q: %w", head, base, repo, err)
+		return "", false, fmt.Errorf("merge %s into %s: %w", head, base, err)
 	}
 	return out, conflict, nil
 }
@@ -77,7 +77,7 @@ func (g *Git) CountBehind(ctx context.Context, repo domain.RepoID, head, target 
 	}
 	out, err := g.run(ctx, readArgs(dir, "rev-list", "--count", "--max-count="+strconv.Itoa(limit), target.String(), "^"+head.String(), "--")...)
 	if err != nil {
-		return 0, fmt.Errorf("count behind %s in %q: %w", target, repo, err)
+		return 0, fmt.Errorf("count behind %s: %w", target, err)
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(out))
 	if err != nil {

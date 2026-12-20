@@ -16,7 +16,6 @@ import (
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
-	"bnema.dev/zerowrap"
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 )
@@ -278,8 +277,8 @@ func recoverPanic(next connect.ServerFunc) connect.ServerFunc {
 				if p == http.ErrAbortHandler {
 					panic(p)
 				}
-				log := zerowrap.FromCtx(ctx)
-				log.Error().Interface("panic", p).Str("procedure", spec.Procedure).Msg("api handler panicked")
+				log := callLog(ctx)
+				log.Error().Interface("panic", p).Msg("api handler panicked") // the logger names the procedure
 				err = connect.NewError(connect.CodeInternal, "internal error")
 			}
 		}()

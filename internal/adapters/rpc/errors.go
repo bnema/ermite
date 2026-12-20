@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 
-	"bnema.dev/zerowrap"
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -30,7 +29,7 @@ func connectError(ctx context.Context, err error) error {
 		ce = addFieldDetail(ce, err)
 		return ce
 	}
-	log := zerowrap.FromCtx(ctx)
+	log := callLog(ctx)
 	log.Error().Err(err).Msg("api request failed")
 	return connect.NewError(connect.CodeInternal, "internal error")
 }

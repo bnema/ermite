@@ -164,7 +164,7 @@ func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 			snap := s.db.Snapshot(ctx)
 			_, named := snap.Get(ctx, key)
 			if _, used := snap.Get(ctx, idKey); used && !named {
-				return fmt.Errorf("create repository %q: %w: its ID %s is used by another repository", repo.Name, domain.ErrConflict, repo.ID)
+				return fmt.Errorf("create repository %q: %w: its ID is used by another repository", repo.Name, domain.ErrConflict)
 			}
 			return domain.ErrAlreadyExists
 		}

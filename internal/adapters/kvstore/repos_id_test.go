@@ -34,8 +34,8 @@ func TestCreateRefusesAnInvalidRepoID(t *testing.T) {
 }
 
 // Create reserves the ID: a second repository with the same ID is
-// domain.ErrConflict and writes nothing; once the first one is deleted, its
-// ID is free again.
+// domain.ErrConflict, whose text leaves the ID out, and writes nothing; once
+// the first one is deleted, its ID is free again.
 func TestCreateRefusesAnIDInUse(t *testing.T) {
 	ctx := context.Background()
 	s := openInternal(t)
@@ -43,6 +43,7 @@ func TestCreateRefusesAnIDInUse(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: mustRepoName(t, "one"), Visibility: domain.VisibilityPrivate}))
 	err := s.Create(ctx, domain.Repo{ID: id, Name: mustRepoName(t, "two"), Visibility: domain.VisibilityPrivate})
 	require.ErrorIs(t, err, domain.ErrConflict)
+	assert.NotContains(t, err.Error(), string(id), "the conflict reaches the client: no ID")
 	_, err = s.Get(ctx, mustRepoName(t, "two"))
 	require.ErrorIs(t, err, domain.ErrNotFound)
 

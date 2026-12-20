@@ -42,15 +42,15 @@ func (g *Git) ListRefs(ctx context.Context, repo domain.RepoID) ([]domain.Ref, e
 	}
 	raws, err := g.forEachRef(ctx, dir)
 	if err != nil {
-		return nil, fmt.Errorf("list refs of %q: %w", repo, err)
+		return nil, fmt.Errorf("list refs: %w", err)
 	}
 	refs, nested, err := parseRefs(raws)
 	if err != nil {
-		return nil, fmt.Errorf("list refs of %q: %w", repo, err)
+		return nil, fmt.Errorf("list refs: %w", err)
 	}
 	if len(nested) > 0 {
 		if err := g.followNestedTags(ctx, dir, refs, nested); err != nil {
-			return nil, fmt.Errorf("follow tags of %q: %w", repo, err)
+			return nil, fmt.Errorf("follow tags: %w", err)
 		}
 	}
 	byName := make(map[string]domain.Ref, len(refs))
@@ -61,7 +61,7 @@ func (g *Git) ListRefs(ctx context.Context, repo domain.RepoID) ([]domain.Ref, e
 	head := domain.Ref{Name: "HEAD", Kind: domain.RefKindHead}
 	target, err := readHead(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read HEAD of %q: %w", repo, err)
+		return nil, fmt.Errorf("read HEAD: %w", err)
 	}
 	if b, ok := byName[target]; ok && target != "" {
 		head.ShortName, head.ID, head.CommitID = b.ShortName, b.ID, b.CommitID
@@ -223,7 +223,7 @@ func (g *Git) ResolveRevision(ctx context.Context, repo domain.RepoID, rev domai
 		return err
 	})
 	if err != nil {
-		return domain.ResolvedRevision{}, fmt.Errorf("resolve %q in %q: %w", rev, repo, err)
+		return domain.ResolvedRevision{}, fmt.Errorf("resolve %q: %w", rev, err)
 	}
 	return res, nil
 }
@@ -245,7 +245,7 @@ func (g *Git) ResolveRefPath(ctx context.Context, repo domain.RepoID, path strin
 		return err
 	})
 	if err != nil {
-		return domain.RefPath{}, fmt.Errorf("resolve path %q in %q: %w", path, repo, err)
+		return domain.RefPath{}, fmt.Errorf("resolve path %q: %w", path, err)
 	}
 	return out, nil
 }
@@ -296,11 +296,11 @@ func (g *Git) ListPaths(ctx context.Context, repo domain.RepoID, rev domain.Revi
 	}
 	obj, err := g.lookup(ctx, dir, rev, domain.TreePath{})
 	if err != nil {
-		return domain.PathList{}, fmt.Errorf("paths of %q: %w", repo, err)
+		return domain.PathList{}, fmt.Errorf("paths: %w", err)
 	}
 	treeID, err := domain.ParseObjectID(obj.info.ID)
 	if err != nil {
-		return domain.PathList{}, fmt.Errorf("paths of %q: %w", repo, err)
+		return domain.PathList{}, fmt.Errorf("paths: %w", err)
 	}
 	list := domain.PathList{CommitID: obj.commit, TreeID: treeID}
 	err = g.pipe(ctx, readArgs(dir, "ls-tree", "-r", "-z", treeID.String()), func(r *bufio.Reader) error {
@@ -328,7 +328,7 @@ func (g *Git) ListPaths(ctx context.Context, repo domain.RepoID, rev domain.Revi
 		}
 	})
 	if err != nil {
-		return domain.PathList{}, fmt.Errorf("paths of %q: %w", repo, err)
+		return domain.PathList{}, fmt.Errorf("paths: %w", err)
 	}
 	return list, nil
 }
@@ -389,7 +389,7 @@ func (g *Git) listFileSizes(ctx context.Context, repo domain.RepoID, commit doma
 		}
 	})
 	if err != nil {
-		return domain.FileSizes{}, fmt.Errorf("file sizes of %q at %s: %w", repo, commit, err)
+		return domain.FileSizes{}, fmt.Errorf("file sizes at %s: %w", commit, err)
 	}
 	return out, nil
 }
@@ -404,15 +404,15 @@ func (g *Git) GetTree(ctx context.Context, repo domain.RepoID, rev domain.Revisi
 	}
 	obj, err := g.lookup(ctx, dir, rev, path)
 	if err != nil {
-		return domain.Tree{}, fmt.Errorf("tree %q of %q: %w", path, repo, err)
+		return domain.Tree{}, fmt.Errorf("tree %q: %w", path, err)
 	}
 	if obj.info.Type != "tree" {
-		return domain.Tree{}, fmt.Errorf("tree %q of %q: %w", path, repo, domain.ErrNotDirectory)
+		return domain.Tree{}, fmt.Errorf("tree %q: %w", path, domain.ErrNotDirectory)
 	}
 	if !path.IsRoot() && obj.info.Mode != 0o040000 {
 		// A submodule entry whose commit id names a tree the repository has:
 		// no directory of this repository, as for ermite-git.
-		return domain.Tree{}, fmt.Errorf("tree %q of %q: %w", path, repo, domain.ErrNotFound)
+		return domain.Tree{}, fmt.Errorf("tree %q: %w", path, domain.ErrNotFound)
 	}
 	treeID, err := domain.ParseObjectID(obj.info.ID)
 	if err != nil {
@@ -437,13 +437,13 @@ func (g *Git) GetTree(ctx context.Context, repo domain.RepoID, rev domain.Revisi
 		}
 	})
 	if err != nil {
-		return domain.Tree{}, fmt.Errorf("list tree %q of %q: %w", path, repo, err)
+		return domain.Tree{}, fmt.Errorf("list tree %q: %w", path, err)
 	}
 	domain.SortTreeEntries(tree.Entries)
 	tree.BoundTree()
 	if includeLast {
 		if err := g.fillLastCommits(ctx, dir, &tree); err != nil {
-			return domain.Tree{}, fmt.Errorf("last commits of %q in %q: %w", path, repo, err)
+			return domain.Tree{}, fmt.Errorf("last commits of %q: %w", path, err)
 		}
 	}
 	return tree, nil
@@ -637,7 +637,7 @@ func (g *Git) ListCommits(ctx context.Context, repo domain.RepoID, q ports.Commi
 		return err
 	})
 	if err != nil {
-		return ports.CommitPage{}, fmt.Errorf("history of %q: %w", repo, err)
+		return ports.CommitPage{}, fmt.Errorf("history: %w", err)
 	}
 	page := ports.CommitPage{Head: head.CommitID}
 	args := readArgs(dir, "log", "-z", "--skip="+strconv.Itoa(q.Skip), "-n", strconv.Itoa(q.Limit+1),
@@ -662,7 +662,7 @@ func (g *Git) ListCommits(ctx context.Context, repo domain.RepoID, q ports.Commi
 		}
 	})
 	if err != nil {
-		return ports.CommitPage{}, fmt.Errorf("history of %q: %w", repo, err)
+		return ports.CommitPage{}, fmt.Errorf("history: %w", err)
 	}
 	return page, nil
 }

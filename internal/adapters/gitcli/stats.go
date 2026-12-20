@@ -29,9 +29,9 @@ func (g *Git) CountCommits(ctx context.Context, repo domain.RepoID, head domain.
 	out, err := g.run(ctx, readArgs(dir, "rev-list", "--count", "--end-of-options", head.String())...)
 	if err != nil {
 		if exitCode(err) == 128 {
-			return 0, fmt.Errorf("count commits of %q: %w", repo, domain.ErrNotFound)
+			return 0, fmt.Errorf("count commits: %w", domain.ErrNotFound)
 		}
-		return 0, fmt.Errorf("count commits of %q: %w", repo, err)
+		return 0, fmt.Errorf("count commits: %w", err)
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(out))
 	if err != nil {
@@ -79,9 +79,9 @@ func (g *Git) CommitTimes(ctx context.Context, repo domain.RepoID, head domain.O
 	})
 	if err != nil {
 		if exitCode(err) == 128 {
-			return nil, false, fmt.Errorf("commit times of %q: %w", repo, domain.ErrNotFound)
+			return nil, false, fmt.Errorf("commit times: %w", domain.ErrNotFound)
 		}
-		return nil, false, fmt.Errorf("commit times of %q: %w", repo, err)
+		return nil, false, fmt.Errorf("commit times: %w", err)
 	}
 	return times, truncated, nil
 }
@@ -113,9 +113,9 @@ func (g *Git) TagDistance(ctx context.Context, repo domain.RepoID, head domain.O
 	})
 	if err != nil {
 		if exitCode(err) == 128 {
-			return domain.TagDistance{}, false, fmt.Errorf("tag distance in %q: %w", repo, domain.ErrNotFound)
+			return domain.TagDistance{}, false, fmt.Errorf("tag distance: %w", domain.ErrNotFound)
 		}
-		return domain.TagDistance{}, false, fmt.Errorf("tag distance in %q: %w", repo, err)
+		return domain.TagDistance{}, false, fmt.Errorf("tag distance: %w", err)
 	}
 
 	var (
@@ -146,7 +146,7 @@ func (g *Git) TagDistance(ctx context.Context, repo domain.RepoID, head domain.O
 		})
 	})
 	if err != nil {
-		return domain.TagDistance{}, false, fmt.Errorf("tags of %q: %w", repo, err)
+		return domain.TagDistance{}, false, fmt.Errorf("tags: %w", err)
 	}
 	switch {
 	case !anyTag:
@@ -221,7 +221,7 @@ func (g *Git) LatestTag(ctx context.Context, repo domain.RepoID) (domain.TagInfo
 	}
 	out, err := g.run(ctx, readArgs(dir, "for-each-ref", "--sort=-creatordate", "--count=1", tagFormat, tagsRefPrefix)...)
 	if err != nil {
-		return domain.TagInfo{}, false, fmt.Errorf("latest tag of %q: %w", repo, err)
+		return domain.TagInfo{}, false, fmt.Errorf("latest tag: %w", err)
 	}
 	line := strings.TrimSuffix(out, "\n")
 	if line == "" {
@@ -229,7 +229,7 @@ func (g *Git) LatestTag(ctx context.Context, repo domain.RepoID) (domain.TagInfo
 	}
 	tag, err := parseTagLine(line)
 	if err != nil {
-		return domain.TagInfo{}, false, fmt.Errorf("latest tag of %q: %w", repo, err)
+		return domain.TagInfo{}, false, fmt.Errorf("latest tag: %w", err)
 	}
 	return tag, true, nil
 }

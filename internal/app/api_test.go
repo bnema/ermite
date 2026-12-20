@@ -29,6 +29,7 @@ import (
 	"bnema.dev/ermite/internal/clientlimit"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/readertest"
 )
 
 // principals of the access tables.
@@ -623,6 +624,47 @@ func TestRPCErrorCodes(t *testing.T) {
 	require.Len(t, page2.GetCommits(), 1)
 	assert.NotEqual(t, page.GetCommits()[0].GetId(), page2.GetCommits()[0].GetId())
 	assert.Empty(t, page2.GetNextPageToken())
+}
+
+// TestRPCErrorsLeaveTheRepoIDOut: the message of a domain error reaches the
+// client, who names the repository; it never holds the repository's ID.
+func TestRPCErrorsLeaveTheRepoIDOut(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	h.seed("pub", domain.VisibilityPublic, "README.md", "docs/a.txt")
+	id := h.id("pub")
+	root := h.api(adminToken)
+	ctx := h.ctx
+
+	calls := map[string]func() error{
+		"blob unknown path": func() error {
+			_, err := readBlob(ctx, root, &pb.GetBlobRequest{Repo: "pub", Path: "nowhere.txt"})
+			return err
+		},
+		"blob on a directory": func() error {
+			_, err := readBlob(ctx, root, &pb.GetBlobRequest{Repo: "pub", Path: "docs"})
+			return err
+		},
+		"tree on a file": func() error {
+			_, err := root.git.GetTree(ctx, &pb.GetTreeRequest{Repo: "pub", Path: "README.md"})
+			return err
+		},
+		"commits unknown revision": func() error {
+			_, err := root.git.ListCommits(ctx, &pb.ListCommitsRequest{Repo: "pub", Revision: "nope"})
+			return err
+		},
+		"commit unknown revision": func() error {
+			_, err := root.git.GetCommit(ctx, &pb.GetCommitRequest{Repo: "pub", Revision: "nope"})
+			return err
+		},
+	}
+	for name, call := range calls {
+		err := call()
+		var ce *connect.Error
+		require.ErrorAs(t, err, &ce, name)
+		assert.NotEqual(t, connect.CodeInternal, ce.Code(), name)
+		assert.NotEmpty(t, ce.Message(), name)
+		readertest.AssertNoRepoID(t, errors.New(ce.Message()), id, name)
+	}
 }
 
 // watchErr opens a Watch and returns the error it ends with.

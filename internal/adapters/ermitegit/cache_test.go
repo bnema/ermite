@@ -397,6 +397,22 @@ func TestRefreshAfterAWrite(t *testing.T) {
 	a.Refresh(ctx, h.ID) // after Close: no-op
 }
 
+// A repository directory that is not a Git repository is domain.ErrNotFound,
+// whose text reaches the user: it names neither the ID nor the directory. (For
+// gitcli the same directory is an internal error, logged, not sent.)
+func TestNotARepositoryHidesTheIDAndDirectory(t *testing.T) {
+	ctx := context.Background()
+	a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), nil)
+	id := readertest.IDOf("bare")
+	require.NoError(t, os.MkdirAll(filepath.Join(data, "repos", id.Scope()+".git"), 0o700))
+
+	_, err := a.ResolveRevision(ctx, id, domain.Revision{})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	readertest.AssertNoRepoID(t, err, id)
+	assert.NotContains(t, err.Error(), data)
+	assert.Equal(t, 0, a.OpenRepos())
+}
+
 // An invalid ID names no directory: the read is domain.ErrNotFound and opens
 // nothing, even when an entry of that spelling exists.
 func TestInvalidIDOpensNothing(t *testing.T) {

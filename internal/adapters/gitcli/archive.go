@@ -66,7 +66,7 @@ func (g *Git) Archive(ctx context.Context, repo domain.RepoID, commit domain.Obj
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case werr != nil:
-			return fmt.Errorf("git archive %s %s: %w: %s", repo, commit, domain.ErrNotFound, strings.TrimSpace(stderr.String()))
+			return fmt.Errorf("git archive %s: %w: %s", commit, domain.ErrNotFound, strings.TrimSpace(stderr.String()))
 		}
 		return errors.New("git archive: empty output")
 	}

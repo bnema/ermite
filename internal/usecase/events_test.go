@@ -1579,6 +1579,125 @@ func TestLaggingRepoWatchEndsOnceAccessIsLost(t *testing.T) {
 			expectEnd(t, w)
 		})
 	})
+
+	// A store error after the gap ends the watch with that error, not with
+	// not found; a watch cancelled during the check ends with nil and goes no
+	// further.
+	dbDown := errors.New("db down")
+
+	// lag starts a watch of repo:x as anonymous that loses events, then makes
+	// GetByID answer with fail, and releases the watch. The watch falls
+	// behind a buffer of one; with feederGap, the buffer holds everything and
+	// the feeder sends a gap before the later pushes instead. It returns the
+	// watch and how many times GetByID failed.
+	lag := func(t *testing.T, ctx context.Context, feederGap bool, fail func() (domain.Repo, error)) (*watcher, *atomic.Int32) {
+		size := 1
+		if feederGap {
+			size = 8
+		}
+		r := newEventRig(t, size)
+		n := name(t, "x")
+		repo := domain.Repo{ID: eventRepoID(n), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now}
+		var failing atomic.Bool
+		var failures atomic.Int32
+		r.meta.EXPECT().Get(mock.Anything, n).Return(repo, nil).Once() // the topic
+		r.meta.EXPECT().GetByID(mock.Anything, repo.ID).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
+			if failing.Load() {
+				failures.Add(1)
+				return fail()
+			}
+			return repo, nil
+		})
+		w, blocked, release := r.laggingWatch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:x"}})
+		synctest.Wait()
+		require.Equal(t, 1, r.events.Watchers())
+		r.push(n, 1)
+		<-blocked
+		if feederGap {
+			r.feed <- domain.EventGap{}
+		}
+		r.push(n, 2)
+		r.push(n, 3)
+		synctest.Wait()
+		failing.Store(true)
+		close(release)
+		synctest.Wait()
+		return w, &failures
+	}
+
+	t.Run("store error", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			w, _ := lag(t, ctx, false, func() (domain.Repo, error) { return domain.Repo{}, dbDown })
+			require.Len(t, w.got, 1, "the gap, then nothing")
+			assert.True(t, (<-w.got).Gap)
+			select {
+			case err := <-w.done:
+				require.ErrorIs(t, err, dbDown)
+				assert.NotErrorIs(t, err, domain.ErrNotFound)
+			default:
+				t.Fatal("the watch did not end")
+			}
+		})
+	})
+
+	// Cancelled during the check, the watch stops there: the lagging path does
+	// not replay the buffer, a feeder gap does not go on with the pushes after
+	// it in its batch. Either would read the store again.
+	for _, tc := range []struct {
+		name      string
+		feederGap bool
+	}{
+		{"cancelled during the check: lagging", false},
+		{"cancelled during the check: feeder gap", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				w, failures := lag(t, ctx, tc.feederGap, func() (domain.Repo, error) {
+					cancel()
+					return domain.Repo{}, ctx.Err()
+				})
+				require.Len(t, w.got, 1, "the gap, then nothing")
+				assert.True(t, (<-w.got).Gap)
+				select {
+				case err := <-w.done:
+					require.NoError(t, err)
+				default:
+					t.Fatal("the watch did not end")
+				}
+				assert.Equal(t, int32(1), failures.Load(), "the store is read once")
+			})
+		})
+	}
+
+	// A feeder gap (the EventGap event, not a watch that fell behind) with two
+	// repository topics: only y fails the check, whatever the order the watch
+	// reads them in.
+	t.Run("a feeder gap, one of two repositories made private", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 1)
+			_, x := r.liveRepo("x", domain.VisibilityPublic, now)
+			ly, _ := r.liveRepo("y", domain.VisibilityPublic, now)
+			w, blocked, release := r.laggingWatch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:x", "repo:y"}})
+			synctest.Wait()
+			require.Equal(t, 1, r.events.Watchers())
+			r.push(x, 1)
+			<-blocked
+			ly.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPrivate })
+			r.feed <- domain.EventGap{}
+			synctest.Wait()
+			close(release)
+			expectEnd(t, w)
+		})
+	})
 }
 
 // A replayed update that made the repository private, of a repository public

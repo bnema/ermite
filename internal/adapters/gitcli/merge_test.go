@@ -249,6 +249,30 @@ func TestDeleteBranch(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+// The errors of the writes that wrap a domain error reach the user (a merge
+// that lost a race, a branch that is gone): their text leaves the ID out.
+func TestBranchWriteErrorsLeaveTheIDOut(t *testing.T) {
+	g, data := newGit(t)
+	ctx := context.Background()
+	m := newMergeFixture(t, data)
+
+	err := g.UpdateBranch(ctx, m.f.ID, "main", m.featTip, m.c)
+	require.ErrorIs(t, err, domain.ErrConflict)
+	readertest.AssertNoRepoID(t, err, m.f.ID, "moved branch")
+	err = g.DeleteBranch(ctx, m.f.ID, "feat", m.mainTip)
+	require.ErrorIs(t, err, domain.ErrConflict)
+	readertest.AssertNoRepoID(t, err, m.f.ID, "moved branch")
+	err = g.DeleteBranch(ctx, m.f.ID, "gone", m.mainTip)
+	require.ErrorIs(t, err, domain.ErrConflict)
+	readertest.AssertNoRepoID(t, err, m.f.ID, "deleted branch")
+	_, err = g.BranchHead(ctx, m.f.ID, "gone")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	readertest.AssertNoRepoID(t, err, m.f.ID, "missing branch")
+	_, err = g.PullRef(ctx, m.f.ID, "refs/pull/1/head")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	readertest.AssertNoRepoID(t, err, m.f.ID, "missing pull ref")
+}
+
 func TestMergeTree(t *testing.T) {
 	g, data := newGit(t)
 	ctx := context.Background()

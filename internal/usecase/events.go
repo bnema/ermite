@@ -384,9 +384,10 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 // unreadable for the principal, the watch sends the deletion or the notice of
 // the new visibility, then ends with domain.ErrNotFound, whatever its other
 // topics. A watch that lost events checks after the gap that it may still
-// read those repositories (see sendGap). A topic follows the repository the name had when the watch started: a watch
-// resumed after the repository was created again follows the new one, and is
-// not told of the deletion of the old one.
+// read those repositories (see sendGap). A topic follows the repository the
+// name had when the watch started: a watch resumed after the repository was
+// created again follows the new one, and is not told of the deletion of the
+// old one.
 //
 // A principal with a stored token is checked again for every event, and every
 // few seconds when idle: when the token expired or was revoked the watch ends
@@ -470,12 +471,18 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 			if err := e.sendGap(ctx, w, send); err != nil {
 				return err
 			}
+			if ctx.Err() != nil {
+				return nil // cancelled during the check: no replay
+			}
 			next = oldest
 			continue
 		}
 		for _, be := range batch {
 			if err := e.deliver(ctx, w, be, send); err != nil {
 				return err
+			}
+			if ctx.Err() != nil {
+				return nil // cancelled while delivering (a feeder gap's check): stop here
 			}
 			next = be.seq + 1
 		}

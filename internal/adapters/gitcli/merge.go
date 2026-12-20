@@ -47,7 +47,7 @@ func (g *Git) BranchHead(ctx context.Context, repo domain.RepoID, branch string)
 		return domain.ObjectID{}, err
 	}
 	if _, err := domain.ParseBranchName(branch); err != nil {
-		return domain.ObjectID{}, fmt.Errorf("branch %q of %q: %w", branch, repo, domain.ErrNotFound)
+		return domain.ObjectID{}, fmt.Errorf("branch %q: %w", branch, domain.ErrNotFound)
 	}
 	var id domain.ObjectID
 	err = g.cat.do(ctx, dir, func(c *catConn) error {
@@ -62,10 +62,10 @@ func (g *Git) BranchHead(ctx context.Context, repo domain.RepoID, branch string)
 		return nil
 	})
 	if notFound(err) {
-		return domain.ObjectID{}, fmt.Errorf("branch %q of %q: %w", branch, repo, domain.ErrNotFound)
+		return domain.ObjectID{}, fmt.Errorf("branch %q: %w", branch, domain.ErrNotFound)
 	}
 	if err != nil {
-		return domain.ObjectID{}, fmt.Errorf("branch %q of %q: %w", branch, repo, err)
+		return domain.ObjectID{}, fmt.Errorf("branch %q: %w", branch, err)
 	}
 	return id, nil
 }
@@ -89,7 +89,7 @@ func (g *Git) HasCommit(ctx context.Context, repo domain.RepoID, id domain.Objec
 		return nil
 	})
 	if err != nil {
-		return false, fmt.Errorf("look up commit %s in %q: %w", id, repo, err)
+		return false, fmt.Errorf("look up commit %s: %w", id, err)
 	}
 	return found, nil
 }
@@ -100,18 +100,17 @@ func (g *Git) MergeBase(ctx context.Context, repo domain.RepoID, a, b domain.Obj
 	if err != nil {
 		return domain.ObjectID{}, err
 	}
-	return g.mergeBase(ctx, dir, string(repo), a, b)
+	return g.mergeBase(ctx, dir, a, b)
 }
 
-// mergeBase runs `git merge-base` in the repository in dir; label names it in
-// errors.
-func (g *Git) mergeBase(ctx context.Context, dir, label string, a, b domain.ObjectID) (domain.ObjectID, error) {
+// mergeBase runs `git merge-base` in the repository in dir.
+func (g *Git) mergeBase(ctx context.Context, dir string, a, b domain.ObjectID) (domain.ObjectID, error) {
 	out, err := g.run(ctx, readArgs(dir, "merge-base", a.String(), b.String())...)
 	switch {
 	case exitCode(err) == 1:
 		return domain.ObjectID{}, fmt.Errorf("%s and %s share no history: %w", a, b, domain.ErrNotFound)
 	case err != nil:
-		return domain.ObjectID{}, fmt.Errorf("merge base in %q: %w", label, err)
+		return domain.ObjectID{}, fmt.Errorf("merge base: %w", err)
 	}
 	return parseID(out)
 }
@@ -129,7 +128,7 @@ func (g *Git) IsAncestor(ctx context.Context, repo domain.RepoID, ancestor, desc
 	case exitCode(err) == 1:
 		return false, nil
 	}
-	return false, fmt.Errorf("ancestry in %q: %w", repo, err)
+	return false, fmt.Errorf("ancestry: %w", err)
 }
 
 // ListRange runs `git log <head> ^<exclude>`.
@@ -145,14 +144,14 @@ func (g *Git) ListRange(ctx context.Context, repo domain.RepoID, exclude, head d
 	if err != nil {
 		return nil, false, err
 	}
-	return g.logCommits(ctx, dir, string(repo), head, limit, nil, excluded)
+	return g.logCommits(ctx, dir, head, limit, nil, excluded)
 }
 
-// logCommits runs `git log` in the repository in dir (label names it in
-// errors) for the commits reachable from head: revArgs go before the head
-// (options such as --not), excluded after it. Newest first, at most limit
-// (checked by the caller); more says there were others.
-func (g *Git) logCommits(ctx context.Context, dir, label string, head domain.ObjectID, limit int, revArgs, excluded []string) ([]domain.Commit, bool, error) {
+// logCommits runs `git log` in the repository in dir for the commits
+// reachable from head: revArgs go before the head (options such as --not),
+// excluded after it. Newest first, at most limit (checked by the caller); more
+// says there were others.
+func (g *Git) logCommits(ctx context.Context, dir string, head domain.ObjectID, limit int, revArgs, excluded []string) ([]domain.Commit, bool, error) {
 	args := readArgs(dir, "log", "-z", "-n", strconv.Itoa(limit+1), "--format="+commitFormat)
 	args = append(args, revArgs...)
 	args = append(args, "--end-of-options", head.String())
@@ -178,7 +177,7 @@ func (g *Git) logCommits(ctx context.Context, dir, label string, head domain.Obj
 		}
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("commits of %s in %q: %w", head, label, err)
+		return nil, false, fmt.Errorf("commits of %s: %w", head, err)
 	}
 	return commits, more, nil
 }
@@ -191,7 +190,7 @@ func (g *Git) DiffCommits(ctx context.Context, repo domain.RepoID, base, head do
 	}
 	stats, diff, err := g.diffTrees(ctx, dir, base.String(), head.String(), limits)
 	if err != nil {
-		return domain.DiffStats{}, domain.Diff{}, fmt.Errorf("diff %s..%s in %q: %w", base, head, repo, err)
+		return domain.DiffStats{}, domain.Diff{}, fmt.Errorf("diff %s..%s: %w", base, head, err)
 	}
 	return stats, diff, nil
 }
@@ -204,7 +203,7 @@ func (g *Git) CommitTree(ctx context.Context, repo domain.RepoID, id domain.Obje
 	}
 	out, err := g.run(ctx, readArgs(dir, "rev-parse", "--verify", id.String()+"^{tree}")...)
 	if err != nil {
-		return domain.ObjectID{}, fmt.Errorf("tree of %s in %q: %w", id, repo, err)
+		return domain.ObjectID{}, fmt.Errorf("tree of %s: %w", id, err)
 	}
 	return parseID(out)
 }
@@ -218,7 +217,7 @@ func (g *Git) WriteCommit(ctx context.Context, repo domain.RepoID, object []byte
 	}
 	out, err := g.runInput(ctx, bytes.NewReader(object), "--git-dir="+dir, "hash-object", "-t", "commit", "-w", "--stdin")
 	if err != nil {
-		return domain.ObjectID{}, fmt.Errorf("write commit in %q: %w", repo, err)
+		return domain.ObjectID{}, fmt.Errorf("write commit: %w", err)
 	}
 	return parseID(out)
 }
@@ -232,16 +231,16 @@ func (g *Git) UpdateBranch(ctx context.Context, repo domain.RepoID, branch strin
 		return err
 	}
 	if _, err := domain.ParseBranchName(branch); err != nil {
-		return fmt.Errorf("update branch of %q: %w", repo, err)
+		return fmt.Errorf("update branch: %w", err)
 	}
 	_, err = g.run(ctx, "--git-dir="+dir, "update-ref", headsRefPrefix+branch, newID.String(), old.String())
 	if err == nil {
 		return nil
 	}
 	if cur, herr := g.BranchHead(ctx, repo, branch); herr == nil && cur != old {
-		return fmt.Errorf("branch %q of %q is at %s, not %s: %w", branch, repo, cur, old, domain.ErrConflict)
+		return fmt.Errorf("branch %q is at %s, not %s: %w", branch, cur, old, domain.ErrConflict)
 	}
-	return fmt.Errorf("update branch %q of %q: %w", branch, repo, err)
+	return fmt.Errorf("update branch %q: %w", branch, err)
 }
 
 // DeleteBranch runs `git update-ref -d refs/heads/<branch> <old>`, which takes
@@ -253,7 +252,7 @@ func (g *Git) DeleteBranch(ctx context.Context, repo domain.RepoID, branch strin
 		return err
 	}
 	if _, err := domain.ParseBranchName(branch); err != nil {
-		return fmt.Errorf("delete branch of %q: %w", repo, err)
+		return fmt.Errorf("delete branch: %w", err)
 	}
 	_, err = g.run(ctx, "--git-dir="+dir, "update-ref", "-d", headsRefPrefix+branch, old.String())
 	if err == nil {
@@ -261,11 +260,11 @@ func (g *Git) DeleteBranch(ctx context.Context, repo domain.RepoID, branch strin
 	}
 	switch cur, herr := g.BranchHead(ctx, repo, branch); {
 	case errors.Is(herr, domain.ErrNotFound):
-		return fmt.Errorf("branch %q of %q is gone: %w", branch, repo, domain.ErrConflict)
+		return fmt.Errorf("branch %q is gone: %w", branch, domain.ErrConflict)
 	case herr == nil && cur != old:
-		return fmt.Errorf("branch %q of %q is at %s, not %s: %w", branch, repo, cur, old, domain.ErrConflict)
+		return fmt.Errorf("branch %q is at %s, not %s: %w", branch, cur, old, domain.ErrConflict)
 	}
-	return fmt.Errorf("delete branch %q of %q: %w", branch, repo, err)
+	return fmt.Errorf("delete branch %q: %w", branch, err)
 }
 
 // WriteTree builds the tree in a throwaway index: `read-tree base`, a check of
@@ -280,11 +279,11 @@ func (g *Git) WriteTree(ctx context.Context, repo domain.RepoID, base domain.Obj
 		return domain.ObjectID{}, err
 	}
 	if base.IsZero() {
-		return domain.ObjectID{}, fmt.Errorf("write tree in %q: no base: %w", repo, domain.ErrInvalid)
+		return domain.ObjectID{}, fmt.Errorf("write tree: no base: %w", domain.ErrInvalid)
 	}
 	tmp, err := os.MkdirTemp("", "ermite-index-")
 	if err != nil {
-		return domain.ObjectID{}, fmt.Errorf("write tree in %q: %w", repo, err)
+		return domain.ObjectID{}, fmt.Errorf("write tree: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	idx := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
@@ -294,30 +293,30 @@ func (g *Git) WriteTree(ctx context.Context, repo domain.RepoID, base domain.Obj
 	}
 
 	if _, err := runIdx(nil, "read-tree", base.String()); err != nil {
-		return domain.ObjectID{}, fmt.Errorf("read tree %s of %q: %w", base, repo, err)
+		return domain.ObjectID{}, fmt.Errorf("read tree %s: %w", base, err)
 	}
 	modes, err := fileModes(changes, func(p string) (string, error) {
 		return runIdx(nil, "ls-files", "-s", "-z", "--", p)
 	})
 	if err != nil {
-		return domain.ObjectID{}, fmt.Errorf("write tree in %q: %w", repo, err)
+		return domain.ObjectID{}, fmt.Errorf("write tree: %w", err)
 	}
 	for p, content := range changes {
 		out, err := g.runInput(ctx, bytes.NewReader(content), gitDir, "hash-object", "-t", "blob", "-w", "--stdin")
 		if err != nil {
-			return domain.ObjectID{}, fmt.Errorf("write blob of %q in %q: %w", p, repo, err)
+			return domain.ObjectID{}, fmt.Errorf("write blob of %q: %w", p, err)
 		}
 		blob, err := parseID(out)
 		if err != nil {
 			return domain.ObjectID{}, err
 		}
 		if _, err := runIdx(nil, "update-index", "--add", "--cacheinfo", modes[p]+","+blob.String()+","+p.String()); err != nil {
-			return domain.ObjectID{}, fmt.Errorf("update %q in %q: %w", p, repo, err)
+			return domain.ObjectID{}, fmt.Errorf("update %q: %w", p, err)
 		}
 	}
 	out, err := runIdx(nil, "write-tree")
 	if err != nil {
-		return domain.ObjectID{}, fmt.Errorf("write tree in %q: %w", repo, err)
+		return domain.ObjectID{}, fmt.Errorf("write tree: %w", err)
 	}
 	return parseID(out)
 }
