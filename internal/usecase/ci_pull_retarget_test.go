@@ -74,11 +74,11 @@ func TestRebindPullChecksTheTrustOfTheNewTarget(t *testing.T) {
 			tips := mocks.NewCIRefTipStore(t)
 			git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(newBase, nil).Once()
 			if tc.readsTheTips {
-				tips.EXPECT().GetRefTip(mock.Anything, repo, "refs/heads/main").
+				tips.EXPECT().GetRefTip(mock.Anything, domain.RepoID("rid"), "refs/heads/main").
 					Return(domain.CIRefTip{Repo: repo, Ref: "refs/heads/main", Sha: tc.tipSha.String(), Trusted: tc.tipTrust}, nil).Once()
 			}
 			c := &CI{cfg: CIConfig{Git: git, RefTips: tips}}
-			e := pullEvent{repo: repo, number: mr.Number, action: domain.PullOpened, targetBranch: "feat", head: head, base: oldBase, trusted: tc.trusted, actorTrusted: true}
+			e := pullEvent{repo: repo, repoID: "rid", number: mr.Number, action: domain.PullOpened, targetBranch: "feat", head: head, base: oldBase, trusted: tc.trusted, actorTrusted: true}
 			got, err := c.rebindPull(t.Context(), e, mr)
 			require.NoError(t, err)
 			require.Equal(t, newBase, got.base)
@@ -208,7 +208,7 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	// Publication sees the same target and a source that moved on: no ref moves.
 	git.EXPECT().BranchHead(mock.Anything, repo, "sub").Return(base, nil).Once()
 	store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil).Once()
-	meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo}, nil).Once()
+	meta.EXPECT().GetByID(mock.Anything, domain.RepoID("rid")).Return(domain.Repo{Name: repo, ID: "rid"}, nil).Once()
 	repos.EXPECT().DefaultBranch(mock.Anything, repo).Return("main", true, nil).Once()
 	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, head, 1).Return([]domain.Commit{{ID: head, Message: "change"}}, false, nil).Once()
 	git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(domain.ObjectID{}, errors.New("unavailable")).Once()
@@ -222,6 +222,6 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	// Under the gate: the target of the event when the refs are published,
 	// another one when the run is stored.
 	c.pull.gate = retargetGate(t, mrs, mr, "feat", "main")
-	e := pullEvent{repo: repo, number: mr.Number, action: domain.PullOpened, targetBranch: "feat", head: head, base: base, run: true}
+	e := pullEvent{repo: repo, repoID: "rid", number: mr.Number, action: domain.PullOpened, targetBranch: "feat", head: head, base: base, run: true}
 	require.NoError(t, c.handlePullEvent(t.Context(), e))
 }

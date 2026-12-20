@@ -151,7 +151,7 @@ func (r *writeRig) run(status domain.CIStatus, secret string) (domain.CIRun, dom
 func (r *writeRig) noRunsInReplacement() {
 	r.t.Helper()
 	require.NotEqual(r.t, r.old, r.now, "the repository was replaced")
-	ids, err := r.store.CI().RunIDs(r.ctx, r.repo)
+	ids, err := r.store.CI().RunIDs(r.ctx, r.now)
 	require.NoError(r.t, err)
 	assert.Empty(r.t, ids, "no run in the replacement")
 	groups, err := r.store.CI().ListConcurrency(r.ctx)
@@ -190,7 +190,7 @@ func TestRerunIsPinnedToTheAuthorizedRepository(t *testing.T) {
 				r.noRunsInReplacement()
 			} else {
 				require.NoError(t, err)
-				got, err := r.store.CI().GetRun(r.ctx, r.repo, run.ID)
+				got, err := r.store.CI().GetRun(r.ctx, r.now, run.ID)
 				require.NoError(t, err)
 				assert.EqualValues(t, 2, got.Attempt, "the re-run is stored in the authorized repository")
 			}

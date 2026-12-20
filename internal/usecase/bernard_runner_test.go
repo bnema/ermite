@@ -277,7 +277,7 @@ func (rr *runnerRig) endedRun(conclusion domain.CIConclusion) (domain.CIRun, dom
 		Status: domain.CICompleted, Conclusion: conclusion,
 	}
 	return run, domain.CIJob{
-		ID: domain.NewJobID(runnerRunID, 0, 0), RunID: runnerRunID, Repo: rr.repo, Deps: &job,
+		ID: domain.NewJobID(runnerRunID, 0, 0), RunID: runnerRunID, Repo: rr.repo, RepoID: rr.started.RepoID, Deps: &job,
 		Phase: domain.CIPhaseEnded, Conclusion: conclusion,
 	}
 }
@@ -345,7 +345,7 @@ func TestBernardOpenCancelsTheRunWhenTheRecordMoved(t *testing.T) {
 			rr.mu.Unlock()
 			return domain.CIRun{Repo: rr.repo, ID: 5}, nil
 		})
-	rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.repo, int64(5)).Return(nil).Once()
+	rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.rec.RepoID, int64(5)).Return(nil).Once()
 	rr.rec.Base().Updates = []domain.DepUpdate{goUpdate()}
 	_, err := rr.b.OpenNow(context.Background(), domain.Owner(), rr.repo, domain.DepBatchKey(""), []domain.DepRef{goUpdate().DepRef})
 	require.ErrorIs(t, err, domain.ErrPreconditionFailed)
@@ -478,10 +478,10 @@ func TestBernardClosingTheMRCancelsTheRun(t *testing.T) {
 	rr.mu.Lock()
 	rr.rec.Base().MRVersions = []domain.DepRef{goUpdate().DepRef} // the draft holds only the Go update
 	rr.mu.Unlock()
-	rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.repo, int64(runnerRunID)).Return(nil).Once()
+	rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.rec.RepoID, int64(runnerRunID)).Return(nil).Once()
 
 	rr.startWatch()
-	rr.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: rr.repo, Number: 7}}
+	rr.events <- domain.MergeRequestClosed{RepoID: rr.rec.RepoID, MergeRequest: domain.MergeRequest{Repo: rr.repo, Number: 7}}
 	require.Eventually(t, func() bool { return rr.snapshot().Batches[0].State == domain.DepsIdle }, 5*time.Second, 5*time.Millisecond)
 
 	snap := rr.snapshot()
@@ -502,7 +502,7 @@ func TestBernardClosingTheMRWithoutARunCancelsNothing(t *testing.T) {
 		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
 		rr.rec = domain.RepoDeps{Repo: rr.repo, RepoID: testRepoID(rr.repo.String()), Batches: []domain.DepBatch{{MR: 4, RunID: 9, MRVersions: []domain.DepRef{goUpdate().DepRef}, Updates: []domain.DepUpdate{goUpdate()}}}}
 		rr.startWatch()
-		rr.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: rr.repo, Number: 4}}
+		rr.events <- domain.MergeRequestClosed{RepoID: rr.rec.RepoID, MergeRequest: domain.MergeRequest{Repo: rr.repo, Number: 4}}
 		synctest.Wait()
 		assert.Zero(t, rr.snapshot().Batches[0].MR)
 		assert.EqualValues(t, 9, rr.snapshot().Batches[0].RunID) // CancelDepsRun is not expected: the mock would fail
@@ -867,13 +867,13 @@ func TestBernardHoldsDraftHead(t *testing.T) {
 	rr.onPush = func(u domain.RefUpdate) {
 		sha, err := domain.ParseObjectID(u.New)
 		require.NoError(t, err)
-		heldAtPush = append(heldAtPush, rr.b.Held(t.Context(), rr.repo, "bernard/deps", sha))
+		heldAtPush = append(heldAtPush, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", sha))
 	}
 	rr.open(goUpdate())
 	assert.Equal(t, []bool{true}, heldAtPush, "the draft push is held")
-	assert.True(t, rr.b.Held(t.Context(), rr.repo, "bernard/deps", oid("d")))
-	assert.False(t, rr.b.Held(t.Context(), rr.repo, "bernard/deps", oid("a")), "another head")
-	assert.False(t, rr.b.Held(t.Context(), rr.repo, "main", oid("d")), "another branch")
+	assert.True(t, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", oid("d")))
+	assert.False(t, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", oid("a")), "another head")
+	assert.False(t, rr.b.Held(t.Context(), rr.rec.RepoID, "main", oid("d")), "another branch")
 
 }
 
@@ -883,7 +883,7 @@ func TestBernardDraftHeadHeldAfterFailure(t *testing.T) {
 	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
 	rr.open(goUpdate())
 	rr.end(&ports.DepsReport{Error: "tidy failed"}, domain.CIFailure)
-	assert.True(t, rr.b.Held(t.Context(), rr.repo, "bernard/deps", oid("d")), "a failed draft never starts normal CI")
+	assert.True(t, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", oid("d")), "a failed draft never starts normal CI")
 }
 
 // The draft head event, planned after the final commit replaced it, starts
@@ -893,8 +893,8 @@ func TestBernardDraftHeadHeldAfterSuccess(t *testing.T) {
 	rr.open(goUpdate())
 	goMod, goSum := goModText("go 1.24", "", textNew), sumLine("golang.org/x/text", "v0.20.0")+sumLine("golang.org/x/text", "v0.21.0")
 	rr.end(goReport(goMod, goSum), domain.CISuccess)
-	assert.True(t, rr.b.Held(t.Context(), rr.repo, "bernard/deps", oid("d")), "the obsolete draft")
-	assert.False(t, rr.b.Held(t.Context(), rr.repo, "bernard/deps", oid("e")), "the final head")
+	assert.True(t, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", oid("d")), "the obsolete draft")
+	assert.False(t, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", oid("e")), "the final head")
 	snap := rr.snapshot()
 	assert.Equal(t, []domain.ObjectID{oid("d")}, draftShas(snap.Base().Drafts), "final commits are not recorded")
 }
@@ -914,12 +914,12 @@ func TestBernardFinalCommitNotHeld(t *testing.T) {
 	rr.onPush = func(u domain.RefUpdate) {
 		sha, err := domain.ParseObjectID(u.New)
 		require.NoError(t, err)
-		heldAtPush = append(heldAtPush, rr.b.Held(t.Context(), rr.repo, "bernard/deps", sha))
+		heldAtPush = append(heldAtPush, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", sha))
 	}
 	goMod, goSum := goModText("go 1.24", "", textNew), sumLine("golang.org/x/text", "v0.20.0")+sumLine("golang.org/x/text", "v0.21.0")
 	rr.end(goReport(goMod, goSum), domain.CISuccess)
 	assert.Equal(t, []bool{false}, heldAtPush, "CI runs the final commit normally")
-	assert.False(t, rr.b.Held(t.Context(), rr.repo, "bernard/deps", oid("e")))
+	assert.False(t, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", oid("e")))
 }
 
 // The final tree equals the draft: no new commit, the held draft head is
@@ -938,7 +938,7 @@ func TestBernardFinalWithoutNewCommitReleasesTheHold(t *testing.T) {
 	assert.Equal(t, []domain.ObjectID{oid("d")}, hold.released)
 	assert.Equal(t, []bool{true}, hold.created, "the draft created the branch: its creation is replayed")
 	assert.Empty(t, snap.Base().Drafts, "the released head is no longer a draft")
-	assert.False(t, rr.b.Held(t.Context(), rr.repo, "bernard/deps", oid("d")), "the released head runs normally")
+	assert.False(t, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", oid("d")), "the released head runs normally")
 	assert.False(t, rr.mr(7).IsDraft())
 }
 
@@ -958,21 +958,21 @@ func TestBernardHumanPushAdopts(t *testing.T) {
 	rr.open(goUpdate())
 	rr.startWatch()
 	// Another branch, and a push of Bernard's own head, change nothing.
-	rr.events <- domain.PushEvent{Repo: rr.repo, Updates: []domain.RefUpdate{{Ref: "refs/heads/other", Old: domain.ZeroOID, New: oid("5").String()}}}
-	rr.events <- domain.PushEvent{Repo: rr.repo, Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("a").String(), New: oid("d").String()}}}
+	rr.events <- domain.PushEvent{Repo: rr.repo, RepoID: rr.rec.RepoID, Updates: []domain.RefUpdate{{Ref: "refs/heads/other", Old: domain.ZeroOID, New: oid("5").String()}}}
+	rr.events <- domain.PushEvent{Repo: rr.repo, RepoID: rr.rec.RepoID, Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("a").String(), New: oid("d").String()}}}
 	rr.mu.Lock()
 	rr.branches["bernard/deps"] = oid("5")
 	rr.mu.Unlock()
-	rr.events <- domain.PushEvent{Repo: rr.repo, Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("d").String(), New: oid("5").String()}}}
+	rr.events <- domain.PushEvent{Repo: rr.repo, RepoID: rr.rec.RepoID, Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("d").String(), New: oid("5").String()}}}
 	// The description is edited after the record is saved: wait for both.
 	require.Eventually(t, func() bool {
 		return rr.snapshot().Batches[0].Adopted && strings.Contains(rr.mr(7).Description.String(), "changed by hand")
 	}, 5*time.Second, 5*time.Millisecond)
-	assert.False(t, rr.b.Held(t.Context(), rr.repo, "bernard/deps", oid("d")))
+	assert.False(t, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", oid("d")))
 
 	// The MR ends: the branch is Bernard's again.
-	rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.repo, int64(runnerRunID)).Return(nil).Maybe() // before the event that calls it
-	rr.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: rr.repo, Number: 7}}
+	rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.rec.RepoID, int64(runnerRunID)).Return(nil).Maybe() // before the event that calls it
+	rr.events <- domain.MergeRequestClosed{RepoID: rr.rec.RepoID, MergeRequest: domain.MergeRequest{Repo: rr.repo, Number: 7}}
 	require.Eventually(t, func() bool { return !rr.snapshot().Batches[0].Adopted }, 5*time.Second, 5*time.Millisecond)
 }
 
@@ -1138,7 +1138,7 @@ func TestBernardUnknownHeadHumanPushAdopts(t *testing.T) {
 	rr.rec.Batches = []domain.DepBatch{{Updates: []domain.DepUpdate{goUpdate()}, MR: 7}}
 	rr.mrs[7] = domain.MergeRequest{Repo: rr.repo, Number: 7, State: domain.MRStateOpen, Source: "bernard/deps", Target: "main"}
 	rr.startWatch()
-	rr.events <- domain.PushEvent{Repo: rr.repo, Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("4").String(), New: oid("5").String()}}}
+	rr.events <- domain.PushEvent{Repo: rr.repo, RepoID: rr.rec.RepoID, Updates: []domain.RefUpdate{{Ref: "refs/heads/bernard/deps", Old: oid("4").String(), New: oid("5").String()}}}
 	require.Eventually(t, func() bool { s := rr.snapshot(); return s.Base().Adopted }, 5*time.Second, 5*time.Millisecond)
 }
 
@@ -1203,7 +1203,7 @@ func TestBernardLegacyApplyingFinalHeadNotHeld(t *testing.T) {
 	rr.onPush = func(u domain.RefUpdate) {
 		sha, err := domain.ParseObjectID(u.New)
 		require.NoError(t, err)
-		heldAtPush = append(heldAtPush, rr.b.Held(t.Context(), rr.repo, "bernard/deps", sha))
+		heldAtPush = append(heldAtPush, rr.b.Held(t.Context(), rr.rec.RepoID, "bernard/deps", sha))
 		snap := rr.snapshot()
 		stateAtPush = append(stateAtPush, snap.Base().State)
 	}
@@ -1317,7 +1317,7 @@ func TestBernardRunStepRejectsAReplacementAtStart(t *testing.T) {
 		rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
 		replacement := rr.drafted(goUpdate())
 		rr.swapAt("StartDepsRun", replacement)
-		rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.repo, int64(runnerRunID)).Return(nil).Once()
+		rr.runs.EXPECT().CancelDepsRun(mock.Anything, rr.rec.RepoID, int64(runnerRunID)).Return(nil).Once()
 		err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
 		require.ErrorIs(t, err, domain.ErrNotFound)
 		assert.Equal(t, 1, rr.starts)
@@ -1446,8 +1446,8 @@ func TestBernardSettlePendingAdoptionRejectsAReplacement(t *testing.T) {
 	rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
 	replacement := rr.pending()
 	rr.swapAt("Mutated", replacement) // the pending head is settled, the adoption follows
-	err := rr.b.QueueStepForTest(t.Context(), rr.repo, "")
-	require.ErrorIs(t, err, domain.ErrNotFound)
+	// The record of the repository read is gone: the step ends without error.
+	require.NoError(t, rr.b.QueueStepForTest(t.Context(), rr.repo, ""))
 	assert.Equal(t, replacement, rr.snapshot(), "the replacement is not adopted")
 	rr.openRig.mrs.AssertNumberOfCalls(t, "Edit", 0)
 }

@@ -68,12 +68,13 @@ func recordRefTips(ctx context.Context, tips ports.CIRefTipStore, repo domain.Re
 
 // refTip returns the record of a ref when it names the object the ref has now;
 // ok is false when there is none, it is for another object, or it cannot be
-// read (logged): the caller then treats the ref as not trusted.
-func (c *CI) refTip(ctx context.Context, repo domain.RepoName, ref string, objects ...domain.ObjectID) (domain.CIRefTip, bool) {
+// read (logged): the caller then treats the ref as not trusted. The record is
+// read in the repository of ID id; repo names it in the logs.
+func (c *CI) refTip(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref string, objects ...domain.ObjectID) (domain.CIRefTip, bool) {
 	if c.cfg.RefTips == nil {
 		return domain.CIRefTip{}, false
 	}
-	t, err := c.cfg.RefTips.GetRefTip(ctx, repo, ref)
+	t, err := c.cfg.RefTips.GetRefTip(ctx, id, ref)
 	if err != nil {
 		if !errors.Is(err, domain.ErrNotFound) {
 			ctxLog(ctx).Error().Err(err).Str("repo", repo.String()).Str("ref", ref).Msg("ci: read who pushed a ref: it is not trusted")
@@ -91,8 +92,8 @@ func (c *CI) refTip(ctx context.Context, repo domain.RepoName, ref string, objec
 // scheduleActor returns the actor, the pusher and the trust of a scheduled run
 // on the tip of a branch: those of the record of the branch when it names this
 // very commit; otherwise the owner's name, no pusher and no trust.
-func (c *CI) scheduleActor(ctx context.Context, repo domain.RepoName, branch string, tip domain.ObjectID) (actor string, pusher domain.CIPusher, trusted bool) {
-	if t, ok := c.refTip(ctx, repo, "refs/heads/"+branch, tip); ok {
+func (c *CI) scheduleActor(ctx context.Context, repo domain.RepoName, id domain.RepoID, branch string, tip domain.ObjectID) (actor string, pusher domain.CIPusher, trusted bool) {
+	if t, ok := c.refTip(ctx, repo, id, "refs/heads/"+branch, tip); ok {
 		return t.Actor, t.Pusher, t.Trusted
 	}
 	return domain.AuthorName(domain.Owner()), domain.CIPusher{}, false
@@ -103,7 +104,7 @@ func (c *CI) scheduleActor(ctx context.Context, repo domain.RepoName, branch str
 // commit, or the tag object of an annotated tag), which the dispatch captured
 // together with the commit it runs: the refs are not read again here, so a tag
 // retargeted since cannot lend its new record to the old commit.
-func (c *CI) refTrusted(ctx context.Context, repo domain.RepoName, pin pinnedRef) bool {
-	t, ok := c.refTip(ctx, repo, pin.ref, pin.object)
+func (c *CI) refTrusted(ctx context.Context, repo domain.RepoName, id domain.RepoID, pin pinnedRef) bool {
+	t, ok := c.refTip(ctx, repo, id, pin.ref, pin.object)
 	return ok && t.Trusted
 }

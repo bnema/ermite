@@ -142,14 +142,15 @@ func TestRefTipRecordsGoWithTheRepository(t *testing.T) {
 	c, _, _ := newScheduleSecretsHarness(t)
 	c.push("main", map[string]string{"a.txt": "a"}, "")
 	tips := c.forge.store.CI()
-	got, err := tips.GetRefTip(c.ctx, c.name("proj"), "refs/heads/main")
+	id := c.id("proj")
+	got, err := tips.GetRefTip(c.ctx, id, "refs/heads/main")
 	require.NoError(t, err)
 	assert.True(t, got.Trusted)
 	assert.Equal(t, c.ref("refs/heads/main"), got.Sha)
 
 	_, err = c.root.repo.DeleteRepo(c.ctx, &pb.DeleteRepoRequest{Repo: "proj"})
 	require.NoError(t, err)
-	_, err = tips.GetRefTip(c.ctx, c.name("proj"), "refs/heads/main")
+	_, err = tips.GetRefTip(c.ctx, id, "refs/heads/main")
 	assert.ErrorIs(t, err, domain.ErrNotFound, "deleted with the repository")
 }
 
@@ -170,14 +171,14 @@ func TestScheduleABAOfThePusherIsNeverTrusted(t *testing.T) {
 	tok := c.repoToken("scoped")
 	c.writeFile(c.wt, "b.txt", []byte("b"))
 	c.mustGit(c.wt, "push", "-q", c.urlAuth(tok, "/proj.git"), "main")
-	rec, err := tips.GetRefTip(c.ctx, c.name("proj"), "refs/heads/main")
+	rec, err := tips.GetRefTip(c.ctx, c.id("proj"), "refs/heads/main")
 	require.NoError(t, err)
 	assert.False(t, rec.Trusted, "B was recorded as the token's before the ref moved")
 	c.mustGit(c.wt, "push", "-q", "-f", c.urlAuth(tok, "/proj.git"), commitA+":refs/heads/main")
 	require.Equal(t, commitA, c.ref("refs/heads/main"), "main is back at the owner's commit")
 
 	// The record of that push is the token's, not the owner's: A is untrusted.
-	rec, err = tips.GetRefTip(c.ctx, c.name("proj"), "refs/heads/main")
+	rec, err = tips.GetRefTip(c.ctx, c.id("proj"), "refs/heads/main")
 	require.NoError(t, err)
 	assert.Equal(t, commitA, rec.Sha)
 	assert.False(t, rec.Trusted)
@@ -205,7 +206,7 @@ func TestScheduleABAOfThePusherIsNeverTrusted(t *testing.T) {
 	never := strings.Repeat("2", 40)
 	require.NoError(t, c.forge.Pushes.Check(c.ctx, scoped, c.name("proj"), c.refTipRepoID(),
 		[]domain.RefUpdate{{Ref: "refs/heads/main", Old: tip, New: never}}, ports.PushObjects{}))
-	left, err := c.forge.store.CI().GetRefTip(c.ctx, c.name("proj"), "refs/heads/main")
+	left, err := c.forge.store.CI().GetRefTip(c.ctx, c.id("proj"), "refs/heads/main")
 	require.NoError(t, err)
 	assert.Equal(t, never, left.Sha, "the refused push left its record behind")
 	run, _ = c.fireAt(clk, runner, "2026-03-04 10:05:00")
@@ -220,7 +221,7 @@ func TestMergeRecordsTheTargetAndDropsTheSourceRecord(t *testing.T) {
 	c.push("main", map[string]string{"a.txt": "a"}, "")
 	c.mustGit(c.wt, "checkout", "-q", "-b", "feat")
 	c.push("feat", map[string]string{"f.txt": "f"}, "")
-	_, err := tips.GetRefTip(c.ctx, c.name("proj"), "refs/heads/feat")
+	_, err := tips.GetRefTip(c.ctx, c.id("proj"), "refs/heads/feat")
 	require.NoError(t, err, "the pushed branch has a record")
 	n := c.openMR(c.root, "feat")
 	c.waitFor("the head ref", func() bool { return c.ref(domain.PullHeadRef(n)) != "" })
@@ -232,10 +233,10 @@ func TestMergeRecordsTheTargetAndDropsTheSourceRecord(t *testing.T) {
 
 	// The deletion and the removal of the record run after the merge returned.
 	c.waitFor("the deleted source branch has no record", func() bool {
-		_, err := tips.GetRefTip(c.ctx, c.name("proj"), "refs/heads/feat")
+		_, err := tips.GetRefTip(c.ctx, c.id("proj"), "refs/heads/feat")
 		return errors.Is(err, domain.ErrNotFound)
 	})
-	main, err := tips.GetRefTip(c.ctx, c.name("proj"), "refs/heads/main")
+	main, err := tips.GetRefTip(c.ctx, c.id("proj"), "refs/heads/main")
 	require.NoError(t, err)
 	assert.Equal(t, c.ref("refs/heads/main"), main.Sha, "the merge recorded the new tip")
 	assert.True(t, main.Trusted)
@@ -244,7 +245,7 @@ func TestMergeRecordsTheTargetAndDropsTheSourceRecord(t *testing.T) {
 	c.mustGit(c.wt, "checkout", "-q", "-b", "gone")
 	c.push("gone", map[string]string{"g.txt": "g"}, "")
 	c.mustGit(c.wt, "push", "-q", c.urlAuth(adminToken, "/proj.git"), ":refs/heads/gone")
-	_, err = tips.GetRefTip(c.ctx, c.name("proj"), "refs/heads/gone")
+	_, err = tips.GetRefTip(c.ctx, c.id("proj"), "refs/heads/gone")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 

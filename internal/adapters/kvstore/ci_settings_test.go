@@ -87,7 +87,7 @@ func TestSettingsMissingRepositoryOrEnvironmentIsNotFound(t *testing.T) {
 	}
 	_, err := st.CreateEnvironment(ctx, ghost, domain.NewRepoID(), "x", created)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = st.ListEnvironments(ctx, ghost)
+	_, err = st.ListEnvironments(ctx, st.RepoIDForTest(t, ghost))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	assert.ErrorIs(t, st.DeleteEnvironment(ctx, repo, settingsRepoID(t, s, domain.RepoScope(repo)), "nope"), domain.ErrNotFound)
 	assert.Error(t, func() error { _, err := st.PutSecret(ctx, domain.SettingsScope{}, "", "A", nil, created); return err }(), "an invalid scope")
@@ -141,7 +141,7 @@ func TestSettingsEnvironmentsAreCaseInsensitiveAndDeleteTheirContent(t *testing.
 	_, err = st.PutSecret(ctx, domain.EnvironmentScope(repo, "a/b"), settingsRepoID(t, s, domain.EnvironmentScope(repo, "a/b")), "KEEP", []byte("x"), created)
 	require.NoError(t, err)
 
-	all, err := st.ListEnvironments(ctx, repo)
+	all, err := st.ListEnvironments(ctx, st.RepoIDForTest(t, repo))
 	require.NoError(t, err)
 	require.Len(t, all, 3)
 
@@ -183,7 +183,7 @@ func TestSettingsDieWithTheRepository(t *testing.T) {
 
 	// A repository created again under the name starts clean.
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
-	envs, err := st.ListEnvironments(ctx, repo)
+	envs, err := st.ListEnvironments(ctx, st.RepoIDForTest(t, repo))
 	require.NoError(t, err)
 	assert.Empty(t, envs)
 	secrets, _, err := st.ListSealedSecrets(ctx, domain.RepoScope(repo))

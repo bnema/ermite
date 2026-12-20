@@ -20,9 +20,7 @@ func TestPullAttemptsRememberConflictsByTipsAndAreBounded(t *testing.T) {
 		return o
 	}
 	key := func(i int) pullKey {
-		r, err := domain.ParseRepoName("r" + strconv.Itoa(i))
-		require.NoError(t, err)
-		return pullKey{repo: r, number: 1}
+		return pullKey{id: domain.RepoID("r" + strconv.Itoa(i)), number: 1}
 	}
 	a := newPullAttempts(2)
 	a.conflicted(key(0), id("a"), id("b"))

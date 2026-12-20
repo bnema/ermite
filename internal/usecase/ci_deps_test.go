@@ -146,7 +146,7 @@ func (r *depsRig) job(run domain.CIRun) domain.CIJob {
 
 func (r *depsRig) run(id int64) domain.CIRun {
 	r.t.Helper()
-	run, err := r.store.CI().GetRun(r.ctx, r.repo, id)
+	run, err := r.store.CI().GetRun(r.ctx, r.repoID, id)
 	require.NoError(r.t, err)
 	return run
 }
@@ -211,7 +211,7 @@ func TestStartDepsRunCreatesARunAndAReadyJob(t *testing.T) {
 		require.NotNil(t, j.Deps)
 		assert.Equal(t, r.params(0).Job, *j.Deps)
 
-		checks, _, err := r.store.CI().ListChecks(r.ctx, r.repo, run.Sha, 10)
+		checks, _, err := r.store.CI().ListChecks(r.ctx, r.repoID, run.Sha, 10)
 		require.NoError(t, err)
 		assert.Empty(t, checks, "a dependency run posts no check")
 
@@ -517,7 +517,7 @@ func TestDepsJobRunsOnItsJobToken(t *testing.T) {
 		assert.EqualValues(t, 2, count)
 
 		assert.True(t, r.tokenGone(j.GithubToken), "the repository token is revoked with the job")
-		checks, _, err := r.store.CI().ListChecks(r.ctx, r.repo, run.Sha, 10)
+		checks, _, err := r.store.CI().ListChecks(r.ctx, r.repoID, run.Sha, 10)
 		require.NoError(t, err)
 		assert.Empty(t, checks)
 		assert.Zero(t, r.events.Load())
@@ -570,8 +570,8 @@ func TestCancelDepsRunAsksTheRunnerToStop(t *testing.T) {
 		j := r.fetch("deps")
 		require.NoError(t, r.ci.Heartbeat(r.ctx, j.Token, j.Job.ID))
 
-		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repo, run.ID))
-		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repo, run.ID), "a second cancel is a no-op")
+		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repoID, run.ID))
+		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repoID, run.ID), "a second cancel is a no-op")
 		r.noEnded()
 		cur := r.job(run)
 		assert.Equal(t, domain.CICancelUser, cur.CancelReason)
@@ -609,12 +609,12 @@ func TestCancelDepsRunIsLimitedToDependencyRuns(t *testing.T) {
 	t.Parallel()
 	inBubble(t, []string{depsLabel}, nil, func(t *testing.T, r *depsRig) {
 		run := r.start(10 * time.Minute)
-		assert.ErrorIs(t, r.ci.CancelDepsRun(r.ctx, name(t, "other"), run.ID), domain.ErrNotFound, "another repository")
-		assert.ErrorIs(t, r.ci.CancelDepsRun(r.ctx, r.repo, run.ID+100), domain.ErrNotFound)
+		assert.ErrorIs(t, r.ci.CancelDepsRun(r.ctx, domain.NewRepoID(), run.ID), domain.ErrNotFound, "another repository")
+		assert.ErrorIs(t, r.ci.CancelDepsRun(r.ctx, r.repoID, run.ID+100), domain.ErrNotFound)
 
-		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repo, run.ID))
+		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repoID, run.ID))
 		r.nextEnded()
-		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repo, run.ID), "a completed run is left alone")
+		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repoID, run.ID), "a completed run is left alone")
 		r.noEnded()
 	})
 }
@@ -694,7 +694,7 @@ func TestRerunDepsRunIsRefused(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrPreconditionFailed)
 		assert.Contains(t, err.Error(), "Inbox")
 
-		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repo, run.ID))
+		require.NoError(t, r.ci.CancelDepsRun(r.ctx, r.repoID, run.ID))
 		_, err = r.ci.RerunRun(r.ctx, domain.Root(), r.repo, run.ID, true)
 		require.ErrorIs(t, err, domain.ErrPreconditionFailed, "also once completed")
 		assert.EqualValues(t, 1, r.run(run.ID).Attempt)
@@ -782,6 +782,7 @@ func TestDepsReportValidationRefusalFailsJobRunAndRecord(t *testing.T) {
 		rr.open(goUpdate())
 		run := r.start(10 * time.Minute)
 		rr.rec.Base().RunID = run.ID
+		rr.rec.RepoID = r.repoID // the record is of the repository of the run
 		r.ci.SetDepsObserver(rr.b)
 		j := r.fetch("deps")
 		require.NotNil(t, j)

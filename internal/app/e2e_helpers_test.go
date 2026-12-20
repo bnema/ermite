@@ -167,6 +167,14 @@ func (h *harness) name(s string) domain.RepoName {
 	return n
 }
 
+// id returns the ID of the repository named s now.
+func (h *harness) id(s string) domain.RepoID {
+	h.t.Helper()
+	repo, err := h.forge.store.Get(h.ctx, h.name(s))
+	require.NoError(h.t, err)
+	return repo.ID
+}
+
 // clientEnv is the complete environment of the git client in tests: nothing
 // of the machine's configuration, a fixed identity and locale.
 func clientEnv(home string) []string {

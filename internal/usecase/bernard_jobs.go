@@ -71,7 +71,7 @@ func keepDepsError(s string) string {
 // details, the run's job when known, pick the commands of Repro. The write is
 // pinned to id, the repository the run was read from.
 func (b *Bernard) failRun(ctx context.Context, repo domain.RepoName, id domain.RepoID, runID int64, reason string, details []domain.CIDepsUpdate) {
-	defer b.repoLock(repo)()
+	defer b.repoLock(id)()
 	var failed *domain.DepBatch
 	rec, err := b.mutateBranchRepo(context.WithoutCancel(ctx), repo, id, func(d *domain.RepoDeps) (bool, error) {
 		failed = nil
@@ -97,7 +97,7 @@ func (b *Bernard) failRun(ctx context.Context, repo domain.RepoName, id domain.R
 				b.refreshDraft(context.WithoutCancel(ctx), repo, id, batch)
 			}
 		}
-		b.changed(ctx, repo)
+		b.changed(ctx, repo, id)
 	}
 }
 
@@ -153,7 +153,7 @@ func (b *Bernard) adoptedRunEnded(ctx context.Context, repo domain.RepoName, id 
 	if batch, _, ok := rec.Batch(key); ok {
 		b.noteAdopted(ctx, repo, batch)
 	}
-	b.changed(ctx, repo)
+	b.changed(ctx, repo, id)
 }
 
 // depsReconcileGrace is how long the daily pass leaves a run that just ended to
@@ -180,7 +180,7 @@ func (b *Bernard) reconcileRuns(ctx context.Context, grace time.Duration) {
 				b.failRun(ctx, r.Repo, r.RepoID, batch.RunID, "the run no longer exists", nil)
 				continue
 			}
-			run, err := b.cfg.Runs.GetDepsRun(ctx, r.Repo, batch.RunID)
+			run, err := b.cfg.Runs.GetDepsRun(ctx, r.RepoID, batch.RunID)
 			switch {
 			case errors.Is(err, domain.ErrNotFound):
 				b.failRun(ctx, r.Repo, r.RepoID, batch.RunID, "the run no longer exists", nil)
@@ -210,7 +210,7 @@ func (b *Bernard) DepsJobEnded(ctx context.Context, run domain.CIRun, job domain
 		return // shutting down: the next start settles the record from the run
 	}
 	defer b.wakeQueue() // the run's slot is free
-	rec, err := b.currentRecord(ctx, run)
+	rec, err := b.currentRecord(ctx, job.RepoID)
 	if err != nil {
 		ctxLog(ctx).Error().Err(err).Str("repo", run.Repo.String()).Msg("bernard: read the record of a dependency run")
 		return
@@ -240,11 +240,12 @@ func (b *Bernard) DepsJobEnded(ctx context.Context, run domain.CIRun, job domain
 	}
 }
 
-// currentRecord reads the record of the run's repository under its lock, so
-// that a transition in progress (Open recording the run) has finished.
-func (b *Bernard) currentRecord(ctx context.Context, run domain.CIRun) (domain.RepoDeps, error) {
-	defer b.repoLock(run.Repo)()
-	return b.cfg.Store.Get(ctx, run.Repo)
+// currentRecord reads the record of the repository of ID id (the run's) under
+// its lock, so that a transition in progress (Open recording the run) has
+// finished.
+func (b *Bernard) currentRecord(ctx context.Context, id domain.RepoID) (domain.RepoDeps, error) {
+	defer b.repoLock(id)()
+	return b.cfg.Store.Get(ctx, id)
 }
 
 // Limits of a runner report.
@@ -284,8 +285,8 @@ func (b *Bernard) applyRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 		}
 	}
 
-	defer b.repoLock(run.Repo)()
-	d, err := b.cfg.Store.Get(ctx, run.Repo)
+	defer b.repoLock(rec.RepoID)()
+	d, err := b.cfg.Store.Get(ctx, rec.RepoID)
 	if err != nil {
 		return fmt.Errorf("read the dependency record: %w", err)
 	}
@@ -345,7 +346,7 @@ func (b *Bernard) applyRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 // domain.ErrInvalid or domain.ErrPreconditionFailed means the report is
 // refused for good; any other error is transient.
 func (b *Bernard) CheckDepsReport(ctx context.Context, run domain.CIRun, job domain.CIJob, report ports.DepsReport) error {
-	rec, err := b.cfg.Store.Get(ctx, run.Repo)
+	rec, err := b.cfg.Store.Get(ctx, job.RepoID)
 	if err != nil {
 		return fmt.Errorf("read the dependency record: %w", err)
 	}

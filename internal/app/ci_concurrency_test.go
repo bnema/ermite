@@ -564,7 +564,7 @@ func TestCIConcurrencyCrashBetweenGroupAndEntry(t *testing.T) {
 	store := c.forge.store.CI()
 	r2 := c.pushN(2, workflowAt(wfGroup, ""))
 	c.waitJobs("pending", r2, allStatus(pb.CiStatus_CI_STATUS_PENDING))
-	run, err := store.GetRun(c.ctx, c.h("proj"), r2.GetId())
+	run, err := store.GetRun(c.ctx, c.id("proj"), r2.GetId())
 	require.NoError(t, err)
 	run.Concurrency.State = domain.CIConcurrencyIdle
 	jobs, err := store.ListJobs(c.ctx, r2.GetId(), 1)
@@ -581,7 +581,7 @@ func TestCIConcurrencyCrashBetweenGroupAndEntry(t *testing.T) {
 
 	c.forge.CI.ReconcileConcurrency(c.ctx)
 	c.waitFor("the entry is marked pending again", func() bool {
-		r, err := store.GetRun(c.ctx, c.h("proj"), r2.GetId())
+		r, err := store.GetRun(c.ctx, c.id("proj"), r2.GetId())
 		return err == nil && r.Concurrency.State == domain.CIConcurrencyPending
 	})
 	time.Sleep(200 * time.Millisecond)
@@ -750,7 +750,7 @@ func TestCIConcurrencyReconcileAtRestart(t *testing.T) {
 	store := c.forge.store.CI()
 	jobs, err := store.ListJobs(c.ctx, r1.GetId(), 1)
 	require.NoError(t, err)
-	run, err := store.GetRun(c.ctx, c.h("proj"), r1.GetId())
+	run, err := store.GetRun(c.ctx, c.id("proj"), r1.GetId())
 	require.NoError(t, err)
 	jobs[0].Phase, jobs[0].Conclusion = domain.CIPhaseEnded, domain.CISuccess
 	run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, time.Now()
@@ -873,7 +873,7 @@ func TestCIConcurrencyCancelOfARunUnawareOfItsGroupDropsItsMark(t *testing.T) {
 	c.waitJobs("C knows it waits", r3, func(js []*pb.RunJob) bool {
 		return len(js) == 1 && js[0].GetStatus() == pb.CiStatus_CI_STATUS_PENDING
 	})
-	run, err := c.forge.store.CI().GetRun(c.ctx, c.h("proj"), bID)
+	run, err := c.forge.store.CI().GetRun(c.ctx, c.id("proj"), bID)
 	require.NoError(t, err)
 	require.Empty(t, run.Concurrency.Group, "B's own record names no group")
 
@@ -1401,7 +1401,7 @@ func TestCIImplicitConcurrencyReconciliation(t *testing.T) {
 	}))
 	c.forge.CI.ReconcileConcurrency(c.ctx)
 	c.waitFor("reconciliation requests cancellation", func() bool {
-		stored, err := c.forge.store.CI().GetRun(c.ctx, c.h(c.repo), run.GetId())
+		stored, err := c.forge.store.CI().GetRun(c.ctx, c.id(c.repo), run.GetId())
 		return err == nil && stored.CancelRequested
 	})
 	_, err = runner.jobAPI(job).runner.CompleteJob(c.ctx, &pb.CompleteJobRequest{

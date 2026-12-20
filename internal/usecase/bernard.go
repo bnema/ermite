@@ -117,7 +117,7 @@ type Bernard struct {
 	last  time.Time  // last minute looked at
 
 	lockMu sync.Mutex
-	locks  map[domain.RepoName]*sync.Mutex // one lock per repository, for Open and the merge request events
+	locks  map[domain.RepoID]*sync.Mutex // one lock per repository (by ID), for Open and the merge request events
 
 	wake    chan struct{} // wakes the queue (bernard_queue.go)
 	drainMu sync.Mutex    // one drain of the queue at a time
@@ -241,7 +241,7 @@ func (b *Bernard) ScheduleNow(ctx context.Context) {
 			continue
 		}
 		rctx, cancel := context.WithTimeout(ctx, depsBackgroundCheckTimeout)
-		_, err := b.check(rctx, reg, r.Name)
+		_, err := b.checkID(rctx, reg, r.ID)
 		cancel()
 		if ctx.Err() == nil {
 			logBackgroundCheck(ctx, r.Name, err, "bernard check failed")
@@ -280,17 +280,34 @@ func logBackgroundCheck(ctx context.Context, repo domain.RepoName, err error, ms
 	}
 }
 
-// check looks for updates in one repository and stores them. An archived
-// repository is skipped and its stored record returned.
+// check looks for updates in the repository named name and stores them
+// (checkRepo).
 func (b *Bernard) check(ctx context.Context, reg ports.DepsRegistry, name domain.RepoName) (domain.RepoDeps, error) {
 	repo, err := lookupRepo(ctx, b.cfg.Meta, name)
 	if err != nil {
 		return domain.RepoDeps{}, repoGone(err)
 	}
-	if repo.Archived {
-		return b.cfg.Store.Get(ctx, name)
+	return b.checkRepo(ctx, reg, repo)
+}
+
+// checkID is check for the repository of ID id: one created again under its
+// name is not checked.
+func (b *Bernard) checkID(ctx context.Context, reg ports.DepsRegistry, id domain.RepoID) (domain.RepoDeps, error) {
+	repo, err := b.cfg.Meta.GetByID(ctx, id)
+	if err != nil {
+		return domain.RepoDeps{}, repoGone(err)
 	}
-	ups, skipped, err := b.detect(ctx, reg, name)
+	return b.checkRepo(ctx, reg, repo)
+}
+
+// checkRepo looks for updates in repo and stores them, pinned to its ID. An
+// archived repository is skipped and its stored record returned.
+func (b *Bernard) checkRepo(ctx context.Context, reg ports.DepsRegistry, repo domain.Repo) (domain.RepoDeps, error) {
+	name := repo.Name
+	if repo.Archived {
+		return b.cfg.Store.Get(ctx, repo.ID)
+	}
+	ups, skipped, err := b.detect(ctx, reg, name, repo.ID)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -299,10 +316,10 @@ func (b *Bernard) check(ctx context.Context, reg ports.DepsRegistry, name domain
 	})
 	// The result is installed under the repository lock, with the ignores as
 	// they are now: an Ignore that ran during the detection is not undone.
-	defer b.repoLock(name)()
+	defer b.repoLock(repo.ID)()
 	kept := ups[:0:0]
 	for _, u := range ups {
-		ignored, err := b.cfg.Store.IsIgnored(ctx, name, u.DepRef)
+		ignored, err := b.cfg.Store.IsIgnored(ctx, repo.ID, u.DepRef)
 		if err != nil {
 			return domain.RepoDeps{}, fmt.Errorf("ignored %s@%s: %w", u.Name, u.Version, err)
 		}
@@ -311,7 +328,7 @@ func (b *Bernard) check(ctx context.Context, reg ports.DepsRegistry, name domain
 		}
 	}
 	ups = kept
-	allowed, err := b.allowedCarries(ctx, reg, name, ups, skipped)
+	allowed, err := b.allowedCarries(ctx, reg, name, repo.ID, ups, skipped)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -335,7 +352,7 @@ func (b *Bernard) check(ctx context.Context, reg ports.DepsRegistry, name domain
 		b.cfg.Bus.Publish(ctx, domain.DependencyUpdatesFound{Repo: name, RepoID: repo.ID, Count: fresh, At: now})
 	}
 	if moved || queued {
-		b.changed(ctx, name)
+		b.changed(ctx, name, repo.ID)
 	}
 	if queued {
 		b.wakeQueue()
@@ -453,17 +470,17 @@ func carriable(d domain.RepoDeps, ups []domain.DepUpdate, skipped map[skipLane]l
 // skipped lanes may be kept: not ignored, and for lanes nothing was known
 // about, not malicious. A failed advisory lookup drops the update (fail
 // closed). It reads the record under the repository lock the caller holds.
-func (b *Bernard) allowedCarries(ctx context.Context, reg ports.DepsRegistry, name domain.RepoName, ups []domain.DepUpdate, skipped map[skipLane]laneSkip) (map[carryRef]bool, error) {
+func (b *Bernard) allowedCarries(ctx context.Context, reg ports.DepsRegistry, name domain.RepoName, id domain.RepoID, ups []domain.DepUpdate, skipped map[skipLane]laneSkip) (map[carryRef]bool, error) {
 	if len(skipped) == 0 {
 		return nil, nil
 	}
-	d, err := b.cfg.Store.Get(ctx, name)
+	d, err := b.cfg.Store.Get(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read the dependency record: %w", err)
 	}
 	allowed := map[carryRef]bool{}
 	for _, u := range carriable(d, ups, skipped) {
-		ignored, err := b.cfg.Store.IsIgnored(ctx, name, u.DepRef)
+		ignored, err := b.cfg.Store.IsIgnored(ctx, id, u.DepRef)
 		if err != nil {
 			return nil, fmt.Errorf("ignored %s@%s: %w", u.Name, u.Version, err)
 		}
@@ -503,10 +520,11 @@ func carrySkipped(d *domain.RepoDeps, ups []domain.DepUpdate, skipped map[skipLa
 	return out
 }
 
-// changed tells the owner's live view that the record of name changed. It is
-// called after the store mutation, never inside it.
-func (b *Bernard) changed(ctx context.Context, name domain.RepoName) {
-	b.cfg.Bus.Publish(context.WithoutCancel(ctx), domain.DependencyUpdatesChanged{Repo: name, At: b.cfg.Clock.Now()})
+// changed tells the owner's live view that the record of the repository of ID
+// id, named name, changed. It is called after the store mutation, never inside
+// it.
+func (b *Bernard) changed(ctx context.Context, name domain.RepoName, id domain.RepoID) {
+	b.cfg.Bus.Publish(context.WithoutCancel(ctx), domain.DependencyUpdatesChanged{Repo: name, RepoID: id, At: b.cfg.Clock.Now()})
 }
 
 // sameCurrents reports whether every version in both lists updates from the
@@ -535,8 +553,7 @@ func cmpStrings(pairs ...string) int {
 
 // detect returns the updates to propose at the tip of the default branch and
 // the dependencies it could not look up this time.
-func (b *Bernard) detect(ctx context.Context, reg ports.DepsRegistry, name domain.RepoName) ([]domain.DepUpdate, map[skipLane]laneSkip, error) {
-	log := ctxLog(ctx)
+func (b *Bernard) detect(ctx context.Context, reg ports.DepsRegistry, name domain.RepoName, id domain.RepoID) ([]domain.DepUpdate, map[skipLane]laneSkip, error) {
 	res, err := b.cfg.Reader.ResolveRevision(ctx, name, domain.Revision{})
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, nil, nil // no repository directory, no default branch: nothing to check
@@ -554,21 +571,11 @@ func (b *Bernard) detect(ctx context.Context, reg ports.DepsRegistry, name domai
 	}
 	now := b.cfg.Clock.Now()
 	skipped := map[skipLane]laneSkip{}
-	var cbErr error // first error of the PickUpdates callbacks
 	var out []domain.DepUpdate
 	for _, eco := range b.cfg.Ecosystems {
-		files := map[domain.TreePath][]byte{}
-		for _, in := range eco.Manifests(paths) {
-			in.Optional = true // the listing and the read are not atomic
-			more, _, err := b.readInputs(ctx, name, rev, []ports.DepsInput{in}, nil)
-			if errors.Is(err, errDepsOversize) {
-				log.Warn().Str("repo", name.String()).Str("path", in.Path.String()).Msg("bernard: manifest larger than 1 MiB skipped")
-				continue
-			}
-			if err != nil {
-				return nil, nil, err
-			}
-			maps.Copy(files, more)
+		files, err := b.readManifests(ctx, name, rev, eco.Manifests(paths))
+		if err != nil {
+			return nil, nil, err
 		}
 		if len(files) == 0 {
 			continue
@@ -585,60 +592,91 @@ func (b *Bernard) detect(ctx context.Context, reg ports.DepsRegistry, name domai
 			return nil, nil, fmt.Errorf("detect %s dependencies: %w", eco.Name(), err)
 		}
 		for _, c := range cands {
-			firstSeen := func(v domain.DepVersion) time.Time {
-				at, err := b.cfg.Store.FirstSeen(ctx, c.Ecosystem, versionName(c.Name, v.Path), v.Version, v.SHA, now)
-				if err != nil {
-					if cbErr == nil {
-						cbErr = fmt.Errorf("first seen of %s@%s: %w", c.Name, v.Version, err)
-					}
-					return time.Time{}
-				}
-				return at
+			ups, err := b.candidateUpdates(ctx, reg, name, id, c, now, skipped)
+			if err != nil {
+				return nil, nil, err
 			}
-			ignored := func(ref domain.DepRef) bool {
-				ok, err := b.cfg.Store.IsIgnored(ctx, name, ref)
-				if err != nil {
-					if cbErr == nil {
-						cbErr = fmt.Errorf("ignored %s@%s: %w", ref.Name, ref.Version, err)
-					}
-					return true
-				}
-				return ok
-			}
-			ups := domain.PickUpdates(c, now, b.cfg.Cooldown, firstSeen, ignored)
-			if cbErr != nil {
-				return nil, nil, cbErr
-			}
-
-			// Fit same-major and cross-major candidates independently, preserving
-			// fallback to an older fitting version in each lane.
-			for _, major := range []bool{false, true} {
-				lane := slices.DeleteFunc(slices.Clone(ups), func(u domain.DepUpdate) bool { return (semver.Major(u.Version) != semver.Major(u.Current)) != major })
-				up, ok, err := fittingUpdate(ctx, reg, name, c, lane)
-				if err != nil {
-					return nil, nil, err
-				}
-				if !ok {
-					continue
-				}
-				mal, err := reg.Malicious(ctx, up.Ecosystem, versionName(up.Name, up.NewName), up.Version)
-				if err != nil {
-					log.Warn().Err(err).Str("repo", name.String()).Str("name", up.Name).Str("version", up.Version).Msg("bernard: advisory lookup failed, update skipped")
-					// Only this lane is unknown; the other lane's result,
-					// malicious or not, stands.
-					if l := laneOf(up); !skipped[l].recheck {
-						skipped[l] = laneSkip{current: up.Current}
-					}
-					continue
-				}
-				if !mal {
-					out = append(out, up)
-				}
-			}
-
+			out = append(out, ups...)
 		}
 	}
 	return out, skipped, nil
+}
+
+// readManifests reads the manifests of one ecosystem at rev; a manifest gone
+// since the listing is left out, one larger than 1 MiB skipped with a warning.
+func (b *Bernard) readManifests(ctx context.Context, name domain.RepoName, rev domain.Revision, ins []ports.DepsInput) (map[domain.TreePath][]byte, error) {
+	files := map[domain.TreePath][]byte{}
+	for _, in := range ins {
+		in.Optional = true // the listing and the read are not atomic
+		more, _, err := b.readInputs(ctx, name, rev, []ports.DepsInput{in}, nil)
+		if errors.Is(err, errDepsOversize) {
+			ctxLog(ctx).Warn().Str("repo", name.String()).Str("path", in.Path.String()).Msg("bernard: manifest larger than 1 MiB skipped")
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(files, more)
+	}
+	return files, nil
+}
+
+// candidateUpdates returns the updates of c to propose in the repository of ID
+// id, at most one per lane (same major, cross major), and records in skipped a
+// lane whose advisory lookup failed.
+func (b *Bernard) candidateUpdates(ctx context.Context, reg ports.DepsRegistry, name domain.RepoName, id domain.RepoID, c domain.DepCandidate, now time.Time, skipped map[skipLane]laneSkip) ([]domain.DepUpdate, error) {
+	var cbErr error // first error of the PickUpdates callbacks
+	firstSeen := func(v domain.DepVersion) time.Time {
+		at, err := b.cfg.Store.FirstSeen(ctx, c.Ecosystem, versionName(c.Name, v.Path), v.Version, v.SHA, now)
+		if err != nil {
+			if cbErr == nil {
+				cbErr = fmt.Errorf("first seen of %s@%s: %w", c.Name, v.Version, err)
+			}
+			return time.Time{}
+		}
+		return at
+	}
+	ignored := func(ref domain.DepRef) bool {
+		ok, err := b.cfg.Store.IsIgnored(ctx, id, ref)
+		if err != nil {
+			if cbErr == nil {
+				cbErr = fmt.Errorf("ignored %s@%s: %w", ref.Name, ref.Version, err)
+			}
+			return true
+		}
+		return ok
+	}
+	ups := domain.PickUpdates(c, now, b.cfg.Cooldown, firstSeen, ignored)
+	if cbErr != nil {
+		return nil, cbErr
+	}
+	var out []domain.DepUpdate
+	// Fit same-major and cross-major candidates independently, preserving
+	// fallback to an older fitting version in each lane.
+	for _, major := range []bool{false, true} {
+		lane := slices.DeleteFunc(slices.Clone(ups), func(u domain.DepUpdate) bool { return (semver.Major(u.Version) != semver.Major(u.Current)) != major })
+		up, ok, err := fittingUpdate(ctx, reg, name, c, lane)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		mal, err := reg.Malicious(ctx, up.Ecosystem, versionName(up.Name, up.NewName), up.Version)
+		if err != nil {
+			ctxLog(ctx).Warn().Err(err).Str("repo", name.String()).Str("name", up.Name).Str("version", up.Version).Msg("bernard: advisory lookup failed, update skipped")
+			// Only this lane is unknown; the other lane's result,
+			// malicious or not, stands.
+			if l := laneOf(up); !skipped[l].recheck {
+				skipped[l] = laneSkip{current: up.Current}
+			}
+			continue
+		}
+		if !mal {
+			out = append(out, up)
+		}
+	}
+	return out, nil
 }
 
 // fittingUpdate returns the first of ups, highest first, that can be applied:
@@ -825,8 +863,8 @@ func (b *Bernard) Ignore(ctx context.Context, p domain.Principal, repo domain.Re
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	defer b.repoLock(repo)()
-	d, err := b.cfg.Store.Get(ctx, repo)
+	defer b.repoLock(r.ID)()
+	d, err := b.cfg.Store.Get(ctx, r.ID)
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("read the dependency record: %w", err)
 	}
@@ -855,7 +893,7 @@ func (b *Bernard) Ignore(ctx context.Context, p domain.Principal, repo domain.Re
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("remove the ignored updates: %w", err)
 	}
-	b.changed(ctx, repo)
+	b.changed(ctx, repo, r.ID)
 	return rec, nil
 }
 
@@ -884,7 +922,7 @@ func (b *Bernard) Snooze(ctx context.Context, p domain.Principal, repo domain.Re
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	defer b.repoLock(repo)()
+	defer b.repoLock(r.ID)()
 	until := b.cfg.Clock.Now().Add(b.cfg.Snooze)
 	rec, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		d.Repo = repo
@@ -894,7 +932,7 @@ func (b *Bernard) Snooze(ctx context.Context, p domain.Principal, repo domain.Re
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("snooze: %w", err)
 	}
-	b.changed(ctx, repo)
+	b.changed(ctx, repo, r.ID)
 	return rec, nil
 }
 

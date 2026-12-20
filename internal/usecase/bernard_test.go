@@ -77,6 +77,7 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 		at: time.Date(2026, 10, 24, 6, 0, 0, 0, time.UTC),
 	}
 	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String())}
+	metaByID(r.meta, r.repo)
 	r.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(isDepsChanged)).Run(func(_ context.Context, ev domain.Event) {
 		r.changedMu.Lock()
 		r.changed = append(r.changed, ev.(domain.DependencyUpdatesChanged))
@@ -105,7 +106,7 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 			r.rec = cp
 			return cp, nil
 		}).Maybe()
-	r.store.EXPECT().Get(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (domain.RepoDeps, error) { return r.rec, nil }).Maybe()
+	r.store.EXPECT().Get(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID) (domain.RepoDeps, error) { return r.rec, nil }).Maybe()
 	b, err := usecase.NewBernard(usecase.BernardConfig{
 		Store: r.store, Meta: r.meta, Reader: r.reader, Ecosystems: []ports.DepsEcosystem{r.eco},
 		Registry: func() ports.DepsRegistry { r.regs++; return r.reg }, Bus: r.bus, Clock: r.clock,
@@ -120,7 +121,7 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 func (r *bernardRig) repoReads() {
 	tp, err := domain.ParseTreePath("go.mod")
 	require.NoError(r.t, err)
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Maybe()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil).Maybe()
 	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{}, nil)
 	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod"}}, nil)
 	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, tp).Return(domain.BlobInfo{Size: 4}, io.NopCloser(bytes.NewReader([]byte("mod\n"))), nil)
@@ -147,11 +148,11 @@ func TestBernardCheckStoresPendingAndMarksNew(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
 	r.cands = []domain.DepCandidate{goCand("b/mod", r.old("v0.21.0")), goCand("a/mod", r.old("v0.20.1"))}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, mock.Anything, mock.Anything).Return(false, nil)
 	// a/mod was already pending, b/mod is new.
 	r.rec = domain.RepoDeps{Repo: r.repo, Batches: []domain.DepBatch{{State: domain.DepsFailed, MR: 3, Updates: []domain.DepUpdate{{DepRef: depRef("a/mod", "v0.20.1"), Current: "v0.20.0", Kind: domain.DepPatch}}}}}
-	r.bus.EXPECT().Publish(mock.Anything, domain.DependencyUpdatesFound{Repo: r.repo, Count: 1, At: r.at}).Once()
+	r.bus.EXPECT().Publish(mock.Anything, domain.DependencyUpdatesFound{RepoID: testRepoID(r.repo.String()), Repo: r.repo, Count: 1, At: r.at}).Once()
 
 	got, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
@@ -170,7 +171,7 @@ func TestBernardCheckNoNewDoesNotPublish(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
 	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.20.1"))}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 	r.rec.Base().Updates = []domain.DepUpdate{{DepRef: depRef("a/mod", "v0.20.1")}}
 	_, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
@@ -198,7 +199,7 @@ func TestBernardCheckChangedOnlyWhenBatchesMove(t *testing.T) {
 			r.repoReads()
 			// The check proposes a/mod v0.20.1 from v0.20.0 (goCand's current).
 			r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.20.1"))}
-			r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil).Maybe()
+			r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil).Maybe()
 			r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe()
 			r.bus.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(e domain.Event) bool { _, ok := e.(domain.DependencyUpdatesFound); return ok })).Maybe()
 			r.rec = domain.RepoDeps{Repo: r.repo, Batches: tc.batches}
@@ -211,7 +212,7 @@ func TestBernardCheckChangedOnlyWhenBatchesMove(t *testing.T) {
 
 func TestBernardCheckSkipsArchived(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, Archived: true}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String()), Archived: true}, nil)
 	got, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
 	assert.Empty(t, got.Base().Updates)
@@ -219,7 +220,7 @@ func TestBernardCheckSkipsArchived(t *testing.T) {
 
 func TestBernardCheckEmptyRepository(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil)
 	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
 	got, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
@@ -231,7 +232,7 @@ func TestBernardOSVErrorAndMaliciousSkip(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
 	r.cands = []domain.DepCandidate{goCand("err/mod", r.old("v0.21.0")), goCand("mal/mod", r.old("v0.21.0")), goCand("ok/mod", r.old("v0.21.0"))}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "err/mod", "v0.21.0").Return(false, errors.New("osv down"))
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "mal/mod", "v0.21.0").Return(true, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "ok/mod", "v0.21.0").Return(false, nil)
@@ -251,8 +252,8 @@ func TestBernardCooldownAndIgnored(t *testing.T) {
 		goCand("mix/mod", r.old("v0.21.0"), young), // the old one is proposed
 		goCand("ign/mod", r.old("v0.21.0")),        // ignored: nothing
 	}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, depRef("ign/mod", "v0.21.0")).Return(true, nil)
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), depRef("ign/mod", "v0.21.0")).Return(true, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "mix/mod", "v0.21.0").Return(false, nil)
 	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Once()
 	got, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
@@ -291,7 +292,7 @@ func TestBernardProposesOnlyVersionsFittingTheGoDirective(t *testing.T) {
 			for v, err := range tc.errs {
 				r.goDirErr["x/mod@"+v] = err
 			}
-			r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+			r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 			if tc.want != "" {
 				r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "x/mod", tc.want).Return(false, nil).Once()
 				r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Once()
@@ -334,7 +335,7 @@ func TestBernardSkipsGoVersionsDeclaringAnotherPath(t *testing.T) {
 			c.GoDirective = "1.25.3"
 			r.cands = []domain.DepCandidate{c}
 			r.goDirs, r.goDirErr = map[string]string{}, tc.errs
-			r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+			r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 			r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, mock.Anything, mock.Anything).Return(false, nil)
 			r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Maybe()
 			got, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
@@ -364,7 +365,7 @@ func TestBernardCancelledDuringGoModLookupProposesNothing(t *testing.T) {
 	defer cancel()
 	r.onGoDir = cancel
 	r.goDirErr = map[string]error{"x/mod@v0.23.0": context.Canceled}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	_, err := r.b.Check(ctx, domain.Owner(), r.repo)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, []string{"x/mod@v0.23.0"}, r.goCalls)
@@ -374,7 +375,7 @@ func TestBernardCallbackErrorFailsCheck(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
 	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.21.0"))}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, errors.New("disk"))
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, errors.New("disk"))
 	_, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.Error(t, err)
 	assert.Empty(t, r.rec.Base().Updates)
@@ -383,10 +384,10 @@ func TestBernardCallbackErrorFailsCheck(t *testing.T) {
 func TestBernardScheduleRunsOncePerDueMinute(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}, {Name: name(t, "old"), Archived: true}}, nil).Once()
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo, ID: testRepoID(r.repo.String())}, {Name: name(t, "old"), Archived: true}}, nil).Once()
 	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Once() // the due pass settles the applying records first
 	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.21.0"))}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Once()
 
@@ -408,11 +409,11 @@ func TestBernardScheduleDropsARepositoryDeletedDuringItsCheck(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
 	gone := name(t, "gone")
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}, {Name: gone}}, nil).Once()
-	r.meta.EXPECT().Get(mock.Anything, gone).Return(domain.Repo{}, domain.ErrNotFound).Once() // the next one goes before its check
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo, ID: testRepoID(r.repo.String())}, {Name: gone, ID: testRepoID("gone")}}, nil).Once()
+	// gone is not found by its ID (metaByID): the next one goes before its check.
 	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Once()
 	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.21.0"))}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 	r.mutateErr = fmt.Errorf("store the updates: %w", domain.ErrNotFound)
 
@@ -433,10 +434,10 @@ func TestBernardScheduleDropsARepositoryDeletedDuringItsCheck(t *testing.T) {
 func TestBernardScheduleLogsAFailedCheckAsAnError(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}}, nil).Once()
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo, ID: testRepoID(r.repo.String())}}, nil).Once()
 	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Once()
 	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.21.0"))}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 	r.mutateErr = fmt.Errorf("store the updates: %w", domain.ErrConflict)
 
@@ -456,9 +457,9 @@ func TestBernardScheduleLogsANotFoundOfTheDetectionAsAnError(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	tp, err := domain.ParseTreePath("go.mod")
 	require.NoError(t, err)
-	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo}}, nil).Once()
+	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo, ID: testRepoID(r.repo.String())}}, nil).Once()
 	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Once()
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Once()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil).Once()
 	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{}, nil).Once()
 	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod"}}, nil).Once()
 	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, tp).Return(domain.BlobInfo{Size: 4}, io.NopCloser(bytes.NewReader([]byte("mod\n"))), nil).Once()
@@ -488,7 +489,7 @@ func TestBernardCheckOfAGoneRepositoryIsNotFound(t *testing.T) {
 		r := newBernardRig(t, "0 6 * * *")
 		r.repoReads()
 		r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.21.0"))}
-		r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+		r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 		r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 		r.mutateErr = domain.ErrNotFound
 		_, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
@@ -537,7 +538,7 @@ func TestBernardList(t *testing.T) {
 
 func TestBernardIgnore(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil)
 	r.rec.Base().Updates = []domain.DepUpdate{{DepRef: depRef("a", "v1.0.1")}, {DepRef: depRef("b", "v2.0.1")}}
 	ctx := context.Background()
 
@@ -557,7 +558,7 @@ func TestBernardIgnore(t *testing.T) {
 
 func TestBernardSnooze(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil)
 	r.rec.Base().State = domain.DepsApplying // works in any state
 	got, err := r.b.Snooze(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
@@ -594,7 +595,7 @@ func TestNewBernardRejectsRunsWithoutRunners(t *testing.T) {
 // waits for the lock (an Open, say) is seen by Ignore, which then refuses.
 func TestBernardIgnoreWaitsForTheRepositoryLock(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Maybe()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil).Maybe()
 	ref := depRef("a/mod", "v0.20.1")
 	r.rec.Base().Updates = []domain.DepUpdate{{DepRef: ref}}
 
@@ -626,8 +627,8 @@ func TestBernardCheckWaitsForTheRepositoryLock(t *testing.T) {
 	r.repoReads()
 	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.20.1"))}
 	detected := make(chan struct{}, 2)
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).RunAndReturn(
-		func(context.Context, domain.RepoName, domain.DepRef) (bool, error) {
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).RunAndReturn(
+		func(context.Context, domain.RepoID, domain.DepRef) (bool, error) {
 			detected <- struct{}{}
 			return false, nil
 		})
@@ -666,7 +667,7 @@ func TestBernardCheckWaitsForTheRepositoryLock(t *testing.T) {
 
 func TestBernardSnoozeAndIgnorePublishTheChange(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil).Maybe()
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil).Maybe()
 	ref := depRef("a/mod", "v0.20.1")
 	r.rec.Base().Updates = []domain.DepUpdate{{DepRef: ref}}
 	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, mock.Anything, []domain.DepRef{ref}).Return(nil)
@@ -682,7 +683,7 @@ func TestBernardSnoozeAndIgnorePublishTheChange(t *testing.T) {
 
 func TestBernardIgnoreMajorBatchByKey(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo}, nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil)
 	up := domain.DepUpdate{DepRef: depRef("pkg", "v2.0.0")}
 	key := domain.FamilyBatchKey(up, nil)
 	base := domain.DepBatch{State: domain.DepsApplying, RunID: 99}
@@ -708,7 +709,7 @@ func TestBernardCheckMergesMajorBatches(t *testing.T) {
 	key := domain.FamilyBatchKey(major, nil)
 	kept := domain.DepBatch{Key: key, MR: 4, State: domain.DepsApplying, RunID: 10, Error: "keep", RunUpdates: []domain.DepUpdate{major}, MRVersions: []domain.DepRef{major.DepRef}}
 	r.rec.Batches = []domain.DepBatch{{}, kept, {Key: "gone"}, {Key: "stale-mr", MR: 9}, {Key: "stale-run", State: domain.DepsApplying, RunID: 11}}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Maybe()
 	got, err := r.b.Check(t.Context(), domain.Owner(), r.repo)
@@ -737,8 +738,8 @@ func TestBernardIgnoredMajorLeavesMinor(t *testing.T) {
 	r.repoReads()
 	c := goCand("pkg", r.old("v0.21.0"), r.old("v1.2.0"))
 	r.cands = []domain.DepCandidate{c}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, depRef("pkg", "v1.2.0")).Return(true, nil)
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), depRef("pkg", "v1.2.0")).Return(true, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Maybe()
 	got, err := r.b.Check(t.Context(), domain.Owner(), r.repo)
@@ -756,7 +757,7 @@ func TestBernardCheckKeepsSkippedDependencies(t *testing.T) {
 	r.repoReads()
 	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.20.1"))}
 	r.skips = []ports.DepsSkip{{Name: "x/mod", Current: "v1.0.0"}, {Name: "stale/mod", Current: "v2.0.0"}}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 	known := domain.DepUpdate{DepRef: depRef("a/mod", "v0.20.1"), Current: "v0.20.0", Kind: domain.DepPatch}
 	minor := domain.DepUpdate{DepRef: depRef("x/mod", "v1.2.0"), Current: "v1.0.0", Kind: domain.DepMinor, New: true}
@@ -809,7 +810,7 @@ func TestBernardCheckSkipsAreLaneScoped(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
 	r.cands = []domain.DepCandidate{r.laneCand("v1.3.0", "v2.0.0")}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "x/mod", "v1.3.0").Return(true, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "x/mod", "v2.0.0").Return(false, boom)
 	major := xUpdate("v2.0.0", domain.DepMajor)
@@ -827,7 +828,7 @@ func TestBernardCheckOSVErrorCarriesOneLane(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.repoReads()
 	r.cands = []domain.DepCandidate{r.laneCand("v1.3.0")}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "x/mod", "v1.3.0").Return(false, errors.New("osv down")).Once()
 	stored := xUpdate("v1.2.0", domain.DepMinor)
 	r.skipRecord(stored, xUpdate("v2.0.0", domain.DepMajor))
@@ -849,8 +850,8 @@ func TestBernardCheckRechecksRegistrySkips(t *testing.T) {
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "mal", "v1.1.0").Return(true, nil).Once()
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "osv", "v1.1.0").Return(false, errors.New("osv down")).Once()
 	r.reg.EXPECT().Malicious(mock.Anything, domain.EcosystemGoMod, "ok", "v1.1.0").Return(false, nil).Once()
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mod("ignored").DepRef).Return(true, nil).Once()
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mod("ignored").DepRef).Return(true, nil).Once()
+	r.store.EXPECT().IsIgnored(mock.Anything, testRepoID(r.repo.String()), mock.Anything).Return(false, nil)
 	r.skipRecord(mod("ignored"), mod("mal"), mod("ok"), mod("osv"))
 	got, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
@@ -866,9 +867,10 @@ func TestBernardWritesArePinnedToTheRepositoryRead(t *testing.T) {
 	r.repoReads()
 	r.meta.ExpectedCalls = nil
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: id}, nil)
+	metaByID(r.meta, r.repo)
 	ref := depRef("a/mod", "v0.20.1")
 	r.cands = []domain.DepCandidate{goCand("a/mod", r.old("v0.20.1"))}
-	r.store.EXPECT().IsIgnored(mock.Anything, r.repo, mock.Anything).Return(false, nil)
+	r.store.EXPECT().IsIgnored(mock.Anything, id, mock.Anything).Return(false, nil)
 	r.reg.EXPECT().Malicious(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 	r.bus.EXPECT().Publish(mock.Anything, mock.Anything).Maybe()
 	r.store.EXPECT().IgnoreForRepo(mock.Anything, r.repo, id, []domain.DepRef{ref}).Return(nil).Once()
@@ -886,4 +888,19 @@ func TestBernardWritesArePinnedToTheRepositoryRead(t *testing.T) {
 	for _, got := range r.ids {
 		assert.Equal(t, id, got)
 	}
+}
+
+// metaByID answers GetByID from the Get stubs of the test: the repository
+// under name, not found when it has another ID (a replacement).
+func metaByID(meta *mocks.RepoMetaStore, name domain.RepoName) {
+	meta.EXPECT().GetByID(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, id domain.RepoID) (domain.Repo, error) {
+		repo, err := meta.Get(ctx, name)
+		if err != nil {
+			return domain.Repo{}, err
+		}
+		if repo.ID != id {
+			return domain.Repo{}, domain.ErrNotFound
+		}
+		return repo, nil
+	}).Maybe()
 }

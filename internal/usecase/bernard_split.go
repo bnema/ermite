@@ -32,7 +32,7 @@ func (b *Bernard) Split(ctx context.Context, p domain.Principal, repo domain.Rep
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	defer b.repoLock(repo)()
+	defer b.repoLock(r.ID)()
 	changed := false
 	rec, err := b.cfg.Store.MutateForRepo(ctx, repo, r.ID, func(d *domain.RepoDeps) (bool, error) {
 		changed = false
@@ -91,7 +91,7 @@ func (b *Bernard) Split(ctx context.Context, p domain.Principal, repo domain.Rep
 		return domain.RepoDeps{}, fmt.Errorf("split the dependency: %w", err)
 	}
 	if changed {
-		b.changed(ctx, repo)
+		b.changed(ctx, repo, r.ID)
 	}
 	return rec, nil
 }

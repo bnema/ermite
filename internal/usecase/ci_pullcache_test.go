@@ -15,9 +15,7 @@ import (
 func TestPullFilesCacheIsBoundedAndLeastRecentlyUsed(t *testing.T) {
 	var c pullFilesCache
 	key := func(i int) pullFilesKey {
-		repo, err := domain.ParseRepoName("r" + strconv.Itoa(i))
-		require.NoError(t, err)
-		return pullFilesKey{repo: repo}
+		return pullFilesKey{id: domain.RepoID("r" + strconv.Itoa(i))}
 	}
 	for i := range maxPullFileLists {
 		c.put(key(i), []domain.FileDiff{{NewPath: strconv.Itoa(i)}})

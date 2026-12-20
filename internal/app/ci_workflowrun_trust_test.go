@@ -58,7 +58,7 @@ func (c *ciHarness) buildThenFollowRun(runner *fakeRunner) *pb.Run {
 func (c *ciHarness) toOldTrustPolicy(runID int64) {
 	c.t.Helper()
 	store := c.forge.store.CI()
-	stored, err := store.GetRun(c.ctx, c.name("proj"), runID)
+	stored, err := store.GetRun(c.ctx, c.id("proj"), runID)
 	require.NoError(c.t, err)
 	require.True(c.t, stored.Trusted)
 	require.Equal(c.t, domain.CITrustPolicy, stored.TrustPolicy, "a new run stores the policy")
@@ -147,7 +147,7 @@ func TestWorkflowRunTrustedUnderTheOldPolicyIsNotTrustedOnRerun(t *testing.T) {
 	_, err := c.root.run.RerunRun(c.ctx, &pb.RerunRunRequest{Repo: "proj", RunId: run.GetId()})
 	require.NoError(t, err)
 	assertNoPrivilege(t, runner.await())
-	stored, err := c.forge.store.CI().GetRun(c.ctx, c.name("proj"), run.GetId())
+	stored, err := c.forge.store.CI().GetRun(c.ctx, c.id("proj"), run.GetId())
 	require.NoError(t, err)
 	assert.False(t, stored.Trusted)
 	assert.Zero(t, stored.TrustPolicy, "a re-run keeps the policy of the run")

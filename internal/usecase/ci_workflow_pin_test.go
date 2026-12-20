@@ -41,7 +41,9 @@ func TestWorkflowAdministrationRejectsAReplacementRepository(t *testing.T) {
 				_, err = ci.EnableWorkflow(ctx, p, e.repo, path)
 			}
 			require.ErrorIs(t, err, domain.ErrNotFound)
-			off, err := state.DisabledWorkflows(ctx, e.repo)
+			cur, err := e.store.Get(ctx, e.repo)
+			require.NoError(t, err)
+			off, err := state.DisabledWorkflows(ctx, cur.ID)
 			require.NoError(t, err)
 			if op == "enable" {
 				assert.Equal(t, []string{path}, off)
