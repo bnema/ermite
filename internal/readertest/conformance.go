@@ -1017,62 +1017,74 @@ func testUserErrorsLeaveTheIDOut(t *testing.T, mk Maker) {
 	g, data := mk(t)
 	h := NewHistory(t, data)
 	missing := IDOf("nope")
+	// Not an ID, but holds one: a %v of the parse error would show it.
+	invalid := domain.RepoID("../repos/@" + IDOf("x"))
 
-	calls := map[string]func() error{
-		"blob of a missing path": func() error {
-			_, _, err := g.OpenBlob(ctx, h.ID, domain.Revision{}, TreePath(t, "nowhere.txt"))
+	calls := map[string]struct {
+		id   domain.RepoID
+		call func(id domain.RepoID) error
+	}{
+		"blob of a missing path": {h.ID, func(id domain.RepoID) error {
+			_, _, err := g.OpenBlob(ctx, id, domain.Revision{}, TreePath(t, "nowhere.txt"))
 			return err
-		},
-		"blob of a directory": func() error {
-			_, _, err := g.OpenBlob(ctx, h.ID, domain.Revision{}, TreePath(t, "d"))
+		}},
+		"blob of a directory": {h.ID, func(id domain.RepoID) error {
+			_, _, err := g.OpenBlob(ctx, id, domain.Revision{}, TreePath(t, "d"))
 			return err
-		},
-		"tree of a missing path": func() error {
-			_, err := g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "nowhere"), false)
+		}},
+		"tree of a missing path": {h.ID, func(id domain.RepoID) error {
+			_, err := g.GetTree(ctx, id, domain.Revision{}, TreePath(t, "nowhere"), false)
 			return err
-		},
-		"tree of a file": func() error {
-			_, err := g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "b.txt"), false)
+		}},
+		"tree of a file": {h.ID, func(id domain.RepoID) error {
+			_, err := g.GetTree(ctx, id, domain.Revision{}, TreePath(t, "b.txt"), false)
 			return err
-		},
-		"missing revision": func() error {
-			_, err := g.ResolveRevision(ctx, h.ID, Rev(t, "nope"))
+		}},
+		"missing revision": {h.ID, func(id domain.RepoID) error {
+			_, err := g.ResolveRevision(ctx, id, Rev(t, "nope"))
 			return err
-		},
-		"history of a missing revision": func() error {
-			_, err := g.ListCommits(ctx, h.ID, ports.CommitQuery{Revision: Rev(t, "nope"), Limit: 10})
+		}},
+		"history of a missing revision": {h.ID, func(id domain.RepoID) error {
+			_, err := g.ListCommits(ctx, id, ports.CommitQuery{Revision: Rev(t, "nope"), Limit: 10})
 			return err
-		},
-		"paths of a missing revision": func() error {
-			_, err := g.ListPaths(ctx, h.ID, Rev(t, "nope"), 10, 1<<10)
+		}},
+		"paths of a missing revision": {h.ID, func(id domain.RepoID) error {
+			_, err := g.ListPaths(ctx, id, Rev(t, "nope"), 10, 1<<10)
 			return err
-		},
-		"commit of a missing revision": func() error {
-			_, err := g.GetCommit(ctx, h.ID, Rev(t, "nope"), domain.DefaultDiffLimits())
+		}},
+		"commit of a missing revision": {h.ID, func(id domain.RepoID) error {
+			_, err := g.GetCommit(ctx, id, Rev(t, "nope"), domain.DefaultDiffLimits())
 			return err
-		},
-		"missing repository": func() error {
-			_, err := g.ListRefs(ctx, missing)
+		}},
+		"missing repository": {missing, func(id domain.RepoID) error {
+			_, err := g.ListRefs(ctx, id)
 			return err
-		},
-		"invalid repository ID": func() error {
-			_, err := g.ResolveRevision(ctx, domain.RepoID("Not An ID"), domain.Revision{})
+		}},
+		"invalid repository ID": {invalid, func(id domain.RepoID) error {
+			_, err := g.ResolveRevision(ctx, id, domain.Revision{})
 			return err
-		},
+		}},
+		"invalid repository ID, tree": {invalid, func(id domain.RepoID) error {
+			_, err := g.GetTree(ctx, id, domain.Revision{}, domain.TreePath{}, false)
+			return err
+		}},
 	}
-	for name, call := range calls {
-		err := call()
+	for name, c := range calls {
+		err := c.call(c.id)
 		require.Error(t, err, name)
 		assert.True(t, errors.Is(err, domain.ErrNotFound) || domain.IsInvalid(err), "%s: a domain error: %v", name, err)
-		AssertNoRepoID(t, err, name)
+		AssertNoRepoID(t, err, c.id, name)
 	}
 }
 
-// AssertNoRepoID fails when the text of err holds a repository ID: 32
-// lowercase hex digits, alone or in a directory name @<id>.git.
-func AssertNoRepoID(t testing.TB, err error, msgAndArgs ...any) {
+// AssertNoRepoID fails when the text of err holds id, or anything shaped like
+// a repository ID: 32 lowercase hex digits, alone or in a directory name
+// @<id>.git.
+func AssertNoRepoID(t testing.TB, err error, id domain.RepoID, msgAndArgs ...any) {
 	t.Helper()
 	require.Error(t, err)
+	require.NotEmpty(t, id, "the ID to look for")
+	assert.NotContains(t, err.Error(), string(id), msgAndArgs...)
 	assert.NotRegexp(t, repoIDPattern, err.Error(), msgAndArgs...)
 }
 

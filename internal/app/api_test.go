@@ -631,6 +631,7 @@ func TestRPCErrorCodes(t *testing.T) {
 func TestRPCErrorsLeaveTheRepoIDOut(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	h.seed("pub", domain.VisibilityPublic, "README.md", "docs/a.txt")
+	id := h.id("pub")
 	root := h.api(adminToken)
 	ctx := h.ctx
 
@@ -662,7 +663,7 @@ func TestRPCErrorsLeaveTheRepoIDOut(t *testing.T) {
 		require.ErrorAs(t, err, &ce, name)
 		assert.NotEqual(t, connect.CodeInternal, ce.Code(), name)
 		assert.NotEmpty(t, ce.Message(), name)
-		readertest.AssertNoRepoID(t, errors.New(ce.Message()), name)
+		readertest.AssertNoRepoID(t, errors.New(ce.Message()), id, name)
 	}
 }
 
