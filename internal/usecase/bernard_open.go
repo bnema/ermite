@@ -136,7 +136,9 @@ func (b *Bernard) markAdopted(ctx context.Context, name domain.RepoName, id doma
 		return true, nil
 	})
 	if err != nil {
-		ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: record the adoption of the branch")
+		if !errors.Is(err, domain.ErrNotFound) {
+			ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: record the adoption of the branch")
+		}
 		return domain.RepoDeps{}, err
 	}
 	if batch, _, ok := rec.Batch(key); ok {
@@ -299,7 +301,7 @@ func missingRunnerKind(runners []domain.CIRunner, label string, requires []strin
 
 // runParams checks that a runner can take the runner-side updates of batch and
 // returns the parameters of their run at the tip of the default branch.
-func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch domain.DepBatch, generate *domain.DependencyGenerate) (ports.DepsRunParams, error) {
+func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, generate *domain.DependencyGenerate) (ports.DepsRunParams, error) {
 	cfg := b.cfg
 	var err error
 	var runnerUps []domain.DepUpdate
@@ -325,25 +327,25 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch dom
 			return ports.DepsRunParams{}, err
 		}
 	}
-	target, exists, err := cfg.Repos.DefaultBranch(ctx, name)
+	target, exists, err := cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil {
 		return ports.DepsRunParams{}, err
 	}
 	if !exists {
 		return ports.DepsRunParams{}, fmt.Errorf("%w: %s has no default branch", domain.ErrPreconditionFailed, name)
 	}
-	tip, err := cfg.Git.BranchHead(ctx, name, target)
+	tip, err := cfg.Git.BranchHead(ctx, id, target)
 	if err != nil {
 		return ports.DepsRunParams{}, fmt.Errorf("read %s: %w", target, err)
 	}
-	goVersion, err := b.goVersionOf(ctx, name, tip, runnerUps)
+	goVersion, err := b.goVersionOf(ctx, id, tip, runnerUps)
 	if err != nil {
 		return ports.DepsRunParams{}, err
 	}
 	if cfg.Runs == nil {
 		return ports.DepsRunParams{}, fmt.Errorf("%w: dependency jobs are not available", domain.ErrPreconditionFailed)
 	}
-	nodeVersion, err := b.prepareDepsDetails(ctx, name, tip, runnerUps, details)
+	nodeVersion, err := b.prepareDepsDetails(ctx, id, tip, runnerUps, details)
 	if err != nil {
 		return ports.DepsRunParams{}, err
 	}
@@ -354,7 +356,7 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, batch dom
 }
 
 // prepareDepsDetails fills ecosystem-specific runner inputs and returns the Node version.
-func (b *Bernard) prepareDepsDetails(ctx context.Context, name domain.RepoName, tip domain.ObjectID, runnerUps []domain.DepUpdate, details []domain.CIDepsUpdate) (string, error) {
+func (b *Bernard) prepareDepsDetails(ctx context.Context, repo domain.RepoID, tip domain.ObjectID, runnerUps []domain.DepUpdate, details []domain.CIDepsUpdate) (string, error) {
 	nodeVersion := ""
 	for _, eco := range b.cfg.Ecosystems {
 		preparer, ok := eco.(ports.DepsJobPreparer)
@@ -370,7 +372,7 @@ func (b *Bernard) prepareDepsDetails(ctx context.Context, name domain.RepoName, 
 		if len(own) == 0 {
 			continue
 		}
-		files, _, err := b.readInputs(ctx, name, domain.RevisionOf(tip), eco.Inputs(own, nil), nil)
+		files, _, err := b.readInputs(ctx, repo, domain.RevisionOf(tip), eco.Inputs(own, nil), nil)
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errDepsOversize) {
 			return "", fmt.Errorf("%w: read the %s files: %v", domain.ErrPreconditionFailed, eco.Name(), err)
 		}
@@ -414,7 +416,7 @@ func (b *Bernard) checkDepsRunners(ctx context.Context, requires []string) error
 // queue calls once a slot is free. Every write is pinned to id, the repository
 // the batch was read from. The caller holds the repository lock.
 func (b *Bernard) startRun(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, generate *domain.DependencyGenerate) (domain.RepoDeps, error) {
-	params, err := b.runParams(ctx, name, batch, generate)
+	params, err := b.runParams(ctx, name, id, batch, generate)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -463,7 +465,7 @@ func (b *Bernard) startRunWith(ctx context.Context, name domain.RepoName, id dom
 // batch is Drafted, waiting for a run slot (runStep). The caller holds the
 // repository lock.
 func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, expected []domain.DepRef, generate *domain.DependencyGenerate) (domain.RepoDeps, error) {
-	params, err := b.runParams(ctx, name, batch, generate)
+	params, err := b.runParams(ctx, name, id, batch, generate)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -472,7 +474,7 @@ func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domai
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	changes, err := b.bumpChanges(ctx, name, tip, batch.Updates)
+	changes, err := b.bumpChanges(ctx, id, tip, batch.Updates)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -517,7 +519,7 @@ func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domai
 
 // bumpChanges is the draft content of ups at tip: the manifest bump of the
 // runner-side updates and the server-side updates applied in full.
-func (b *Bernard) bumpChanges(ctx context.Context, name domain.RepoName, tip domain.ObjectID, ups []domain.DepUpdate) (map[domain.TreePath][]byte, error) {
+func (b *Bernard) bumpChanges(ctx context.Context, repo domain.RepoID, tip domain.ObjectID, ups []domain.DepUpdate) (map[domain.TreePath][]byte, error) {
 	rev := domain.RevisionOf(tip)
 	var serverUps []domain.DepUpdate
 	changes := map[domain.TreePath][]byte{}
@@ -535,28 +537,12 @@ func (b *Bernard) bumpChanges(ctx context.Context, name domain.RepoName, tip dom
 			serverUps = append(serverUps, own...)
 			continue
 		}
-		files, partial, err := b.readInputs(ctx, name, rev, eco.Inputs(own, nil), nil)
-		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errDepsOversize) {
-			return nil, fmt.Errorf("%w: read the %s files: %v", domain.ErrPreconditionFailed, eco.Name(), err)
-		}
-		if err != nil {
+		if err := b.bumpEcosystem(ctx, repo, rev, eco, own, changes); err != nil {
 			return nil, err
-		}
-		for tp := range partial {
-			delete(files, tp) // a header is no file to edit
-		}
-		after, err := eco.Bump(files, own)
-		if err != nil {
-			return nil, fmt.Errorf("bump the %s manifests: %w", eco.Name(), err)
-		}
-		for tp, content := range after {
-			if old, ok := files[tp]; !ok || !bytes.Equal(old, content) {
-				changes[tp] = content
-			}
 		}
 	}
 	if len(serverUps) > 0 {
-		more, err := b.changes(ctx, name, tip, serverUps)
+		more, err := b.changes(ctx, repo, tip, serverUps)
 		if err != nil {
 			return nil, err
 		}
@@ -570,10 +556,35 @@ func (b *Bernard) bumpChanges(ctx context.Context, name domain.RepoName, tip dom
 	return changes, nil
 }
 
+// bumpEcosystem adds to changes the manifest bump of own, the runner-side
+// updates of eco, at rev.
+func (b *Bernard) bumpEcosystem(ctx context.Context, repo domain.RepoID, rev domain.Revision, eco ports.DepsEcosystem, own []domain.DepUpdate, changes map[domain.TreePath][]byte) error {
+	files, partial, err := b.readInputs(ctx, repo, rev, eco.Inputs(own, nil), nil)
+	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errDepsOversize) {
+		return fmt.Errorf("%w: read the %s files: %v", domain.ErrPreconditionFailed, eco.Name(), err)
+	}
+	if err != nil {
+		return err
+	}
+	for tp := range partial {
+		delete(files, tp) // a header is no file to edit
+	}
+	after, err := eco.Bump(files, own)
+	if err != nil {
+		return fmt.Errorf("bump the %s manifests: %w", eco.Name(), err)
+	}
+	for tp, content := range after {
+		if old, ok := files[tp]; !ok || !bytes.Equal(old, content) {
+			changes[tp] = content
+		}
+	}
+	return nil
+}
+
 // goVersionOf returns the highest Go version the go.mod files of the updates'
 // module directories ask for; the root go.mod does not count unless an update
 // is in the root.
-func (b *Bernard) goVersionOf(ctx context.Context, name domain.RepoName, tip domain.ObjectID, ups []domain.DepUpdate) (string, error) {
+func (b *Bernard) goVersionOf(ctx context.Context, repo domain.RepoID, tip domain.ObjectID, ups []domain.DepUpdate) (string, error) {
 	var dirs []string
 	for _, u := range ups {
 		if u.Ecosystem != domain.EcosystemGoMod {
@@ -589,7 +600,7 @@ func (b *Bernard) goVersionOf(ctx context.Context, name domain.RepoName, tip dom
 		if err != nil {
 			return "", fmt.Errorf("%w: %v", domain.ErrPreconditionFailed, err)
 		}
-		content, ok, err := b.readManifest(ctx, name, domain.RevisionOf(tip), tp)
+		content, ok, err := b.readManifest(ctx, repo, domain.RevisionOf(tip), tp)
 		if err != nil {
 			return "", err
 		}
@@ -646,18 +657,18 @@ func (b *Bernard) fail(ctx context.Context, name domain.RepoName, id domain.Repo
 // transition.
 func (b *Bernard) apply(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, guard func(domain.RepoDeps) error) (domain.RepoDeps, error) {
 	cfg := b.cfg
-	target, exists, err := cfg.Repos.DefaultBranch(ctx, name)
+	target, exists, err := cfg.Repos.DefaultBranch(ctx, id)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
 	if !exists {
 		return domain.RepoDeps{}, fmt.Errorf("%w: %s has no default branch", domain.ErrPreconditionFailed, name)
 	}
-	tip, err := cfg.Git.BranchHead(ctx, name, target)
+	tip, err := cfg.Git.BranchHead(ctx, id, target)
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("read %s: %w", target, err)
 	}
-	changes, err := b.changes(ctx, name, tip, batch.Updates)
+	changes, err := b.changes(ctx, id, tip, batch.Updates)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -746,7 +757,7 @@ var errBranchAdopted = fmt.Errorf("%w: the branch was changed by hand", domain.E
 // human changed is errBranchAdopted.
 func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.RepoName, id domain.RepoID, target string, old domain.ObjectID, batch domain.DepBatch, effects []domain.DepSideEffect) (int64, error) {
 	// The branch must still be Bernard's before its request changes.
-	cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
+	cur, err := b.cfg.Git.BranchHead(ctx, id, batch.BranchName())
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return 0, fmt.Errorf("read %s: %w", batch.BranchName(), err)
 	}
@@ -754,7 +765,7 @@ func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.Re
 		return 0, errBranchAdopted
 	}
 	if old.IsZero() && !cur.IsZero() {
-		if bot, err := b.botTip(ctx, name, cur); err != nil {
+		if bot, err := b.botTip(ctx, id, cur); err != nil {
 			return 0, err
 		} else if !bot {
 			return 0, errBranchAdopted
@@ -780,19 +791,19 @@ func (b *Bernard) prepareExistingPublication(ctx context.Context, name domain.Re
 func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, batch domain.DepBatch, base, parent, old domain.ObjectID, changes map[domain.TreePath][]byte, before func(r domain.RepoDeps, stored *domain.DepBatch, head domain.ObjectID, created bool) error) (head domain.ObjectID, moved bool, err error) {
 	cfg := b.cfg
 	branch := batch.BranchName()
-	old, err = b.publicationBranchHead(ctx, name, branch, old)
+	old, err = b.publicationBranchHead(ctx, id, branch, old)
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
 	if err := b.checkBranchRepo(ctx, name, id); err != nil {
 		return domain.ObjectID{}, false, err
 	}
-	tree, err := cfg.Git.WriteTree(ctx, name, base, changes)
+	tree, err := cfg.Git.WriteTree(ctx, id, base, changes)
 	if err != nil {
 		return domain.ObjectID{}, false, fmt.Errorf("write the tree: %w", err)
 	}
 	if !old.IsZero() && parent == old {
-		if same, err := cfg.Git.CommitTree(ctx, name, parent); err == nil && same == tree {
+		if same, err := cfg.Git.CommitTree(ctx, id, parent); err == nil && same == tree {
 			return parent, false, b.checkBranchRepo(ctx, name, id)
 		}
 	}
@@ -804,7 +815,7 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id doma
 	if err := b.checkBranchRepo(ctx, name, id); err != nil {
 		return domain.ObjectID{}, false, err
 	}
-	head, err = cfg.Git.WriteCommit(ctx, name, commit.Signed(armored))
+	head, err = cfg.Git.WriteCommit(ctx, id, commit.Signed(armored))
 	if err != nil {
 		return domain.ObjectID{}, false, fmt.Errorf("write the commit: %w", err)
 	}
@@ -844,8 +855,8 @@ func (b *Bernard) writeBranch(ctx context.Context, name domain.RepoName, id doma
 	return head, true, nil
 }
 
-func (b *Bernard) publicationBranchHead(ctx context.Context, name domain.RepoName, branch string, old domain.ObjectID) (domain.ObjectID, error) {
-	cur, err := b.cfg.Git.BranchHead(ctx, name, branch)
+func (b *Bernard) publicationBranchHead(ctx context.Context, id domain.RepoID, branch string, old domain.ObjectID) (domain.ObjectID, error) {
+	cur, err := b.cfg.Git.BranchHead(ctx, id, branch)
 	if errors.Is(err, domain.ErrNotFound) {
 		cur, err = domain.ObjectID{}, nil
 	}
@@ -856,7 +867,7 @@ func (b *Bernard) publicationBranchHead(ctx context.Context, name domain.RepoNam
 	case !old.IsZero() && cur != old:
 		return domain.ObjectID{}, errBranchAdopted
 	case old.IsZero() && !cur.IsZero():
-		bot, err := b.botTip(ctx, name, cur)
+		bot, err := b.botTip(ctx, id, cur)
 		if err != nil {
 			return domain.ObjectID{}, err
 		}
@@ -926,11 +937,11 @@ func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, id domai
 		}
 		return domain.ObjectID{}, err
 	}
-	if err := cfg.Git.UpdateBranch(ctx, name, branch, old, head); err != nil {
+	if err := cfg.Git.UpdateBranch(ctx, id, branch, old, head); err != nil {
 		// The move may have happened despite the error (a cancelled context
 		// after update-ref): the branch tells. Unread, the pending head stays
 		// for settlePending.
-		tip, rerr := cfg.Git.BranchHead(context.WithoutCancel(ctx), name, branch)
+		tip, rerr := cfg.Git.BranchHead(context.WithoutCancel(ctx), id, branch)
 		if errors.Is(rerr, domain.ErrNotFound) {
 			tip, rerr = domain.ObjectID{}, nil
 		}
@@ -961,8 +972,8 @@ func (b *Bernard) moveBranch(ctx context.Context, name domain.RepoName, id domai
 
 // botTip reports whether the tip of a branch is a Bernard commit: its author
 // is the one NewBotCommit writes.
-func (b *Bernard) botTip(ctx context.Context, name domain.RepoName, tip domain.ObjectID) (bool, error) {
-	cs, _, err := b.cfg.Git.ListRange(ctx, name, domain.ObjectID{}, tip, 1)
+func (b *Bernard) botTip(ctx context.Context, id domain.RepoID, tip domain.ObjectID) (bool, error) {
+	cs, _, err := b.cfg.Git.ListRange(ctx, id, domain.ObjectID{}, tip, 1)
 	if err != nil {
 		return false, fmt.Errorf("read the tip of the branch: %w", err)
 	}
@@ -996,7 +1007,7 @@ func (b *Bernard) settlePendingRecord(ctx context.Context, d domain.RepoDeps, ke
 	var cur domain.ObjectID
 	if tip != nil {
 		cur = *tip
-	} else if cur, err = b.cfg.Git.BranchHead(ctx, name, batch.BranchName()); errors.Is(err, domain.ErrNotFound) {
+	} else if cur, err = b.cfg.Git.BranchHead(ctx, d.RepoID, batch.BranchName()); errors.Is(err, domain.ErrNotFound) {
 		cur = domain.ObjectID{}
 	} else if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("read %s: %w", batch.BranchName(), err)
@@ -1043,7 +1054,7 @@ func (b *Bernard) settleAllPending(ctx context.Context) {
 
 // changes reads the files the updates touch at the tip, applies the updates
 // with their ecosystem and validates the result.
-func (b *Bernard) changes(ctx context.Context, name domain.RepoName, tip domain.ObjectID, ups []domain.DepUpdate) (map[domain.TreePath][]byte, error) {
+func (b *Bernard) changes(ctx context.Context, repo domain.RepoID, tip domain.ObjectID, ups []domain.DepUpdate) (map[domain.TreePath][]byte, error) {
 	rev := domain.RevisionOf(tip)
 	byEco := map[domain.DepsEcosystem][]domain.DepUpdate{}
 	var order []domain.DepsEcosystem
@@ -1066,7 +1077,7 @@ func (b *Bernard) changes(ctx context.Context, name domain.RepoName, tip domain.
 			if _, ok := before[tp]; ok {
 				continue
 			}
-			content, ok, err := b.readManifest(ctx, name, rev, tp)
+			content, ok, err := b.readManifest(ctx, repo, rev, tp)
 			if err != nil {
 				return nil, err
 			}

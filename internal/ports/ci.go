@@ -446,19 +446,20 @@ type MergeGate interface {
 }
 
 // PullGit is what the refs/pull/<n>/{head,merge} of the merge requests need
-// from Git. Every method returns domain.ErrNotFound when the repository has no
+// from Git. Every method takes the ID of the repository and returns
+// domain.ErrNotFound when the ID is unknown or the repository has no
 // directory.
 type PullGit interface {
 	// TestMerge merges head into base without touching a ref (`git merge-tree
 	// --write-tree`) and returns the tree of the result. clean is false when
 	// the merge conflicts, or when the commits share no history.
-	TestMerge(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID) (tree domain.ObjectID, clean bool, err error)
+	TestMerge(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (tree domain.ObjectID, clean bool, err error)
 	// SetPullRef points a ref of domain.IsPullRef to the commit. Any other ref
 	// name is domain.ErrInvalid.
-	SetPullRef(ctx context.Context, repo domain.RepoName, ref string, id domain.ObjectID) error
+	SetPullRef(ctx context.Context, repo domain.RepoID, ref string, id domain.ObjectID) error
 	// PullRef returns the commit a ref of domain.IsPullRef points to, or
 	// domain.ErrNotFound.
-	PullRef(ctx context.Context, repo domain.RepoName, ref string) (domain.ObjectID, error)
+	PullRef(ctx context.Context, repo domain.RepoID, ref string) (domain.ObjectID, error)
 }
 
 // CIGit is what planning needs from Git beyond RepoReader and MergeGit.
@@ -466,12 +467,12 @@ type CIGit interface {
 	// ChangedPaths returns the paths changed from base to head (a zero base
 	// means the empty tree), in the order of the diff and without renames
 	// detection, at most max; truncated is true when there were more.
-	ChangedPaths(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID, max int) (paths []string, truncated bool, err error)
+	ChangedPaths(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID, max int) (paths []string, truncated bool, err error)
 	// CommitsOffBranches returns the commits reachable from head and from no
 	// branch (refs/heads/*; tags do not count), newest first, at most limit
 	// (1 to MaxCommitLimit); more is true when there are others. It is empty
 	// for a commit that a branch already has.
-	CommitsOffBranches(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) (commits []domain.Commit, more bool, err error)
+	CommitsOffBranches(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) (commits []domain.Commit, more bool, err error)
 }
 
 // PushObjects tells where the objects of a push in progress are. Git receives a
@@ -517,7 +518,7 @@ type PushTreeReader interface {
 	// objects are the quarantine directories of the push; one outside the
 	// repository's objects directory (symlinks resolved) is an error matching
 	// domain.ErrInvalid, checked before anything is read.
-	PushSubtrees(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, objects PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error)
+	PushSubtrees(ctx context.Context, repo domain.RepoID, updates []domain.RefUpdate, objects PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error)
 
 	// FirstDifferentEntry returns the name of the first top-level entry that
 	// differs between the trees old and new (`diff-tree --name-only -z
@@ -525,7 +526,7 @@ type PushTreeReader interface {
 	// stopped). A zero old is the empty tree. It returns "" when nothing
 	// differs. A name longer than the adapter's path bound is an error
 	// matching domain.ErrInvalid. objects as above.
-	FirstDifferentEntry(ctx context.Context, repo domain.RepoName, objects PushObjects, old, new domain.ObjectID) (name string, err error)
+	FirstDifferentEntry(ctx context.Context, repo domain.RepoID, objects PushObjects, old, new domain.ObjectID) (name string, err error)
 }
 
 // --- inbound ---

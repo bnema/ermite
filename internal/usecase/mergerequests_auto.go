@@ -77,7 +77,7 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 		if !settings.Allows(mode) {
 			return domain.MergeRequest{}, fmt.Errorf("%w: the %s merge mode is not allowed in %s", domain.ErrPreconditionFailed, mode, name)
 		}
-		head, err := m.branchOrZero(ctx, name, mr.Source)
+		head, err := m.branchOrZero(ctx, authorized.ID, mr.Source)
 		if err != nil {
 			return domain.MergeRequest{}, err
 		}
@@ -99,7 +99,7 @@ func (m *MergeRequests) EnableAutoMerge(ctx context.Context, p domain.Principal,
 		if m.autoMerge != nil {
 			m.autoMerge.OnAutoMergeEnabled(ctx, repo.ID)
 		}
-		return m.withHead(ctx, mr)
+		return m.withHead(ctx, authorized.ID, mr)
 	}
 	return domain.MergeRequest{}, fmt.Errorf("enable auto-merge: %w", domain.ErrConflict)
 }
@@ -133,7 +133,7 @@ func (m *MergeRequests) CancelAutoMerge(ctx context.Context, p domain.Principal,
 	if err != nil {
 		return domain.MergeRequest{}, err
 	}
-	return m.withHead(ctx, mr)
+	return m.withHead(ctx, authorized.ID, mr)
 }
 
 // cancelAuto takes the merge lock and only cancels the intent evaluated by the

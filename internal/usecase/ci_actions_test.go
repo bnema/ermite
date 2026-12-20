@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/ports/mocks"
 )
 
 func TestParseActionRef(t *testing.T) {
@@ -218,21 +220,40 @@ func TestPusherCanReadBotCannotReadAnotherPrivateRepository(t *testing.T) {
 	secret, err := domain.ParseRepoName("secret")
 	require.NoError(t, err)
 	c := &CI{cfg: CIConfig{Clock: stillClock{}}}
-	by := pusherAccess{pusher: domain.PusherOf(domain.Bot(home))}
+	const homeID, secretID = domain.RepoID("id-home"), domain.RepoID("id-secret")
+	by := pusherAccess{pusher: domain.PusherOf(domain.Bot(home)), runID: homeID}
 
-	ok, err := c.pusherCanRead(context.Background(), by, home, domain.Repo{Name: secret, Visibility: domain.VisibilityPrivate})
+	ok, err := c.pusherCanRead(context.Background(), by, home, domain.Repo{ID: secretID, Name: secret, Visibility: domain.VisibilityPrivate})
 	require.NoError(t, err)
 	assert.False(t, ok, "another private repository")
-	ok, err = c.pusherCanRead(context.Background(), by, home, domain.Repo{Name: secret, Visibility: domain.VisibilityPublic})
+	ok, err = c.pusherCanRead(context.Background(), by, home, domain.Repo{ID: secretID, Name: secret, Visibility: domain.VisibilityPublic})
 	require.NoError(t, err)
 	assert.True(t, ok, "a public one")
-	ok, err = c.pusherCanRead(context.Background(), by, home, domain.Repo{Name: home, Visibility: domain.VisibilityPrivate})
+	ok, err = c.pusherCanRead(context.Background(), by, home, domain.Repo{ID: homeID, Name: home, Visibility: domain.VisibilityPrivate})
 	require.NoError(t, err)
 	assert.True(t, ok, "its own")
 
 	// A record bound to another repository than the run's reads nothing.
-	forged := pusherAccess{pusher: domain.PusherOf(domain.Bot(secret))}
-	ok, err = c.pusherCanRead(context.Background(), forged, home, domain.Repo{Name: secret, Visibility: domain.VisibilityPrivate})
+	forged := pusherAccess{pusher: domain.PusherOf(domain.Bot(secret)), runID: homeID}
+	ok, err = c.pusherCanRead(context.Background(), forged, home, domain.Repo{ID: secretID, Name: secret, Visibility: domain.VisibilityPrivate})
 	require.NoError(t, err)
 	assert.False(t, ok)
+}
+
+// The repository of the run needs no access check, and it is the one of the
+// run's ID: a repository created again under its name since is checked like
+// any other. A token pusher without access gets it as not found, and no ref
+// of it is read.
+func TestResolveActionChecksAReplacementOfTheRunsRepository(t *testing.T) {
+	t.Parallel()
+	home, err := domain.ParseRepoName("home")
+	require.NoError(t, err)
+	meta := mocks.NewRepoMetaStore(t)
+	meta.EXPECT().Get(mock.Anything, home).Return(domain.Repo{ID: "id-replacement", Name: home, Visibility: domain.VisibilityPrivate}, nil).Once()
+	// No Reader: a ListRefs of the replacement would fail the strict mock.
+	c := &CI{cfg: CIConfig{Meta: meta, Reader: mocks.NewRepoReader(t), Owner: "owner", Clock: stillClock{}}}
+	by := pusherAccess{runID: "id-home"} // no pusher recorded: an anonymous caller
+	_, msg, err := c.resolveAction(context.Background(), domain.CIJob{Repo: home}, parseActionRef("owner/home@v1"), c.newRemoteRefs(1), by)
+	require.NoError(t, err)
+	assert.Equal(t, "Unable to resolve action `owner/home@v1`, repository not found", msg)
 }

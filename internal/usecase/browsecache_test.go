@@ -61,7 +61,7 @@ func TestGetTreeLastCommitCache(t *testing.T) {
 			t.Parallel()
 			f := newBrowseFixture(t)
 			f.meta.EXPECT().Get(mock.Anything, pub.Name).Return(pub, nil)
-			f.reader.EXPECT().GetTree(mock.Anything, pub.Name, tc.rev, dir, tc.includeLast).
+			f.reader.EXPECT().GetTree(mock.Anything, pub.ID, tc.rev, dir, tc.includeLast).
 				Return(treeWithLast("b"), nil).Times(tc.wantReaderOn)
 			for range 2 {
 				tree, err := f.browse.GetTree(ctx, domain.Anonymous(), pub.Name, tc.rev, dir, tc.includeLast)
@@ -75,8 +75,8 @@ func TestGetTreeLastCommitCache(t *testing.T) {
 func TestGetTreeLastCommitCacheKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	pubA := domain.Repo{Name: name(t, "a"), Visibility: domain.VisibilityPublic}
-	pubB := domain.Repo{Name: name(t, "b"), Visibility: domain.VisibilityPublic}
+	pubA := domain.Repo{ID: testRepoID("a"), Name: name(t, "a"), Visibility: domain.VisibilityPublic}
+	pubB := domain.Repo{ID: testRepoID("b"), Name: name(t, "b"), Visibility: domain.VisibilityPublic}
 	revA, revB := domain.RevisionOf(oid("a")), domain.RevisionOf(oid("b"))
 	d1, d2 := treePath(t, "d1"), treePath(t, "d2")
 
@@ -94,7 +94,7 @@ func TestGetTreeLastCommitCacheKey(t *testing.T) {
 			return domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPublic}, nil
 		})
 	for _, k := range keys {
-		f.reader.EXPECT().GetTree(mock.Anything, k.repo.Name, k.rev, k.path, true).Return(treeWithLast("b"), nil).Once()
+		f.reader.EXPECT().GetTree(mock.Anything, k.repo.ID, k.rev, k.path, true).Return(treeWithLast("b"), nil).Once()
 	}
 	for range 2 {
 		for _, k := range keys {
@@ -128,18 +128,18 @@ func TestHistoryCacheNotServedAcrossRecreate(t *testing.T) {
 			_, err := b.GetTree(ctx, domain.Anonymous(), n, rev, dir, true)
 			return err
 		}, func(r *mocks.RepoReader) {
-			r.EXPECT().GetTree(mock.Anything, n, rev, dir, true).Return(treeWithLast("b"), nil).Once()
-			r.EXPECT().GetTree(mock.Anything, n, rev, dir, true).Return(domain.Tree{}, domain.ErrNotFound).Once()
+			r.EXPECT().GetTree(mock.Anything, old.ID, rev, dir, true).Return(treeWithLast("b"), nil).Once()
+			r.EXPECT().GetTree(mock.Anything, again.ID, rev, dir, true).Return(domain.Tree{}, domain.ErrNotFound).Once()
 		}},
 		{"last change of a path", func(b *usecase.Browse) error {
 			_, err := b.ListCommits(ctx, domain.Anonymous(), n, ports.ListCommitsParams{Revision: rev, Path: dir, PageSize: 1})
 			return err
 		}, func(r *mocks.RepoReader) {
 			q := ports.CommitQuery{Revision: rev, Path: dir, Limit: 1}
-			r.EXPECT().ListCommits(mock.Anything, n, q).Return(ports.CommitPage{
+			r.EXPECT().ListCommits(mock.Anything, old.ID, q).Return(ports.CommitPage{
 				Head: oid("a"), Commits: []domain.Commit{{ID: oid("c")}},
 			}, nil).Once()
-			r.EXPECT().ListCommits(mock.Anything, n, q).Return(ports.CommitPage{}, domain.ErrNotFound).Once()
+			r.EXPECT().ListCommits(mock.Anything, again.ID, q).Return(ports.CommitPage{}, domain.ErrNotFound).Once()
 		}},
 	}
 	for _, tc := range tests {
@@ -166,8 +166,8 @@ func TestGetTreeCacheKeepsAccessRule(t *testing.T) {
 
 	f := newBrowseFixture(t)
 	f.meta.EXPECT().Get(mock.Anything, priv.Name).Return(priv, nil)
-	f.reader.EXPECT().GetTree(mock.Anything, priv.Name, rev, dir, true).Return(domain.Tree{}, domain.ErrNotDirectory).Once()
-	f.reader.EXPECT().GetTree(mock.Anything, priv.Name, rev, dir, true).Return(treeWithLast("b"), nil).Once()
+	f.reader.EXPECT().GetTree(mock.Anything, priv.ID, rev, dir, true).Return(domain.Tree{}, domain.ErrNotDirectory).Once()
+	f.reader.EXPECT().GetTree(mock.Anything, priv.ID, rev, dir, true).Return(treeWithLast("b"), nil).Once()
 
 	_, err := f.browse.GetTree(ctx, domain.Root(), priv.Name, rev, dir, true)
 	require.ErrorIs(t, err, domain.ErrNotDirectory) // not cached
@@ -186,7 +186,7 @@ func TestGetTreeCacheReturnsCopies(t *testing.T) {
 	rev, dir := domain.RevisionOf(oid("a")), treePath(t, "d")
 	f := newBrowseFixture(t)
 	f.meta.EXPECT().Get(mock.Anything, pub.Name).Return(pub, nil)
-	f.reader.EXPECT().GetTree(mock.Anything, pub.Name, rev, dir, true).Return(treeWithLast("b"), nil).Once()
+	f.reader.EXPECT().GetTree(mock.Anything, pub.ID, rev, dir, true).Return(treeWithLast("b"), nil).Once()
 
 	for range 3 {
 		tree, err := f.browse.GetTree(ctx, domain.Anonymous(), pub.Name, rev, dir, true)
@@ -233,8 +233,8 @@ func TestHistoryCacheBounds(t *testing.T) {
 			f.meta.EXPECT().Get(mock.Anything, pub.Name).Return(pub, nil)
 			rev := domain.RevisionOf(oid("a"))
 			calls := map[string]int{}
-			f.reader.EXPECT().GetTree(mock.Anything, pub.Name, rev, mock.Anything, true).
-				RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.Revision, p domain.TreePath, _ bool) (domain.Tree, error) {
+			f.reader.EXPECT().GetTree(mock.Anything, pub.ID, rev, mock.Anything, true).
+				RunAndReturn(func(_ context.Context, _ domain.RepoID, _ domain.Revision, p domain.TreePath, _ bool) (domain.Tree, error) {
 					calls[p.String()]++
 					return tc.tree, nil
 				})
@@ -300,7 +300,7 @@ func TestListCommitsLastChangeCache(t *testing.T) {
 			f := newBrowseFixture(t)
 			f.meta.EXPECT().Get(mock.Anything, pub.Name).Return(pub, nil)
 			q := ports.CommitQuery{Revision: tc.rev, Path: tc.path, Limit: tc.size}
-			f.reader.EXPECT().ListCommits(mock.Anything, pub.Name, q).Return(ports.CommitPage{
+			f.reader.EXPECT().ListCommits(mock.Anything, pub.ID, q).Return(ports.CommitPage{
 				Head:    oid("a"),
 				Commits: []domain.Commit{{ID: oid("c"), Parents: []domain.ObjectID{oid("d")}}},
 			}, nil).Times(tc.calls)
@@ -318,12 +318,12 @@ func TestListCommitsLastChangeCache(t *testing.T) {
 		t.Parallel()
 		f := newBrowseFixture(t)
 		f.meta.EXPECT().Get(mock.Anything, pub.Name).Return(pub, nil)
-		f.reader.EXPECT().ListCommits(mock.Anything, pub.Name, ports.CommitQuery{Revision: full, Path: file, Limit: 1}).
+		f.reader.EXPECT().ListCommits(mock.Anything, pub.ID, ports.CommitQuery{Revision: full, Path: file, Limit: 1}).
 			Return(ports.CommitPage{Head: oid("a"), Commits: []domain.Commit{{ID: oid("c")}}, HasMore: true}, nil).Once()
 		first, err := f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{Revision: full, Path: file, PageSize: 1})
 		require.NoError(t, err)
 		require.NotEmpty(t, first.NextPageToken)
-		f.reader.EXPECT().ListCommits(mock.Anything, pub.Name, ports.CommitQuery{Revision: domain.RevisionOf(oid("a")), Path: file, Skip: 1, Limit: 1}).
+		f.reader.EXPECT().ListCommits(mock.Anything, pub.ID, ports.CommitQuery{Revision: domain.RevisionOf(oid("a")), Path: file, Skip: 1, Limit: 1}).
 			Return(ports.CommitPage{Head: oid("a")}, nil).Twice()
 		for range 2 {
 			_, err = f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{Path: file, PageSize: 1, PageToken: first.NextPageToken})
@@ -339,7 +339,7 @@ func TestHistoryCacheConcurrent(t *testing.T) {
 	f := newBrowseFixture(t)
 	f.browse.WithHistoryCache(4, 1<<20)
 	f.meta.EXPECT().Get(mock.Anything, pub.Name).Return(pub, nil)
-	f.reader.EXPECT().GetTree(mock.Anything, pub.Name, mock.Anything, mock.Anything, true).Return(treeWithLast("b"), nil)
+	f.reader.EXPECT().GetTree(mock.Anything, pub.ID, mock.Anything, mock.Anything, true).Return(treeWithLast("b"), nil)
 	paths := []string{"a", "b", "c", "d", "e", "f", "g"}
 	var wg sync.WaitGroup
 	for w := range 8 {

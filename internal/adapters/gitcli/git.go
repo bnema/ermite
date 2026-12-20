@@ -19,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"bnema.dev/ermite/internal/domain"
 )
 
 // Config configures a Git adapter. The adapter never reads the process
@@ -64,7 +66,7 @@ type Git struct {
 
 	cat *catPool // long-lived cat-file processes of the read side
 
-	onTrash atomic.Pointer[func(dir string)] // see OnTrash
+	onTrash atomic.Pointer[func(id domain.RepoID)] // see OnTrash
 
 	exec  chan struct{} // slots of the one-shot processes, see Config.MaxExec
 	blobs chan struct{} // slots of the blob streams, see Config.MaxBlobStreams

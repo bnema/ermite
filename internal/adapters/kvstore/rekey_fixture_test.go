@@ -135,7 +135,7 @@ func fillEveryFamilyWith(t *testing.T, s *Store, repo domain.RepoName, foreign s
 	aid, err := rels.NextReleaseID(ctx)
 	require.NoError(t, err)
 	r := domain.Release{ID: rid, Repo: repo, Tag: "v1", Title: "v1", MakeLatest: true, TargetCommitish: "main", Author: "a", CreatedAt: at, PublishedAt: at, UpdatedAt: at, EverPublished: true}
-	asset := domain.ReleaseAsset{ID: aid, ReleaseID: rid, Repo: repo, Name: "bin", ContentType: "application/octet-stream", Size: 1, State: domain.ReleaseAssetUploading, Uploader: "a", Charged: 1, CreatedAt: at, UpdatedAt: at}
+	asset := domain.ReleaseAsset{ID: aid, ReleaseID: rid, RepoID: repoID, Repo: repo, Name: "bin", ContentType: "application/octet-stream", Size: 1, State: domain.ReleaseAssetUploading, Uploader: "a", Charged: 1, CreatedAt: at, UpdatedAt: at}
 	require.NoError(t, rels.ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: repoID, SetLatest: true, LatestID: rid, Used: 1, PutReleases: []domain.Release{r}, PutAssets: []domain.ReleaseAsset{asset}}))
 
 	// CI settings.

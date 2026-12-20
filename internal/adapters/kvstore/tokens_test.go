@@ -286,7 +286,7 @@ func TestSchema16BindsTokenRepoLimits(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, id, ci.RepoID)
 	require.NoError(t, s.Close(ctx))
-	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 	first, ok := rawGet(t, dir, "token/mixed")
 	require.True(t, ok)
 	var pb storagepb.Token
@@ -348,7 +348,7 @@ func TestSchema16IsIdempotent(t *testing.T) {
 	second, ok := rawGet(t, dir, "token/mixed")
 	require.True(t, ok)
 	assert.Equal(t, first, second)
-	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 }
 
 // A job token older than the repository now under its name belonged to a

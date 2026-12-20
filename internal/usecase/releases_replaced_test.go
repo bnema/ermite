@@ -53,7 +53,7 @@ func TestCreateReleaseOnAReplacedRepository(t *testing.T) {
 	v, err := domain.ParseRevision("refs/tags/v1")
 	require.NoError(t, err)
 	// The tag lookup runs after the authorization and before the write.
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), v).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 		r.replaceRepo(t)
 		return domain.ResolvedRevision{}, domain.ErrNotFound
 	}).Once()
@@ -93,18 +93,19 @@ func TestCreateReleaseRetryOnAReplacedRepository(t *testing.T) {
 func TestTagDeletionSparesAReplacedRepository(t *testing.T) {
 	r := newReleaseRig(t, ports.ReleaseLimits{})
 	r.resolve(t, "v1", nil)
+	r.resolveIn(t, testRepoID("replacement"), "v1", nil) // the replacement's own release
 	git := mocks.NewGitRepos(t)
 	bus := mocks.NewEventBus(t)
 	bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
 	sched := mocks.NewMaintenanceScheduler(t)
-	sched.EXPECT().Schedule(mock.Anything, r.repo).Return().Once()
+	sched.EXPECT().Schedule(mock.Anything, testRepoID(r.repo.String())).Return().Once()
 	repos := usecase.NewRepos(r.store, git, bus, r.clock)
 	pushes := usecase.NewPushes(r.store, repos, git, bus, r.clock, sched, mocks.NewRevalidator(t)).WithReleases(r.svc)
 	var published domain.Release
 	// The default branch is read after the push is recorded on the repository
 	// and before the release hook: the repository is replaced there, and the
 	// replacement publishes its own v1.
-	git.EXPECT().DefaultBranch(mock.Anything, r.repo).RunAndReturn(func(context.Context, domain.RepoName) (string, bool, error) {
+	git.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).RunAndReturn(func(context.Context, domain.RepoID) (string, bool, error) {
 		r.replaceRepo(t)
 		var err error
 		published, err = r.svc.CreateRelease(context.WithoutCancel(r.ctx), domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1"})
@@ -131,9 +132,9 @@ func TestReleaseTagCreationOnAReplacedRepository(t *testing.T) {
 			require.NoError(t, err)
 			oid, err := domain.ParseObjectID(oidA)
 			require.NoError(t, err)
-			resolved := r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, rev)
+			resolved := r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), rev)
 			if during == "target resolution" {
-				resolved.RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+				resolved.RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 					r.replaceRepo(t)
 					return domain.ResolvedRevision{CommitID: oid}, nil
 				}).Once()
@@ -167,11 +168,11 @@ func TestTagDeletionUnpublishesWhenThePushRecordFails(t *testing.T) {
 		return domain.Repo{}, domain.ErrConflict
 	}).Once()
 	git := mocks.NewGitRepos(t)
-	git.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil).Once()
+	git.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("main", true, nil).Once()
 	bus := mocks.NewEventBus(t)
 	bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
 	sched := mocks.NewMaintenanceScheduler(t)
-	sched.EXPECT().Schedule(mock.Anything, r.repo).Return().Once()
+	sched.EXPECT().Schedule(mock.Anything, testRepoID(r.repo.String())).Return().Once()
 	repos := usecase.NewRepos(meta, git, bus, r.clock)
 	pushes := usecase.NewPushes(meta, repos, git, bus, r.clock, sched, mocks.NewRevalidator(t)).WithReleases(r.svc)
 	err := pushes.Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
@@ -201,6 +202,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 			name: "the replacement has the tag", params: ports.CreateReleaseParams{Tag: "v1", Draft: true}, before: domain.ErrAlreadyExists,
 			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
 				r.resolve(t, "v1", nil)
+				r.resolveIn(t, testRepoID("replacement"), "v1", nil) // the replacement's own release
 				real := r.store.Releases()
 				store := mocks.NewReleaseStore(t)
 				// The tag lookup is the first read of the releases: the
@@ -223,7 +225,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 		{
 			name: "the replacement lacks the tag", params: ports.CreateReleaseParams{Tag: "v1"}, before: domain.ErrPreconditionFailed,
 			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
-				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, tag).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+				r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), tag).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 					r.replaceRepo(t)
 					return domain.ResolvedRevision{}, domain.ErrNotFound
 				}).Once()
@@ -234,7 +236,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 			name: "the replacement lacks the target", params: ports.CreateReleaseParams{Tag: "v1", Draft: true, TargetCommitish: "main"}, before: domain.ErrInvalid,
 			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
 				r.resolve(t, "v1", domain.ErrNotFound)
-				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, main).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+				r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), main).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 					r.replaceRepo(t)
 					return domain.ResolvedRevision{}, domain.ErrNotFound
 				}).Once()
@@ -247,7 +249,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 				r.resolve(t, "v1", domain.ErrNotFound)
 				oid, err := domain.ParseObjectID(oidA)
 				require.NoError(t, err)
-				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, main).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+				r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), main).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 				r.pushes.EXPECT().CheckRefRules(mock.Anything, domain.Root(), r.repo, r.repoID, mock.Anything, ports.PushObjects{}).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, domain.RepoID, []domain.RefUpdate, ports.PushObjects) error {
 					r.replaceRepo(t)
 					return fmt.Errorf("%w: protected tag", domain.ErrRejected)
@@ -264,4 +266,32 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 			require.NotErrorIs(t, err, tc.before)
 		})
 	}
+}
+
+// The assets listed for the deletion of a repository are those of its ID: a
+// repository deleted and created again under the same name is another ID, and
+// the assets still stored for the old one are not the new one's.
+func TestAssetsOfARecreatedRepositoryAreByID(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	n := name(t, "tools")
+	old, fresh := testRepoID("old"), testRepoID("fresh")
+	store := mocks.NewReleaseStore(t)
+	// Each read is a new slice, like the store's.
+	store.EXPECT().AllAssets(mock.Anything).RunAndReturn(func(context.Context) ([]domain.ReleaseAsset, error) {
+		return []domain.ReleaseAsset{
+			{ID: 1, RepoID: old, Repo: n},
+			{ID: 2, RepoID: fresh, Repo: n},
+			{ID: 3, RepoID: old, Repo: n},
+		}, nil
+	}).Twice()
+	svc := usecase.NewReleases(store, nil, nil, nil, nil, nil, nil, nil, ports.ReleaseLimits{})
+
+	got, err := svc.AssetsOf(ctx, fresh)
+	require.NoError(t, err)
+	require.Equal(t, []domain.ReleaseAsset{{ID: 2, RepoID: fresh, Repo: n}}, got)
+	got, err = svc.AssetsOf(ctx, old)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	require.Equal(t, []int64{1, 3}, []int64{got[0].ID, got[1].ID})
 }

@@ -117,6 +117,56 @@ func TestAutoMergeStartupRetriesARepositoryReadFailure(t *testing.T) {
 	})
 }
 
+// Close during the backoff of the startup discovery returns at once: the wait
+// for the next attempt follows the evaluator's context.
+func TestAutoMergeCloseDuringStartupBackoffReturnsPromptly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		name, err := domain.ParseRepoName("proj")
+		require.NoError(t, err)
+		store := mocks.NewMergeRequestStore(t)
+		meta := mocks.NewRepoMetaStore(t)
+		store.EXPECT().ListOpenAll(mock.Anything).Return([]domain.MergeRequest{{Repo: name, AutoMerge: &domain.AutoMerge{}}}, nil).Once()
+		meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{}, domain.ErrUnavailable).Once()
+		a := NewAutoMerge(ctx, AutoMergeConfig{Store: store, Meta: meta})
+		a.Start()
+		synctest.Wait() // the first attempt failed: discovery waits for its backoff
+		start := time.Now()
+		a.Close(ctx)
+		require.Zero(t, time.Since(start), "Close waited for the backoff")
+	})
+}
+
+// A repository that can never be read stops the startup discovery after its
+// bounded attempts, each but the last followed by a backoff.
+func TestAutoMergeStartupGivesUpAfterBoundedAttempts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		name, err := domain.ParseRepoName("proj")
+		require.NoError(t, err)
+		store := mocks.NewMergeRequestStore(t)
+		meta := mocks.NewRepoMetaStore(t)
+		attempts := mergeabilityRetries + 1
+		store.EXPECT().ListOpenAll(mock.Anything).Return([]domain.MergeRequest{{Repo: name, AutoMerge: &domain.AutoMerge{}}}, nil).Times(attempts)
+		meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{}, domain.ErrUnavailable).Times(attempts)
+		var waits []time.Duration // only the discovery goroutine arms them
+		after := func(d time.Duration) <-chan time.Time {
+			waits = append(waits, d)
+			ch := make(chan time.Time, 1)
+			ch <- time.Now()
+			return ch
+		}
+		a := NewAutoMerge(ctx, AutoMergeConfig{Store: store, Meta: meta, After: after})
+		a.Start()
+		defer a.Close(ctx)
+		synctest.Wait() // discovery ran every attempt and returned
+		require.Len(t, waits, mergeabilityRetries)
+		for i, d := range waits {
+			require.Equal(t, mergeBackoff(i+1), d)
+		}
+	})
+}
+
 func TestManualPendingChecksMessage(t *testing.T) {
 	err := checksPolicy([]domain.CICheck{{Name: "build", Status: domain.CIQueued}})
 	require.ErrorIs(t, err, domain.ErrPreconditionFailed)

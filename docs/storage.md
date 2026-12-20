@@ -106,6 +106,21 @@ server's data before upgrading; rollback requires restoring that backup.
 
 The sections below name per-repository keys with `<scope>`.
 
+## Repository directories by ID (schema 20)
+
+Each bare repository lives in `$ERMITE_DATA_DIR/repos/@<repository ID>.git`, and
+a deleted one goes to `trash/@<repository ID>-<unix>.git`. On startup, before
+serving, ermite moves each `repos/<name>.git` of a known repository to its ID
+and logs each move. Schema 19 marks a move in progress: the next start finishes
+it, and older builds refuse schemas 19 and 20. Startup moves the other
+repositories, then stops and names both paths of every repository that has
+both directories, and the path of every `repos/<name>.git` that is not a
+directory (a file, a symlink); keep one directory of each, or replace or remove
+the entry, by hand. Other entries of
+`repos/` and the old trash entries are left as they are. Back up the whole
+stopped `$ERMITE_DATA_DIR` (`kv/`, `repos/` and `trash/`) before upgrading;
+going back to an older build requires restoring that backup.
+
 ## CI secrets
 
 CI secrets use AES-GCM with `ERMITE_SECRETS_KEY`. The associated data (AAD)

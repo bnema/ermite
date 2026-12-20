@@ -25,6 +25,10 @@ func SetAfterRepoTokenSnapshot(f func()) (restore func()) {
 	return func() { afterRepoTokenSnapshot = nil }
 }
 
+// SchemaDirsPendingForTest is the schema an upgraded store has after Open,
+// until FinishRepoDirs.
+const SchemaDirsPendingForTest = schemaDirsPending
+
 // ApplyTriesForTest is how many times CI.Apply stages a batch at most.
 const ApplyTriesForTest = applyTries
 

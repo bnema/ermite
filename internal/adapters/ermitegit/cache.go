@@ -47,13 +47,14 @@ const DefaultMaxObjectSize = 16 << 20
 // replace ref, can make it readable).
 const unsupportedRetry = time.Minute
 
-// entry is the state of one repository directory in the cache: an open
-// *git.Repo, or the reason it is not readable by ermite-git.
+// entry is the state of one repository in the cache: an open *git.Repo, or
+// the reason it is not readable by ermite-git.
 //
 // The fields below the line belong to the cache and are guarded by its mutex.
 type entry struct {
+	id   domain.RepoID
 	dir  string
-	ino  uint64 // of the directory: a new repository under the same name differs
+	ino  uint64 // of the directory: another directory at the same path differs
 	dev  uint64
 	once sync.Once
 	// opened is the result of git.Open, published by the Once; nil before.
@@ -85,21 +86,22 @@ type handle struct {
 
 func (h *handle) release() { h.c.release(h.e, !h.peek) }
 
-// cache is a bounded LRU of open repositories keyed by directory. A repository
+// cache is a bounded LRU of open repositories keyed by repository ID: two IDs
+// never share an entry, even when they resolve to the same path. A repository
 // leaves it by eviction, by idling longer than the TTL, by Forget (the
-// directory was deleted) or because the directory is no longer the same one
-// (checked on each use through its inode); it is closed once the reads that
-// use it are done, by the goroutine that made it leave or that was the last
-// to use it.
+// repository was deleted) or because its directory is no longer the same one
+// (checked on each use through its path and inode); it is closed once the
+// reads that use it are done, by the goroutine that made it leave or that was
+// the last to use it.
 type cache struct {
 	max          int
 	refreshEvery time.Duration
 	idleTTL      time.Duration // <= 0: never
 	openOpts     []git.Option
-	onUnsupport  func(ctx context.Context, dir string, name domain.RepoName, cause error)
+	onUnsupport  func(ctx context.Context, id domain.RepoID, dir string, cause error)
 
 	mu      sync.Mutex
-	entries map[string]*entry
+	entries map[domain.RepoID]*entry
 	lru     *list.List // front = most recently used
 	doomed  []*entry   // dropped without users: closed by unlock
 	closed  bool
@@ -115,7 +117,7 @@ type cacheConfig struct {
 	refreshEvery time.Duration
 	idleTTL      time.Duration
 	openOpts     []git.Option
-	onUnsupport  func(context.Context, string, domain.RepoName, error)
+	onUnsupport  func(context.Context, domain.RepoID, string, error)
 }
 
 func newCache(cfg cacheConfig) *cache {
@@ -124,7 +126,7 @@ func newCache(cfg cacheConfig) *cache {
 	}
 	c := &cache{
 		max: cfg.max, refreshEvery: cfg.refreshEvery, idleTTL: cfg.idleTTL, openOpts: cfg.openOpts,
-		onUnsupport: cfg.onUnsupport, entries: make(map[string]*entry), lru: list.New(), stop: make(chan struct{}),
+		onUnsupport: cfg.onUnsupport, entries: make(map[domain.RepoID]*entry), lru: list.New(), stop: make(chan struct{}),
 	}
 	if c.idleTTL > 0 {
 		c.swept.Add(1)
@@ -182,16 +184,16 @@ func (c *cache) unlock() {
 	}
 }
 
-// get returns the entry of dir, opened and refreshed, or a nil repo when
-// ermite-git does not read the repository. A missing directory is
-// domain.ErrNotFound.
-func (c *cache) get(ctx context.Context, name domain.RepoName, dir string) (*handle, error) {
+// get returns the entry of the repository id, whose directory is dir, opened
+// and refreshed, or a nil repo when ermite-git does not read the repository.
+// A missing directory is domain.ErrNotFound.
+func (c *cache) get(ctx context.Context, id domain.RepoID, dir string) (*handle, error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, domain.ErrNotFound
 		}
-		return nil, fmt.Errorf("repository %q: %w", name, err)
+		return nil, fmt.Errorf("repository %s: %w", id, err)
 	}
 	if !fi.IsDir() {
 		return nil, domain.ErrNotFound
@@ -203,15 +205,15 @@ func (c *cache) get(ctx context.Context, name domain.RepoName, dir string) (*han
 		c.unlock()
 		return nil, ErrClosed
 	}
-	e := c.entries[dir]
-	if e != nil && (e.ino != ino || e.dev != dev || e.stale()) {
+	e := c.entries[id]
+	if e != nil && (e.dir != dir || e.ino != ino || e.dev != dev || e.stale()) {
 		c.dropLocked(e)
 		e = nil
 	}
 	if e == nil {
-		e = &entry{dir: dir, ino: ino, dev: dev}
+		e = &entry{id: id, dir: dir, ino: ino, dev: dev}
 		e.elem = c.lru.PushFront(e)
-		c.entries[dir] = e
+		c.entries[id] = e
 		c.evictLocked()
 	} else {
 		c.lru.MoveToFront(e.elem)
@@ -221,23 +223,23 @@ func (c *cache) get(ctx context.Context, name domain.RepoName, dir string) (*han
 	c.unlock()
 
 	h := &handle{c: c, e: e}
-	e.once.Do(func() { c.open(ctx, name, e) })
+	e.once.Do(func() { c.open(ctx, e) })
 	op := e.opened.Load()
 	if op.err != nil {
 		c.forgetEntry(e) // the next read tries again
 		h.release()
-		return nil, fmt.Errorf("open repository %q: %w", name, mapOpenErr(op.err))
+		return nil, fmt.Errorf("open repository %s: %w", id, mapOpenErr(op.err))
 	}
 	if op.repo == nil {
 		return h, nil // unsupported
 	}
 	if err := c.refresh(e, op.repo); err != nil {
 		if errors.Is(err, git.ErrUnsupported) {
-			h.fallBack(ctx, name, err)
+			h.fallBack(ctx, err)
 			return h, nil
 		}
 		h.release()
-		return nil, fmt.Errorf("refresh repository %q: %w", name, err)
+		return nil, fmt.Errorf("refresh repository %s: %w", id, err)
 	}
 	h.repo = op.repo
 	return h, nil
@@ -275,7 +277,7 @@ func (e *entry) stale() bool {
 }
 
 // open runs git.Open once per entry; concurrent users wait in Once.Do.
-func (c *cache) open(ctx context.Context, name domain.RepoName, e *entry) {
+func (c *cache) open(ctx context.Context, e *entry) {
 	op := &opened{at: time.Now()}
 	repo, err := git.Open(e.dir, c.openOpts...)
 	switch {
@@ -283,7 +285,7 @@ func (c *cache) open(ctx context.Context, name domain.RepoName, e *entry) {
 		op.repo = repo
 		e.refreshed.Store(op.at.UnixNano()) // just opened: nothing to refresh yet
 	case errors.Is(err, git.ErrUnsupported):
-		c.onUnsupport(ctx, e.dir, name, err)
+		c.onUnsupport(ctx, e.id, e.dir, err)
 	default:
 		op.err = err
 	}
@@ -301,33 +303,33 @@ func mapOpenErr(err error) error {
 
 // markUnsupported turns a repository that stopped being readable (a replace
 // ref was pushed, say) into an unsupported one: git serves it from now on.
-func (c *cache) markUnsupported(ctx context.Context, name domain.RepoName, e *entry, cause error) {
-	c.onUnsupport(ctx, e.dir, name, cause)
+func (c *cache) markUnsupported(ctx context.Context, e *entry, cause error) {
+	c.onUnsupport(ctx, e.id, e.dir, cause)
 	c.mu.Lock()
 	defer c.unlock()
-	if c.entries[e.dir] == e {
+	if c.entries[e.id] == e {
 		c.dropLocked(e)
-		n := &entry{dir: e.dir, ino: e.ino, dev: e.dev, lastUsed: time.Now()}
+		n := &entry{id: e.id, dir: e.dir, ino: e.ino, dev: e.dev, lastUsed: time.Now()}
 		n.once.Do(func() { n.opened.Store(&opened{at: time.Now()}) }) // no repo, no error: unsupported
 		n.elem = c.lru.PushFront(n)
-		c.entries[e.dir] = n
+		c.entries[e.id] = n
 	}
 }
 
 // fallBack records that the repository stopped being readable by ermite-git
 // (a replace ref was pushed, a feature appeared midway): git serves it from
 // now on, and this read too.
-func (h *handle) fallBack(ctx context.Context, name domain.RepoName, cause error) {
+func (h *handle) fallBack(ctx context.Context, cause error) {
 	h.repo = nil
-	h.c.markUnsupported(ctx, name, h.e, cause)
+	h.c.markUnsupported(ctx, h.e, cause)
 }
 
-// peek returns a handle on the open repository of dir, or nil when the cache
-// has none (it opens nothing and does not count as a use).
-func (c *cache) peek(dir string) *handle {
+// peek returns a handle on the open repository id, or nil when the cache has
+// none (it opens nothing and does not count as a use).
+func (c *cache) peek(id domain.RepoID) *handle {
 	c.mu.Lock()
 	defer c.unlock()
-	e := c.entries[dir]
+	e := c.entries[id]
 	if c.closed || e == nil {
 		return nil
 	}
@@ -338,20 +340,20 @@ func (c *cache) peek(dir string) *handle {
 	return &handle{c: c, e: e, repo: e.opened.Load().repo, peek: true}
 }
 
-// refreshNow runs Refresh on the open repository of dir, if the cache has it,
+// refreshNow runs Refresh on the open repository id, if the cache has it,
 // whatever the time of the last one.
-func (c *cache) refreshNow(ctx context.Context, name domain.RepoName, dir string) error {
-	h := c.peek(dir)
+func (c *cache) refreshNow(ctx context.Context, id domain.RepoID) error {
+	h := c.peek(id)
 	if h == nil {
 		return nil
 	}
 	defer h.release()
 	if err := h.repo.Refresh(); err != nil {
 		if errors.Is(err, git.ErrUnsupported) {
-			h.fallBack(ctx, name, err)
+			h.fallBack(ctx, err)
 			return nil
 		}
-		return fmt.Errorf("refresh repository %q: %w", name, err)
+		return fmt.Errorf("refresh repository %s: %w", id, err)
 	}
 	h.e.refreshed.Store(time.Now().UnixNano())
 	return nil
@@ -389,7 +391,7 @@ func (c *cache) dropLocked(e *entry) {
 	}
 	e.dropped = true
 	c.lru.Remove(e.elem)
-	delete(c.entries, e.dir)
+	delete(c.entries, e.id)
 	if e.users == 0 {
 		c.doomed = append(c.doomed, e)
 	}
@@ -402,20 +404,20 @@ func (c *cache) evictLocked() {
 	}
 }
 
-// forgetEntry drops e if it is still the entry of its directory.
+// forgetEntry drops e if it is still the entry of its repository.
 func (c *cache) forgetEntry(e *entry) {
 	c.mu.Lock()
 	defer c.unlock()
-	if c.entries[e.dir] == e {
+	if c.entries[e.id] == e {
 		c.dropLocked(e)
 	}
 }
 
-// forget drops the entry of dir.
-func (c *cache) forget(dir string) {
+// forget drops the entry of the repository id.
+func (c *cache) forget(id domain.RepoID) {
 	c.mu.Lock()
 	defer c.unlock()
-	if e := c.entries[dir]; e != nil {
+	if e := c.entries[id]; e != nil {
 		c.dropLocked(e)
 	}
 }

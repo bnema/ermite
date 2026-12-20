@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite/internal/adapters/gitcli"
+	"bnema.dev/ermite/internal/domain"
 )
 
 const adminToken = "0123456789abcdef0123456789abcdef-secret"
@@ -221,11 +222,13 @@ func TestServeMissingGitNamesVariable(t *testing.T) {
 func TestServeHealthAndSigterm(t *testing.T) {
 	requireGit(t)
 	data := t.TempDir()
-	// State from a previous run: run/ is recreated, an orphan repository is
-	// registered, a staging leftover is removed.
+	// State from a previous run: run/ is recreated, a repository directory
+	// without metadata is reported and left in place, a staging leftover is
+	// removed.
 	require.NoError(t, os.MkdirAll(filepath.Join(data, "run", "stale"), 0o700))
 	require.NoError(t, os.MkdirAll(filepath.Join(data, "repos", ".staging", "leftover"), 0o700))
-	require.NoError(t, os.MkdirAll(filepath.Join(data, "repos", "orphan.git"), 0o700))
+	orphan := filepath.Join(data, "repos", "@"+string(domain.NewRepoID())+".git")
+	require.NoError(t, os.MkdirAll(orphan, 0o700))
 	addr := freeAddr(t)
 
 	cmd := exec.Command(binary(t), "serve")
@@ -287,7 +290,8 @@ func TestServeHealthAndSigterm(t *testing.T) {
 	}
 	assert.NoDirExists(t, filepath.Join(data, "run", "stale"))
 	assert.NoDirExists(t, filepath.Join(data, "repos", ".staging", "leftover"))
-	assert.Contains(t, logs.String(), `"registered":1`)
+	assert.Contains(t, logs.String(), `"orphan_dirs":1`)
+	assert.DirExists(t, orphan)
 
 	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
 	select {

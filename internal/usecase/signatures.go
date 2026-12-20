@@ -45,9 +45,11 @@ var (
 	_ ports.CommitVerifier    = (*Signatures)(nil)
 )
 
-// sigKey identifies a cached verification.
+// sigKey identifies a cached verification. It is keyed by repository ID: a
+// repository created again under a name never reads the results of the old
+// one.
 type sigKey struct {
-	repo       domain.RepoName
+	repo       domain.RepoID
 	id         domain.ObjectID
 	generation uint64
 }
@@ -180,9 +182,9 @@ func (s *Signatures) snapshot() (uint64, map[domain.SignatureFormat][]domain.Tru
 }
 
 // VerifyCommits checks the signature of the commits against the trusted keys.
-// Results are cached by repository, commit and trust generation. When the raw
-// commits cannot be read, only the cached results are returned.
-func (s *Signatures) VerifyCommits(ctx context.Context, repo domain.RepoName, commits []domain.Commit) map[domain.ObjectID]domain.CommitVerification {
+// Results are cached by repository ID, commit and trust generation. When the
+// raw commits cannot be read, only the cached results are returned.
+func (s *Signatures) VerifyCommits(ctx context.Context, repo domain.RepoID, commits []domain.Commit) map[domain.ObjectID]domain.CommitVerification {
 	out := make(map[domain.ObjectID]domain.CommitVerification, len(commits))
 	if len(commits) == 0 {
 		return out

@@ -34,7 +34,7 @@ type Maintainer struct {
 
 	mu      sync.Mutex
 	closed  bool
-	entries map[domain.RepoName]*maintEntry
+	entries map[domain.RepoID]*maintEntry
 	wg      sync.WaitGroup
 }
 
@@ -53,7 +53,7 @@ func NewMaintainer(ctx context.Context, git ports.GitRepos, delay time.Duration)
 		delay = MaintenanceDelay
 	}
 	run, stop := context.WithCancel(context.WithoutCancel(ctx))
-	return &Maintainer{git: git, delay: delay, ctx: run, stop: stop, entries: make(map[domain.RepoName]*maintEntry)}
+	return &Maintainer{git: git, delay: delay, ctx: run, stop: stop, entries: make(map[domain.RepoID]*maintEntry)}
 }
 
 // WithFreshener makes every run tell the reader, when it ends, that the
@@ -64,21 +64,21 @@ func (m *Maintainer) WithFreshener(f ports.RepoFreshener) *Maintainer {
 	return m
 }
 
-// Schedule queues maintenance of the repository.
-func (m *Maintainer) Schedule(ctx context.Context, name domain.RepoName) {
+// Schedule queues maintenance of the repository of ID repo.
+func (m *Maintainer) Schedule(ctx context.Context, repo domain.RepoID) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return
 	}
-	e := m.entries[name]
+	e := m.entries[repo]
 	switch {
 	case e == nil:
 		e = &maintEntry{}
-		m.entries[name] = e
-		m.arm(name, e)
+		m.entries[repo] = e
+		m.arm(repo, e)
 		log := zerowrap.FromCtx(ctx)
-		log.Debug().Str("repo", name.String()).Dur("delay", m.delay).Msg("repository maintenance scheduled")
+		log.Debug().Str("repo_id", string(repo)).Dur("delay", m.delay).Msg("repository maintenance scheduled")
 	case e.running:
 		e.again = true
 	}
@@ -86,16 +86,16 @@ func (m *Maintainer) Schedule(ctx context.Context, name domain.RepoName) {
 }
 
 // arm starts the timer of e. The caller holds mu.
-func (m *Maintainer) arm(name domain.RepoName, e *maintEntry) {
+func (m *Maintainer) arm(repo domain.RepoID, e *maintEntry) {
 	m.wg.Add(1) // released when the timer fires or is stopped by Close
-	e.timer = time.AfterFunc(m.delay, func() { m.run(name, e) })
+	e.timer = time.AfterFunc(m.delay, func() { m.run(repo, e) })
 }
 
-func (m *Maintainer) run(name domain.RepoName, e *maintEntry) {
+func (m *Maintainer) run(repo domain.RepoID, e *maintEntry) {
 	defer m.wg.Done()
 	m.mu.Lock()
 	if m.closed {
-		delete(m.entries, name)
+		delete(m.entries, repo)
 		m.mu.Unlock()
 		return
 	}
@@ -104,13 +104,13 @@ func (m *Maintainer) run(name domain.RepoName, e *maintEntry) {
 
 	log := zerowrap.FromCtx(m.ctx)
 	start := time.Now()
-	if err := m.git.Maintain(m.ctx, name); err != nil {
-		log.Warn().Err(err).Str("repo", name.String()).Msg("repository maintenance failed")
+	if err := m.git.Maintain(m.ctx, repo); err != nil {
+		log.Warn().Err(err).Str("repo_id", string(repo)).Msg("repository maintenance failed")
 	} else {
-		log.Debug().Str("repo", name.String()).Dur("duration", time.Since(start)).Msg("repository maintained")
+		log.Debug().Str("repo_id", string(repo)).Dur("duration", time.Since(start)).Msg("repository maintained")
 	}
 	if m.fresh != nil {
-		m.fresh.Refresh(m.ctx, name) // whatever the outcome: git may have written something
+		m.fresh.Refresh(m.ctx, repo) // whatever the outcome: git may have written something
 	}
 
 	m.mu.Lock()
@@ -118,10 +118,10 @@ func (m *Maintainer) run(name domain.RepoName, e *maintEntry) {
 	e.running = false
 	if e.again && !m.closed {
 		e.again = false
-		m.arm(name, e)
+		m.arm(repo, e)
 		return
 	}
-	delete(m.entries, name)
+	delete(m.entries, repo)
 }
 
 // Close stops pending runs, cancels the one in progress and waits for it.

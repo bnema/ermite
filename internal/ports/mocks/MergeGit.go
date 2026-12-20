@@ -48,7 +48,7 @@ func (_m *MergeGit) EXPECT() *MergeGit_Expecter {
 }
 
 // BranchHead provides a mock function for the type MergeGit
-func (_mock *MergeGit) BranchHead(ctx context.Context, repo domain.RepoName, branch string) (domain.ObjectID, error) {
+func (_mock *MergeGit) BranchHead(ctx context.Context, repo domain.RepoID, branch string) (domain.ObjectID, error) {
 	ret := _mock.Called(ctx, repo, branch)
 
 	if len(ret) == 0 {
@@ -57,15 +57,15 @@ func (_mock *MergeGit) BranchHead(ctx context.Context, repo domain.RepoName, bra
 
 	var r0 domain.ObjectID
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) (domain.ObjectID, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) (domain.ObjectID, error)); ok {
 		return returnFunc(ctx, repo, branch)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) domain.ObjectID); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) domain.ObjectID); ok {
 		r0 = returnFunc(ctx, repo, branch)
 	} else {
 		r0 = ret.Get(0).(domain.ObjectID)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, string) error); ok {
 		r1 = returnFunc(ctx, repo, branch)
 	} else {
 		r1 = ret.Error(1)
@@ -80,21 +80,21 @@ type MergeGit_BranchHead_Call struct {
 
 // BranchHead is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - branch string
 func (_e *MergeGit_Expecter) BranchHead(ctx any, repo any, branch any) *MergeGit_BranchHead_Call {
 	return &MergeGit_BranchHead_Call{Call: _e.mock.On("BranchHead", ctx, repo, branch)}
 }
 
-func (_c *MergeGit_BranchHead_Call) Run(run func(ctx context.Context, repo domain.RepoName, branch string)) *MergeGit_BranchHead_Call {
+func (_c *MergeGit_BranchHead_Call) Run(run func(ctx context.Context, repo domain.RepoID, branch string)) *MergeGit_BranchHead_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -114,13 +114,13 @@ func (_c *MergeGit_BranchHead_Call) Return(objectID domain.ObjectID, err error) 
 	return _c
 }
 
-func (_c *MergeGit_BranchHead_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, branch string) (domain.ObjectID, error)) *MergeGit_BranchHead_Call {
+func (_c *MergeGit_BranchHead_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, branch string) (domain.ObjectID, error)) *MergeGit_BranchHead_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // CommitTree provides a mock function for the type MergeGit
-func (_mock *MergeGit) CommitTree(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (domain.ObjectID, error) {
+func (_mock *MergeGit) CommitTree(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (domain.ObjectID, error) {
 	ret := _mock.Called(ctx, repo, id)
 
 	if len(ret) == 0 {
@@ -129,15 +129,15 @@ func (_mock *MergeGit) CommitTree(ctx context.Context, repo domain.RepoName, id 
 
 	var r0 domain.ObjectID
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID) (domain.ObjectID, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID) (domain.ObjectID, error)); ok {
 		return returnFunc(ctx, repo, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID) domain.ObjectID); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID) domain.ObjectID); ok {
 		r0 = returnFunc(ctx, repo, id)
 	} else {
 		r0 = ret.Get(0).(domain.ObjectID)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID) error); ok {
 		r1 = returnFunc(ctx, repo, id)
 	} else {
 		r1 = ret.Error(1)
@@ -152,21 +152,21 @@ type MergeGit_CommitTree_Call struct {
 
 // CommitTree is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - id domain.ObjectID
 func (_e *MergeGit_Expecter) CommitTree(ctx any, repo any, id any) *MergeGit_CommitTree_Call {
 	return &MergeGit_CommitTree_Call{Call: _e.mock.On("CommitTree", ctx, repo, id)}
 }
 
-func (_c *MergeGit_CommitTree_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.ObjectID)) *MergeGit_CommitTree_Call {
+func (_c *MergeGit_CommitTree_Call) Run(run func(ctx context.Context, repo domain.RepoID, id domain.ObjectID)) *MergeGit_CommitTree_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -186,13 +186,13 @@ func (_c *MergeGit_CommitTree_Call) Return(objectID domain.ObjectID, err error) 
 	return _c
 }
 
-func (_c *MergeGit_CommitTree_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (domain.ObjectID, error)) *MergeGit_CommitTree_Call {
+func (_c *MergeGit_CommitTree_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (domain.ObjectID, error)) *MergeGit_CommitTree_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // CountBehind provides a mock function for the type MergeGit
-func (_mock *MergeGit) CountBehind(ctx context.Context, repo domain.RepoName, head domain.ObjectID, target domain.ObjectID, limit int) (int, error) {
+func (_mock *MergeGit) CountBehind(ctx context.Context, repo domain.RepoID, head domain.ObjectID, target domain.ObjectID, limit int) (int, error) {
 	ret := _mock.Called(ctx, repo, head, target, limit)
 
 	if len(ret) == 0 {
@@ -201,15 +201,15 @@ func (_mock *MergeGit) CountBehind(ctx context.Context, repo domain.RepoName, he
 
 	var r0 int
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) (int, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) (int, error)); ok {
 		return returnFunc(ctx, repo, head, target, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) int); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) int); ok {
 		r0 = returnFunc(ctx, repo, head, target, limit)
 	} else {
 		r0 = ret.Get(0).(int)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) error); ok {
 		r1 = returnFunc(ctx, repo, head, target, limit)
 	} else {
 		r1 = ret.Error(1)
@@ -224,7 +224,7 @@ type MergeGit_CountBehind_Call struct {
 
 // CountBehind is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - head domain.ObjectID
 //   - target domain.ObjectID
 //   - limit int
@@ -232,15 +232,15 @@ func (_e *MergeGit_Expecter) CountBehind(ctx any, repo any, head any, target any
 	return &MergeGit_CountBehind_Call{Call: _e.mock.On("CountBehind", ctx, repo, head, target, limit)}
 }
 
-func (_c *MergeGit_CountBehind_Call) Run(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID, target domain.ObjectID, limit int)) *MergeGit_CountBehind_Call {
+func (_c *MergeGit_CountBehind_Call) Run(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID, target domain.ObjectID, limit int)) *MergeGit_CountBehind_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -270,13 +270,13 @@ func (_c *MergeGit_CountBehind_Call) Return(n int, err error) *MergeGit_CountBeh
 	return _c
 }
 
-func (_c *MergeGit_CountBehind_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID, target domain.ObjectID, limit int) (int, error)) *MergeGit_CountBehind_Call {
+func (_c *MergeGit_CountBehind_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID, target domain.ObjectID, limit int) (int, error)) *MergeGit_CountBehind_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // DeleteBranch provides a mock function for the type MergeGit
-func (_mock *MergeGit) DeleteBranch(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID) error {
+func (_mock *MergeGit) DeleteBranch(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID) error {
 	ret := _mock.Called(ctx, repo, branch, old)
 
 	if len(ret) == 0 {
@@ -284,7 +284,7 @@ func (_mock *MergeGit) DeleteBranch(ctx context.Context, repo domain.RepoName, b
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string, domain.ObjectID) error); ok {
 		r0 = returnFunc(ctx, repo, branch, old)
 	} else {
 		r0 = ret.Error(0)
@@ -299,22 +299,22 @@ type MergeGit_DeleteBranch_Call struct {
 
 // DeleteBranch is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - branch string
 //   - old domain.ObjectID
 func (_e *MergeGit_Expecter) DeleteBranch(ctx any, repo any, branch any, old any) *MergeGit_DeleteBranch_Call {
 	return &MergeGit_DeleteBranch_Call{Call: _e.mock.On("DeleteBranch", ctx, repo, branch, old)}
 }
 
-func (_c *MergeGit_DeleteBranch_Call) Run(run func(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID)) *MergeGit_DeleteBranch_Call {
+func (_c *MergeGit_DeleteBranch_Call) Run(run func(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID)) *MergeGit_DeleteBranch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -339,13 +339,13 @@ func (_c *MergeGit_DeleteBranch_Call) Return(err error) *MergeGit_DeleteBranch_C
 	return _c
 }
 
-func (_c *MergeGit_DeleteBranch_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID) error) *MergeGit_DeleteBranch_Call {
+func (_c *MergeGit_DeleteBranch_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID) error) *MergeGit_DeleteBranch_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // DiffCommits provides a mock function for the type MergeGit
-func (_mock *MergeGit) DiffCommits(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error) {
+func (_mock *MergeGit) DiffCommits(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error) {
 	ret := _mock.Called(ctx, repo, base, head, limits)
 
 	if len(ret) == 0 {
@@ -355,20 +355,20 @@ func (_mock *MergeGit) DiffCommits(ctx context.Context, repo domain.RepoName, ba
 	var r0 domain.DiffStats
 	var r1 domain.Diff
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, domain.DiffLimits) (domain.DiffStats, domain.Diff, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, domain.DiffLimits) (domain.DiffStats, domain.Diff, error)); ok {
 		return returnFunc(ctx, repo, base, head, limits)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, domain.DiffLimits) domain.DiffStats); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, domain.DiffLimits) domain.DiffStats); ok {
 		r0 = returnFunc(ctx, repo, base, head, limits)
 	} else {
 		r0 = ret.Get(0).(domain.DiffStats)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, domain.DiffLimits) domain.Diff); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, domain.DiffLimits) domain.Diff); ok {
 		r1 = returnFunc(ctx, repo, base, head, limits)
 	} else {
 		r1 = ret.Get(1).(domain.Diff)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, domain.DiffLimits) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, domain.DiffLimits) error); ok {
 		r2 = returnFunc(ctx, repo, base, head, limits)
 	} else {
 		r2 = ret.Error(2)
@@ -383,7 +383,7 @@ type MergeGit_DiffCommits_Call struct {
 
 // DiffCommits is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - base domain.ObjectID
 //   - head domain.ObjectID
 //   - limits domain.DiffLimits
@@ -391,15 +391,15 @@ func (_e *MergeGit_Expecter) DiffCommits(ctx any, repo any, base any, head any, 
 	return &MergeGit_DiffCommits_Call{Call: _e.mock.On("DiffCommits", ctx, repo, base, head, limits)}
 }
 
-func (_c *MergeGit_DiffCommits_Call) Run(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID, limits domain.DiffLimits)) *MergeGit_DiffCommits_Call {
+func (_c *MergeGit_DiffCommits_Call) Run(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID, limits domain.DiffLimits)) *MergeGit_DiffCommits_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -429,13 +429,13 @@ func (_c *MergeGit_DiffCommits_Call) Return(diffStats domain.DiffStats, diff dom
 	return _c
 }
 
-func (_c *MergeGit_DiffCommits_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error)) *MergeGit_DiffCommits_Call {
+func (_c *MergeGit_DiffCommits_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error)) *MergeGit_DiffCommits_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // HasCommit provides a mock function for the type MergeGit
-func (_mock *MergeGit) HasCommit(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (bool, error) {
+func (_mock *MergeGit) HasCommit(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (bool, error) {
 	ret := _mock.Called(ctx, repo, id)
 
 	if len(ret) == 0 {
@@ -444,15 +444,15 @@ func (_mock *MergeGit) HasCommit(ctx context.Context, repo domain.RepoName, id d
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID) (bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID) (bool, error)); ok {
 		return returnFunc(ctx, repo, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID) bool); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID) bool); ok {
 		r0 = returnFunc(ctx, repo, id)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID) error); ok {
 		r1 = returnFunc(ctx, repo, id)
 	} else {
 		r1 = ret.Error(1)
@@ -467,21 +467,21 @@ type MergeGit_HasCommit_Call struct {
 
 // HasCommit is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - id domain.ObjectID
 func (_e *MergeGit_Expecter) HasCommit(ctx any, repo any, id any) *MergeGit_HasCommit_Call {
 	return &MergeGit_HasCommit_Call{Call: _e.mock.On("HasCommit", ctx, repo, id)}
 }
 
-func (_c *MergeGit_HasCommit_Call) Run(run func(ctx context.Context, repo domain.RepoName, id domain.ObjectID)) *MergeGit_HasCommit_Call {
+func (_c *MergeGit_HasCommit_Call) Run(run func(ctx context.Context, repo domain.RepoID, id domain.ObjectID)) *MergeGit_HasCommit_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -501,13 +501,13 @@ func (_c *MergeGit_HasCommit_Call) Return(b bool, err error) *MergeGit_HasCommit
 	return _c
 }
 
-func (_c *MergeGit_HasCommit_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (bool, error)) *MergeGit_HasCommit_Call {
+func (_c *MergeGit_HasCommit_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (bool, error)) *MergeGit_HasCommit_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // IsAncestor provides a mock function for the type MergeGit
-func (_mock *MergeGit) IsAncestor(ctx context.Context, repo domain.RepoName, ancestor domain.ObjectID, descendant domain.ObjectID) (bool, error) {
+func (_mock *MergeGit) IsAncestor(ctx context.Context, repo domain.RepoID, ancestor domain.ObjectID, descendant domain.ObjectID) (bool, error) {
 	ret := _mock.Called(ctx, repo, ancestor, descendant)
 
 	if len(ret) == 0 {
@@ -516,15 +516,15 @@ func (_mock *MergeGit) IsAncestor(ctx context.Context, repo domain.RepoName, anc
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) (bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) (bool, error)); ok {
 		return returnFunc(ctx, repo, ancestor, descendant)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) bool); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) bool); ok {
 		r0 = returnFunc(ctx, repo, ancestor, descendant)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) error); ok {
 		r1 = returnFunc(ctx, repo, ancestor, descendant)
 	} else {
 		r1 = ret.Error(1)
@@ -539,22 +539,22 @@ type MergeGit_IsAncestor_Call struct {
 
 // IsAncestor is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - ancestor domain.ObjectID
 //   - descendant domain.ObjectID
 func (_e *MergeGit_Expecter) IsAncestor(ctx any, repo any, ancestor any, descendant any) *MergeGit_IsAncestor_Call {
 	return &MergeGit_IsAncestor_Call{Call: _e.mock.On("IsAncestor", ctx, repo, ancestor, descendant)}
 }
 
-func (_c *MergeGit_IsAncestor_Call) Run(run func(ctx context.Context, repo domain.RepoName, ancestor domain.ObjectID, descendant domain.ObjectID)) *MergeGit_IsAncestor_Call {
+func (_c *MergeGit_IsAncestor_Call) Run(run func(ctx context.Context, repo domain.RepoID, ancestor domain.ObjectID, descendant domain.ObjectID)) *MergeGit_IsAncestor_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -579,13 +579,13 @@ func (_c *MergeGit_IsAncestor_Call) Return(b bool, err error) *MergeGit_IsAncest
 	return _c
 }
 
-func (_c *MergeGit_IsAncestor_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, ancestor domain.ObjectID, descendant domain.ObjectID) (bool, error)) *MergeGit_IsAncestor_Call {
+func (_c *MergeGit_IsAncestor_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, ancestor domain.ObjectID, descendant domain.ObjectID) (bool, error)) *MergeGit_IsAncestor_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ListRange provides a mock function for the type MergeGit
-func (_mock *MergeGit) ListRange(ctx context.Context, repo domain.RepoName, exclude domain.ObjectID, head domain.ObjectID, limit int) ([]domain.Commit, bool, error) {
+func (_mock *MergeGit) ListRange(ctx context.Context, repo domain.RepoID, exclude domain.ObjectID, head domain.ObjectID, limit int) ([]domain.Commit, bool, error) {
 	ret := _mock.Called(ctx, repo, exclude, head, limit)
 
 	if len(ret) == 0 {
@@ -595,22 +595,22 @@ func (_mock *MergeGit) ListRange(ctx context.Context, repo domain.RepoName, excl
 	var r0 []domain.Commit
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) ([]domain.Commit, bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) ([]domain.Commit, bool, error)); ok {
 		return returnFunc(ctx, repo, exclude, head, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) []domain.Commit); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) []domain.Commit); ok {
 		r0 = returnFunc(ctx, repo, exclude, head, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.Commit)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) bool); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) bool); ok {
 		r1 = returnFunc(ctx, repo, exclude, head, limit)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) error); ok {
 		r2 = returnFunc(ctx, repo, exclude, head, limit)
 	} else {
 		r2 = ret.Error(2)
@@ -625,7 +625,7 @@ type MergeGit_ListRange_Call struct {
 
 // ListRange is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - exclude domain.ObjectID
 //   - head domain.ObjectID
 //   - limit int
@@ -633,15 +633,15 @@ func (_e *MergeGit_Expecter) ListRange(ctx any, repo any, exclude any, head any,
 	return &MergeGit_ListRange_Call{Call: _e.mock.On("ListRange", ctx, repo, exclude, head, limit)}
 }
 
-func (_c *MergeGit_ListRange_Call) Run(run func(ctx context.Context, repo domain.RepoName, exclude domain.ObjectID, head domain.ObjectID, limit int)) *MergeGit_ListRange_Call {
+func (_c *MergeGit_ListRange_Call) Run(run func(ctx context.Context, repo domain.RepoID, exclude domain.ObjectID, head domain.ObjectID, limit int)) *MergeGit_ListRange_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -671,13 +671,13 @@ func (_c *MergeGit_ListRange_Call) Return(commits []domain.Commit, more bool, er
 	return _c
 }
 
-func (_c *MergeGit_ListRange_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, exclude domain.ObjectID, head domain.ObjectID, limit int) ([]domain.Commit, bool, error)) *MergeGit_ListRange_Call {
+func (_c *MergeGit_ListRange_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, exclude domain.ObjectID, head domain.ObjectID, limit int) ([]domain.Commit, bool, error)) *MergeGit_ListRange_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // MergeBase provides a mock function for the type MergeGit
-func (_mock *MergeGit) MergeBase(ctx context.Context, repo domain.RepoName, a domain.ObjectID, b domain.ObjectID) (domain.ObjectID, error) {
+func (_mock *MergeGit) MergeBase(ctx context.Context, repo domain.RepoID, a domain.ObjectID, b domain.ObjectID) (domain.ObjectID, error) {
 	ret := _mock.Called(ctx, repo, a, b)
 
 	if len(ret) == 0 {
@@ -686,15 +686,15 @@ func (_mock *MergeGit) MergeBase(ctx context.Context, repo domain.RepoName, a do
 
 	var r0 domain.ObjectID
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) (domain.ObjectID, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) (domain.ObjectID, error)); ok {
 		return returnFunc(ctx, repo, a, b)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) domain.ObjectID); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) domain.ObjectID); ok {
 		r0 = returnFunc(ctx, repo, a, b)
 	} else {
 		r0 = ret.Get(0).(domain.ObjectID)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) error); ok {
 		r1 = returnFunc(ctx, repo, a, b)
 	} else {
 		r1 = ret.Error(1)
@@ -709,22 +709,22 @@ type MergeGit_MergeBase_Call struct {
 
 // MergeBase is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - a domain.ObjectID
 //   - b domain.ObjectID
 func (_e *MergeGit_Expecter) MergeBase(ctx any, repo any, a any, b any) *MergeGit_MergeBase_Call {
 	return &MergeGit_MergeBase_Call{Call: _e.mock.On("MergeBase", ctx, repo, a, b)}
 }
 
-func (_c *MergeGit_MergeBase_Call) Run(run func(ctx context.Context, repo domain.RepoName, a domain.ObjectID, b domain.ObjectID)) *MergeGit_MergeBase_Call {
+func (_c *MergeGit_MergeBase_Call) Run(run func(ctx context.Context, repo domain.RepoID, a domain.ObjectID, b domain.ObjectID)) *MergeGit_MergeBase_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -749,13 +749,13 @@ func (_c *MergeGit_MergeBase_Call) Return(objectID domain.ObjectID, err error) *
 	return _c
 }
 
-func (_c *MergeGit_MergeBase_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, a domain.ObjectID, b domain.ObjectID) (domain.ObjectID, error)) *MergeGit_MergeBase_Call {
+func (_c *MergeGit_MergeBase_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, a domain.ObjectID, b domain.ObjectID) (domain.ObjectID, error)) *MergeGit_MergeBase_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // MergeTree provides a mock function for the type MergeGit
-func (_mock *MergeGit) MergeTree(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID) (domain.MergeTreeResult, error) {
+func (_mock *MergeGit) MergeTree(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID) (domain.MergeTreeResult, error) {
 	ret := _mock.Called(ctx, repo, base, head)
 
 	if len(ret) == 0 {
@@ -764,15 +764,15 @@ func (_mock *MergeGit) MergeTree(ctx context.Context, repo domain.RepoName, base
 
 	var r0 domain.MergeTreeResult
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) (domain.MergeTreeResult, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) (domain.MergeTreeResult, error)); ok {
 		return returnFunc(ctx, repo, base, head)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) domain.MergeTreeResult); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) domain.MergeTreeResult); ok {
 		r0 = returnFunc(ctx, repo, base, head)
 	} else {
 		r0 = ret.Get(0).(domain.MergeTreeResult)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) error); ok {
 		r1 = returnFunc(ctx, repo, base, head)
 	} else {
 		r1 = ret.Error(1)
@@ -787,22 +787,22 @@ type MergeGit_MergeTree_Call struct {
 
 // MergeTree is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - base domain.ObjectID
 //   - head domain.ObjectID
 func (_e *MergeGit_Expecter) MergeTree(ctx any, repo any, base any, head any) *MergeGit_MergeTree_Call {
 	return &MergeGit_MergeTree_Call{Call: _e.mock.On("MergeTree", ctx, repo, base, head)}
 }
 
-func (_c *MergeGit_MergeTree_Call) Run(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID)) *MergeGit_MergeTree_Call {
+func (_c *MergeGit_MergeTree_Call) Run(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID)) *MergeGit_MergeTree_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -827,13 +827,13 @@ func (_c *MergeGit_MergeTree_Call) Return(mergeTreeResult domain.MergeTreeResult
 	return _c
 }
 
-func (_c *MergeGit_MergeTree_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID) (domain.MergeTreeResult, error)) *MergeGit_MergeTree_Call {
+func (_c *MergeGit_MergeTree_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID) (domain.MergeTreeResult, error)) *MergeGit_MergeTree_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UpdateBranch provides a mock function for the type MergeGit
-func (_mock *MergeGit) UpdateBranch(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID, new domain.ObjectID) error {
+func (_mock *MergeGit) UpdateBranch(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID, new domain.ObjectID) error {
 	ret := _mock.Called(ctx, repo, branch, old, new)
 
 	if len(ret) == 0 {
@@ -841,7 +841,7 @@ func (_mock *MergeGit) UpdateBranch(ctx context.Context, repo domain.RepoName, b
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, domain.ObjectID, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string, domain.ObjectID, domain.ObjectID) error); ok {
 		r0 = returnFunc(ctx, repo, branch, old, new)
 	} else {
 		r0 = ret.Error(0)
@@ -856,7 +856,7 @@ type MergeGit_UpdateBranch_Call struct {
 
 // UpdateBranch is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - branch string
 //   - old domain.ObjectID
 //   - new domain.ObjectID
@@ -864,15 +864,15 @@ func (_e *MergeGit_Expecter) UpdateBranch(ctx any, repo any, branch any, old any
 	return &MergeGit_UpdateBranch_Call{Call: _e.mock.On("UpdateBranch", ctx, repo, branch, old, new)}
 }
 
-func (_c *MergeGit_UpdateBranch_Call) Run(run func(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID, new domain.ObjectID)) *MergeGit_UpdateBranch_Call {
+func (_c *MergeGit_UpdateBranch_Call) Run(run func(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID, new domain.ObjectID)) *MergeGit_UpdateBranch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -902,13 +902,13 @@ func (_c *MergeGit_UpdateBranch_Call) Return(err error) *MergeGit_UpdateBranch_C
 	return _c
 }
 
-func (_c *MergeGit_UpdateBranch_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID, new domain.ObjectID) error) *MergeGit_UpdateBranch_Call {
+func (_c *MergeGit_UpdateBranch_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID, new domain.ObjectID) error) *MergeGit_UpdateBranch_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // WriteCommit provides a mock function for the type MergeGit
-func (_mock *MergeGit) WriteCommit(ctx context.Context, repo domain.RepoName, object []byte) (domain.ObjectID, error) {
+func (_mock *MergeGit) WriteCommit(ctx context.Context, repo domain.RepoID, object []byte) (domain.ObjectID, error) {
 	ret := _mock.Called(ctx, repo, object)
 
 	if len(ret) == 0 {
@@ -917,15 +917,15 @@ func (_mock *MergeGit) WriteCommit(ctx context.Context, repo domain.RepoName, ob
 
 	var r0 domain.ObjectID
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, []byte) (domain.ObjectID, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, []byte) (domain.ObjectID, error)); ok {
 		return returnFunc(ctx, repo, object)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, []byte) domain.ObjectID); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, []byte) domain.ObjectID); ok {
 		r0 = returnFunc(ctx, repo, object)
 	} else {
 		r0 = ret.Get(0).(domain.ObjectID)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, []byte) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, []byte) error); ok {
 		r1 = returnFunc(ctx, repo, object)
 	} else {
 		r1 = ret.Error(1)
@@ -940,21 +940,21 @@ type MergeGit_WriteCommit_Call struct {
 
 // WriteCommit is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - object []byte
 func (_e *MergeGit_Expecter) WriteCommit(ctx any, repo any, object any) *MergeGit_WriteCommit_Call {
 	return &MergeGit_WriteCommit_Call{Call: _e.mock.On("WriteCommit", ctx, repo, object)}
 }
 
-func (_c *MergeGit_WriteCommit_Call) Run(run func(ctx context.Context, repo domain.RepoName, object []byte)) *MergeGit_WriteCommit_Call {
+func (_c *MergeGit_WriteCommit_Call) Run(run func(ctx context.Context, repo domain.RepoID, object []byte)) *MergeGit_WriteCommit_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 []byte
 		if args[2] != nil {
@@ -974,13 +974,13 @@ func (_c *MergeGit_WriteCommit_Call) Return(objectID domain.ObjectID, err error)
 	return _c
 }
 
-func (_c *MergeGit_WriteCommit_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, object []byte) (domain.ObjectID, error)) *MergeGit_WriteCommit_Call {
+func (_c *MergeGit_WriteCommit_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, object []byte) (domain.ObjectID, error)) *MergeGit_WriteCommit_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // WriteTree provides a mock function for the type MergeGit
-func (_mock *MergeGit) WriteTree(ctx context.Context, repo domain.RepoName, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error) {
+func (_mock *MergeGit) WriteTree(ctx context.Context, repo domain.RepoID, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error) {
 	ret := _mock.Called(ctx, repo, base, changes)
 
 	if len(ret) == 0 {
@@ -989,15 +989,15 @@ func (_mock *MergeGit) WriteTree(ctx context.Context, repo domain.RepoName, base
 
 	var r0 domain.ObjectID
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, map[domain.TreePath][]byte) (domain.ObjectID, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, map[domain.TreePath][]byte) (domain.ObjectID, error)); ok {
 		return returnFunc(ctx, repo, base, changes)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, map[domain.TreePath][]byte) domain.ObjectID); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, map[domain.TreePath][]byte) domain.ObjectID); ok {
 		r0 = returnFunc(ctx, repo, base, changes)
 	} else {
 		r0 = ret.Get(0).(domain.ObjectID)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, map[domain.TreePath][]byte) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, map[domain.TreePath][]byte) error); ok {
 		r1 = returnFunc(ctx, repo, base, changes)
 	} else {
 		r1 = ret.Error(1)
@@ -1012,22 +1012,22 @@ type MergeGit_WriteTree_Call struct {
 
 // WriteTree is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - base domain.ObjectID
 //   - changes map[domain.TreePath][]byte
 func (_e *MergeGit_Expecter) WriteTree(ctx any, repo any, base any, changes any) *MergeGit_WriteTree_Call {
 	return &MergeGit_WriteTree_Call{Call: _e.mock.On("WriteTree", ctx, repo, base, changes)}
 }
 
-func (_c *MergeGit_WriteTree_Call) Run(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, changes map[domain.TreePath][]byte)) *MergeGit_WriteTree_Call {
+func (_c *MergeGit_WriteTree_Call) Run(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, changes map[domain.TreePath][]byte)) *MergeGit_WriteTree_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -1052,7 +1052,7 @@ func (_c *MergeGit_WriteTree_Call) Return(objectID domain.ObjectID, err error) *
 	return _c
 }
 
-func (_c *MergeGit_WriteTree_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error)) *MergeGit_WriteTree_Call {
+func (_c *MergeGit_WriteTree_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error)) *MergeGit_WriteTree_Call {
 	_c.Call.Return(run)
 	return _c
 }

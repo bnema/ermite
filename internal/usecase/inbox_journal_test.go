@@ -78,8 +78,8 @@ func TestInboxJournalRangeAndStaleRepositories(t *testing.T) {
 	r := newInboxJournalRig(t)
 	proj, gone, reborn := name(t, "proj"), name(t, "gone"), name(t, "reborn")
 	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{
-		{Name: proj, CreatedAt: r.now.Add(-30 * 24 * time.Hour), Archived: true},
-		{Name: reborn, CreatedAt: r.now.Add(-time.Hour)},
+		{ID: testRepoID(proj.String()), Name: proj, CreatedAt: r.now.Add(-30 * 24 * time.Hour), Archived: true},
+		{ID: testRepoID(reborn.String()), Name: reborn, CreatedAt: r.now.Add(-time.Hour)},
 	}, nil)
 	entries := []domain.JournalEntry{
 		{At: r.now.Add(-10 * time.Minute), Repo: proj, Kind: domain.JournalMergeRequestMerged, Number: 3},
@@ -88,8 +88,8 @@ func TestInboxJournalRangeAndStaleRepositories(t *testing.T) {
 	}
 	r.journal.EXPECT().ListSince(mock.Anything, r.now.Add(-7*24*time.Hour), "", domain.RepoName{}, mock.Anything, ports.MaxJournalEntries).RunAndReturn(scan(entries)).Once()
 	// reborn has no branch yet: nothing to measure. proj is archived.
-	r.repos.EXPECT().HeadBranch(mock.Anything, reborn).Return("main", nil)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, reborn, domain.Revision{}).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
+	r.repos.EXPECT().HeadBranch(mock.Anything, testRepoID(reborn.String())).Return("main", nil)
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(reborn.String()), domain.Revision{}).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
 
 	j, err := r.in.Journal(ctx, domain.Owner(), 7*24*time.Hour)
 	require.NoError(t, err)
@@ -210,14 +210,14 @@ func TestInboxJournalUnreleased(t *testing.T) {
 		notag:  {domain.TagDistance{}, false},
 		tagged: {domain.TagDistance{Tag: domain.TagInfo{Name: "v2"}}, true},
 	} {
-		r.repos.EXPECT().HeadBranch(mock.Anything, n).Return("main", nil)
-		r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
-		r.reader.EXPECT().TagDistance(mock.Anything, n, oid("a"), domain.MaxTagDistance).Return(d.d, d.ok, nil)
+		r.repos.EXPECT().HeadBranch(mock.Anything, testRepoID(n.String())).Return("main", nil)
+		r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
+		r.reader.EXPECT().TagDistance(mock.Anything, testRepoID(n.String()), oid("a"), domain.MaxTagDistance).Return(d.d, d.ok, nil)
 	}
-	r.repos.EXPECT().HeadBranch(mock.Anything, broken).Return("trunk", nil)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, broken, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("b")}, nil)
-	r.reader.EXPECT().TagDistance(mock.Anything, broken, oid("b"), domain.MaxTagDistance).Return(domain.TagDistance{}, false, errors.New("corrupt pack"))
-	r.repos.EXPECT().HeadBranch(mock.Anything, detached).Return("", nil)
+	r.repos.EXPECT().HeadBranch(mock.Anything, testRepoID(broken.String())).Return("trunk", nil)
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(broken.String()), domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("b")}, nil)
+	r.reader.EXPECT().TagDistance(mock.Anything, testRepoID(broken.String()), oid("b"), domain.MaxTagDistance).Return(domain.TagDistance{}, false, errors.New("corrupt pack"))
+	r.repos.EXPECT().HeadBranch(mock.Anything, testRepoID(detached.String())).Return("", nil)
 
 	j, err := r.in.Journal(ctx, domain.Owner(), 24*time.Hour)
 	require.NoError(t, err)
@@ -236,10 +236,12 @@ func TestInboxJournalCachesTagWarnings(t *testing.T) {
 	r.meta.EXPECT().List(mock.Anything).RunAndReturn(func(context.Context) ([]domain.Repo, error) { return []domain.Repo{repo}, nil })
 	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything, mock.Anything).Return(ports.JournalList{}, nil)
 	branch, head := "main", oid("a")
-	r.repos.EXPECT().HeadBranch(mock.Anything, proj).RunAndReturn(func(context.Context, domain.RepoName) (string, error) { return branch, nil })
-	r.reader.EXPECT().ResolveRevision(mock.Anything, proj, domain.Revision{}).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
-		return domain.ResolvedRevision{CommitID: head}, nil
-	})
+	r.repos.EXPECT().HeadBranch(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID) (string, error) { return branch, nil }) // the repository, then the one created again
+	for _, id := range []domain.RepoID{testRepoID(proj.String()), testRepoID("proj-again")} {                                                           // the repository, then the one created again
+		r.reader.EXPECT().ResolveRevision(mock.Anything, id, domain.Revision{}).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
+			return domain.ResolvedRevision{CommitID: head}, nil
+		})
+	}
 	four := domain.TagDistance{Commits: 4, Tag: domain.TagInfo{Name: "v1"}}
 	journal := func() ports.InboxJournal {
 		t.Helper()
@@ -248,27 +250,27 @@ func TestInboxJournalCachesTagWarnings(t *testing.T) {
 		return j
 	}
 
-	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("a"), domain.MaxTagDistance).Return(four, true, nil).Once()
+	r.reader.EXPECT().TagDistance(mock.Anything, testRepoID(proj.String()), oid("a"), domain.MaxTagDistance).Return(four, true, nil).Once()
 	require.Len(t, journal().Unreleased, 1)
 	require.Len(t, journal().Unreleased, 1, "an unrelated refresh: no walk")
 
 	r.in.RefsChanged(repo.ID) // a push (a tag deleted: the head is the same)
-	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("a"), domain.MaxTagDistance).Return(domain.TagDistance{}, false, nil).Once()
+	r.reader.EXPECT().TagDistance(mock.Anything, testRepoID(proj.String()), oid("a"), domain.MaxTagDistance).Return(domain.TagDistance{}, false, nil).Once()
 	assert.Empty(t, journal().Unreleased)
 	assert.Empty(t, journal().Unreleased, "no tag is cached too")
 
 	head = oid("b") // the head moved without a push (a merge)
-	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("b"), domain.MaxTagDistance).Return(domain.TagDistance{}, false, errors.New("corrupt pack")).Once()
+	r.reader.EXPECT().TagDistance(mock.Anything, testRepoID(proj.String()), oid("b"), domain.MaxTagDistance).Return(domain.TagDistance{}, false, errors.New("corrupt pack")).Once()
 	assert.Empty(t, journal().Unreleased)
-	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("b"), domain.MaxTagDistance).Return(four, true, nil).Once()
+	r.reader.EXPECT().TagDistance(mock.Anything, testRepoID(proj.String()), oid("b"), domain.MaxTagDistance).Return(four, true, nil).Once()
 	assert.Len(t, journal().Unreleased, 1, "a failure is tried again")
 
 	branch = "trunk"
-	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("b"), domain.MaxTagDistance).Return(four, true, nil).Once()
+	r.reader.EXPECT().TagDistance(mock.Anything, testRepoID(proj.String()), oid("b"), domain.MaxTagDistance).Return(four, true, nil).Once()
 	assert.Equal(t, "trunk", journal().Unreleased[0].Branch, "another default branch")
 
 	repo.ID, repo.CreatedAt = testRepoID("proj-again"), r.now.Add(-time.Hour) // deleted and created again
-	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("b"), domain.MaxTagDistance).Return(four, true, nil).Once()
+	r.reader.EXPECT().TagDistance(mock.Anything, repo.ID, oid("b"), domain.MaxTagDistance).Return(four, true, nil).Once()
 	assert.Len(t, journal().Unreleased, 1)
 	assert.Len(t, journal().Unreleased, 1)
 }

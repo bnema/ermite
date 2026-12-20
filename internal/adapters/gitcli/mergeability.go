@@ -17,7 +17,7 @@ import (
 // the object database and touches no ref or index. It prints the tree of the
 // result, then on a conflict (exit 1) the NUL-separated conflicted paths.
 // Commits with no common history do not merge: not clean, without paths.
-func (g *Git) MergeTree(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID) (domain.MergeTreeResult, error) {
+func (g *Git) MergeTree(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (domain.MergeTreeResult, error) {
 	shared, err := g.sharesHistory(ctx, repo, base, head)
 	if err != nil || !shared {
 		return domain.MergeTreeResult{}, err
@@ -31,7 +31,7 @@ func (g *Git) MergeTree(ctx context.Context, repo domain.RepoName, base, head do
 
 // mergeTreeOutput runs merge-tree and returns what it printed; conflict is its
 // exit status 1.
-func (g *Git) mergeTreeOutput(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID) (out string, conflict bool, err error) {
+func (g *Git) mergeTreeOutput(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (out string, conflict bool, err error) {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return "", false, err
@@ -45,7 +45,7 @@ func (g *Git) mergeTreeOutput(ctx context.Context, repo domain.RepoName, base, h
 }
 
 // sharesHistory reports whether the commits have a merge base.
-func (g *Git) sharesHistory(ctx context.Context, repo domain.RepoName, a, b domain.ObjectID) (bool, error) {
+func (g *Git) sharesHistory(ctx context.Context, repo domain.RepoID, a, b domain.ObjectID) (bool, error) {
 	_, err := g.MergeBase(ctx, repo, a, b)
 	if errors.Is(err, domain.ErrNotFound) {
 		return false, nil
@@ -70,7 +70,7 @@ func parseMergeTree(out string, conflict bool) (domain.MergeTreeResult, error) {
 
 // CountBehind runs `git rev-list --count --max-count=<limit> <target> ^<head>`
 // and returns the count git printed.
-func (g *Git) CountBehind(ctx context.Context, repo domain.RepoName, head, target domain.ObjectID, limit int) (int, error) {
+func (g *Git) CountBehind(ctx context.Context, repo domain.RepoID, head, target domain.ObjectID, limit int) (int, error) {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return 0, err

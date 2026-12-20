@@ -138,7 +138,7 @@ func TestForgeUpgradesSchema16AndRebindsCISecrets(t *testing.T) {
 	require.True(t, ok)
 	var schema storagepb.SchemaVersion
 	require.NoError(t, proto.Unmarshal(item.Value, &schema))
-	assert.EqualValues(t, 18, schema.GetVersion())
+	assert.EqualValues(t, kvstore.SchemaVersion, schema.GetVersion())
 	snap := db.Snapshot(ctx)
 	for _, keys := range [][2]string{
 		{"secret/r/proj/REPO", "secret/r/@" + repoID + "/REPO"},

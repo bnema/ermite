@@ -49,7 +49,7 @@ func (_m *PushTreeReader) EXPECT() *PushTreeReader_Expecter {
 }
 
 // FirstDifferentEntry provides a mock function for the type PushTreeReader
-func (_mock *PushTreeReader) FirstDifferentEntry(ctx context.Context, repo domain.RepoName, objects ports.PushObjects, old domain.ObjectID, new domain.ObjectID) (string, error) {
+func (_mock *PushTreeReader) FirstDifferentEntry(ctx context.Context, repo domain.RepoID, objects ports.PushObjects, old domain.ObjectID, new domain.ObjectID) (string, error) {
 	ret := _mock.Called(ctx, repo, objects, old, new)
 
 	if len(ret) == 0 {
@@ -58,15 +58,15 @@ func (_mock *PushTreeReader) FirstDifferentEntry(ctx context.Context, repo domai
 
 	var r0 string
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, ports.PushObjects, domain.ObjectID, domain.ObjectID) (string, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, ports.PushObjects, domain.ObjectID, domain.ObjectID) (string, error)); ok {
 		return returnFunc(ctx, repo, objects, old, new)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, ports.PushObjects, domain.ObjectID, domain.ObjectID) string); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, ports.PushObjects, domain.ObjectID, domain.ObjectID) string); ok {
 		r0 = returnFunc(ctx, repo, objects, old, new)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, ports.PushObjects, domain.ObjectID, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, ports.PushObjects, domain.ObjectID, domain.ObjectID) error); ok {
 		r1 = returnFunc(ctx, repo, objects, old, new)
 	} else {
 		r1 = ret.Error(1)
@@ -81,7 +81,7 @@ type PushTreeReader_FirstDifferentEntry_Call struct {
 
 // FirstDifferentEntry is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - objects ports.PushObjects
 //   - old domain.ObjectID
 //   - new domain.ObjectID
@@ -89,15 +89,15 @@ func (_e *PushTreeReader_Expecter) FirstDifferentEntry(ctx any, repo any, object
 	return &PushTreeReader_FirstDifferentEntry_Call{Call: _e.mock.On("FirstDifferentEntry", ctx, repo, objects, old, new)}
 }
 
-func (_c *PushTreeReader_FirstDifferentEntry_Call) Run(run func(ctx context.Context, repo domain.RepoName, objects ports.PushObjects, old domain.ObjectID, new domain.ObjectID)) *PushTreeReader_FirstDifferentEntry_Call {
+func (_c *PushTreeReader_FirstDifferentEntry_Call) Run(run func(ctx context.Context, repo domain.RepoID, objects ports.PushObjects, old domain.ObjectID, new domain.ObjectID)) *PushTreeReader_FirstDifferentEntry_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 ports.PushObjects
 		if args[2] != nil {
@@ -127,13 +127,13 @@ func (_c *PushTreeReader_FirstDifferentEntry_Call) Return(name string, err error
 	return _c
 }
 
-func (_c *PushTreeReader_FirstDifferentEntry_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, objects ports.PushObjects, old domain.ObjectID, new domain.ObjectID) (string, error)) *PushTreeReader_FirstDifferentEntry_Call {
+func (_c *PushTreeReader_FirstDifferentEntry_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, objects ports.PushObjects, old domain.ObjectID, new domain.ObjectID) (string, error)) *PushTreeReader_FirstDifferentEntry_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // PushSubtrees provides a mock function for the type PushTreeReader
-func (_mock *PushTreeReader) PushSubtrees(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error) {
+func (_mock *PushTreeReader) PushSubtrees(ctx context.Context, repo domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error) {
 	ret := _mock.Called(ctx, repo, updates, objects, path, bounds)
 
 	if len(ret) == 0 {
@@ -142,15 +142,15 @@ func (_mock *PushTreeReader) PushSubtrees(ctx context.Context, repo domain.RepoN
 
 	var r0 domain.PushSubtrees
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, []domain.RefUpdate, ports.PushObjects, string, domain.PushWalkBounds) (domain.PushSubtrees, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, []domain.RefUpdate, ports.PushObjects, string, domain.PushWalkBounds) (domain.PushSubtrees, error)); ok {
 		return returnFunc(ctx, repo, updates, objects, path, bounds)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, []domain.RefUpdate, ports.PushObjects, string, domain.PushWalkBounds) domain.PushSubtrees); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, []domain.RefUpdate, ports.PushObjects, string, domain.PushWalkBounds) domain.PushSubtrees); ok {
 		r0 = returnFunc(ctx, repo, updates, objects, path, bounds)
 	} else {
 		r0 = ret.Get(0).(domain.PushSubtrees)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, []domain.RefUpdate, ports.PushObjects, string, domain.PushWalkBounds) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, []domain.RefUpdate, ports.PushObjects, string, domain.PushWalkBounds) error); ok {
 		r1 = returnFunc(ctx, repo, updates, objects, path, bounds)
 	} else {
 		r1 = ret.Error(1)
@@ -165,7 +165,7 @@ type PushTreeReader_PushSubtrees_Call struct {
 
 // PushSubtrees is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - updates []domain.RefUpdate
 //   - objects ports.PushObjects
 //   - path string
@@ -174,15 +174,15 @@ func (_e *PushTreeReader_Expecter) PushSubtrees(ctx any, repo any, updates any, 
 	return &PushTreeReader_PushSubtrees_Call{Call: _e.mock.On("PushSubtrees", ctx, repo, updates, objects, path, bounds)}
 }
 
-func (_c *PushTreeReader_PushSubtrees_Call) Run(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects, path string, bounds domain.PushWalkBounds)) *PushTreeReader_PushSubtrees_Call {
+func (_c *PushTreeReader_PushSubtrees_Call) Run(run func(ctx context.Context, repo domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects, path string, bounds domain.PushWalkBounds)) *PushTreeReader_PushSubtrees_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 []domain.RefUpdate
 		if args[2] != nil {
@@ -217,7 +217,7 @@ func (_c *PushTreeReader_PushSubtrees_Call) Return(pushSubtrees domain.PushSubtr
 	return _c
 }
 
-func (_c *PushTreeReader_PushSubtrees_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error)) *PushTreeReader_PushSubtrees_Call {
+func (_c *PushTreeReader_PushSubtrees_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error)) *PushTreeReader_PushSubtrees_Call {
 	_c.Call.Return(run)
 	return _c
 }

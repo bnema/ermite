@@ -51,10 +51,10 @@ func newMergeUnit(t *testing.T) *mergeUnit {
 	}, nil)
 	tip, err := domain.ParseObjectID("1111111111111111111111111111111111111111")
 	require.NoError(t, err)
-	u.git.EXPECT().BranchHead(mock.Anything, u.repo.Name, "feat").Return(m.head, nil)
-	u.git.EXPECT().BranchHead(mock.Anything, u.repo.Name, "main").Return(tip, nil)
-	u.git.EXPECT().IsAncestor(mock.Anything, u.repo.Name, tip, m.head).Return(true, nil)
-	u.git.EXPECT().IsAncestor(mock.Anything, u.repo.Name, m.head, tip).Return(false, nil)
+	u.git.EXPECT().BranchHead(mock.Anything, u.repo.ID, "feat").Return(m.head, nil)
+	u.git.EXPECT().BranchHead(mock.Anything, u.repo.ID, "main").Return(tip, nil)
+	u.git.EXPECT().IsAncestor(mock.Anything, u.repo.ID, tip, m.head).Return(true, nil)
+	u.git.EXPECT().IsAncestor(mock.Anything, u.repo.ID, m.head, tip).Return(false, nil)
 	return m
 }
 

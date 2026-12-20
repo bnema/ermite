@@ -249,7 +249,7 @@ func TestMergeReturnsBeforeTheSideEffects(t *testing.T) {
 		t.Fatal("Wait did not return after the side effects ended")
 	}
 	assert.ElementsMatch(t, []string{"ci", "pulls"}, g.ran())
-	_, err = r.git.BranchHead(r.ctx, r.repo, "feat")
+	_, err = r.git.BranchHead(r.ctx, r.repoID(t), "feat")
 	assert.ErrorIs(t, err, domain.ErrNotFound, "the source was deleted")
 
 	// Merged, then pushed, with the deletion in the push.

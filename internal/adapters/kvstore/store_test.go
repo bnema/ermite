@@ -252,7 +252,7 @@ func TestSchema15BackfillsRepoIDs(t *testing.T) {
 		ids[repo.ID] = true
 	}
 	require.NoError(t, s.Close(ctx))
-	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 
 	reopened := openStore(t, dir)
 	after, err := reopened.List(ctx)
@@ -309,7 +309,7 @@ func TestSchema(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "old", got.Name.String())
 		require.NoError(t, s.Close(ctx))
-		assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+		assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 	})
 
 	t.Run("version 2 is upgraded to the current one, its runs kept", func(t *testing.T) {
@@ -343,7 +343,7 @@ func TestSchema(t *testing.T) {
 		assert.Equal(t, "cccccccccccccccccccccccccccccccccccccccc", pr.HeadSha)
 		assert.Equal(t, pr.HeadSha, pr.CheckSha(), "the checks of a pull_request run are on the head")
 		require.NoError(t, s.Close(ctx))
-		assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+		assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 	})
 
 	t.Run("version 2 is upgraded to the current one, its data kept", func(t *testing.T) {
@@ -355,7 +355,7 @@ func TestSchema(t *testing.T) {
 		_, err = s.Get(ctx, name(t, "old"))
 		require.NoError(t, err)
 		require.NoError(t, s.Close(ctx))
-		assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+		assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 	})
 
 	// Downgrade guard: once a build with reusable workflows has opened the data
@@ -481,7 +481,7 @@ func TestSchema6TokenUpgrade(t *testing.T) {
 			s, err := kvstore.Open(ctx, dir)
 			require.NoError(t, err)
 			require.NoError(t, s.Close(ctx))
-			assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+			assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 			db, err := kv.Open(ctx, dir, kv.Options{})
 			require.NoError(t, err)
 			defer func() { _ = db.Close(ctx) }()
@@ -595,7 +595,7 @@ func TestSchema12UpgradesDepsRecords(t *testing.T) {
 					assert.Empty(t, pb.GetMrVersions()) //nolint:staticcheck // idem
 					require.Len(t, pb.GetBatches(), 1)
 				}
-				assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+				assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 			}
 		})
 	}
@@ -627,7 +627,7 @@ func TestUpgradeDepsFamilies(t *testing.T) {
 	got, err := s.Deps().Get(ctx, s.Deps().RepoIDForTest(t, name(t, "fam")))
 	require.NoError(t, err)
 	require.NoError(t, s.Close(ctx))
-	assert.Equal(t, uint32(kvstore.SchemaVersion), readSchema(t, dir))
+	assert.Equal(t, uint32(kvstore.SchemaDirsPendingForTest), readSchema(t, dir))
 	byKey := map[domain.DepBatchKey]domain.DepBatch{}
 	for _, b := range got.Batches {
 		byKey[b.Key] = b

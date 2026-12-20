@@ -219,7 +219,7 @@ func (c *CI) repoObj(repo domain.Repo, u ghURLs, defaultBranch string, at time.T
 // username).
 func (c *CI) commitJSON(ctx context.Context, repo domain.Repo, u ghURLs, cm domain.Commit) map[string]any {
 	tree := ""
-	if id, err := c.cfg.Git.CommitTree(ctx, repo.Name, cm.ID); err == nil {
+	if id, err := c.cfg.Git.CommitTree(ctx, repo.ID, cm.ID); err == nil {
 		tree = id.String()
 	}
 	return map[string]any{

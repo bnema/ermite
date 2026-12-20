@@ -40,35 +40,35 @@ func TestWatchOwnerTopicSpansRepositoriesAndHonoursIssuesOff(t *testing.T) {
 		a, b := name(t, "aaa"), name(t, "bbb")
 		var mu sync.Mutex
 		bMode := domain.IssuesOwner
-		r.meta.EXPECT().Get(mock.Anything, a).Return(domain.Repo{Name: a, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: withIssues(domain.IssuesOwner)}, nil)
-		r.meta.EXPECT().Get(mock.Anything, b).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) {
+		r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(a)).Return(domain.Repo{ID: eventRepoID(a), Name: a, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: withIssues(domain.IssuesOwner)}, nil)
+		r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(b)).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			return domain.Repo{Name: b, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: withIssues(bMode)}, nil
+			return domain.Repo{ID: eventRepoID(b), Name: b, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: withIssues(bMode)}, nil
 		})
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		w := r.watch(ctx, domain.Owner(), ports.WatchParams{Topics: []string{"owner"}})
 		synctest.Wait()
 
-		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: a, Number: 1}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: a, Number: 1}, At: now, RepoID: eventRepoID(a), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 		_, ok := w.next(t).Event.(domain.IssueOpened)
 		require.True(t, ok)
-		r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: b, Number: 2}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: b, Number: 2}, At: now, RepoID: eventRepoID(b), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 		_, ok = w.next(t).Event.(domain.MergeRequestOpened)
 		require.True(t, ok, "a second repository")
 
 		// Pushes are not inbox news.
 		r.feed <- r.pushEvent(a, sentinelOID, "refs/heads/x")
-		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: b, Number: 3}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: b, Number: 3}, At: now, RepoID: eventRepoID(b), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 		_, ok = w.next(t).Event.(domain.IssueOpened)
 		require.True(t, ok, "the push was skipped")
 
 		mu.Lock()
 		bMode = domain.IssuesOff
 		mu.Unlock()
-		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: b, Number: 4}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
-		r.feed <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: b, Number: 2}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: b, Number: 4}, At: now, RepoID: eventRepoID(b), Visibility: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: b, Number: 2}, At: now, RepoID: eventRepoID(b), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 		e := w.next(t)
 		_, ok = e.Event.(domain.MergeRequestClosed)
 		require.True(t, ok, "the issue event of the issues-off repository is not delivered, got %T", e.Event)
@@ -94,7 +94,7 @@ func TestJournalUpdatedReachesOnlyTheOwnerTopic(t *testing.T) {
 		}
 		synctest.Wait()
 
-		signal := domain.JournalUpdated{Repo: pub, At: now}
+		signal := domain.JournalUpdated{Repo: pub, RepoID: eventRepoID(pub), At: now}
 		r.feed <- signal
 		r.push(pub, 0)
 		assert.Equal(t, signal, owner.next(t).Event)
@@ -124,7 +124,7 @@ func TestDependencyUpdatesChangedReachesTheOwnersRepoTopic(t *testing.T) {
 		}
 		synctest.Wait()
 
-		signal := domain.DependencyUpdatesChanged{Repo: pub, At: now}
+		signal := domain.DependencyUpdatesChanged{Repo: pub, RepoID: eventRepoID(pub), At: now}
 		r.feed <- signal
 		r.push(pub, 0)
 		for who, w := range owners {
@@ -174,7 +174,7 @@ func TestWatchOwnerTopicAccessMatrix(t *testing.T) {
 				r := newEventRig(t, 16)
 				a, b := name(t, "aaa"), name(t, "bbb")
 				for _, n := range []domain.RepoName{a, b} {
-					r.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: withIssues(domain.IssuesOwner)}, nil).Maybe()
+					r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(n)).Return(domain.Repo{ID: eventRepoID(n), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: withIssues(domain.IssuesOwner)}, nil).Maybe()
 				}
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
@@ -188,12 +188,12 @@ func TestWatchOwnerTopicAccessMatrix(t *testing.T) {
 				w := r.watch(ctx, tc.p, ports.WatchParams{Topics: []string{"owner"}})
 				synctest.Wait()
 				require.Equal(t, 1, r.events.Watchers())
-				r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: a, Number: 1}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
-				r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: b, Number: 2}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+				r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: a, Number: 1}, At: now, RepoID: eventRepoID(a), Visibility: domain.VisibilityPrivate, CreatedAt: now}
+				r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: b, Number: 2}, At: now, RepoID: eventRepoID(b), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 				assert.Equal(t, a, w.next(t).Event.(domain.IssueOpened).Issue.Repo)
 				assert.Equal(t, b, w.next(t).Event.(domain.MergeRequestOpened).MergeRequest.Repo)
-				issueEdit := domain.IssueEdited{Issue: domain.Issue{Repo: a, Number: 1}, ChangedFields: []string{"body"}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
-				mrEdit := domain.MergeRequestEdited{MergeRequest: domain.MergeRequest{Repo: b, Number: 2}, ChangedFields: []string{"title"}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+				issueEdit := domain.IssueEdited{Issue: domain.Issue{Repo: a, Number: 1}, ChangedFields: []string{"body"}, At: now, RepoID: eventRepoID(a), Visibility: domain.VisibilityPrivate, CreatedAt: now}
+				mrEdit := domain.MergeRequestEdited{MergeRequest: domain.MergeRequest{Repo: b, Number: 2}, ChangedFields: []string{"title"}, At: now, RepoID: eventRepoID(b), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 				r.feed <- issueEdit
 				r.feed <- mrEdit
 				assert.Equal(t, issueEdit, w.next(t).Event)
@@ -213,8 +213,8 @@ func TestWatchOwnerTopicFollowsRepoUpdatedAndDeleted(t *testing.T) {
 		defer cancel()
 		owner := r.watch(ctx, domain.Owner(), ports.WatchParams{Topics: []string{"owner"}})
 		synctest.Wait()
-		r.feed <- domain.RepoUpdated{Repo: a, At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPrivate, CreatedAt: now}
-		r.feed <- domain.RepoDeleted{Repo: a, Visibility: domain.VisibilityPrivate, At: now}
+		r.feed <- domain.RepoUpdated{Repo: a, RepoID: eventRepoID(a), At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.RepoDeleted{Repo: a, RepoID: eventRepoID(a), Visibility: domain.VisibilityPrivate, At: now}
 		_, ok := owner.next(t).Event.(domain.RepoUpdated)
 		require.True(t, ok)
 		_, ok = owner.next(t).Event.(domain.RepoDeleted)
@@ -232,11 +232,11 @@ func TestWatchOwnerTopicEndsWhenTheTokenIsRevoked(t *testing.T) {
 		w := r.watch(ctx, allScopesToken(nil), ports.WatchParams{Topics: []string{"owner"}})
 		synctest.Wait()
 		require.Equal(t, 1, r.events.Watchers())
-		r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: priv, Number: 1}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: priv, Number: 1}, At: now, RepoID: eventRepoID(priv), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 		w.next(t)
 
 		r.revoked.Store("tok", true)
-		r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: priv, Number: 2}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: priv, Number: 2}, At: now, RepoID: eventRepoID(priv), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 		synctest.Wait()
 		select {
 		case err := <-w.done:
@@ -256,7 +256,7 @@ func TestWatchOwnerTopicEndsWhenTheTokenExpires(t *testing.T) {
 		// The rig's clock stands at now: this token expired at now.
 		p := allScopesToken(func(tk *domain.Token) { tk.ExpiresAt = now })
 		w := r.watch(context.Background(), p, ports.WatchParams{Topics: []string{"owner"}})
-		r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: priv, Number: 1}, At: now, Visibility: domain.VisibilityPrivate, CreatedAt: now}
+		r.feed <- domain.MergeRequestOpened{MergeRequest: domain.MergeRequest{Repo: priv, Number: 1}, At: now, RepoID: eventRepoID(priv), Visibility: domain.VisibilityPrivate, CreatedAt: now}
 		synctest.Wait()
 		select {
 		case err := <-w.done:

@@ -454,7 +454,7 @@ func TestAutoMergeRechecksSettledUnderMergeGate(t *testing.T) {
 func TestAutoMergeArchivedRepositoryDoesNotMoveTarget(t *testing.T) {
 	r, mr, checks := autoRig(t)
 	enableAuto(t, r, mr)
-	before, err := r.git.BranchHead(r.ctx, r.repo, "main")
+	before, err := r.git.BranchHead(r.ctx, r.repoID(t), "main")
 	require.NoError(t, err)
 	_, err = r.repos.Update(r.ctx, root, r.repo, ports.UpdateRepoParams{Archived: ptr(true)})
 	require.NoError(t, err)
@@ -465,7 +465,7 @@ func TestAutoMergeArchivedRepositoryDoesNotMoveTarget(t *testing.T) {
 	got := storedAuto(t, r, mr)
 	require.True(t, got.IsOpen())
 	require.Nil(t, got.AutoMerge)
-	after, err := r.git.BranchHead(r.ctx, r.repo, "main")
+	after, err := r.git.BranchHead(r.ctx, r.repoID(t), "main")
 	require.NoError(t, err)
 	require.Equal(t, before, after)
 }

@@ -48,7 +48,7 @@ func (_m *CIGit) EXPECT() *CIGit_Expecter {
 }
 
 // ChangedPaths provides a mock function for the type CIGit
-func (_mock *CIGit) ChangedPaths(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID, max int) ([]string, bool, error) {
+func (_mock *CIGit) ChangedPaths(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID, max int) ([]string, bool, error) {
 	ret := _mock.Called(ctx, repo, base, head, max)
 
 	if len(ret) == 0 {
@@ -58,22 +58,22 @@ func (_mock *CIGit) ChangedPaths(ctx context.Context, repo domain.RepoName, base
 	var r0 []string
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) ([]string, bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) ([]string, bool, error)); ok {
 		return returnFunc(ctx, repo, base, head, max)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) []string); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) []string); ok {
 		r0 = returnFunc(ctx, repo, base, head, max)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]string)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) bool); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) bool); ok {
 		r1 = returnFunc(ctx, repo, base, head, max)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) error); ok {
 		r2 = returnFunc(ctx, repo, base, head, max)
 	} else {
 		r2 = ret.Error(2)
@@ -88,7 +88,7 @@ type CIGit_ChangedPaths_Call struct {
 
 // ChangedPaths is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - base domain.ObjectID
 //   - head domain.ObjectID
 //   - max int
@@ -96,15 +96,15 @@ func (_e *CIGit_Expecter) ChangedPaths(ctx any, repo any, base any, head any, ma
 	return &CIGit_ChangedPaths_Call{Call: _e.mock.On("ChangedPaths", ctx, repo, base, head, max)}
 }
 
-func (_c *CIGit_ChangedPaths_Call) Run(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID, max int)) *CIGit_ChangedPaths_Call {
+func (_c *CIGit_ChangedPaths_Call) Run(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID, max int)) *CIGit_ChangedPaths_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -134,13 +134,13 @@ func (_c *CIGit_ChangedPaths_Call) Return(paths []string, truncated bool, err er
 	return _c
 }
 
-func (_c *CIGit_ChangedPaths_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, base domain.ObjectID, head domain.ObjectID, max int) ([]string, bool, error)) *CIGit_ChangedPaths_Call {
+func (_c *CIGit_ChangedPaths_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, base domain.ObjectID, head domain.ObjectID, max int) ([]string, bool, error)) *CIGit_ChangedPaths_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // CommitsOffBranches provides a mock function for the type CIGit
-func (_mock *CIGit) CommitsOffBranches(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) ([]domain.Commit, bool, error) {
+func (_mock *CIGit) CommitsOffBranches(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) ([]domain.Commit, bool, error) {
 	ret := _mock.Called(ctx, repo, head, limit)
 
 	if len(ret) == 0 {
@@ -150,22 +150,22 @@ func (_mock *CIGit) CommitsOffBranches(ctx context.Context, repo domain.RepoName
 	var r0 []domain.Commit
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, int) ([]domain.Commit, bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, int) ([]domain.Commit, bool, error)); ok {
 		return returnFunc(ctx, repo, head, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, int) []domain.Commit); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, int) []domain.Commit); ok {
 		r0 = returnFunc(ctx, repo, head, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.Commit)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, int) bool); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, int) bool); ok {
 		r1 = returnFunc(ctx, repo, head, limit)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.ObjectID, int) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, domain.ObjectID, int) error); ok {
 		r2 = returnFunc(ctx, repo, head, limit)
 	} else {
 		r2 = ret.Error(2)
@@ -180,22 +180,22 @@ type CIGit_CommitsOffBranches_Call struct {
 
 // CommitsOffBranches is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - head domain.ObjectID
 //   - limit int
 func (_e *CIGit_Expecter) CommitsOffBranches(ctx any, repo any, head any, limit any) *CIGit_CommitsOffBranches_Call {
 	return &CIGit_CommitsOffBranches_Call{Call: _e.mock.On("CommitsOffBranches", ctx, repo, head, limit)}
 }
 
-func (_c *CIGit_CommitsOffBranches_Call) Run(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int)) *CIGit_CommitsOffBranches_Call {
+func (_c *CIGit_CommitsOffBranches_Call) Run(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int)) *CIGit_CommitsOffBranches_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -220,7 +220,7 @@ func (_c *CIGit_CommitsOffBranches_Call) Return(commits []domain.Commit, more bo
 	return _c
 }
 
-func (_c *CIGit_CommitsOffBranches_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) ([]domain.Commit, bool, error)) *CIGit_CommitsOffBranches_Call {
+func (_c *CIGit_CommitsOffBranches_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) ([]domain.Commit, bool, error)) *CIGit_CommitsOffBranches_Call {
 	_c.Call.Return(run)
 	return _c
 }

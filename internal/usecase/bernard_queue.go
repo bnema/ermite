@@ -204,7 +204,7 @@ func (b *Bernard) runStep(ctx context.Context, name domain.RepoName, id domain.R
 		return errBranchAdopted
 	}
 	if !batch.Head.IsZero() {
-		cur, err := b.cfg.Git.BranchHead(ctx, name, batch.BranchName())
+		cur, err := b.cfg.Git.BranchHead(ctx, id, batch.BranchName())
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("read %s: %w", batch.BranchName(), err)
 		}

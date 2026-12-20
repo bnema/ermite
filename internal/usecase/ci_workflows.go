@@ -63,8 +63,8 @@ func (c *CI) ListWorkflows(ctx context.Context, p domain.Principal, name domain.
 		return nil, err
 	}
 	byPath := map[string]*ports.WorkflowInfo{}
-	if tip, ok := c.defaultTip(ctx, name); ok {
-		files, err := c.listWorkflowFiles(ctx, name, tip)
+	if tip, ok := c.defaultTip(ctx, name, repo.ID); ok {
+		files, err := c.listWorkflowFiles(ctx, repo.ID, tip)
 		if err != nil {
 			return nil, err
 		}

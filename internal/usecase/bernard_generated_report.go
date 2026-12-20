@@ -13,7 +13,7 @@ import (
 // The report carries only content. Check types against the job's base tree;
 // WriteTree preserves existing modes and creates regular 0644 files. The runner
 // must reject symlinks, deletions and mode changes before reporting.
-func (b *Bernard) readGeneratedInputs(ctx context.Context, repo domain.RepoName, rev domain.Revision, after map[domain.TreePath][]byte, generate *domain.DependencyGenerate, before map[domain.TreePath][]byte) error {
+func (b *Bernard) readGeneratedInputs(ctx context.Context, repo domain.RepoID, rev domain.Revision, after map[domain.TreePath][]byte, generate *domain.DependencyGenerate, before map[domain.TreePath][]byte) error {
 	trees := map[domain.TreePath]domain.Tree{}
 	for p := range after {
 		present, err := b.reportTargetExists(ctx, repo, rev, p, trees)
@@ -36,7 +36,7 @@ func (b *Bernard) readGeneratedInputs(ctx context.Context, repo domain.RepoName,
 	return nil
 }
 
-func (b *Bernard) reportTargetExists(ctx context.Context, repo domain.RepoName, rev domain.Revision, p domain.TreePath, trees map[domain.TreePath]domain.Tree) (bool, error) {
+func (b *Bernard) reportTargetExists(ctx context.Context, repo domain.RepoID, rev domain.Revision, p domain.TreePath, trees map[domain.TreePath]domain.Tree) (bool, error) {
 	parts := strings.Split(p.String(), "/")
 	for i, part := range parts {
 		dir, err := domain.ParseTreePath(strings.Join(parts[:i], "/"))

@@ -66,13 +66,13 @@ func (b *Browse) WithVerifier(v ports.CommitVerifier) *Browse {
 
 // verify fills the Verification of the commits, in place, with one call. The
 // slice must not be shared with a cache.
-func (b *Browse) verify(ctx context.Context, repo domain.RepoName, commits []domain.Commit) {
+func (b *Browse) verify(ctx context.Context, repo domain.RepoID, commits []domain.Commit) {
 	verifyCommits(ctx, b.verifier, repo, commits)
 }
 
 // verifyCommits fills the Verification of the commits in place, with one call
 // to v; a nil v leaves them unchecked.
-func verifyCommits(ctx context.Context, v ports.CommitVerifier, repo domain.RepoName, commits []domain.Commit) {
+func verifyCommits(ctx context.Context, v ports.CommitVerifier, repo domain.RepoID, commits []domain.Commit) {
 	if v == nil || len(commits) == 0 {
 		return
 	}
@@ -124,10 +124,11 @@ func (b *Browse) ListRefs(ctx context.Context, p domain.Principal, repo domain.R
 	if err != nil {
 		return ports.RefPage{}, err
 	}
-	if _, err := b.authorize(ctx, p, repo); err != nil {
+	r, err := b.authorize(ctx, p, repo)
+	if err != nil {
 		return ports.RefPage{}, err
 	}
-	all, err := b.reader.ListRefs(ctx, repo)
+	all, err := b.reader.ListRefs(ctx, r.ID)
 	if err != nil {
 		return ports.RefPage{}, err
 	}
@@ -187,19 +188,21 @@ func decodeRefToken(tok string) (*refCursor, error) {
 
 // ResolveRevision turns a revision into the commit it designates.
 func (b *Browse) ResolveRevision(ctx context.Context, p domain.Principal, repo domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error) {
-	if _, err := b.authorize(ctx, p, repo); err != nil {
+	r, err := b.authorize(ctx, p, repo)
+	if err != nil {
 		return domain.ResolvedRevision{}, err
 	}
-	return b.reader.ResolveRevision(ctx, repo, rev)
+	return b.reader.ResolveRevision(ctx, r.ID, rev)
 }
 
 // ResolveRefPath splits a path such as "feature/x/dir/file" into the longest
 // leading ref and the path inside it.
 func (b *Browse) ResolveRefPath(ctx context.Context, p domain.Principal, repo domain.RepoName, path string) (domain.RefPath, error) {
-	if _, err := b.authorize(ctx, p, repo); err != nil {
+	r, err := b.authorize(ctx, p, repo)
+	if err != nil {
 		return domain.RefPath{}, err
 	}
-	return b.reader.ResolveRefPath(ctx, repo, path)
+	return b.reader.ResolveRefPath(ctx, r.ID, path)
 }
 
 // GetTree lists a directory at a revision. With includeLastCommit, entries get
@@ -213,13 +216,13 @@ func (b *Browse) GetTree(ctx context.Context, p domain.Principal, repo domain.Re
 	// depend only on the commit and the path: cache them once the revision is
 	// a full commit id. A name or HEAD can move, so it is never a key.
 	if !includeLastCommit || !rev.IsObjectID() {
-		return b.reader.GetTree(ctx, repo, rev, path, includeLastCommit)
+		return b.reader.GetTree(ctx, r.ID, rev, path, includeLastCommit)
 	}
 	key := historyKey{repo: r.ID, rev: rev.String(), path: path.String(), kind: kindTreeLast}
 	if e, ok := b.history.get(key); ok {
 		return cloneTree(e.tree), nil
 	}
-	tree, err := b.reader.GetTree(ctx, repo, rev, path, true)
+	tree, err := b.reader.GetTree(ctx, r.ID, rev, path, true)
 	if err != nil {
 		return domain.Tree{}, err
 	}
@@ -230,19 +233,21 @@ func (b *Browse) GetTree(ctx context.Context, p domain.Principal, repo domain.Re
 // ListPaths lists the paths of every file and symbolic link of a revision, at
 // most domain.MaxPathEntries paths and domain.MaxPathBytes bytes of paths.
 func (b *Browse) ListPaths(ctx context.Context, p domain.Principal, repo domain.RepoName, rev domain.Revision) (domain.PathList, error) {
-	if _, err := b.authorize(ctx, p, repo); err != nil {
+	r, err := b.authorize(ctx, p, repo)
+	if err != nil {
 		return domain.PathList{}, err
 	}
-	return b.reader.ListPaths(ctx, repo, rev, domain.MaxPathEntries, domain.MaxPathBytes)
+	return b.reader.ListPaths(ctx, r.ID, rev, domain.MaxPathEntries, domain.MaxPathBytes)
 }
 
 // OpenBlob returns the description of a file and a reader of its content. The
 // caller closes the reader.
 func (b *Browse) OpenBlob(ctx context.Context, p domain.Principal, repo domain.RepoName, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
-	if _, err := b.authorize(ctx, p, repo); err != nil {
+	r, err := b.authorize(ctx, p, repo)
+	if err != nil {
 		return domain.BlobInfo{}, nil, err
 	}
-	return b.reader.OpenBlob(ctx, repo, rev, path)
+	return b.reader.OpenBlob(ctx, r.ID, rev, path)
 }
 
 // ListCommits returns a page of history. The page token holds the commit the
@@ -270,7 +275,7 @@ func (b *Browse) ListCommits(ctx context.Context, p domain.Principal, repo domai
 		return ports.HistoryPage{}, err
 	}
 	// res.Commits is a copy (see listCommits): the cached page is untouched.
-	b.verify(ctx, repo, res.Commits)
+	b.verify(ctx, r.ID, res.Commits)
 	out := ports.HistoryPage{Commits: res.Commits}
 	if res.HasMore {
 		out.NextPageToken = encodeCommitToken(res.Head, q.Skip+len(res.Commits), params.Path)
@@ -282,15 +287,14 @@ func (b *Browse) ListCommits(ctx context.Context, p domain.Principal, repo domai
 // commit of a path at a full commit id (the "last change" of a file): that
 // answer is immutable.
 func (b *Browse) listCommits(ctx context.Context, r domain.Repo, q ports.CommitQuery) (ports.CommitPage, error) {
-	repo := r.Name
 	if q.Limit != 1 || q.Skip != 0 || !q.Revision.IsObjectID() {
-		return b.reader.ListCommits(ctx, repo, q)
+		return b.reader.ListCommits(ctx, r.ID, q)
 	}
 	key := historyKey{repo: r.ID, rev: q.Revision.String(), path: q.Path.String(), kind: kindPage, limit: q.Limit}
 	if e, ok := b.history.get(key); ok {
 		return clonePage(e.page), nil
 	}
-	res, err := b.reader.ListCommits(ctx, repo, q)
+	res, err := b.reader.ListCommits(ctx, r.ID, q)
 	if err != nil {
 		return ports.CommitPage{}, err
 	}
@@ -341,17 +345,18 @@ func (b *Browse) GetCommit(ctx context.Context, p domain.Principal, repo domain.
 	if err != nil {
 		return domain.CommitDetail{}, err
 	}
-	if _, err := b.authorize(ctx, p, repo); err != nil {
+	r, err := b.authorize(ctx, p, repo)
+	if err != nil {
 		return domain.CommitDetail{}, err
 	}
-	d, err := b.reader.GetCommit(ctx, repo, rev, limits)
+	d, err := b.reader.GetCommit(ctx, r.ID, rev, limits)
 	if err != nil {
 		return domain.CommitDetail{}, err
 	}
 	if opts.Page {
 		d.Diff.CollapseFrom(domain.CommitPageFiles)
 		if i := opts.Load; i != nil && *i >= 0 && *i < len(d.Diff.Files) && d.Diff.Files[*i].Omitted.Collapsed() {
-			one, err := b.reader.GetCommit(ctx, repo, rev, domain.OneFileDiffLimits(*i))
+			one, err := b.reader.GetCommit(ctx, r.ID, rev, domain.OneFileDiffLimits(*i))
 			if err != nil {
 				return domain.CommitDetail{}, err
 			}
@@ -362,7 +367,7 @@ func (b *Browse) GetCommit(ctx context.Context, p domain.Principal, repo domain.
 	}
 	if b.verifier != nil {
 		one := []domain.Commit{d.Commit}
-		b.verify(ctx, repo, one)
+		b.verify(ctx, r.ID, one)
 		d.Commit = one[0]
 	}
 	return d, nil

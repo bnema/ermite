@@ -316,17 +316,27 @@ type watch struct {
 	p     domain.Principal
 	home  bool
 	owner bool // the owner topic: merge request, issue, repo update and deletion events of every repository
-	repos map[domain.RepoName]bool
+	// repos are the IDs of the repositories of the repository topics,
+	// resolved once when the watch starts: a repository deleted and created
+	// again under the same name is another repository, not followed.
+	repos map[domain.RepoID]bool
 
 	checked time.Time // when the token store last confirmed the principal
 }
 
-func (w *watch) wants(name domain.RepoName) bool { return w.home || w.repos[name] }
+// follows reports whether the watch has the topic of the repository of ID id.
+func (w *watch) follows(id domain.RepoID) bool {
+	return w.repos[id]
+}
+
+func (w *watch) wants(id domain.RepoID) bool {
+	return w.home || w.follows(id)
+}
 
 // wantsEvent is wants for an event: the owner topic also follows the events
 // about merge requests and issues of every repository.
-func (w *watch) wantsEvent(name domain.RepoName, ev domain.Event) bool {
-	return w.wants(name) || (w.owner && (isItemEvent(ev) || isRepoLifecycleEvent(ev)))
+func (w *watch) wantsEvent(id domain.RepoID, ev domain.Event) bool {
+	return w.wants(id) || (w.owner && (isItemEvent(ev) || isRepoLifecycleEvent(ev)))
 }
 
 // parseTopics validates the topics of a watch. A repository topic needs a
@@ -336,7 +346,7 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 	if len(topics) > MaxWatchTopics {
 		return nil, fmt.Errorf("%w: %d topics, at most %d", domain.ErrInvalid, len(topics), MaxWatchTopics)
 	}
-	w := &watch{p: p, repos: make(map[domain.RepoName]bool), checked: time.Now()}
+	w := &watch{p: p, repos: make(map[domain.RepoID]bool), checked: time.Now()}
 	if len(topics) == 0 {
 		w.home = true
 	}
@@ -359,16 +369,24 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 		if err != nil {
 			return nil, err
 		}
-		if _, err := e.repos.Get(ctx, p, name); err != nil {
+		repo, err := e.repos.Get(ctx, p, name)
+		if err != nil {
 			return nil, err
 		}
-		w.repos[name] = true
+		w.repos[repo.ID] = true
 	}
 	return w, nil
 }
 
 // Watch calls send for the events the principal may see until ctx ends, the
 // buffer closes (both return nil) or send fails (its error is returned).
+// When a repository of a repository topic is deleted, or an update makes it
+// unreadable for the principal, the watch sends the deletion or the notice of
+// the new visibility, then ends with domain.ErrNotFound, whatever its other
+// topics. A watch that lost events checks after the gap that it may still
+// read those repositories (see sendGap). A topic follows the repository the name had when the watch started: a watch
+// resumed after the repository was created again follows the new one, and is
+// not told of the deletion of the old one.
 //
 // A principal with a stored token is checked again for every event, and every
 // few seconds when idle: when the token expired or was revoked the watch ends
@@ -449,7 +467,7 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 		}
 		batch, changed, oldest, lost, closed := e.since(next)
 		if lost {
-			if err := send(ports.WatchEvent{Gap: true}); err != nil {
+			if err := e.sendGap(ctx, w, send); err != nil {
 				return err
 			}
 			next = oldest
@@ -472,6 +490,32 @@ func (e *Events) Watch(ctx context.Context, p domain.Principal, params ports.Wat
 			return nil
 		}
 	}
+}
+
+// sendGap sends a gap, then checks the repositories of the repository topics
+// of the watch, each once: the events lost may be the update that made one
+// unreadable for the principal, or its deletion, which would have ended the
+// watch. One that is gone or that the principal may no longer read ends the
+// watch with the bare domain.ErrNotFound: whether the principal could read
+// the deletion is not known any more.
+func (e *Events) sendGap(ctx context.Context, w *watch, send func(ports.WatchEvent) error) error {
+	if err := send(ports.WatchEvent{Gap: true}); err != nil {
+		return err
+	}
+	for id := range w.repos {
+		repo, err := e.repos.meta.GetByID(ctx, id)
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case errors.Is(err, domain.ErrNotFound):
+			return domain.ErrNotFound
+		case err != nil:
+			return fmt.Errorf("check access to a watched repository: %w", err)
+		case !canRead(w.p, repo):
+			return domain.ErrNotFound
+		}
+	}
+	return nil
 }
 
 // wait blocks until more events arrive or ctx ends. A watcher with a stored
@@ -550,21 +594,17 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 	switch ev := be.ev.(type) {
 	case domain.EventGap:
 		// The feeder lost events: tell every watcher.
-		return send(ports.WatchEvent{Gap: true})
+		return e.sendGap(ctx, w, send)
 	case domain.RepoDeleted:
-		// The repository is gone: use the visibility it had.
-		if !w.wantsEvent(ev.Repo, ev) || !canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID) {
-			return nil
-		}
-		return send(out)
+		return deliverDeleted(w, ev, out, send)
 	case domain.IssueSubmitted:
-		return e.deliverOwnerOnly(ctx, w, ev.Repo, out, send)
+		return e.deliverOwnerOnly(ctx, w, ev.RepoID, ev.Repo, out, send)
 	case domain.IssuePendingRemoved:
-		return e.deliverOwnerOnly(ctx, w, ev.Repo, out, send)
+		return e.deliverOwnerOnly(ctx, w, ev.RepoID, ev.Repo, out, send)
 	case domain.DependencyUpdatesChanged:
 		// The owner topic, and the owner's watch of the repository: its merge
 		// request page shows the state of Bernard's batch. No content travels.
-		if !w.owner && (!w.repos[ev.Repo] || !w.p.HasOwnerRights()) {
+		if !w.owner && (!w.follows(ev.RepoID) || !w.p.HasOwnerRights()) {
 			return nil
 		}
 		return send(out)
@@ -575,88 +615,107 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 		}
 		return send(out)
 	case domain.RepoCreated:
-		return e.deliverRepo(ctx, w, ev.Repo, true, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, true, be, out, send)
 	case domain.RepoUpdated:
-		return e.deliverRepo(ctx, w, ev.Repo, true, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, true, be, out, send)
 	case domain.MirrorFailed:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.MirrorRecovered:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.ReleasePublished:
-		return e.deliverRelease(ctx, w, ev.Release, be, out, send)
+		return e.deliverRelease(ctx, w, ev.RepoID, ev.Release, be, out, send)
 	case domain.ReleaseUpdated:
-		return e.deliverRelease(ctx, w, ev.Release, be, out, send)
+		return e.deliverRelease(ctx, w, ev.RepoID, ev.Release, be, out, send)
 	case domain.ReleaseDeleted:
-		return e.deliverRelease(ctx, w, ev.Release, be, out, send)
+		return e.deliverRelease(ctx, w, ev.RepoID, ev.Release, be, out, send)
 	case domain.ReleaseUnpublished:
-		return e.deliverRelease(ctx, w, ev.Release, be, out, send)
+		return e.deliverRelease(ctx, w, ev.RepoID, ev.Release, be, out, send)
 	case domain.PushEvent:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.MergeRequestEdited:
-		return e.deliverRepo(ctx, w, ev.MergeRequest.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.MergeRequest.Repo, false, be, out, send)
 	case domain.MergeRequestOpened:
-		return e.deliverRepo(ctx, w, ev.MergeRequest.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.MergeRequest.Repo, false, be, out, send)
 	case domain.MergeRequestMerged:
-		return e.deliverRepo(ctx, w, ev.MergeRequest.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.MergeRequest.Repo, false, be, out, send)
 	case domain.MergeRequestClosed:
-		return e.deliverRepo(ctx, w, ev.MergeRequest.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.MergeRequest.Repo, false, be, out, send)
 	case domain.MergeRequestAutoMergeEnabled:
-		return e.deliverRepo(ctx, w, ev.MergeRequest.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.MergeRequest.Repo, false, be, out, send)
 	case domain.MergeRequestAutoMergeCancelled:
-		return e.deliverRepo(ctx, w, ev.MergeRequest.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.MergeRequest.Repo, false, be, out, send)
 	case domain.MergeRequestReady:
-		return e.deliverRepo(ctx, w, ev.MergeRequest.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.MergeRequest.Repo, false, be, out, send)
 	case domain.CommentAdded:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.IssueReferenced:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.IssueEdited:
-		return e.deliverRepo(ctx, w, ev.Issue.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Issue.Repo, false, be, out, send)
 	case domain.IssueOpened:
-		return e.deliverRepo(ctx, w, ev.Issue.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Issue.Repo, false, be, out, send)
 	case domain.IssueResolved:
-		return e.deliverRepo(ctx, w, ev.Issue.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Issue.Repo, false, be, out, send)
 	case domain.IssueClosed:
-		return e.deliverRepo(ctx, w, ev.Issue.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Issue.Repo, false, be, out, send)
 	case domain.IssueReopened:
-		return e.deliverRepo(ctx, w, ev.Issue.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Issue.Repo, false, be, out, send)
 	case domain.IssueCommented:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.CommentEdited:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.CommentDeleted:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.CommentResolved:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.MergeRequestMergeability:
-		return e.deliverRepo(ctx, w, ev.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Repo, false, be, out, send)
 	case domain.RunUpdated:
 		// Home shows the CI state of each repository.
-		return e.deliverRepo(ctx, w, ev.Run.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Run.Repo, false, be, out, send)
 	case domain.JobUpdated:
 		// Home gets a job when it ends only: a failed job turns the state to
 		// failing before its run ends. Its progress stays on the topic of its
 		// repository.
-		if !w.repos[ev.Job.Repo] && ev.Job.Phase != domain.CIPhaseEnded {
+		if !w.follows(ev.RepoID) && ev.Job.Phase != domain.CIPhaseEnded {
 			return nil
 		}
-		return e.deliverRepo(ctx, w, ev.Job.Repo, false, be, out, send)
+		return e.deliverRepo(ctx, w, ev.RepoID, ev.Job.Repo, false, be, out, send)
 	}
 	return nil // an event this version does not stream
 }
 
+// deliverDeleted sends the deletion of a repository, judged by the visibility
+// it had. The deletion of a repository the watch follows by its topic then
+// ends the whole watch, whatever its other topics, with domain.ErrNotFound:
+// the repository is gone, and a watch of it opened now would get the same
+// answer. Only a watcher who could read the repository is told it was
+// deleted; the others get the bare domain.ErrNotFound (see deliverHidden).
+func deliverDeleted(w *watch, ev domain.RepoDeleted, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+	readable := canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID)
+	if w.wantsEvent(ev.RepoID, ev) && readable {
+		if err := send(out); err != nil {
+			return err
+		}
+	}
+	switch {
+	case !w.follows(ev.RepoID):
+		return nil
+	case readable:
+		return fmt.Errorf("%w: repository %q was deleted", domain.ErrNotFound, ev.Repo)
+	}
+	return domain.ErrNotFound
+}
+
 // deliverOwnerOnly sends an owner-topic event: never home, never a repository
 // topic, not even to an owner who watches the repository. No content travels.
-func (e *Events) deliverOwnerOnly(ctx context.Context, w *watch, name domain.RepoName, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+func (e *Events) deliverOwnerOnly(ctx context.Context, w *watch, id domain.RepoID, name domain.RepoName, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
 	if !w.owner {
 		return nil
 	}
-	repo, err := lookupRepo(ctx, e.repos.meta, name)
-	switch {
-	case errors.Is(err, domain.ErrNotFound), ctx.Err() != nil:
-		return nil
-	case err != nil:
-		return fmt.Errorf("check access to %q: %w", name, err)
+	repo, ok, err := e.currentRepo(ctx, id, name)
+	if !ok {
+		return err
 	}
 	if !repo.Settings.IssuesEnabled() {
 		return nil
@@ -672,21 +731,22 @@ func (e *Events) deliverOwnerOnly(ctx context.Context, w *watch, name domain.Rep
 // The exception is a repository that became private: the watchers who could
 // read it before are told once, with its ID, its name and its new visibility only,
 // so that what they show can be removed.
-func (e *Events) deliverRepo(ctx context.Context, w *watch, name domain.RepoName, withRepo bool, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
-	if !w.wantsEvent(name, be.ev) || !be.known {
+func (e *Events) deliverRepo(ctx context.Context, w *watch, id domain.RepoID, name domain.RepoName, withRepo bool, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+	if !w.wantsEvent(id, be.ev) || !be.known {
 		return nil
 	}
-	repo, ok, err := e.currentRepo(ctx, name)
+	repo, ok, err := e.currentRepo(ctx, id, name)
 	if !ok {
 		return err
 	}
 	return e.deliverRepoAs(ctx, w, repo, withRepo, be, out, send)
 }
 
-// currentRepo reads the repository of an event: ok false, with a nil error,
-// when it no longer exists or the context ended.
-func (e *Events) currentRepo(ctx context.Context, name domain.RepoName) (domain.Repo, bool, error) {
-	repo, err := lookupRepo(ctx, e.repos.meta, name)
+// currentRepo reads the repository of an event by its ID; name, the name of
+// the repository when the event was published, is for the error message. ok
+// is false, with a nil error, when it no longer exists or the context ended.
+func (e *Events) currentRepo(ctx context.Context, id domain.RepoID, name domain.RepoName) (domain.Repo, bool, error) {
+	repo, err := e.repos.meta.GetByID(ctx, id)
 	switch {
 	case errors.Is(err, domain.ErrNotFound), ctx.Err() != nil:
 		return domain.Repo{}, false, nil
@@ -703,11 +763,7 @@ func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, 
 		return nil // the event is about a repository of this name that was deleted
 	}
 	if !canReadAs(w.p, name, be.vis, repo.ID) {
-		if up, ok := be.ev.(domain.RepoUpdated); ok && canReadAs(w.p, name, up.Previous, repo.ID) {
-			out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: name, Visibility: up.Visibility}}
-			return send(out)
-		}
-		return nil
+		return deliverHidden(w, repo, be, out, send)
 	}
 	if !canRead(w.p, repo) {
 		return nil
@@ -725,16 +781,40 @@ func (e *Events) deliverRepoAs(ctx context.Context, w *watch, repo domain.Repo, 
 	return send(out)
 }
 
-// deliverRelease sends a release event. The event of a draft goes only to
-// release writers: a draft is invisible to every other reader.
-func (e *Events) deliverRelease(ctx context.Context, w *watch, rel domain.Release, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
-	if !rel.Draft {
-		return e.deliverRepo(ctx, w, rel.Repo, false, be, out, send)
-	}
-	if !w.wantsEvent(rel.Repo, be.ev) || !be.known {
+// deliverHidden handles an event of a repository the watcher may not read as
+// it was then. A repository that became private tells the watchers who could
+// read it before, once, with its ID, its name and its new visibility only.
+// An update that leaves the repository of a repository topic unreadable then
+// ends the whole watch with the bare domain.ErrNotFound: the answer a watch
+// opened now would get, which says nothing of what happened to it. A replayed
+// update of a repository the watcher may read again since ends nothing.
+func deliverHidden(w *watch, repo domain.Repo, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+	up, ok := be.ev.(domain.RepoUpdated)
+	if !ok {
 		return nil
 	}
-	repo, ok, err := e.currentRepo(ctx, rel.Repo)
+	if canReadAs(w.p, repo.Name, up.Previous, repo.ID) {
+		out.Repo = &ports.RepoView{Repo: domain.Repo{ID: repo.ID, Name: repo.Name, Visibility: up.Visibility}}
+		if err := send(out); err != nil {
+			return err
+		}
+	}
+	if w.follows(repo.ID) && !canRead(w.p, repo) {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// deliverRelease sends a release event. The event of a draft goes only to
+// release writers: a draft is invisible to every other reader.
+func (e *Events) deliverRelease(ctx context.Context, w *watch, id domain.RepoID, rel domain.Release, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+	if !rel.Draft {
+		return e.deliverRepo(ctx, w, id, rel.Repo, false, be, out, send)
+	}
+	if !w.wantsEvent(id, be.ev) || !be.known {
+		return nil
+	}
+	repo, ok, err := e.currentRepo(ctx, id, rel.Repo)
 	if !ok || !releaseWriter(w.p, repo) {
 		return err
 	}

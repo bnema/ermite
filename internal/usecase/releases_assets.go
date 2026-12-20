@@ -26,7 +26,7 @@ func (r *Releases) UploadAsset(ctx context.Context, p domain.Principal, name dom
 	if params.Size < 0 || params.Size > r.limits.AssetMax {
 		return result, fmt.Errorf("%w: asset size must be between zero and %s", domain.ErrResourceExhausted, sizeText(r.limits.AssetMax))
 	}
-	a := domain.ReleaseAsset{Repo: name, ReleaseID: params.ReleaseID, Size: params.Size, Charged: params.Size, State: domain.ReleaseAssetUploading, Uploader: domain.AuthorName(p), CreatedAt: r.clock.Now(), UpdatedAt: r.clock.Now()}
+	a := domain.ReleaseAsset{RepoID: repo.ID, Repo: name, ReleaseID: params.ReleaseID, Size: params.Size, Charged: params.Size, State: domain.ReleaseAssetUploading, Uploader: domain.AuthorName(p), CreatedAt: r.clock.Now(), UpdatedAt: r.clock.Now()}
 	if a.Name, err = domain.ParseReleaseAssetName(params.Name); err != nil {
 		return result, err
 	}
@@ -257,7 +257,7 @@ func (r *Releases) changeAsset(ctx context.Context, id int64, repo domain.Repo, 
 		if err != nil {
 			return err
 		}
-		if a.Repo != repo.Name {
+		if a.RepoID != repo.ID {
 			return domain.ErrNotFound
 		}
 		if err = fn(&a); err != nil {
@@ -279,7 +279,7 @@ func (r *Releases) removeAsset(ctx context.Context, repo domain.Repo, a domain.R
 		if err != nil {
 			return err
 		}
-		if current.Repo != repo.Name {
+		if current.RepoID != repo.ID {
 			return domain.ErrNotFound
 		}
 		if check != nil {

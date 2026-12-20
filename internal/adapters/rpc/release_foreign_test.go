@@ -90,7 +90,7 @@ func TestReleaseRPCWriteToAReplacedRepositoryIsNotFound(t *testing.T) {
 			reader := mocks.NewRepoReader(t)
 			// The tag lookup runs after the authorization: the repository is
 			// replaced there.
-			reader.EXPECT().ResolveRevision(mock.Anything, demo, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+			reader.EXPECT().ResolveRevision(mock.Anything, domain.RepoID("id-demo"), mock.Anything).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 				bg := context.WithoutCancel(ctx)
 				if err := store.Delete(bg, demo, "id-demo"); err != nil {
 					return domain.ResolvedRevision{}, err

@@ -200,6 +200,28 @@ func serverVersion() string {
 	return "devel"
 }
 
+// moveRepoDirs moves the Git directories from their name to their ID while
+// the store says they may still be named (kvstore.Store.RepoDirsPending),
+// then records that they all moved. An older build refuses the store from the
+// moment Open marked the move pending, and a crash half way moves the rest on
+// the next start.
+func moveRepoDirs(ctx context.Context, store *kvstore.Store, repos *usecase.Repos) error {
+	pending, err := store.RepoDirsPending(ctx)
+	if err != nil {
+		return fmt.Errorf("repository directory move: %w", err)
+	}
+	if !pending {
+		return nil
+	}
+	if _, err := repos.MoveNamedDirs(ctx); err != nil {
+		return fmt.Errorf("move repository directories to their ID: %w", err)
+	}
+	if err := store.FinishRepoDirs(ctx); err != nil {
+		return fmt.Errorf("repository directory move: %w", err)
+	}
+	return nil
+}
+
 // newForge opens the metadata store, resets run/, checks git, reconciles the repositories,
 // writes the hook scripts, opens the hook socket and builds the HTTP server.
 // The data directory must be prepared (prepareDataDir). Close it after the
@@ -230,6 +252,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	if opts.maxBodyBytes > 0 {
 		maxBody = opts.maxBodyBytes
 	}
+	repoDir := func(id domain.RepoID) (string, error) { return gitcli.RepoDir(cfg.DataDir, id) }
 	git := gitcli.New(gitcli.Config{Bin: cfg.Git, DataDir: cfg.DataDir, Path: path, MaxReceiveBytes: maxBody})
 	f.git = git
 	gitVersion, err := git.CheckVersion(ctx)
@@ -237,7 +260,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 		return nil, fmt.Errorf("%s=%q: %w", config.EnvGit, cfg.Git, err)
 	}
 	log.Info().Str("git", gitVersion.String()).Msg("git checked")
-	if _, err := git.HTTPBackend(ctx, false); err != nil {
+	if err := git.CheckHTTPBackend(ctx); err != nil {
 		return nil, fmt.Errorf("%s=%q: %w", config.EnvGit, cfg.Git, err)
 	}
 
@@ -248,12 +271,15 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	}
 	f.Bus = eventbus.New()
 	f.Repos = usecase.NewRepos(store, git, f.Bus, clock)
+	if err := moveRepoDirs(ctx, store, f.Repos); err != nil {
+		return nil, err
+	}
 	report, err := f.Repos.Reconcile(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reconcile repositories: %w", err)
 	}
 	log.Info().
-		Int("registered", len(report.Registered)).
+		Int("orphan_dirs", len(report.Orphans)).
 		Int("missing_dirs", len(report.MissingDirs)).
 		Int("invalid_dirs", len(report.InvalidDirs)).
 		Msg("repositories reconciled")
@@ -291,7 +317,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	if cfg.GitReader == config.GitReaderErmiteGit {
 		f.reader = ermitegit.New(ermitegit.Config{
 			Fallback: git,
-			RepoDir:  func(name domain.RepoName) string { return gitcli.RepoDir(cfg.DataDir, name) },
+			RepoDir:  repoDir,
 		})
 		git.OnTrash(f.reader.Forget)
 		f.maint.WithFreshener(f.reader)
@@ -321,7 +347,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 			Bin: cfg.Git, Path: path, Home: filepath.Join(cfg.DataDir, "run", "git-home"),
 			KnownHosts: filepath.Join(cfg.DataDir, "mirror_known_hosts"),
 			TempDir:    filepath.Join(cfg.DataDir, "run", "mirror"),
-			RepoDir:    func(name domain.RepoName) string { return gitcli.RepoDir(cfg.DataDir, name) },
+			RepoDir:    repoDir,
 		})
 	}
 	mirrorCfg := usecase.MirrorsConfig{

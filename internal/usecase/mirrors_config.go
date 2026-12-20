@@ -346,12 +346,12 @@ func (m *Mirrors) ListStatus(ctx context.Context, p domain.Principal) ([]ports.M
 }
 
 // Warning provides the post-receive diagnostic of a failing or paused mirror to the admins of
-// the repository only: it names the remote and the reason.
-func (m *Mirrors) Warning(ctx context.Context, p domain.Principal, repo domain.RepoName) string {
+// the repository of ID id (the one pushed) only: it names the remote and the reason.
+func (m *Mirrors) Warning(ctx context.Context, p domain.Principal, id domain.RepoID) string {
 	if !p.HasScope(domain.ScopeRepoAdmin) || p.IsBranchLimited() {
 		return ""
 	}
-	meta, err := m.cfg.Meta.Get(ctx, repo)
+	meta, err := m.cfg.Meta.GetByID(ctx, id)
 	if err != nil || !seesMirrorDiagnostics(p, meta) {
 		return ""
 	}

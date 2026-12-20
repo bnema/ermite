@@ -154,6 +154,10 @@ func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoN
 			return "", fmt.Errorf("get repository %q: %w", name, gerr)
 		}
 		return openExisting(p, repo)
+	case errors.Is(err, domain.ErrConflict):
+		// Deleted during creation, or an ID collision: as if it had never
+		// been there.
+		return "", fmt.Errorf("repository %q deleted during its first push: %w", name, domain.ErrNotFound)
 	}
 	return "", err
 }
@@ -200,12 +204,9 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 		}
 		return fmt.Errorf("revalidate token: %w", err)
 	}
-	repo, err := lookupRepo(ctx, u.meta, name)
+	repo, err := u.authorizedRepo(ctx, name, id)
 	if err != nil {
 		return err
-	}
-	if id == "" || repo.ID != id {
-		return domain.ErrNotFound
 	}
 	if !canWrite(p, repo) {
 		return fmt.Errorf("%w: no write access to %s", domain.ErrRejected, name)
@@ -214,6 +215,27 @@ func (u *Pushes) Check(ctx context.Context, p domain.Principal, name domain.Repo
 		return fmt.Errorf("%w: %w", domain.ErrRejected, domain.ErrArchived)
 	}
 	return u.CheckRefRules(ctx, p, name, id, updates, objects)
+}
+
+// authorizedRepo reads the repository of ID id, the one Open authorized for
+// the push. It is domain.ErrNotFound when that repository is gone (deleted,
+// or being deleted) or no longer named name: the push and its records (the
+// ref tips, a bot's access) are about the repository of that name and ID.
+func (u *Pushes) authorizedRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (domain.Repo, error) {
+	if id == "" {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	repo, err := u.meta.GetByID(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Repo{}, err
+	}
+	if err != nil {
+		return domain.Repo{}, fmt.Errorf("get repository %s: %w", id, err)
+	}
+	if repo.Name != name {
+		return domain.Repo{}, domain.ErrNotFound
+	}
+	return repo, nil
 }
 
 // CheckRefRules is the part of Check past access: the rules on the refs and
@@ -233,7 +255,7 @@ func (u *Pushes) CheckRefRules(ctx context.Context, p domain.Principal, name dom
 		}
 	}
 	if p.ViaJobToken() {
-		if err := u.checkWorkflows(ctx, name, updates, objects); err != nil {
+		if err := u.checkWorkflows(ctx, name, id, updates, objects); err != nil {
 			return err
 		}
 	}
@@ -254,11 +276,11 @@ func (u *Pushes) CheckRefRules(ctx context.Context, p domain.Principal, name dom
 // "workflows" permission, which no job token can have).
 const workflowRefusal = "refusing to allow a GitHub App to create or update workflow `%s` without `workflows` permission"
 
-func (u *Pushes) checkWorkflows(ctx context.Context, name domain.RepoName, updates []domain.RefUpdate, objects ports.PushObjects) error {
+func (u *Pushes) checkWorkflows(ctx context.Context, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate, objects ports.PushObjects) error {
 	if u.trees == nil {
 		return fmt.Errorf("%w: the token of a job may not push here", domain.ErrRejected)
 	}
-	t, err := u.trees.PushSubtrees(ctx, name, updates, objects, domain.WorkflowDir, domain.DefaultPushWalkBounds())
+	t, err := u.trees.PushSubtrees(ctx, id, updates, objects, domain.WorkflowDir, domain.DefaultPushWalkBounds())
 	if err != nil {
 		return workflowReadError(name, err)
 	}
@@ -269,7 +291,7 @@ func (u *Pushes) checkWorkflows(ctx context.Context, name domain.RepoName, updat
 	if !found {
 		return nil
 	}
-	entry, err := u.trees.FirstDifferentEntry(ctx, name, objects, c.Old, c.New)
+	entry, err := u.trees.FirstDifferentEntry(ctx, id, objects, c.Old, c.New)
 	if err != nil {
 		return workflowReadError(name, err)
 	}
@@ -302,14 +324,14 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 	if err != nil {
 		errs = append(errs, err)
 	}
-	if err := u.fixDefaultBranch(ctx, name, updates); err != nil {
+	if err := u.fixDefaultBranch(ctx, name, id, updates); err != nil {
 		errs = append(errs, err)
 	}
 	if u.langs != nil {
 		u.langs.OnRepoChanged(ctx, id) // marks only: the worker skips a head that did not move
 	}
 	if u.fresh != nil {
-		u.fresh.Refresh(ctx, name)
+		u.fresh.Refresh(ctx, id)
 	}
 	if u.refs != nil {
 		u.refs.RefsChanged(id)
@@ -336,7 +358,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 	if u.mirror != nil {
 		u.mirror.OnPush(ctx, id, updates) // marks only: never blocks
 	}
-	u.maint.Schedule(ctx, name)
+	u.maint.Schedule(ctx, id)
 	log.Info().
 		Str("repo", name.String()).Int("refs", len(updates)).
 		Str("principal", p.Label()).Str("token_id", p.TokenID()).
@@ -375,9 +397,10 @@ func touchPushedAt(ctx context.Context, meta ports.RepoMetaStore, name domain.Re
 }
 
 // fixDefaultBranch points HEAD to a branch that exists when it points to a
-// missing one: main when it was pushed, else the first pushed branch.
-func (u *Pushes) fixDefaultBranch(ctx context.Context, name domain.RepoName, updates []domain.RefUpdate) error {
-	branch, exists, err := u.git.DefaultBranch(ctx, name)
+// missing one: main when it was pushed, else the first pushed branch. name is
+// for the messages; the repository is the one of ID id.
+func (u *Pushes) fixDefaultBranch(ctx context.Context, name domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) error {
+	branch, exists, err := u.git.DefaultBranch(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil // deleted meanwhile
 	}
@@ -404,7 +427,7 @@ func (u *Pushes) fixDefaultBranch(ctx context.Context, name domain.RepoName, upd
 	if target == "" || target == branch {
 		return nil
 	}
-	err = u.git.SetDefaultBranch(ctx, name, target)
+	err = u.git.SetDefaultBranch(ctx, id, target)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil // deleted meanwhile
 	}

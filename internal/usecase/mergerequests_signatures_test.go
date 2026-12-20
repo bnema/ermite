@@ -30,7 +30,7 @@ func TestGetMergeRequestVerifiesItsCommits(t *testing.T) {
 
 	v := mocks.NewCommitVerifier(t)
 	want := domain.CommitVerification{Format: domain.FormatSSH, Status: domain.StatusVerified, KeyTitle: "laptop"}
-	v.EXPECT().VerifyCommits(mock.Anything, r.repo, mock.MatchedBy(func(cs []domain.Commit) bool {
+	v.EXPECT().VerifyCommits(mock.Anything, r.repoID(t), mock.MatchedBy(func(cs []domain.Commit) bool {
 		return len(cs) == len(d.Commits) && cs[0].ID == head
 	})).Return(map[domain.ObjectID]domain.CommitVerification{head: want}).Once()
 	r.mrs.WithVerifier(v)

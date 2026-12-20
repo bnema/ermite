@@ -115,7 +115,7 @@ func TestRekeyBackfillsTheRepositoryIDFromTheScopedSide(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close(ctx) })
 	v, _ := readSchemaInternal(t, s)
-	require.Equal(t, uint32(schemaRekeyed), v)
+	require.Equal(t, uint32(schemaDirsPending), v)
 
 	for _, r := range repos {
 		sc, id := scopeOf(ids[r]), string(ids[r])

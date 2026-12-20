@@ -48,11 +48,23 @@ const RepoScopeMarker = "@"
 // that an ID-named key or directory never collides with a name-named one.
 func (id RepoID) Scope() string { return RepoScopeMarker + string(id) }
 
+// repoIDLen is the length of an ID of NewRepoID: 128 bits in hex.
+const repoIDLen = 32
+
 // NewRepoID generates an ID from 128 bits of cryptographic randomness.
 func NewRepoID() RepoID {
-	var raw [16]byte
+	var raw [repoIDLen / 2]byte
 	_, _ = rand.Read(raw[:])
 	return RepoID(hex.EncodeToString(raw[:]))
+}
+
+// ParseRepoID accepts an ID in the form NewRepoID generates: 32 lowercase
+// hexadecimal characters. Anything else matches ErrInvalid.
+func ParseRepoID(s string) (RepoID, error) {
+	if len(s) != repoIDLen || strings.ContainsFunc(s, func(r rune) bool { return (r < '0' || r > '9') && (r < 'a' || r > 'f') }) {
+		return "", fmt.Errorf("%w: repository ID %q", ErrInvalid, s)
+	}
+	return RepoID(s), nil
 }
 
 // Repo is the metadata ermite owns about a repository. Git-owned state (refs,

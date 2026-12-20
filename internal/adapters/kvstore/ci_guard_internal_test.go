@@ -99,7 +99,7 @@ func TestRekeyKeepsSealedSecretsOpenable(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close(ctx) })
 	v, _ := readSchemaInternal(t, s)
-	require.Equal(t, uint32(schemaRekeyed), v)
+	require.Equal(t, uint32(schemaDirsPending), v)
 	sc := scopeOfRepo(t, s, repo)
 	for _, k := range []string{"secret/r/" + string(sc) + "/TOKEN", "secret/e/" + string(sc) + "/prod/TOKEN"} {
 		_, ok := s.db.Get(ctx, []byte(k))

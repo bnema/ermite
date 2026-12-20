@@ -47,7 +47,8 @@ import (
 // reverse index from the ID to the name.
 //
 // Every family registers in rekeyFamilies, which the adapter reads and writes
-// by scope; SchemaVersion is schemaRekeyed (TestRekeyRegistryMatchesSchema).
+// by scope; the next schema, schemaDirsPending, moves the Git directories
+// (TestRekeyRegistryMatchesSchema).
 // The re-key ships as one release. schemaRekeyed means "every family moved":
 // every per-repository prefix of repoDataFamilies is registered here or named
 // by a global ID (TestRekeyOwnsEveryDeclaredPrefix), so no build that writes

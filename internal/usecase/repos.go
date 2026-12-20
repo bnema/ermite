@@ -139,9 +139,9 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 		}
 		return domain.Repo{}, fmt.Errorf("store repository %q: %w", repo.Name, err)
 	}
-	if err := r.git.Publish(ctx, id, repo.Name); err != nil {
-		// ErrNotFound: the metadata is gone already, or another repository
-		// holds the name now; there is nothing of this one to remove.
+	if err := r.git.Publish(ctx, id, repo.ID); err != nil {
+		// The metadata goes back with the staged directory; ErrNotFound means
+		// a concurrent Delete removed it already.
 		if derr := r.meta.Delete(cleanup, repo.Name, repo.ID); derr != nil && !errors.Is(derr, domain.ErrNotFound) {
 			log.Error().Err(derr).Str("repo", repo.Name.String()).Msg("remove metadata after failed publish")
 		}
@@ -150,6 +150,24 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 			return domain.Repo{}, fmt.Errorf("repository %q: directory %w", repo.Name, domain.ErrAlreadyExists)
 		}
 		return domain.Repo{}, fmt.Errorf("publish repository %q: %w", repo.Name, err)
+	}
+	// Publish does not read the metadata: a Delete that ran between
+	// meta.Create and Publish found no directory to trash and left this one
+	// without metadata. Reading the metadata back trashes it and announces
+	// nothing. This narrows the window without closing it: a Delete after
+	// this read can still publish RepoDeleted before RepoCreated, and
+	// watchers then read the repository again and drop the stale event.
+	switch _, err := r.meta.GetByID(cleanup, repo.ID); {
+	case errors.Is(err, domain.ErrNotFound):
+		// ErrNotFound: the directory is gone already (trashed meanwhile).
+		if terr := r.git.Trash(cleanup, repo.ID); terr != nil && !errors.Is(terr, domain.ErrNotFound) {
+			log.Error().Err(terr).Str("repo", repo.Name.String()).Msg("trash repository deleted while being created")
+		}
+		return domain.Repo{}, fmt.Errorf("repository %q deleted while being created: %w", repo.Name, domain.ErrConflict)
+	case err != nil:
+		// The directory is published and the metadata was stored: the
+		// repository exists, only this check could not run.
+		log.Warn().Err(err).Str("repo", repo.Name.String()).Msg("check repository metadata after publish")
 	}
 	log.Info().Str("repo", repo.Name.String()).Str("visibility", vis.String()).Msg("repository created")
 	r.bus.Publish(ctx, domain.RepoCreated{Repo: repo.Name, RepoID: repo.ID, Visibility: repo.Visibility, At: repo.CreatedAt})
@@ -201,10 +219,43 @@ func (r *Repos) List(ctx context.Context, p domain.Principal) ([]domain.Repo, er
 	return visible, nil
 }
 
+// MoveNamedDirs moves the Git directory of every repository with metadata
+// from its name to its ID (GitRepos.MoveNamedDir), at startup before
+// Reconcile. It is safe to run again after a crash: what moved already is
+// skipped. A failure for one repository, such as one with both directories,
+// does not stop the others: every failure is returned, joined, once all were
+// tried. The other entries of repos/ are left to Reconcile. It returns how
+// many directories moved.
+func (r *Repos) MoveNamedDirs(ctx context.Context) (int, error) {
+	log := zerowrap.FromCtx(ctx)
+	metas, err := r.meta.List(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list repository metadata: %w", err)
+	}
+	moved := 0
+	var errs []error
+	for _, m := range metas {
+		ok, err := r.git.MoveNamedDir(ctx, m.Name, m.ID)
+		if ok {
+			moved++
+			log.Info().Str("repo", m.Name.String()).Str("repo_id", string(m.ID)).Msg("repository directory moved to its ID")
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) > 0 {
+		return moved, errors.Join(errs...)
+	}
+	log.Info().Int("moved", moved).Int("repos", len(metas)).Msg("repository directories named by ID")
+	return moved, nil
+}
+
 // ReconcileReport tells what Reconcile found.
 type ReconcileReport struct {
-	// Registered are directories without metadata, now registered private.
-	Registered []domain.RepoName
+	// Orphans are repository directories whose ID has no metadata. They are
+	// left untouched: no name can be invented for them.
+	Orphans []domain.RepoID
 	// MissingDirs are repositories with metadata and no directory. They are
 	// left untouched.
 	MissingDirs []domain.RepoName
@@ -212,10 +263,10 @@ type ReconcileReport struct {
 	InvalidDirs []string
 }
 
-// Reconcile aligns the repository directories with the metadata at startup:
-// it removes staging leftovers, registers a directory without metadata as
-// private, skips invalid directory names, and reports metadata without a
-// directory at error level without touching it.
+// Reconcile checks the repository directories against the metadata at
+// startup: it removes staging leftovers and reports, without touching them,
+// the invalid directory entries, the directories whose ID has no metadata and
+// the metadata without a directory.
 func (r *Repos) Reconcile(ctx context.Context) (ReconcileReport, error) {
 	log := zerowrap.FromCtx(ctx)
 	var rep ReconcileReport
@@ -233,39 +284,25 @@ func (r *Repos) Reconcile(ctx context.Context) (ReconcileReport, error) {
 	}
 
 	for _, entry := range dirs.Invalid {
-		log.Warn().Str("entry", entry).Msg("skip directory that is not a valid repository name")
+		log.Warn().Str("entry", entry).Msg("skip directory that is not a repository directory")
 	}
 	rep.InvalidDirs = dirs.Invalid
 
-	hasMeta := make(map[domain.RepoName]bool, len(metas))
+	hasMeta := make(map[domain.RepoID]bool, len(metas))
 	for _, m := range metas {
-		hasMeta[m.Name] = true
+		hasMeta[m.ID] = true
 	}
-	hasDir := make(map[domain.RepoName]bool, len(dirs.Names))
-	for _, name := range dirs.Names {
-		hasDir[name] = true
-	}
-
-	for _, name := range dirs.Names {
-		if hasMeta[name] {
-			continue
+	hasDir := make(map[domain.RepoID]bool, len(dirs.IDs))
+	for _, id := range dirs.IDs {
+		hasDir[id] = true
+		if !hasMeta[id] {
+			log.Warn().Str("repo_id", string(id)).Msg("repository directory without metadata, left untouched")
+			rep.Orphans = append(rep.Orphans, id)
 		}
-		repo := domain.Repo{
-			ID:         r.newRepoID(),
-			Name:       name,
-			Visibility: domain.VisibilityPrivate,
-			CreatedAt:  r.clock.Now().UTC(),
-			Settings:   domain.DefaultRepoSettings(),
-		}
-		if err := r.meta.Create(ctx, repo); err != nil && !errors.Is(err, domain.ErrAlreadyExists) {
-			return rep, fmt.Errorf("register repository %q: %w", name, err)
-		}
-		log.Warn().Str("repo", name.String()).Msg("registered repository directory without metadata as private")
-		rep.Registered = append(rep.Registered, name)
 	}
 	for _, m := range metas {
-		if !hasDir[m.Name] {
-			log.Error().Str("repo", m.Name.String()).Msg("repository metadata without a directory, left untouched")
+		if !hasDir[m.ID] {
+			log.Error().Str("repo", m.Name.String()).Str("repo_id", string(m.ID)).Msg("repository metadata without a directory, left untouched")
 			rep.MissingDirs = append(rep.MissingDirs, m.Name)
 		}
 	}

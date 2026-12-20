@@ -39,8 +39,14 @@ func HooksDir(dataDir string) string { return filepath.Join(dataDir, "run", "hoo
 //	receive.hideRefs=refs/pull/      (push only: ermite writes them, git refuses updates)
 //	receive.maxInputSize=<max>       (push only, when configured)
 //
-// A push also gets REMOTE_USER=owner.
-func (g *Git) HTTPBackend(ctx context.Context, push bool) (ports.HTTPBackend, error) {
+// A push also gets REMOTE_USER=owner. RepoPath is the directory of the
+// repository of ID repo (RepoDir) relative to GIT_PROJECT_ROOT; an invalid ID
+// or a missing directory is domain.ErrNotFound.
+func (g *Git) HTTPBackend(ctx context.Context, repo domain.RepoID, push bool) (ports.HTTPBackend, error) {
+	repoPath, err := g.backendRepoPath(repo)
+	if err != nil {
+		return ports.HTTPBackend{}, err
+	}
 	path, err := g.backendPath(ctx)
 	if err != nil {
 		return ports.HTTPBackend{}, err
@@ -77,7 +83,36 @@ func (g *Git) HTTPBackend(ctx context.Context, push bool) (ports.HTTPBackend, er
 	if push {
 		env = append(env, "REMOTE_USER="+backendOwner)
 	}
-	return ports.HTTPBackend{Path: path, Dir: g.reposDir(), Env: env}, nil
+	return ports.HTTPBackend{Path: path, Dir: g.reposDir(), Env: env, RepoPath: repoPath}, nil
+}
+
+// backendRepoPath returns the directory of repo relative to the repositories
+// directory (GIT_PROJECT_ROOT). It is the last check before the CGI runs: the
+// path must be one visible entry right below the repositories directory, never
+// a nested one (.staging/...) nor a hidden one.
+func (g *Git) backendRepoPath(repo domain.RepoID) (string, error) {
+	dir, err := g.repoDir(repo)
+	if err != nil {
+		return "", err
+	}
+	return backendRel(g.reposDir(), dir)
+}
+
+// backendRel returns dir relative to root when it is a single, non-hidden
+// entry of root.
+func backendRel(root, dir string) (string, error) {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) || strings.ContainsRune(rel, filepath.Separator) || strings.HasPrefix(rel, ".") {
+		return "", fmt.Errorf("directory %s is not an entry of %s", dir, root)
+	}
+	return rel, nil
+}
+
+// CheckHTTPBackend finds git-http-backend, so that a missing one stops the
+// startup rather than the first clone.
+func (g *Git) CheckHTTPBackend(ctx context.Context) error {
+	_, err := g.backendPath(ctx)
+	return err
 }
 
 // backendPath returns <git --exec-path>/git-http-backend, cached after the

@@ -37,7 +37,7 @@ func validateDescription(s string) error {
 // View adds the default branch to a repository the caller has already been
 // allowed to see. A repository without a directory has no default branch.
 func (r *Repos) View(ctx context.Context, repo domain.Repo) (ports.RepoView, error) {
-	branch, err := r.git.HeadBranch(ctx, repo.Name)
+	branch, err := r.git.HeadBranch(ctx, repo.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return ports.RepoView{}, fmt.Errorf("read default branch of %q: %w", repo.Name, err)
 	}
@@ -119,7 +119,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 		if *params.DefaultBranch == "" {
 			return domain.Repo{}, fmt.Errorf("%w: default branch is empty", domain.ErrInvalid)
 		}
-		ok, err := r.git.HasBranch(ctx, name, *params.DefaultBranch)
+		ok, err := r.git.HasBranch(ctx, before.ID, *params.DefaultBranch)
 		if err != nil {
 			return domain.Repo{}, fmt.Errorf("check branch %q of %q: %w", *params.DefaultBranch, name, err)
 		}
@@ -157,7 +157,7 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 	}
 	var headErr error
 	if params.DefaultBranch != nil {
-		if err := r.git.SetDefaultBranch(ctx, name, *params.DefaultBranch); err != nil {
+		if err := r.git.SetDefaultBranch(ctx, before.ID, *params.DefaultBranch); err != nil {
 			headErr = fmt.Errorf("set default branch of %q: %w", name, err)
 			if !metaDone {
 				return domain.Repo{}, headErr
@@ -241,10 +241,9 @@ func (r *Repos) updateMeta(ctx context.Context, name domain.RepoName, id domain.
 // The metadata delete is pinned to the ID authorized: when the name names
 // another repository by then (deleted and created again), it is
 // domain.ErrNotFound, none of the replacement's data (CI logs, release and
-// attachment blobs) is removed and no RepoDeleted is published. The Git
-// directory is named by the repository name only (the Git side is not pinned
-// yet): a replacement created between the authorization and the move to the
-// trash loses its directory.
+// attachment blobs) is removed and no RepoDeleted is published. The move to
+// the trash is pinned to the ID too: the directory is named by the ID, so a
+// replacement's directory is never trashed.
 func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.RepoName) error {
 	repo, err := lookupRepo(ctx, r.meta, name)
 	if err != nil {
@@ -254,7 +253,7 @@ func (r *Repos) Delete(ctx context.Context, p domain.Principal, name domain.Repo
 		return err
 	}
 	log := zerowrap.FromCtx(ctx)
-	switch err := r.git.Trash(ctx, name); {
+	switch err := r.git.Trash(ctx, repo.ID); {
 	case errors.Is(err, domain.ErrNotFound):
 		log.Warn().Str("repo", name.String()).Msg("repository directory already gone, removing its metadata")
 	case err != nil:
@@ -288,7 +287,7 @@ func (r *Repos) repoContents(ctx context.Context, repo domain.Repo) ([]int64, []
 	var assets []domain.ReleaseAsset
 	if r.releases != nil {
 		var err error
-		assets, err = r.releases.AssetsOf(ctx, name)
+		assets, err = r.releases.AssetsOf(ctx, repo.ID)
 		if err != nil {
 			log.Warn().Err(err).Str("repo", name.String()).Msg("list release assets; orphan sweep will remove their blobs")
 		}

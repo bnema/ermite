@@ -127,9 +127,10 @@ type Config struct {
 	// Fallback serves the methods that are not routed to ermite-git and the
 	// repositories ermite-git cannot read. Required.
 	Fallback ports.RepoReader
-	// RepoDir returns the directory of a repository. It does not check that it
-	// exists. Required.
-	RepoDir func(domain.RepoName) string
+	// RepoDir returns the directory of the repository of an ID, whether or
+	// not it exists: gitcli.RepoDir over the data directory, which names no
+	// directory for an invalid ID. Required.
+	RepoDir func(id domain.RepoID) (string, error)
 	// RefreshEvery is the longest a repository goes without a Refresh of the
 	// library while it is read. Zero means DefaultRefreshEvery; a negative
 	// value refreshes before every read. It does not affect what a read
@@ -158,11 +159,11 @@ type Config struct {
 // the wrapped reader.
 type Adapter struct {
 	cli    ports.RepoReader
-	dirOf  func(domain.RepoName) string
+	dirOf  func(domain.RepoID) (string, error)
 	routes Routes
 	cache  *cache
 
-	logged sync.Map // dir -> struct{}: the unsupported repositories already logged
+	logged sync.Map // domain.RepoID -> struct{}: the unsupported repositories already logged
 }
 
 // New builds an adapter.
@@ -201,33 +202,35 @@ func New(cfg Config) *Adapter {
 // reader is not closed.
 func (a *Adapter) Close() { a.cache.close() }
 
-// Forget drops the open repository of dir, which was moved away or deleted.
-func (a *Adapter) Forget(dir string) {
-	a.cache.forget(dir)
-	a.logged.Delete(dir)
+// Forget drops the open repository id, whose directory was moved away or
+// deleted.
+func (a *Adapter) Forget(id domain.RepoID) {
+	a.cache.forget(id)
+	a.logged.Delete(id)
 }
 
 // Refresh tells the adapter that ermite wrote to the repository (a push, the
 // maintenance): the library refreshes it now, if it is open, instead of at the
 // next read after RefreshEvery. A repository that is not open has nothing to
 // refresh. A failure is logged, not returned: reads do not depend on it.
-func (a *Adapter) Refresh(ctx context.Context, repo domain.RepoName) {
-	if err := a.cache.refreshNow(ctx, repo, a.dirOf(repo)); err != nil {
+func (a *Adapter) Refresh(ctx context.Context, repo domain.RepoID) {
+	if err := a.cache.refreshNow(ctx, repo); err != nil {
 		log := zerowrap.FromCtx(ctx)
-		log.Warn().Err(err).Str("repo", repo.String()).Msg("refresh of the open repository failed")
+		log.Warn().Err(err).Str("repo_id", string(repo)).Msg("refresh of the open repository failed")
 	}
 }
 
 // OpenRepos returns the number of repositories in the cache, for tests.
 func (a *Adapter) OpenRepos() int { return a.cache.size() }
 
-// logUnsupported logs, once per directory, that a repository is served by git.
-func (a *Adapter) logUnsupported(ctx context.Context, dir string, name domain.RepoName, cause error) {
-	if _, seen := a.logged.LoadOrStore(dir, struct{}{}); seen {
+// logUnsupported logs, once per repository, that a repository is served by
+// git.
+func (a *Adapter) logUnsupported(ctx context.Context, id domain.RepoID, dir string, cause error) {
+	if _, seen := a.logged.LoadOrStore(id, struct{}{}); seen {
 		return
 	}
 	log := zerowrap.FromCtx(ctx)
-	log.Info().Str("repo", name.String()).Str("reason", cause.Error()).Msg("repository is not readable by ermite-git, served by git")
+	log.Info().Str("repo_id", string(id)).Str("dir", dir).Str("reason", cause.Error()).Msg("repository is not readable by ermite-git, served by git")
 }
 
 // errFallback makes serve hand the call to the wrapped reader.
@@ -235,12 +238,16 @@ var errFallback = errors.New("ermitegit: served by git")
 
 // serve runs fn on the open repository, or cli when the repository is
 // unsupported, when fn asks for it, or when the library refuses on a bound.
-func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoName, fn func(*git.Repo) (T, error), cli func() (T, error)) (T, error) {
+func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoID, fn func(*git.Repo) (T, error), cli func() (T, error)) (T, error) {
 	var zero T
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
-	h, err := a.cache.get(ctx, repo, a.dirOf(repo))
+	dir, err := a.dirOf(repo)
+	if err != nil {
+		return zero, fmt.Errorf("%w: %v", domain.ErrNotFound, err)
+	}
+	h, err := a.cache.get(ctx, repo, dir)
 	if err != nil {
 		return zero, err
 	}
@@ -255,7 +262,7 @@ func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoName, fn func
 	case errors.Is(err, errFallback), errors.Is(err, git.ErrTooLarge):
 		return cli()
 	case errors.Is(err, git.ErrUnsupported):
-		h.fallBack(ctx, repo, err)
+		h.fallBack(ctx, err)
 		return cli()
 	}
 	return zero, mapErr(ctx, err)
@@ -283,7 +290,7 @@ func mapErr(ctx context.Context, err error) error {
 }
 
 // ListRefs lists HEAD, the branches and the tags.
-func (a *Adapter) ListRefs(ctx context.Context, repo domain.RepoName) ([]domain.Ref, error) {
+func (a *Adapter) ListRefs(ctx context.Context, repo domain.RepoID) ([]domain.Ref, error) {
 	cli := func() ([]domain.Ref, error) { return a.cli.ListRefs(ctx, repo) }
 	if a.routes.ListRefs == CLI {
 		return cli()
@@ -294,7 +301,7 @@ func (a *Adapter) ListRefs(ctx context.Context, repo domain.RepoName) ([]domain.
 // ResolveRevision turns a revision into a commit.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter selects the configured CLI or library backend, with a separate route for abbreviated IDs; resolveRevision calls domain.Revision.Candidates for resolution order
-func (a *Adapter) ResolveRevision(ctx context.Context, repo domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error) {
+func (a *Adapter) ResolveRevision(ctx context.Context, repo domain.RepoID, rev domain.Revision) (domain.ResolvedRevision, error) {
 	cli := func() (domain.ResolvedRevision, error) { return a.cli.ResolveRevision(ctx, repo, rev) }
 	route := a.routes.ResolveRevision
 	if rev.IsAbbrevID() {
@@ -315,7 +322,7 @@ func (a *Adapter) ResolveRevision(ctx context.Context, repo domain.RepoName, rev
 // ResolveRefPath splits a path into a revision and the rest.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter routes a call by a code constant; rules and limits come from domain and ports
-func (a *Adapter) ResolveRefPath(ctx context.Context, repo domain.RepoName, path string) (domain.RefPath, error) {
+func (a *Adapter) ResolveRefPath(ctx context.Context, repo domain.RepoID, path string) (domain.RefPath, error) {
 	cli := func() (domain.RefPath, error) { return a.cli.ResolveRefPath(ctx, repo, path) }
 	if a.routes.ResolveRefPath == CLI {
 		return cli()
@@ -336,7 +343,7 @@ func (a *Adapter) ResolveRefPath(ctx context.Context, repo domain.RepoName, path
 }
 
 // ListPaths lists the file and symbolic link paths of a revision.
-func (a *Adapter) ListPaths(ctx context.Context, repo domain.RepoName, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error) {
+func (a *Adapter) ListPaths(ctx context.Context, repo domain.RepoID, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error) {
 	cli := func() (domain.PathList, error) { return a.cli.ListPaths(ctx, repo, rev, maxPaths, maxBytes) }
 	if a.routes.ListPaths == CLI {
 		return cli()
@@ -351,7 +358,7 @@ func (a *Adapter) ListPaths(ctx context.Context, repo domain.RepoName, rev domai
 }
 
 // GetTree lists a directory.
-func (a *Adapter) GetTree(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error) {
+func (a *Adapter) GetTree(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error) {
 	cli := func() (domain.Tree, error) { return a.cli.GetTree(ctx, repo, rev, path, includeLastCommit) }
 	if a.routes.tree(path, includeLastCommit) == CLI {
 		return cli()
@@ -366,7 +373,7 @@ func (a *Adapter) GetTree(ctx context.Context, repo domain.RepoName, rev domain.
 }
 
 // OpenBlob describes a file and returns its content as a stream.
-func (a *Adapter) OpenBlob(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
+func (a *Adapter) OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
 	type result struct {
 		info domain.BlobInfo
 		rc   io.ReadCloser
@@ -392,7 +399,7 @@ func (a *Adapter) OpenBlob(ctx context.Context, repo domain.RepoName, rev domain
 // ListCommits returns a page of history.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter routes a call by a code constant; rules and limits come from domain and ports
-func (a *Adapter) ListCommits(ctx context.Context, repo domain.RepoName, q ports.CommitQuery) (ports.CommitPage, error) {
+func (a *Adapter) ListCommits(ctx context.Context, repo domain.RepoID, q ports.CommitQuery) (ports.CommitPage, error) {
 	if err := q.Validate(); err != nil {
 		return ports.CommitPage{}, err
 	}
@@ -414,28 +421,28 @@ func (a *Adapter) ListCommits(ctx context.Context, repo domain.RepoName, q ports
 }
 
 // GetCommit is served by the wrapped reader: the diff stays on git.
-func (a *Adapter) GetCommit(ctx context.Context, repo domain.RepoName, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error) {
+func (a *Adapter) GetCommit(ctx context.Context, repo domain.RepoID, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error) {
 	return a.cli.GetCommit(ctx, repo, rev, limits)
 }
 
 // CountCommits is served by the wrapped reader: git counts from the commit
 // graph.
-func (a *Adapter) CountCommits(ctx context.Context, repo domain.RepoName, head domain.ObjectID) (int, error) {
+func (a *Adapter) CountCommits(ctx context.Context, repo domain.RepoID, head domain.ObjectID) (int, error) {
 	return a.cli.CountCommits(ctx, repo, head)
 }
 
 // CommitTimes is served by the wrapped reader.
-func (a *Adapter) CommitTimes(ctx context.Context, repo domain.RepoName, head domain.ObjectID, since time.Time) ([]time.Time, bool, error) {
+func (a *Adapter) CommitTimes(ctx context.Context, repo domain.RepoID, head domain.ObjectID, since time.Time) ([]time.Time, bool, error) {
 	return a.cli.CommitTimes(ctx, repo, head, since)
 }
 
 // LatestTag is served by the wrapped reader.
-func (a *Adapter) LatestTag(ctx context.Context, repo domain.RepoName) (domain.TagInfo, bool, error) {
+func (a *Adapter) LatestTag(ctx context.Context, repo domain.RepoID) (domain.TagInfo, bool, error) {
 	return a.cli.LatestTag(ctx, repo)
 }
 
 // TagDistance walks from head to its nearest tag.
-func (a *Adapter) TagDistance(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) (domain.TagDistance, bool, error) {
+func (a *Adapter) TagDistance(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) (domain.TagDistance, bool, error) {
 	if head.IsZero() || limit < 1 {
 		return domain.TagDistance{}, false, fmt.Errorf("tag distance: %w: head %s, limit %d", domain.ErrInvalid, head, limit)
 	}

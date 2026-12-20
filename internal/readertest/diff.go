@@ -32,7 +32,7 @@ func DiffChangedLineLimits(t *testing.T, mk Maker) {
 	f.Write("many", before.String()).Commit("before")
 	f.Write("many", after.String()).Commit("after")
 	limits := domain.DiffLimits{MaxFileLines: hunks * 2, MaxTotalLines: hunks * 2, MaxTotalBytes: 1 << 20}
-	d, err := g.GetCommit(context.Background(), f.Name, domain.Revision{}, limits)
+	d, err := g.GetCommit(context.Background(), f.ID, domain.Revision{}, limits)
 	require.NoError(t, err)
 	require.Len(t, d.Diff.Files, 1)
 	file := d.Diff.Files[0]
@@ -52,7 +52,7 @@ func DiffChangedLineLimits(t *testing.T, mk Maker) {
 	}
 	assert.Equal(t, hunks*2, changed)
 	// Every hunk is read with no line limit too.
-	free, err := g.GetCommit(context.Background(), f.Name, domain.Revision{}, domain.DiffLimits{MaxTotalBytes: 1 << 20})
+	free, err := g.GetCommit(context.Background(), f.ID, domain.Revision{}, domain.DiffLimits{MaxTotalBytes: 1 << 20})
 	require.NoError(t, err)
 	require.Len(t, free.Diff.Files[0].Hunks, hunks)
 	assert.Greater(t, patchLines, limits.MaxFileLines)
@@ -61,12 +61,12 @@ func DiffChangedLineLimits(t *testing.T, mk Maker) {
 	// The exact byte boundary fits; one fewer byte must discard the file even
 	// though every changed line's text alone easily fits.
 	limits.MaxTotalBytes = textBytes
-	d, err = g.GetCommit(context.Background(), f.Name, domain.Revision{}, limits)
+	d, err = g.GetCommit(context.Background(), f.ID, domain.Revision{}, limits)
 	require.NoError(t, err)
 	assert.Equal(t, domain.OmitNone, d.Diff.Files[0].Omitted)
 	limits.MaxTotalBytes--
 	require.Greater(t, limits.MaxTotalBytes, changedBytes)
-	d, err = g.GetCommit(context.Background(), f.Name, domain.Revision{}, limits)
+	d, err = g.GetCommit(context.Background(), f.ID, domain.Revision{}, limits)
 	require.NoError(t, err)
 	assert.False(t, d.Diff.Truncated, "only MaxFiles sets Diff.Truncated")
 	assert.Equal(t, domain.OmitUnavailable, d.Diff.Files[0].Omitted)
@@ -90,7 +90,7 @@ func DiffOmissions(t *testing.T, mk Maker) {
 	f.Commit("change")
 
 	limits := domain.DiffLimits{MaxTotalBytes: 300, MaxFileLines: 2000, SkipGenerated: true}
-	d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, limits)
+	d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, limits)
 	require.NoError(t, err)
 	require.Len(t, d.Diff.Files, 3)
 	byPath := map[string]domain.FileDiff{}
@@ -109,7 +109,7 @@ func DiffOmissions(t *testing.T, mk Maker) {
 	// Read, go.sum overflows the bytes that a.txt, read before it, already
 	// spent: it may fit on its own, so it is OmitBudget, loadable alone.
 	limits.SkipGenerated = false
-	d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, limits)
+	d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, limits)
 	require.NoError(t, err)
 	sum := -1
 	for i, file := range d.Diff.Files {
@@ -122,7 +122,7 @@ func DiffOmissions(t *testing.T, mk Maker) {
 	require.GreaterOrEqual(t, sum, 0)
 	// Alone, it is still over the bytes: OmitUnavailable, a dead end.
 	alone := domain.DiffLimits{From: sum, To: sum + 1, MaxTotalBytes: 300}
-	d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, alone)
+	d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, alone)
 	require.NoError(t, err)
 	assert.Equal(t, domain.OmitUnavailable, d.Diff.Files[sum].Omitted, "over the bytes on its own")
 	assert.Empty(t, d.Diff.Files[sum].Hunks)
@@ -135,7 +135,7 @@ func DiffOmissions(t *testing.T, mk Maker) {
 		}
 	}
 	require.GreaterOrEqual(t, idx, 0)
-	d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, domain.OneFileDiffLimits(idx))
+	d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, domain.OneFileDiffLimits(idx))
 	require.NoError(t, err)
 	for i, file := range d.Diff.Files {
 		assert.Equal(t, domain.OmitNone, file.Omitted)
@@ -149,7 +149,7 @@ func DiffOmissions(t *testing.T, mk Maker) {
 	assert.False(t, d.Diff.Truncated)
 
 	// MaxFiles alone sets Diff.Truncated.
-	d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, domain.DiffLimits{MaxFiles: 2, MaxTotalBytes: 1 << 20})
+	d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, domain.DiffLimits{MaxFiles: 2, MaxTotalBytes: 1 << 20})
 	require.NoError(t, err)
 	assert.Len(t, d.Diff.Files, 2)
 	assert.True(t, d.Diff.Truncated)
@@ -160,7 +160,7 @@ func DiffOmissions(t *testing.T, mk Maker) {
 	// A one-file read is capped at MaxOneFileLines changed lines: the cap
 	// itself loads, one more line is OmitUnavailable (it cannot be loaded).
 	f.Lines("cap.txt", "c", domain.MaxOneFileLines).Lines("over.txt", "o", domain.MaxOneFileLines+1).Commit("caps")
-	d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, domain.DiffLimits{MaxTotalBytes: 1})
+	d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, domain.DiffLimits{MaxTotalBytes: 1})
 	require.NoError(t, err)
 	capIdx, overIdx := -1, -1
 	for i, file := range d.Diff.Files {
@@ -173,12 +173,12 @@ func DiffOmissions(t *testing.T, mk Maker) {
 	}
 	require.GreaterOrEqual(t, capIdx, 0)
 	require.GreaterOrEqual(t, overIdx, 0)
-	d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, domain.OneFileDiffLimits(capIdx))
+	d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, domain.OneFileDiffLimits(capIdx))
 	require.NoError(t, err)
 	assert.Equal(t, domain.OmitNone, d.Diff.Files[capIdx].Omitted)
 	require.Len(t, d.Diff.Files[capIdx].Hunks, 1)
 	assert.Len(t, d.Diff.Files[capIdx].Hunks[0].Lines, domain.MaxOneFileLines)
-	d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, domain.OneFileDiffLimits(overIdx))
+	d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, domain.OneFileDiffLimits(overIdx))
 	require.NoError(t, err)
 	assert.Equal(t, domain.OmitUnavailable, d.Diff.Files[overIdx].Omitted)
 	assert.Empty(t, d.Diff.Files[overIdx].Hunks)

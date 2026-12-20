@@ -373,7 +373,7 @@ type ReleaseTagPushes interface {
 // MaintenanceScheduler queues repository maintenance. *usecase.Maintainer
 // implements it.
 type MaintenanceScheduler interface {
-	Schedule(ctx context.Context, name domain.RepoName)
+	Schedule(ctx context.Context, repo domain.RepoID)
 }
 
 // HookTokens hands out the per-request tokens the hooks of a push present

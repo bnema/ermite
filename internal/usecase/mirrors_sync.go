@@ -266,18 +266,17 @@ func (m *Mirrors) attempt(ctx context.Context, id domain.RepoID, req mirrorReq) 
 	if done || err != nil {
 		return result, err
 	}
-	repo := pl.meta.Name // the Git directory is still named by the repository name
 	t := pl.target
 	// A missing sealer or an unreadable key fails the attempt before any repository I/O.
 	key, runErr := m.privateKey(ctx)
 	var refs []domain.Ref
 	var selected []domain.MirrorRef
 	if runErr == nil {
-		refs, runErr = m.cfg.Reader.ListRefs(ctx, repo)
+		refs, runErr = m.cfg.Reader.ListRefs(ctx, id)
 	}
 	if runErr == nil {
 		var branch string
-		branch, _, runErr = m.cfg.Git.DefaultBranch(ctx, repo)
+		branch, _, runErr = m.cfg.Git.DefaultBranch(ctx, id)
 		if runErr == nil {
 			selected = domain.MirrorRefspecs(refs, branch, t.AllBranches)
 		}
@@ -297,11 +296,17 @@ func (m *Mirrors) attempt(ctx context.Context, id domain.RepoID, req mirrorReq) 
 		}
 		// An empty ref list must not invoke git's implicit default push behavior.
 		if len(specs) > 0 {
-			_, runErr = m.cfg.Pusher.Push(ctx, ports.MirrorPush{Repo: repo, URL: t.URL, Refspecs: specs, PrivateKey: key})
+			_, runErr = m.cfg.Pusher.Push(ctx, ports.MirrorPush{Repo: id, URL: t.URL, Refspecs: specs, PrivateKey: key})
 		}
 	}
 	if ctx.Err() != nil {
 		return ports.MirrorSyncResult{}, ctx.Err()
+	}
+	// The repository is being deleted: Delete moves the directory to the trash
+	// before it removes the metadata, so its refs or its directory are gone.
+	// Nothing is recorded nor announced for it.
+	if errors.Is(runErr, domain.ErrNotFound) {
+		return ports.MirrorSyncResult{}, runErr
 	}
 	var failure *domain.MirrorError
 	if runErr != nil && !errors.As(runErr, &failure) {

@@ -35,7 +35,9 @@ func TestMirrorCLIEndToEnd(t *testing.T) {
 			c.Pusher = gitpush.New(gitpush.Config{
 				Bin: requireGit(t), Path: os.Getenv("PATH"), Home: transport,
 				KnownHosts: filepath.Join(transport, "known_hosts"), TempDir: filepath.Join(transport, "keys"),
-				AllowedProtocols: "file", RepoDir: func(repo domain.RepoName) string { return gitcli.RepoDir(dataDir, repo) },
+				AllowedProtocols: "file", RepoDir: func(id domain.RepoID) (string, error) {
+					return gitcli.RepoDir(dataDir, id)
+				},
 			})
 		}
 	})

@@ -48,7 +48,7 @@ func (_m *TreeFileLister) EXPECT() *TreeFileLister_Expecter {
 }
 
 // ListFileSizes provides a mock function for the type TreeFileLister
-func (_mock *TreeFileLister) ListFileSizes(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, max int) (domain.FileSizes, error) {
+func (_mock *TreeFileLister) ListFileSizes(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, max int) (domain.FileSizes, error) {
 	ret := _mock.Called(ctx, repo, commit, max)
 
 	if len(ret) == 0 {
@@ -57,15 +57,15 @@ func (_mock *TreeFileLister) ListFileSizes(ctx context.Context, repo domain.Repo
 
 	var r0 domain.FileSizes
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, int) (domain.FileSizes, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, int) (domain.FileSizes, error)); ok {
 		return returnFunc(ctx, repo, commit, max)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, int) domain.FileSizes); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, int) domain.FileSizes); ok {
 		r0 = returnFunc(ctx, repo, commit, max)
 	} else {
 		r0 = ret.Get(0).(domain.FileSizes)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, int) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, int) error); ok {
 		r1 = returnFunc(ctx, repo, commit, max)
 	} else {
 		r1 = ret.Error(1)
@@ -80,22 +80,22 @@ type TreeFileLister_ListFileSizes_Call struct {
 
 // ListFileSizes is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - commit domain.ObjectID
 //   - max int
 func (_e *TreeFileLister_Expecter) ListFileSizes(ctx any, repo any, commit any, max any) *TreeFileLister_ListFileSizes_Call {
 	return &TreeFileLister_ListFileSizes_Call{Call: _e.mock.On("ListFileSizes", ctx, repo, commit, max)}
 }
 
-func (_c *TreeFileLister_ListFileSizes_Call) Run(run func(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, max int)) *TreeFileLister_ListFileSizes_Call {
+func (_c *TreeFileLister_ListFileSizes_Call) Run(run func(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, max int)) *TreeFileLister_ListFileSizes_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -120,7 +120,7 @@ func (_c *TreeFileLister_ListFileSizes_Call) Return(fileSizes domain.FileSizes, 
 	return _c
 }
 
-func (_c *TreeFileLister_ListFileSizes_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, max int) (domain.FileSizes, error)) *TreeFileLister_ListFileSizes_Call {
+func (_c *TreeFileLister_ListFileSizes_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, max int) (domain.FileSizes, error)) *TreeFileLister_ListFileSizes_Call {
 	_c.Call.Return(run)
 	return _c
 }

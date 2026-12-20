@@ -37,7 +37,7 @@ func TestMergeDeletesTheSourceBranch(t *testing.T) {
 			assert.True(t, res.SourceDeleted)
 			assert.Equal(t, domain.MRStateMerged, res.State)
 			r.mrs.Wait(r.ctx) // the deletion happens after Merge returned
-			_, err = r.git.BranchHead(r.ctx, r.repo, "feat")
+			_, err = r.git.BranchHead(r.ctx, r.repoID(t), "feat")
 			assert.ErrorIs(t, err, domain.ErrNotFound, "the branch is gone")
 
 			evs := r.drain()
@@ -125,7 +125,7 @@ func TestSquashMergedRequestReadsAfterItsCommitsArePruned(t *testing.T) {
 
 	r.run(r.bare(), r.env(author), "reflog", "expire", "--expire=now", "--all")
 	r.run(r.bare(), r.env(author), "gc", "-q", "--prune=now")
-	ok, err := r.git.HasCommit(r.ctx, r.repo, head)
+	ok, err := r.git.HasCommit(r.ctx, r.repoID(t), head)
 	require.NoError(t, err)
 	require.False(t, ok, "the reviewed commits are pruned")
 
@@ -160,7 +160,7 @@ type movingGit struct {
 	move func()
 }
 
-func (g movingGit) DeleteBranch(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID) error {
+func (g movingGit) DeleteBranch(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID) error {
 	g.move()
 	return g.Git.DeleteBranch(ctx, repo, branch, old)
 }
@@ -274,7 +274,7 @@ func TestMergeRemovesTheSourceRecordAfterDeletingIt(t *testing.T) {
 	_, err := mrs.Merge(r.ctx, mrM, r.repo, mr.Number, ports.MergeParams{HeadID: head, DeleteSource: true})
 	require.NoError(t, err)
 	mrs.Wait(r.ctx)
-	_, err = r.git.BranchHead(r.ctx, r.repo, "feat")
+	_, err = r.git.BranchHead(r.ctx, r.repoID(t), "feat")
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	_, err = r.store.CI().GetRefTip(r.ctx, r.repoID(t), "refs/heads/feat")
 	assert.ErrorIs(t, err, domain.ErrNotFound)

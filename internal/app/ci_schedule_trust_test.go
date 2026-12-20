@@ -76,7 +76,7 @@ func TestScheduleOnABranchAnAgentMadeTheDefaultIsNotTrusted(t *testing.T) {
 	c.mustGit(c.wt, "checkout", "-q", "-b", "agent/x")
 	c.writeFile(c.wt, ".github/workflows/nightly.yml", []byte(scheduleSecretWorkflow))
 	c.mustGit(c.wt, "push", "-q", c.urlAuth(secret, "/proj.git"), "agent/x")
-	def, _, err := c.forge.git.DefaultBranch(c.ctx, c.name("proj"))
+	def, _, err := c.forge.git.DefaultBranch(c.ctx, c.repoIDOf("proj"))
 	require.NoError(t, err)
 	require.Equal(t, "agent/x", def, "the agent's branch is the default branch")
 

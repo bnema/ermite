@@ -40,7 +40,9 @@ const (
 
 // ReleaseAsset is metadata only; its contents live in the blob store.
 type ReleaseAsset struct {
-	ID, ReleaseID            int64
+	ID, ReleaseID int64
+	// RepoID is the ID of the repository of the asset.
+	RepoID                   RepoID
 	Repo                     RepoName
 	Name, Label, ContentType string
 	Size                     int64

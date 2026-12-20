@@ -103,10 +103,12 @@ func TestRekeyMovesFollowTheDeclaredShape(t *testing.T) {
 	assert.Equal(t, map[string]string{seqPrefix + "proj": seqPrefix + "@id1", mrPrefix + "proj/1": mrPrefix + "@id1/1"}, got)
 }
 
-// The re-key is registered and SchemaVersion is the schema it writes last.
+// The re-key is registered, and the move of the Git directories follows it:
+// SchemaVersion is the schema written once they moved.
 func TestRekeyRegistryMatchesSchema(t *testing.T) {
 	assert.NotEmpty(t, rekeyFamilies)
-	assert.Equal(t, schemaRekeyed, SchemaVersion)
+	assert.Equal(t, schemaRekeyed+1, schemaDirsPending)
+	assert.Equal(t, schemaDirsMoved, SchemaVersion)
 }
 
 func readSchemaInternal(t *testing.T, s *Store) (uint32, kv.Item) {
@@ -186,17 +188,17 @@ func TestRekeyReposMovesRegisteredFamilies(t *testing.T) {
 	}, got)
 }
 
-// A brand-new store has nothing to move: it is initialized at schemaRekeyed
-// directly, and its keys are written by scope from the start.
+// A brand-new store has nothing to move: it is initialized at schemaDirsMoved
+// directly, and its keys and directories are by ID from the start.
 func TestFreshStoreStartsRekeyed(t *testing.T) {
 	s := openInternal(t)
 	v, _ := readSchemaInternal(t, s)
-	assert.Equal(t, uint32(schemaRekeyed), v)
+	assert.Equal(t, uint32(schemaDirsMoved), v)
 }
 
 // A store without a schema key but with repositories is initialized at
 // schemaTokenRepoIDs, its keys by name, and the re-key takes it from there to
-// schemaRekeyed in the same Open.
+// schemaRekeyed, then schemaDirsPending, in the same Open.
 func TestStoreWithoutSchemaKeyIsRekeyed(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -213,7 +215,7 @@ func TestStoreWithoutSchemaKeyIsRekeyed(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close(ctx) })
 	v, _ := readSchemaInternal(t, s)
-	assert.Equal(t, uint32(schemaRekeyed), v)
+	assert.Equal(t, uint32(schemaDirsPending), v)
 	sc, _, err := repoScopeOf(ctx, s.db.Snapshot(ctx), mustRepoName(t, "old"))
 	require.NoError(t, err)
 	_, ok := s.db.Get(ctx, []byte("mrseq/old"))

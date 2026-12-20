@@ -169,7 +169,7 @@ func TestAC2PushAuthorization(t *testing.T) {
 	// ... and it may not create a repository outside its list.
 	_, err = h.git(wt, "push", "-q", h.urlAuth(elsewhere, "/brand-new.git"), "main")
 	require.Error(t, err)
-	assert.NoDirExists(t, h.repoDir("brand-new"))
+	h.assertNoRepo("brand-new")
 
 	// Nothing from the refused pushes arrived.
 	assert.NotContains(t, h.bareGit("proj", "log", "--format=%s", "main"), "by-reader")
@@ -275,10 +275,10 @@ func TestAC3CreateOnPush(t *testing.T) {
 
 	// A fetch of an unknown repository never creates it, even for root.
 	assert.Equal(t, 404, h.statusAuth("GET", "/ghost.git/info/refs?service=git-upload-pack", adminToken))
-	assert.NoDirExists(t, h.repoDir("ghost"))
+	h.assertNoRepo("ghost")
 	// Neither does the second request of a push.
 	assert.Equal(t, 404, h.statusAuth("POST", "/ghost.git/git-receive-pack", adminToken))
-	assert.NoDirExists(t, h.repoDir("ghost"))
+	h.assertNoRepo("ghost")
 }
 
 // statusAuth is status with the token as Basic credentials.

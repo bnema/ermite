@@ -111,7 +111,7 @@ type ReleaseService interface {
 // ReleaseTagWriter creates lightweight tags without moving existing refs.
 // *gitcli.Git implements it. An existing ref returns domain.ErrAlreadyExists.
 type ReleaseTagWriter interface {
-	CreateTag(ctx context.Context, repo domain.RepoName, tag string, target domain.ObjectID) error
+	CreateTag(ctx context.Context, repo domain.RepoID, tag string, target domain.ObjectID) error
 }
 
 // ReleaseTagTrigger handles tag deletion; *usecase.Releases implements it.
@@ -127,6 +127,7 @@ type ReleaseSweeper interface{ Sweep(ctx context.Context) }
 
 // ReleaseRepoCleaner removes contents after metadata deletion; *usecase.Releases implements it.
 type ReleaseRepoCleaner interface {
-	AssetsOf(ctx context.Context, repo domain.RepoName) ([]domain.ReleaseAsset, error)
+	// AssetsOf returns the assets of the repository of ID id.
+	AssetsOf(ctx context.Context, id domain.RepoID) ([]domain.ReleaseAsset, error)
 	OnRepoDeleted(ctx context.Context, repo domain.RepoName, assets []domain.ReleaseAsset)
 }

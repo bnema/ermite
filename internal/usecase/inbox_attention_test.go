@@ -55,14 +55,14 @@ func readyRig(t *testing.T, withCI bool) (*usecase.Inbox, *mocks.CIStore, map[st
 		}
 		open = append(open, m)
 		if src == "gone" {
-			git.EXPECT().BranchHead(mock.Anything, m.Repo, src).Return(domain.ObjectID{}, domain.ErrNotFound).Once()
+			git.EXPECT().BranchHead(mock.Anything, testRepoID("alpha"), src).Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 			continue
 		}
 		if src == "draft" {
 			continue // a draft is never read from Git
 		}
 		heads[src] = oid(string("0123456789"[i]))
-		git.EXPECT().BranchHead(mock.Anything, m.Repo, src).Return(heads[src], nil).Once()
+		git.EXPECT().BranchHead(mock.Anything, testRepoID("alpha"), src).Return(heads[src], nil).Once()
 	}
 	mrs.EXPECT().ListOpenAll(mock.Anything).Return(open, nil)
 	is.EXPECT().ListOpenAll(mock.Anything).Return(nil, nil)
@@ -163,9 +163,9 @@ func TestInboxAttentionKindsOrderAndCounts(t *testing.T) {
 	// Releases: alpha due (ten commits), beta soon (three), archived skipped.
 	tag := domain.TagInfo{Name: "v1", At: now.Add(-24 * time.Hour)}
 	for n, commits := range map[domain.RepoName]int{alpha: 10, beta: 3} {
-		repos.EXPECT().HeadBranch(mock.Anything, n).Return("main", nil)
-		reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
-		reader.EXPECT().TagDistance(mock.Anything, n, oid("a"), domain.MaxTagDistance).Return(domain.TagDistance{Tag: tag, Commits: commits}, true, nil)
+		repos.EXPECT().HeadBranch(mock.Anything, testRepoID(n.String())).Return("main", nil)
+		reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
+		reader.EXPECT().TagDistance(mock.Anything, testRepoID(n.String()), oid("a"), domain.MaxTagDistance).Return(domain.TagDistance{Tag: tag, Commits: commits}, true, nil)
 	}
 
 	a, err := in.Attention(t.Context(), domain.Owner())

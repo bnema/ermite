@@ -109,6 +109,12 @@ func TestDescribe(t *testing.T) {
 			[]string{"server error: line1 line2 line3"}},
 		{"empty message", authed, connect.NewError(connect.CodeNotFound, ""),
 			[]string{"not found"}},
+		{"message starting with the prefix", authed, connect.NewError(connect.CodeNotFound, "not found: repository \"x\" was deleted"),
+			[]string{"not found: repository \"x\" was deleted"}},
+		{"bare domain message", authed, connect.NewError(connect.CodeNotFound, "not found"),
+			[]string{"not found"}},
+		{"already exists twice", authed, connect.NewError(connect.CodeAlreadyExists, "already exists: name taken"),
+			[]string{"already exists: name taken"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -117,6 +123,8 @@ func TestDescribe(t *testing.T) {
 			for _, w := range tt.want {
 				assert.Contains(t, got.Error(), w)
 			}
+			assert.NotContains(t, got.Error(), "not found: not found", "the prefix once")
+			assert.NotContains(t, got.Error(), "already exists: already exists", "the prefix once")
 			assert.NotContains(t, got.Error(), "\n")
 			assert.NotContains(t, got.Error(), "[", "no connect code prefix")
 			assert.ErrorIs(t, got, tt.err, "the original error stays reachable")

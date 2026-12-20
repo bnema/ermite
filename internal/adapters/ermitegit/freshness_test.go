@@ -57,7 +57,7 @@ func TestFreshness(t *testing.T) {
 
 	head := func(t *testing.T) string {
 		t.Helper()
-		res, err := a.ResolveRevision(ctx, f.Name, domain.Revision{})
+		res, err := a.ResolveRevision(ctx, f.ID, domain.Revision{})
 		require.NoError(t, err)
 		return res.CommitID.String()
 	}
@@ -68,7 +68,7 @@ func TestFreshness(t *testing.T) {
 	}
 	cli := func(t *testing.T) string {
 		t.Helper()
-		res, err := g.ResolveRevision(ctx, f.Name, domain.Revision{})
+		res, err := g.ResolveRevision(ctx, f.ID, domain.Revision{})
 		require.NoError(t, err)
 		return res.CommitID.String()
 	}
@@ -91,15 +91,15 @@ func TestFreshness(t *testing.T) {
 			push(t, work, bare, "main", step.loose)
 			// Not a single Refresh in between: the very next read sees it.
 			assert.Equal(t, c, head(t))
-			page, err := a.ListCommits(ctx, f.Name, ports.CommitQuery{Limit: 3})
+			page, err := a.ListCommits(ctx, f.ID, ports.CommitQuery{Limit: 3})
 			require.NoError(t, err)
 			require.NotEmpty(t, page.Commits)
 			assert.Equal(t, c, page.Commits[0].ID.String())
-			tree, err := a.GetTree(ctx, f.Name, domain.Revision{}, domain.TreePath{}, true)
+			tree, err := a.GetTree(ctx, f.ID, domain.Revision{}, domain.TreePath{}, true)
 			require.NoError(t, err)
 			require.NotNil(t, tree.Entries[0].LastCommit)
 			assert.Equal(t, c, tree.Entries[0].LastCommit.ID.String(), "dir/ was last touched by the push")
-			_, rc, err := a.OpenBlob(ctx, f.Name, domain.Revision{}, readertest.TreePath(t, "dir/new.txt"))
+			_, rc, err := a.OpenBlob(ctx, f.ID, domain.Revision{}, readertest.TreePath(t, "dir/new.txt"))
 			require.NoError(t, err)
 			body, err := io.ReadAll(rc)
 			require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestFreshness(t *testing.T) {
 			if step.after != nil {
 				step.after()
 				assert.Equal(t, c, head(t), "after maintenance")
-				tree, err := a.GetTree(ctx, f.Name, domain.Revision{}, domain.TreePath{}, true)
+				tree, err := a.GetTree(ctx, f.ID, domain.Revision{}, domain.TreePath{}, true)
 				require.NoError(t, err)
 				assert.Equal(t, c, tree.Entries[0].LastCommit.ID.String())
 			}
@@ -120,35 +120,35 @@ func TestFreshness(t *testing.T) {
 	t.Run("new and deleted refs", func(t *testing.T) {
 		work.Git("branch", "-f", "feature/new", "HEAD")
 		push(t, work, bare, "feature/new", false)
-		res, err := a.ResolveRevision(ctx, f.Name, rev("feature/new"))
+		res, err := a.ResolveRevision(ctx, f.ID, rev("feature/new"))
 		require.NoError(t, err)
 		assert.Equal(t, "refs/heads/feature/new", res.Ref)
 
 		work.Git("tag", "-a", "-m", "release", "v9")
 		work.Git("push", "--quiet", bare, "refs/tags/v9")
-		refs, err := a.ListRefs(ctx, f.Name)
+		refs, err := a.ListRefs(ctx, f.ID)
 		require.NoError(t, err)
 		var names []string
 		for _, r := range refs {
 			names = append(names, r.Name)
 		}
 		assert.Contains(t, names, "refs/tags/v9")
-		want, err := g.ListRefs(ctx, f.Name)
+		want, err := g.ListRefs(ctx, f.ID)
 		require.NoError(t, err)
 		assert.Equal(t, want, refs)
 
 		f.Git("update-ref", "-d", "refs/heads/feature/new")
-		_, err = a.ResolveRevision(ctx, f.Name, rev("feature/new"))
+		_, err = a.ResolveRevision(ctx, f.ID, rev("feature/new"))
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 		f.Git("pack-refs", "--all")
 		f.Git("update-ref", "-d", "refs/tags/v9")
-		_, err = a.ResolveRevision(ctx, f.Name, rev("v9"))
+		_, err = a.ResolveRevision(ctx, f.ID, rev("v9"))
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 
 	t.Run("the repository is deleted and recreated", func(t *testing.T) {
-		require.NoError(t, g.Trash(ctx, f.Name))
-		_, err := a.ListRefs(ctx, f.Name)
+		require.NoError(t, g.Trash(ctx, f.ID))
+		_, err := a.ListRefs(ctx, f.ID)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 		assert.Equal(t, 0, a.OpenRepos(), "the trash hook dropped the repository")
 
@@ -168,7 +168,7 @@ func TestReplacedDirectoryIsNotConfused(t *testing.T) {
 	one := readertest.NewFixture(t, data, "one")
 	one.Write("a", "1\n")
 	c1 := one.Commit("one")
-	res, err := a.ResolveRevision(ctx, one.Name, domain.Revision{})
+	res, err := a.ResolveRevision(ctx, one.ID, domain.Revision{})
 	require.NoError(t, err)
 	require.Equal(t, c1, res.CommitID.String())
 
@@ -177,7 +177,7 @@ func TestReplacedDirectoryIsNotConfused(t *testing.T) {
 	c2 := two.Commit("two")
 	require.NoError(t, os.RemoveAll(one.Bare))
 	require.NoError(t, os.Rename(two.Bare, one.Bare))
-	res, err = a.ResolveRevision(ctx, one.Name, domain.Revision{})
+	res, err = a.ResolveRevision(ctx, one.ID, domain.Revision{})
 	require.NoError(t, err)
 	assert.Equal(t, c2, res.CommitID.String())
 }

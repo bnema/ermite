@@ -32,15 +32,15 @@ func testBernardPNPM(t *testing.T, lock string) {
 	r.registry = reg
 	files := map[string]string{"package.json": `{"packageManager":"pnpm@9.15.0","engines":{"node":">=24"}}`, "pnpm-workspace.yaml": "packages:\n - 'packages/*'\n", "pnpm-lock.yaml": lock, "packages/app/package.json": `{ "dependencies": {"react": "^18.0.0"}, "scripts":{"postinstall":"do not run"}}`}
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Maybe()
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
-	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision, int, int) (domain.PathList, error) {
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
+	r.reader.EXPECT().ListPaths(mock.Anything, testRepoID(r.repo.String()), mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision, int, int) (domain.PathList, error) {
 		var paths []string
 		for p := range files {
 			paths = append(paths, p)
 		}
 		return domain.PathList{Paths: paths}, nil
 	}).Maybe()
-	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
+	r.reader.EXPECT().OpenBlob(mock.Anything, testRepoID(r.repo.String()), mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoID, _ domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
 		s, ok := files[p.String()]
 		if !ok {
 			return domain.BlobInfo{}, nil, domain.ErrNotFound
@@ -53,8 +53,8 @@ func testBernardPNPM(t *testing.T, lock string) {
 	checked, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
 	require.Len(t, checked.Base().Updates, 1)
-	r.repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil)
-	r.git.EXPECT().BranchHead(mock.Anything, r.repo, "main").Return(oid("a"), nil)
+	r.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(r.repo.String())).Return("main", true, nil)
+	r.git.EXPECT().BranchHead(mock.Anything, testRepoID(r.repo.String()), "main").Return(oid("a"), nil)
 	(&runnerRig{openRig: r}).fakeForge() // the draft merge request with the manifest bump
 	var job domain.CIDepsJob
 	r.runs.EXPECT().StartDepsRun(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, p ports.DepsRunParams) (domain.CIRun, error) {
@@ -85,7 +85,7 @@ func testBernardPNPM(t *testing.T, lock string) {
 		"packages":     {{Name: "app", Kind: domain.EntryDirectory}},
 		"packages/app": {{Name: "package.json", Kind: domain.EntryFile}},
 	} {
-		r.reader.EXPECT().GetTree(mock.Anything, r.repo, rev, mustPath(t, dir), false).Return(domain.Tree{Entries: entries}, nil)
+		r.reader.EXPECT().GetTree(mock.Anything, testRepoID(r.repo.String()), rev, mustPath(t, dir), false).Return(domain.Tree{Entries: entries}, nil)
 	}
 	require.ErrorContains(t, r.b.CheckDepsReport(t.Context(), run, ciJob, report), "check the npm updates")
 	report.Files[0].Content = []byte(updated)
@@ -108,9 +108,9 @@ func TestBernardBrokenPackageJSONKeepsGoUpdates(t *testing.T) {
 	r.registry = reg
 	files := map[string]string{"go.mod": "module example.com/app\ngo 1.24\nrequire example.com/lib v1.0.0\n", "web/package.json": `{"dependencies":`}
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Maybe()
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
-	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod", "web/package.json"}}, nil)
-	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
+	r.reader.EXPECT().ListPaths(mock.Anything, testRepoID(r.repo.String()), mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod", "web/package.json"}}, nil)
+	r.reader.EXPECT().OpenBlob(mock.Anything, testRepoID(r.repo.String()), mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoID, _ domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
 		s := files[p.String()]
 		return domain.BlobInfo{Size: int64(len(s))}, io.NopCloser(strings.NewReader(s)), nil
 	})

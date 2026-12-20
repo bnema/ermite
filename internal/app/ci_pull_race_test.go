@@ -376,7 +376,7 @@ type countingPull struct {
 	merges atomic.Int32
 }
 
-func (p *countingPull) TestMerge(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID) (domain.ObjectID, bool, error) {
+func (p *countingPull) TestMerge(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (domain.ObjectID, bool, error) {
 	p.merges.Add(1)
 	return p.PullGit.TestMerge(ctx, repo, base, head)
 }
@@ -619,7 +619,7 @@ type countingGit struct {
 	diffs atomic.Int32
 }
 
-func (g *countingGit) DiffCommits(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID, l domain.DiffLimits) (domain.DiffStats, domain.Diff, error) {
+func (g *countingGit) DiffCommits(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID, l domain.DiffLimits) (domain.DiffStats, domain.Diff, error) {
 	g.diffs.Add(1)
 	return g.MergeGit.DiffCommits(ctx, repo, base, head, l)
 }

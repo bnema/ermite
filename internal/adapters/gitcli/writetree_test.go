@@ -37,7 +37,7 @@ func TestWriteTree(t *testing.T) {
 	t.Cleanup(func() { _ = g.Close(ctx) })
 
 	// Expected tree: the same change committed by hand.
-	got, err := g.WriteTree(ctx, f.Name, base, map[domain.TreePath][]byte{
+	got, err := g.WriteTree(ctx, f.ID, base, map[domain.TreePath][]byte{
 		tp(t, "dir/b.txt"): []byte("new\n"),
 		tp(t, "run.sh"):    []byte("#!/bin/sh\necho\n"),
 		tp(t, "-dash.txt"): []byte("D\n"),
@@ -54,23 +54,23 @@ func TestWriteTree(t *testing.T) {
 	assert.Equal(t, "100755", f.Git("ls-tree", got.String(), "--", "run.sh")[:6])
 
 	// A tree id is also accepted as base.
-	tree, err := g.CommitTree(ctx, f.Name, base)
+	tree, err := g.CommitTree(ctx, f.ID, base)
 	require.NoError(t, err)
-	got2, err := g.WriteTree(ctx, f.Name, tree, map[domain.TreePath][]byte{tp(t, "a.txt"): []byte("one\n")})
+	got2, err := g.WriteTree(ctx, f.ID, tree, map[domain.TreePath][]byte{tp(t, "a.txt"): []byte("one\n")})
 	require.NoError(t, err)
 	assert.Equal(t, tree, got2, "same content, same tree")
 
 	for name, p := range map[string]string{"directory": "dir", "symlink": "link", "below file": "a.txt/x"} {
-		_, err = g.WriteTree(ctx, f.Name, base, map[domain.TreePath][]byte{tp(t, p): []byte("x")})
+		_, err = g.WriteTree(ctx, f.ID, base, map[domain.TreePath][]byte{tp(t, p): []byte("x")})
 		assert.ErrorIs(t, err, domain.ErrInvalid, name)
 	}
 	for name, p := range map[string]string{"below symlink": "link/x", "deep below file": "a.txt/x/y"} {
-		_, err = g.WriteTree(ctx, f.Name, base, map[domain.TreePath][]byte{tp(t, p): []byte("x")})
+		_, err = g.WriteTree(ctx, f.ID, base, map[domain.TreePath][]byte{tp(t, p): []byte("x")})
 		assert.ErrorIs(t, err, domain.ErrInvalid, name)
 	}
 
 	// New files: at the root, in an existing directory and in a new one.
-	created, err := g.WriteTree(ctx, f.Name, base, map[domain.TreePath][]byte{
+	created, err := g.WriteTree(ctx, f.ID, base, map[domain.TreePath][]byte{
 		tp(t, "go.sum"):       []byte("root\n"),
 		tp(t, "dir/go.sum"):   []byte("sub\n"),
 		tp(t, "new/x/go.sum"): []byte("deep\n"),
@@ -82,9 +82,9 @@ func TestWriteTree(t *testing.T) {
 	}
 	assert.Equal(t, "100755", f.Git("ls-tree", created.String(), "--", "run.sh")[:6])
 
-	_, err = g.WriteTree(ctx, f.Name, base, map[domain.TreePath][]byte{{}: []byte("x")})
+	_, err = g.WriteTree(ctx, f.ID, base, map[domain.TreePath][]byte{{}: []byte("x")})
 	assert.ErrorIs(t, err, domain.ErrInvalid, "root")
-	_, err = g.WriteTree(ctx, name(t, "missing"), base, nil)
+	_, err = g.WriteTree(ctx, idOf("missing"), base, nil)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -93,10 +93,10 @@ func TestUpdateBranchCreate(t *testing.T) {
 	ctx := context.Background()
 	m := newMergeFixture(t, data)
 
-	require.NoError(t, g.UpdateBranch(ctx, m.f.Name, "fresh", domain.ObjectID{}, m.a))
+	require.NoError(t, g.UpdateBranch(ctx, m.f.ID, "fresh", domain.ObjectID{}, m.a))
 	assert.Equal(t, m.a.String(), m.f.Git("rev-parse", "refs/heads/fresh"))
 
-	err := g.UpdateBranch(ctx, m.f.Name, "fresh", domain.ObjectID{}, m.b)
+	err := g.UpdateBranch(ctx, m.f.ID, "fresh", domain.ObjectID{}, m.b)
 	assert.ErrorIs(t, err, domain.ErrConflict, "already exists")
 	assert.Equal(t, m.a.String(), m.f.Git("rev-parse", "refs/heads/fresh"))
 }

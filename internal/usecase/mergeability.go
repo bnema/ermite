@@ -265,7 +265,7 @@ func (s *Mergeability) reconcile(id domain.RepoID) bool {
 		if prev.IsFor(tip, head) {
 			continue
 		}
-		res, err := s.compute(ctx, repo, mr.Number, tip, head)
+		res, err := s.compute(ctx, meta, mr.Number, tip, head)
 		if err != nil {
 			s.logFailure(ctx, err, "compute the mergeability", repo, mr.Number)
 			ok = false
@@ -428,8 +428,8 @@ func (s *Mergeability) retryDone(key domain.RepoID) {
 // the check is over: a branch is gone (the record is deleted) or Git failed,
 // which is transient.
 func (s *Mergeability) tips(ctx context.Context, id domain.RepoID, mr domain.MergeRequest) (head, tip domain.ObjectID, ok, transient bool) {
-	head, herr := s.cfg.Git.BranchHead(ctx, mr.Repo, mr.Source)
-	tip, terr := s.cfg.Git.BranchHead(ctx, mr.Repo, mr.Target)
+	head, herr := s.cfg.Git.BranchHead(ctx, id, mr.Source)
+	tip, terr := s.cfg.Git.BranchHead(ctx, id, mr.Target)
 	switch {
 	case errors.Is(herr, domain.ErrNotFound) || errors.Is(terr, domain.ErrNotFound):
 		// A repository gone or replaced has no record of ours left: done.
@@ -451,8 +451,9 @@ func (s *Mergeability) tips(ctx context.Context, id domain.RepoID, mr domain.Mer
 }
 
 // compute runs the Git reads that decide the state of head against tip.
-func (s *Mergeability) compute(ctx context.Context, repo domain.RepoName, number int64, tip, head domain.ObjectID) (domain.Mergeability, error) {
-	m := domain.Mergeability{Repo: repo, Number: number, TargetID: tip, HeadID: head, CheckedAt: s.cfg.Clock.Now().UTC()}
+func (s *Mergeability) compute(ctx context.Context, meta domain.Repo, number int64, tip, head domain.ObjectID) (domain.Mergeability, error) {
+	repo := meta.ID
+	m := domain.Mergeability{Repo: meta.Name, Number: number, TargetID: tip, HeadID: head, CheckedAt: s.cfg.Clock.Now().UTC()}
 	ancestor := tip == head
 	if !ancestor {
 		var err error

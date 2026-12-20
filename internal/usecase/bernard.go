@@ -554,7 +554,7 @@ func cmpStrings(pairs ...string) int {
 // detect returns the updates to propose at the tip of the default branch and
 // the dependencies it could not look up this time.
 func (b *Bernard) detect(ctx context.Context, reg ports.DepsRegistry, name domain.RepoName, id domain.RepoID) ([]domain.DepUpdate, map[skipLane]laneSkip, error) {
-	res, err := b.cfg.Reader.ResolveRevision(ctx, name, domain.Revision{})
+	res, err := b.cfg.Reader.ResolveRevision(ctx, id, domain.Revision{})
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, nil, nil // no repository directory, no default branch: nothing to check
 	}
@@ -562,7 +562,7 @@ func (b *Bernard) detect(ctx context.Context, reg ports.DepsRegistry, name domai
 		return nil, nil, fmt.Errorf("resolve the default branch: %w", err)
 	}
 	rev := domain.RevisionOf(res.CommitID)
-	paths, err := b.cfg.Reader.ListPaths(ctx, name, rev, domain.MaxPathEntries, domain.MaxPathBytes)
+	paths, err := b.cfg.Reader.ListPaths(ctx, id, rev, domain.MaxPathEntries, domain.MaxPathBytes)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, nil, nil
 	}
@@ -573,7 +573,7 @@ func (b *Bernard) detect(ctx context.Context, reg ports.DepsRegistry, name domai
 	skipped := map[skipLane]laneSkip{}
 	var out []domain.DepUpdate
 	for _, eco := range b.cfg.Ecosystems {
-		files, err := b.readManifests(ctx, name, rev, eco.Manifests(paths))
+		files, err := b.readManifests(ctx, name, id, rev, eco.Manifests(paths))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -604,11 +604,11 @@ func (b *Bernard) detect(ctx context.Context, reg ports.DepsRegistry, name domai
 
 // readManifests reads the manifests of one ecosystem at rev; a manifest gone
 // since the listing is left out, one larger than 1 MiB skipped with a warning.
-func (b *Bernard) readManifests(ctx context.Context, name domain.RepoName, rev domain.Revision, ins []ports.DepsInput) (map[domain.TreePath][]byte, error) {
+func (b *Bernard) readManifests(ctx context.Context, name domain.RepoName, id domain.RepoID, rev domain.Revision, ins []ports.DepsInput) (map[domain.TreePath][]byte, error) {
 	files := map[domain.TreePath][]byte{}
 	for _, in := range ins {
 		in.Optional = true // the listing and the read are not atomic
-		more, _, err := b.readInputs(ctx, name, rev, []ports.DepsInput{in}, nil)
+		more, _, err := b.readInputs(ctx, id, rev, []ports.DepsInput{in}, nil)
 		if errors.Is(err, errDepsOversize) {
 			ctxLog(ctx).Warn().Str("repo", name.String()).Str("path", in.Path.String()).Msg("bernard: manifest larger than 1 MiB skipped")
 			continue
@@ -727,11 +727,10 @@ var errDepsOversize = errors.New("dependency file too large")
 // content is only a header. Absent optional inputs are left out.
 // Errors: domain.ErrNotFound (absent required input), errDepsOversize, or the
 // read failure.
-func (b *Bernard) readInputs(ctx context.Context, name domain.RepoName, rev domain.Revision, inputs []ports.DepsInput, changed []domain.TreePath) (files map[domain.TreePath][]byte, partial map[domain.TreePath]bool, err error) {
-	type want struct{ optional, header, listedHeader, full, changed bool }
-	wants := map[domain.TreePath]*want{}
+func (b *Bernard) readInputs(ctx context.Context, repo domain.RepoID, rev domain.Revision, inputs []ports.DepsInput, changed []domain.TreePath) (files map[domain.TreePath][]byte, partial map[domain.TreePath]bool, err error) {
+	wants := map[domain.TreePath]*depsWant{}
 	var order []domain.TreePath
-	add := func(tp domain.TreePath, w want) {
+	add := func(tp domain.TreePath, w depsWant) {
 		prev, ok := wants[tp]
 		if !ok {
 			wants[tp] = &w
@@ -745,51 +744,62 @@ func (b *Bernard) readInputs(ctx context.Context, name domain.RepoName, rev doma
 		prev.changed = prev.changed || w.changed
 	}
 	for _, in := range inputs {
-		add(in.Path, want{optional: in.Optional, header: in.Header, listedHeader: in.Header, full: !in.Header})
+		add(in.Path, depsWant{optional: in.Optional, header: in.Header, listedHeader: in.Header, full: !in.Header})
 	}
 	for _, tp := range changed {
-		add(tp, want{optional: true, changed: true})
+		add(tp, depsWant{optional: true, changed: true})
 	}
 	files, partial = map[domain.TreePath][]byte{}, map[domain.TreePath]bool{}
 	for _, tp := range order {
 		w := wants[tp]
-		var content []byte
-		var ok bool
-		switch {
-		case w.changed:
-			content, ok, err = b.readDepsFile(ctx, name, rev, tp, maxReportFileBytes)
-			if err == nil && !ok {
-				if w.full || !w.listedHeader {
-					err = fmt.Errorf("%w: %s is larger than %d bytes", errDepsOversize, tp, maxReportFileBytes)
-				} else {
-					content, err = b.readDepsHeader(ctx, name, rev, tp)
-					partial[tp] = true
-				}
-			}
-		case w.header:
-			content, err = b.readDepsHeader(ctx, name, rev, tp)
-			partial[tp] = true
-		default:
-			content, ok, err = b.readDepsFile(ctx, name, rev, tp, maxDepsManifestBytes)
-			if err == nil && !ok {
-				err = fmt.Errorf("%w: %s is larger than %d bytes", errDepsOversize, tp, maxDepsManifestBytes)
-			}
-		}
+		content, header, err := b.readInput(ctx, repo, rev, tp, w)
 		if errors.Is(err, domain.ErrNotFound) && w.optional {
-			delete(partial, tp)
 			continue
 		}
 		if err != nil {
 			return nil, nil, err
+		}
+		if header {
+			partial[tp] = true
 		}
 		files[tp] = content
 	}
 	return files, partial, nil
 }
 
+// depsWant is how readInputs reads one path, merged over every request of it.
+type depsWant struct{ optional, header, listedHeader, full, changed bool }
+
+// readInput reads the path tp the way w asks; header tells that the content
+// is only the header of the file.
+func (b *Bernard) readInput(ctx context.Context, repo domain.RepoID, rev domain.Revision, tp domain.TreePath, w *depsWant) (content []byte, header bool, err error) {
+	var ok bool
+	switch {
+	case w.changed:
+		content, ok, err = b.readDepsFile(ctx, repo, rev, tp, maxReportFileBytes)
+		if err == nil && !ok {
+			if w.full || !w.listedHeader {
+				return nil, false, fmt.Errorf("%w: %s is larger than %d bytes", errDepsOversize, tp, maxReportFileBytes)
+			}
+			content, err = b.readDepsHeader(ctx, repo, rev, tp)
+			return content, true, err
+		}
+		return content, false, err
+	case w.header:
+		content, err = b.readDepsHeader(ctx, repo, rev, tp)
+		return content, true, err
+	default:
+		content, ok, err = b.readDepsFile(ctx, repo, rev, tp, maxDepsManifestBytes)
+		if err == nil && !ok {
+			err = fmt.Errorf("%w: %s is larger than %d bytes", errDepsOversize, tp, maxDepsManifestBytes)
+		}
+		return content, false, err
+	}
+}
+
 // readDepsHeader reads at most ports.DepsHeaderBytes of a file of any size.
-func (b *Bernard) readDepsHeader(ctx context.Context, name domain.RepoName, rev domain.Revision, tp domain.TreePath) ([]byte, error) {
-	_, rc, err := b.cfg.Reader.OpenBlob(ctx, name, rev, tp)
+func (b *Bernard) readDepsHeader(ctx context.Context, repo domain.RepoID, rev domain.Revision, tp domain.TreePath) ([]byte, error) {
+	_, rc, err := b.cfg.Reader.OpenBlob(ctx, repo, rev, tp)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", tp, err)
 	}
@@ -802,12 +812,12 @@ func (b *Bernard) readDepsHeader(ctx context.Context, name domain.RepoName, rev 
 }
 
 // readManifest reads a file; ok is false when it is larger than the limit.
-func (b *Bernard) readManifest(ctx context.Context, name domain.RepoName, rev domain.Revision, tp domain.TreePath) ([]byte, bool, error) {
-	return b.readDepsFile(ctx, name, rev, tp, maxDepsManifestBytes)
+func (b *Bernard) readManifest(ctx context.Context, repo domain.RepoID, rev domain.Revision, tp domain.TreePath) ([]byte, bool, error) {
+	return b.readDepsFile(ctx, repo, rev, tp, maxDepsManifestBytes)
 }
 
-func (b *Bernard) readDepsFile(ctx context.Context, name domain.RepoName, rev domain.Revision, tp domain.TreePath, limit int) ([]byte, bool, error) {
-	info, rc, err := b.cfg.Reader.OpenBlob(ctx, name, rev, tp)
+func (b *Bernard) readDepsFile(ctx context.Context, repo domain.RepoID, rev domain.Revision, tp domain.TreePath, limit int) ([]byte, bool, error) {
+	info, rc, err := b.cfg.Reader.OpenBlob(ctx, repo, rev, tp)
 	if err != nil {
 		return nil, false, fmt.Errorf("read %s: %w", tp, err)
 	}

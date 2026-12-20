@@ -65,7 +65,7 @@ func (c *CI) handleDelete(ctx context.Context, t ciTrigger, u domain.RefUpdate, 
 	if tip.commit.IsZero() {
 		return nil // no default branch to run from
 	}
-	head, _, err := c.cfg.Git.ListRange(ctx, t.repo, domain.ObjectID{}, tip.commit, 1)
+	head, _, err := c.cfg.Git.ListRange(ctx, repo.ID, domain.ObjectID{}, tip.commit, 1)
 	if err != nil {
 		return fmt.Errorf("read the head commit of %s: %w", tip.branch, err)
 	}

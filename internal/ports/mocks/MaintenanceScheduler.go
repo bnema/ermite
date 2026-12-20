@@ -48,8 +48,8 @@ func (_m *MaintenanceScheduler) EXPECT() *MaintenanceScheduler_Expecter {
 }
 
 // Schedule provides a mock function for the type MaintenanceScheduler
-func (_mock *MaintenanceScheduler) Schedule(ctx context.Context, name domain.RepoName) {
-	_mock.Called(ctx, name)
+func (_mock *MaintenanceScheduler) Schedule(ctx context.Context, repo domain.RepoID) {
+	_mock.Called(ctx, repo)
 	return
 }
 
@@ -60,20 +60,20 @@ type MaintenanceScheduler_Schedule_Call struct {
 
 // Schedule is a helper method to define mock.On call
 //   - ctx context.Context
-//   - name domain.RepoName
-func (_e *MaintenanceScheduler_Expecter) Schedule(ctx any, name any) *MaintenanceScheduler_Schedule_Call {
-	return &MaintenanceScheduler_Schedule_Call{Call: _e.mock.On("Schedule", ctx, name)}
+//   - repo domain.RepoID
+func (_e *MaintenanceScheduler_Expecter) Schedule(ctx any, repo any) *MaintenanceScheduler_Schedule_Call {
+	return &MaintenanceScheduler_Schedule_Call{Call: _e.mock.On("Schedule", ctx, repo)}
 }
 
-func (_c *MaintenanceScheduler_Schedule_Call) Run(run func(ctx context.Context, name domain.RepoName)) *MaintenanceScheduler_Schedule_Call {
+func (_c *MaintenanceScheduler_Schedule_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *MaintenanceScheduler_Schedule_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -88,7 +88,7 @@ func (_c *MaintenanceScheduler_Schedule_Call) Return() *MaintenanceScheduler_Sch
 	return _c
 }
 
-func (_c *MaintenanceScheduler_Schedule_Call) RunAndReturn(run func(ctx context.Context, name domain.RepoName)) *MaintenanceScheduler_Schedule_Call {
+func (_c *MaintenanceScheduler_Schedule_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID)) *MaintenanceScheduler_Schedule_Call {
 	_c.Run(run)
 	return _c
 }

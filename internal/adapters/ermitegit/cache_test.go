@@ -40,14 +40,14 @@ func TestCacheIsBoundedAndEvictsLeastRecentlyUsed(t *testing.T) {
 		fx = append(fx, commitOf(t, data, fmt.Sprintf("r%d", i)))
 	}
 	for _, f := range fx {
-		res, err := a.ResolveRevision(ctx, f.Name, domain.Revision{})
+		res, err := a.ResolveRevision(ctx, f.ID, domain.Revision{})
 		require.NoError(t, err)
 		require.Equal(t, f.Git("rev-parse", "HEAD"), res.CommitID.String())
 		assert.LessOrEqual(t, a.OpenRepos(), 3)
 	}
 	assert.Equal(t, 3, a.OpenRepos())
 	// An evicted repository is opened again on the next read.
-	res, err := a.ResolveRevision(ctx, fx[0].Name, domain.Revision{})
+	res, err := a.ResolveRevision(ctx, fx[0].ID, domain.Revision{})
 	require.NoError(t, err)
 	assert.Equal(t, fx[0].Git("rev-parse", "HEAD"), res.CommitID.String())
 	assert.Equal(t, 3, a.OpenRepos())
@@ -64,13 +64,13 @@ func TestEvictionDoesNotCutAStream(t *testing.T) {
 	f.Commit("big")
 	other := commitOf(t, data, "other")
 
-	_, rc, err := a.OpenBlob(ctx, f.Name, domain.Revision{}, readertest.TreePath(t, "big.bin"))
+	_, rc, err := a.OpenBlob(ctx, f.ID, domain.Revision{}, readertest.TreePath(t, "big.bin"))
 	require.NoError(t, err)
 	head := make([]byte, 1000)
 	_, err = rc.Read(head)
 	require.NoError(t, err)
 
-	_, err = a.ResolveRevision(ctx, other.Name, domain.Revision{}) // evicts "big"
+	_, err = a.ResolveRevision(ctx, other.ID, domain.Revision{}) // evicts "big"
 	require.NoError(t, err)
 	assert.Equal(t, 1, a.OpenRepos())
 
@@ -93,16 +93,16 @@ func TestConcurrentReadsEvictionAndPushes(t *testing.T) {
 		wg.Go(func() {
 			for i := range 40 {
 				f := fx[(w+i)%len(fx)]
-				if _, err := a.ListRefs(ctx, f.Name); err != nil {
+				if _, err := a.ListRefs(ctx, f.ID); err != nil {
 					t.Error(err)
 					return
 				}
-				page, err := a.ListCommits(ctx, f.Name, ports.CommitQuery{Limit: 5})
+				page, err := a.ListCommits(ctx, f.ID, ports.CommitQuery{Limit: 5})
 				if err != nil || len(page.Commits) != 1 {
 					t.Errorf("%v %v", err, page)
 					return
 				}
-				if _, err := a.GetTree(ctx, f.Name, domain.Revision{}, domain.TreePath{}, true); err != nil {
+				if _, err := a.GetTree(ctx, f.ID, domain.Revision{}, domain.TreePath{}, true); err != nil {
 					t.Error(err)
 					return
 				}
@@ -111,7 +111,7 @@ func TestConcurrentReadsEvictionAndPushes(t *testing.T) {
 	}
 	wg.Wait()
 	a.Close()
-	_, err := a.ListRefs(ctx, fx[0].Name)
+	_, err := a.ListRefs(ctx, fx[0].ID)
 	assert.ErrorIs(t, err, ermitegit.ErrClosed)
 }
 
@@ -129,15 +129,15 @@ func TestUnsupportedRepositoryFallsBackToGit(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(h.Bare, "objects", "info", "alternates"), []byte(filepath.Join(other, "objects")+"\n"), 0o644))
 
 	for range 3 {
-		want, err := g.ListRefs(ctx, h.Name)
+		want, err := g.ListRefs(ctx, h.ID)
 		require.NoError(t, err)
-		got, err := a.ListRefs(ctx, h.Name)
+		got, err := a.ListRefs(ctx, h.ID)
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
-		page, err := a.ListCommits(ctx, h.Name, ports.CommitQuery{Limit: 100})
+		page, err := a.ListCommits(ctx, h.ID, ports.CommitQuery{Limit: 100})
 		require.NoError(t, err)
 		assert.Len(t, page.Commits, 6)
-		tree, err := a.GetTree(ctx, h.Name, domain.Revision{}, domain.TreePath{}, true)
+		tree, err := a.GetTree(ctx, h.ID, domain.Revision{}, domain.TreePath{}, true)
 		require.NoError(t, err)
 		assert.NotEmpty(t, tree.Entries)
 	}
@@ -151,13 +151,13 @@ func TestRepositoryBecomingUnsupportedFallsBack(t *testing.T) {
 	ctx := context.Background()
 	a, g, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), func(c *ermitegit.Config) { c.RefreshEvery = -1 })
 	h := readertest.NewHistory(t, data)
-	_, err := a.ListRefs(ctx, h.Name)
+	_, err := a.ListRefs(ctx, h.ID)
 	require.NoError(t, err)
 
 	h.Git("replace", h.C2, h.C3)
-	want, err := g.ListRefs(ctx, h.Name)
+	want, err := g.ListRefs(ctx, h.ID)
 	require.NoError(t, err)
-	got, err := a.ListRefs(ctx, h.Name)
+	got, err := a.ListRefs(ctx, h.ID)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 }
@@ -169,11 +169,11 @@ func TestOtherOpenErrorsAreReturned(t *testing.T) {
 	f := commitOf(t, data, "broken")
 	// A corrupt packed-refs is neither unsupported nor missing.
 	require.NoError(t, os.WriteFile(filepath.Join(f.Bare, "packed-refs"), []byte("not a packed-refs file\n"), 0o644))
-	_, err := a.ListRefs(ctx, f.Name)
+	_, err := a.ListRefs(ctx, f.ID)
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, domain.ErrNotFound)
 
-	_, err = a.ListRefs(ctx, readertest.RepoName(t, "ghost"))
+	_, err = a.ListRefs(ctx, readertest.IDOf("ghost"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -182,11 +182,11 @@ func TestCancelledContext(t *testing.T) {
 	f := commitOf(t, data, "ctx")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := a.ListRefs(ctx, f.Name)
+	_, err := a.ListRefs(ctx, f.ID)
 	assert.ErrorIs(t, err, context.Canceled)
-	_, err = a.ListCommits(ctx, f.Name, ports.CommitQuery{Limit: 5})
+	_, err = a.ListCommits(ctx, f.ID, ports.CommitQuery{Limit: 5})
 	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = a.OpenBlob(ctx, f.Name, domain.Revision{}, readertest.TreePath(t, "a.txt"))
+	_, _, err = a.OpenBlob(ctx, f.ID, domain.Revision{}, readertest.TreePath(t, "a.txt"))
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
@@ -200,9 +200,9 @@ func TestEncodedCommitIsServedByGit(t *testing.T) {
 	f.Write("a.txt", "a\n")
 	f.Git("add", "-A")
 	f.Git("-c", "i18n.commitEncoding=ISO-8859-1", "commit", "--quiet", "-m", "caf\xe9")
-	want, err := g.ListCommits(ctx, f.Name, ports.CommitQuery{Limit: 5})
+	want, err := g.ListCommits(ctx, f.ID, ports.CommitQuery{Limit: 5})
 	require.NoError(t, err)
-	got, err := a.ListCommits(ctx, f.Name, ports.CommitQuery{Limit: 5})
+	got, err := a.ListCommits(ctx, f.ID, ports.CommitQuery{Limit: 5})
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	assert.Equal(t, "café", got.Commits[0].Message)
@@ -223,7 +223,7 @@ func TestIdleRepositoriesAreClosed(t *testing.T) {
 		ctx := context.Background()
 		a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), func(c *ermitegit.Config) { c.IdleTTL = idleTTL })
 		f := commitOf(t, data, "idle")
-		_, err := a.ListRefs(ctx, f.Name)
+		_, err := a.ListRefs(ctx, f.ID)
 		require.NoError(t, err)
 		require.Equal(t, 1, a.OpenRepos())
 
@@ -235,7 +235,7 @@ func TestIdleRepositoriesAreClosed(t *testing.T) {
 		assert.Equal(t, 0, a.OpenRepos(), "closed by the first sweep after the TTL")
 
 		// It opens again on the next read.
-		_, err = a.ListRefs(ctx, f.Name)
+		_, err = a.ListRefs(ctx, f.ID)
 		require.NoError(t, err)
 		assert.Equal(t, 1, a.OpenRepos())
 	})
@@ -248,7 +248,7 @@ func TestReadsKeepARepositoryOpen(t *testing.T) {
 		a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), func(c *ermitegit.Config) { c.IdleTTL = idleTTL })
 		f := commitOf(t, data, "busy")
 		for range 10 {
-			_, err := a.ListRefs(ctx, f.Name)
+			_, err := a.ListRefs(ctx, f.ID)
 			require.NoError(t, err)
 			synctest.Sleep(idleTTL / 2)
 			require.Equal(t, 1, a.OpenRepos(), "used within the TTL")
@@ -265,12 +265,12 @@ func TestRefreshIsNotAUse(t *testing.T) {
 		ctx := context.Background()
 		a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), func(c *ermitegit.Config) { c.IdleTTL = idleTTL })
 		f := commitOf(t, data, "pushed")
-		_, err := a.ListRefs(ctx, f.Name)
+		_, err := a.ListRefs(ctx, f.ID)
 		require.NoError(t, err)
 		// A push every 30 seconds, until the sweep that follows the TTL.
 		for elapsed := time.Duration(0); elapsed < idleTTL+idleTTL/4; elapsed += 30 * time.Second {
 			require.Equal(t, 1, a.OpenRepos(), "open after %v", elapsed)
-			a.Refresh(ctx, f.Name)
+			a.Refresh(ctx, f.ID)
 			synctest.Sleep(30 * time.Second)
 		}
 		assert.Equal(t, 0, a.OpenRepos(), "refreshes kept an unread repository open")
@@ -288,7 +288,7 @@ func TestIdleCloseDoesNotCutAStream(t *testing.T) {
 		f.WriteBytes("big.bin", content)
 		f.Commit("big")
 
-		_, rc, err := a.OpenBlob(ctx, f.Name, domain.Revision{}, readertest.TreePath(t, "big.bin"))
+		_, rc, err := a.OpenBlob(ctx, f.ID, domain.Revision{}, readertest.TreePath(t, "big.bin"))
 		require.NoError(t, err)
 		synctest.Sleep(idleTTL + idleTTL/4)
 		require.Equal(t, 0, a.OpenRepos())
@@ -316,7 +316,7 @@ func TestUnsupportedRepositoryIsTriedAgainAfterTheRetryDelay(t *testing.T) {
 			// ListRefs: git's answer is a one-shot command, where ListCommits
 			// would start a long-lived cat-file process, whose pipes keep the
 			// bubble from ever being idle.
-			_, err := a.ListRefs(ctx, h.Name)
+			_, err := a.ListRefs(ctx, h.ID)
 			require.NoError(t, err)
 		}
 
@@ -350,7 +350,7 @@ func TestCloseReleasesMappingsSynchronously(t *testing.T) {
 	a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), nil)
 	h := readertest.NewHistory(t, data)
 	h.Maintain()
-	_, err := a.ListCommits(ctx, h.Name, ports.CommitQuery{Limit: 5})
+	_, err := a.ListCommits(ctx, h.ID, ports.CommitQuery{Limit: 5})
 	require.NoError(t, err)
 	require.True(t, mapped(t, h.Bare), "the commit-graph is mapped while the repository is open")
 	a.Close()
@@ -363,10 +363,10 @@ func TestForgetReleasesMappingsSynchronously(t *testing.T) {
 	a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), nil)
 	h := readertest.NewHistory(t, data)
 	h.Maintain()
-	_, err := a.ListCommits(ctx, h.Name, ports.CommitQuery{Limit: 5})
+	_, err := a.ListCommits(ctx, h.ID, ports.CommitQuery{Limit: 5})
 	require.NoError(t, err)
 	require.True(t, mapped(t, h.Bare))
-	a.Forget(h.Bare)
+	a.Forget(h.ID)
 	assert.False(t, mapped(t, h.Bare))
 }
 
@@ -379,20 +379,35 @@ func TestRefreshAfterAWrite(t *testing.T) {
 	a, g, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), func(c *ermitegit.Config) { c.RefreshEvery = time.Hour })
 	h := readertest.NewHistory(t, data)
 
-	a.Refresh(ctx, h.Name) // not open: nothing to do
+	a.Refresh(ctx, h.ID) // not open: nothing to do
 	assert.Equal(t, 0, a.OpenRepos())
-	_, err := a.ListRefs(ctx, h.Name)
+	_, err := a.ListRefs(ctx, h.ID)
 	require.NoError(t, err)
 
 	h.Git("replace", h.C2, h.C3) // the repository stops being readable by the library
-	a.Refresh(ctx, h.Name)
+	a.Refresh(ctx, h.ID)
 	assert.Contains(t, logs.String(), "served by git", "Refresh noticed the replace ref")
-	want, err := g.ListRefs(ctx, h.Name)
+	want, err := g.ListRefs(ctx, h.ID)
 	require.NoError(t, err)
-	got, err := a.ListRefs(ctx, h.Name)
+	got, err := a.ListRefs(ctx, h.ID)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 
 	a.Close()
-	a.Refresh(ctx, h.Name) // after Close: no-op
+	a.Refresh(ctx, h.ID) // after Close: no-op
+}
+
+// An invalid ID names no directory: the read is domain.ErrNotFound and opens
+// nothing, even when an entry of that spelling exists.
+func TestInvalidIDOpensNothing(t *testing.T) {
+	ctx := context.Background()
+	a, _, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), nil)
+	commitOf(t, data, "shared")
+	require.NoError(t, os.Symlink(filepath.Join(data, "repos", readertest.IDOf("shared").Scope()+".git"), filepath.Join(data, "repos", "@shared.git")))
+	for _, id := range []domain.RepoID{"", "shared", "../repos/@" + readertest.IDOf("shared")} {
+		_, err := a.ResolveRevision(ctx, id, domain.Revision{})
+		require.ErrorIs(t, err, domain.ErrNotFound, id)
+		require.NotErrorIs(t, err, domain.ErrInvalid, id)
+	}
+	assert.Equal(t, 0, a.OpenRepos())
 }

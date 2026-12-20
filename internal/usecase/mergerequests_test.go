@@ -58,7 +58,7 @@ func TestCreateReturnsGitFailuresAsErrors(t *testing.T) {
 		t.Parallel()
 		u := newMRUnit(t)
 		u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-		u.git.EXPECT().BranchHead(mock.Anything, u.repo.Name, "feat").Return(domain.ObjectID{}, boom)
+		u.git.EXPECT().BranchHead(mock.Anything, u.repo.ID, "feat").Return(domain.ObjectID{}, boom)
 		_, err := u.mrs.Create(context.Background(), domain.Root(), u.repo.Name, params)
 		require.ErrorIs(t, err, boom)
 		var fe *domain.InvalidFieldsError
@@ -70,7 +70,7 @@ func TestCreateReturnsGitFailuresAsErrors(t *testing.T) {
 		t.Parallel()
 		u := newMRUnit(t)
 		u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-		u.repos.EXPECT().DefaultBranch(mock.Anything, u.repo.Name).Return("", false, boom)
+		u.repos.EXPECT().DefaultBranch(mock.Anything, u.repo.ID).Return("", false, boom)
 		_, err := u.mrs.Create(context.Background(), domain.Root(), u.repo.Name, ports.CreateMergeRequestParams{Title: "t", Source: "feat"})
 		require.ErrorIs(t, err, boom)
 		var fe *domain.InvalidFieldsError
@@ -81,8 +81,8 @@ func TestCreateReturnsGitFailuresAsErrors(t *testing.T) {
 		t.Parallel()
 		u := newMRUnit(t)
 		u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-		u.git.EXPECT().BranchHead(mock.Anything, u.repo.Name, "feat").Return(domain.ObjectID{}, domain.ErrNotFound)
-		u.git.EXPECT().BranchHead(mock.Anything, u.repo.Name, "main").Return(someID(t), nil)
+		u.git.EXPECT().BranchHead(mock.Anything, u.repo.ID, "feat").Return(domain.ObjectID{}, domain.ErrNotFound)
+		u.git.EXPECT().BranchHead(mock.Anything, u.repo.ID, "main").Return(someID(t), nil)
 		_, err := u.mrs.Create(context.Background(), domain.Root(), u.repo.Name, params)
 		assert.Contains(t, fieldsOf(t, err), "source_branch")
 	})
@@ -252,10 +252,10 @@ func TestCompare(t *testing.T) {
 				old = domain.ObjectID{}
 			}
 			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-			u.git.EXPECT().IsAncestor(mock.Anything, u.repo.Name, old, tip).Return(tc.ancestor, tc.ancestorErr)
+			u.git.EXPECT().IsAncestor(mock.Anything, u.repo.ID, old, tip).Return(tc.ancestor, tc.ancestorErr)
 			commits := []domain.Commit{{ID: tip}}
 			if tc.ancestorErr == nil {
-				u.git.EXPECT().ListRange(mock.Anything, u.repo.Name, old, tip, ports.MaxCompareCommits).Return(commits, tc.more, tc.rangeErr)
+				u.git.EXPECT().ListRange(mock.Anything, u.repo.ID, old, tip, ports.MaxCompareCommits).Return(commits, tc.more, tc.rangeErr)
 			}
 			got, err := u.mrs.Compare(context.Background(), domain.Root(), u.repo.Name, old, tip)
 			if tc.ancestorErr != nil {
@@ -286,9 +286,9 @@ func TestPushSummary(t *testing.T) {
 			u := newMRUnit(t)
 			old, tip := someID(t), oidFrom(t, "2222222222222222222222222222222222222222")
 			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-			u.git.EXPECT().IsAncestor(mock.Anything, u.repo.Name, old, tip).Return(tc.ancestor, tc.ancestorErr)
+			u.git.EXPECT().IsAncestor(mock.Anything, u.repo.ID, old, tip).Return(tc.ancestor, tc.ancestorErr)
 			if tc.ancestor && tc.ancestorErr == nil {
-				u.git.EXPECT().ListRange(mock.Anything, u.repo.Name, old, tip, ports.MaxPushSummaryCommits).Return([]domain.Commit{{ID: tip}}, tc.more, tc.rangeErr)
+				u.git.EXPECT().ListRange(mock.Anything, u.repo.ID, old, tip, ports.MaxPushSummaryCommits).Return([]domain.Commit{{ID: tip}}, tc.more, tc.rangeErr)
 			}
 			got, err := u.mrs.PushSummary(context.Background(), domain.Root(), u.repo.Name, old, tip)
 			if tc.ancestorErr != nil {
@@ -332,12 +332,12 @@ func TestReadTrackingSharedPosition(t *testing.T) {
 			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(mr, nil)
 			u.store.EXPECT().ListComments(mock.Anything, u.repo.ID, int64(1)).Return(nil, nil)
 			u.store.EXPECT().GetRead(mock.Anything, u.repo.ID, int64(1)).Return(read, nil)
-			u.git.EXPECT().HasCommit(mock.Anything, u.repo.Name, head).Return(true, nil)
+			u.git.EXPECT().HasCommit(mock.Anything, u.repo.ID, head).Return(true, nil)
 			commits := []domain.Commit{{ID: head}}
 			if tc.readIndex >= 0 {
 				commits = append(commits, domain.Commit{ID: old})
 			}
-			u.git.EXPECT().ListRange(mock.Anything, u.repo.Name, domain.ObjectID{}, head, usecase.MaxMergeRequestCommits).Return(commits, false, nil)
+			u.git.EXPECT().ListRange(mock.Anything, u.repo.ID, domain.ObjectID{}, head, usecase.MaxMergeRequestCommits).Return(commits, false, nil)
 			detail, err := u.mrs.Get(context.Background(), tc.principal, u.repo.Name, 1, ports.GetMergeRequestOptions{})
 			require.NoError(t, err)
 			expected := 0
@@ -423,13 +423,13 @@ func TestAddCommentRejectsStaleAnchorAfterRetarget(t *testing.T) {
 	u.meta.EXPECT().Get(mock.Anything, repo).Return(u.repo, nil)
 	u.store.EXPECT().Get(mock.Anything, u.repo.ID, mr.Number).Return(mr, nil).Once()
 	u.store.EXPECT().Get(mock.Anything, u.repo.ID, mr.Number).Return(fresh, nil).Once()
-	u.git.EXPECT().BranchHead(mock.Anything, repo, mr.Source).Return(head, nil).Once()
-	u.git.EXPECT().BranchHead(mock.Anything, repo, mr.Target).Return(base, nil).Once()
-	u.git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(base, nil).Once()
+	u.git.EXPECT().BranchHead(mock.Anything, u.repo.ID, mr.Source).Return(head, nil).Once()
+	u.git.EXPECT().BranchHead(mock.Anything, u.repo.ID, mr.Target).Return(base, nil).Once()
+	u.git.EXPECT().MergeBase(mock.Anything, u.repo.ID, base, head).Return(base, nil).Once()
 	diff := domain.Diff{Files: []domain.FileDiff{{NewPath: "a.txt", Hunks: []domain.Hunk{{
 		Lines: []domain.Line{{Kind: domain.LineAddition, NewNumber: 1}},
 	}}}}}
-	u.git.EXPECT().DiffCommits(mock.Anything, repo, base, head, mock.Anything).Return(domain.DiffStats{}, diff, nil).Twice()
+	u.git.EXPECT().DiffCommits(mock.Anything, u.repo.ID, base, head, mock.Anything).Return(domain.DiffStats{}, diff, nil).Twice()
 	u.store.EXPECT().SaveComment(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict).Once()
 	_, err := u.mrs.AddComment(t.Context(), domain.Root(), repo, mr.Number, ports.AddCommentParams{
 		Path: "a.txt", Line: 1, Side: domain.SideNew, Text: "note",

@@ -28,7 +28,7 @@ var _ ports.GitArchive = (*Git)(nil)
 // not by a gzip binary. A client that goes away ends ctx, which kills git.
 // Nothing is written to w when the commit does not exist
 // (domain.ErrNotFound).
-func (g *Git) Archive(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, prefix string, w io.Writer) error {
+func (g *Git) Archive(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, prefix string, w io.Writer) error {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return err

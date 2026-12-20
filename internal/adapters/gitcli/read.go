@@ -35,90 +35,27 @@ func notFound(err error) bool { return errors.Is(err, errObjectMissing) }
 // ListRefs lists HEAD, the branches and the tags with `git for-each-ref`.
 // An annotated tag is followed to its commit; a tag of a tag is followed with
 // one `cat-file` request each.
-func (g *Git) ListRefs(ctx context.Context, repo domain.RepoName) ([]domain.Ref, error) {
+func (g *Git) ListRefs(ctx context.Context, repo domain.RepoID) ([]domain.Ref, error) {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return nil, err
 	}
-	type raw struct {
-		name, id, typ, derefID, derefType string
-	}
-	var raws []raw
-	args := readArgs(dir, "for-each-ref",
-		"--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)",
-		headsRefPrefix, tagsRefPrefix)
-	err = g.pipe(ctx, args, func(r *bufio.Reader) error {
-		lr := newLineReader(r, maxRefLine)
-		for {
-			line, _, err := lr.next()
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			f := strings.Split(string(line), "\x00")
-			if len(f) != 5 {
-				return fmt.Errorf("git for-each-ref: unexpected line %q", truncateText(string(line)))
-			}
-			raws = append(raws, raw{f[0], f[1], f[2], f[3], f[4]})
-		}
-	})
+	raws, err := g.forEachRef(ctx, dir)
 	if err != nil {
 		return nil, fmt.Errorf("list refs of %q: %w", repo, err)
 	}
-
-	refs := make([]domain.Ref, 0, len(raws)+1)
-	byName := make(map[string]domain.Ref, len(raws))
-	var nested []int // indices in refs of tags that point to a tag
-	for _, rw := range raws {
-		ref := domain.Ref{Name: rw.name}
-		switch {
-		case strings.HasPrefix(rw.name, headsRefPrefix):
-			ref.Kind, ref.ShortName = domain.RefKindBranch, strings.TrimPrefix(rw.name, headsRefPrefix)
-		case strings.HasPrefix(rw.name, tagsRefPrefix):
-			ref.Kind, ref.ShortName = domain.RefKindTag, strings.TrimPrefix(rw.name, tagsRefPrefix)
-		default:
-			continue
-		}
-		if ref.ID, err = domain.ParseObjectID(rw.id); err != nil {
-			return nil, fmt.Errorf("list refs of %q: %w", repo, err)
-		}
-		switch {
-		case rw.typ == "commit":
-			ref.CommitID = ref.ID
-		case rw.typ == "tag" && rw.derefType == "commit":
-			if ref.CommitID, err = domain.ParseObjectID(rw.derefID); err != nil {
-				return nil, fmt.Errorf("list refs of %q: %w", repo, err)
-			}
-		case rw.typ == "tag" && rw.derefType == "tag":
-			nested = append(nested, len(refs))
-		}
-		refs = append(refs, ref)
-		byName[ref.Name] = ref
+	refs, nested, err := parseRefs(raws)
+	if err != nil {
+		return nil, fmt.Errorf("list refs of %q: %w", repo, err)
 	}
 	if len(nested) > 0 {
-		err := g.cat.do(ctx, dir, func(c *catConn) error {
-			for _, i := range nested {
-				h, err := c.info(refs[i].Name + "^{commit}")
-				if notFound(err) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				if refs[i].CommitID, err = domain.ParseObjectID(h.ID); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
+		if err := g.followNestedTags(ctx, dir, refs, nested); err != nil {
 			return nil, fmt.Errorf("follow tags of %q: %w", repo, err)
 		}
-		for _, i := range nested {
-			byName[refs[i].Name] = refs[i]
-		}
+	}
+	byName := make(map[string]domain.Ref, len(refs))
+	for _, ref := range refs {
+		byName[ref.Name] = ref
 	}
 
 	head := domain.Ref{Name: "HEAD", Kind: domain.RefKindHead}
@@ -132,6 +69,89 @@ func (g *Git) ListRefs(ctx context.Context, repo domain.RepoName) ([]domain.Ref,
 		head.ShortName = short // unborn branch
 	}
 	return append([]domain.Ref{head}, refs...), nil
+}
+
+// rawRef is a line of `git for-each-ref` in ListRefs.
+type rawRef struct {
+	name, id, typ, derefID, derefType string
+}
+
+// forEachRef lists the branches and tags of the repository in dir.
+func (g *Git) forEachRef(ctx context.Context, dir string) ([]rawRef, error) {
+	var raws []rawRef
+	args := readArgs(dir, "for-each-ref",
+		"--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)",
+		headsRefPrefix, tagsRefPrefix)
+	err := g.pipe(ctx, args, func(r *bufio.Reader) error {
+		lr := newLineReader(r, maxRefLine)
+		for {
+			line, _, err := lr.next()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			f := strings.Split(string(line), "\x00")
+			if len(f) != 5 {
+				return fmt.Errorf("git for-each-ref: unexpected line %q", truncateText(string(line)))
+			}
+			raws = append(raws, rawRef{f[0], f[1], f[2], f[3], f[4]})
+		}
+	})
+	return raws, err
+}
+
+// parseRefs turns the lines of forEachRef into refs; nested are the indices
+// in refs of the tags that point to a tag, whose commit is not known yet.
+func parseRefs(raws []rawRef) (refs []domain.Ref, nested []int, err error) {
+	refs = make([]domain.Ref, 0, len(raws)+1)
+	for _, rw := range raws {
+		ref := domain.Ref{Name: rw.name}
+		switch {
+		case strings.HasPrefix(rw.name, headsRefPrefix):
+			ref.Kind, ref.ShortName = domain.RefKindBranch, strings.TrimPrefix(rw.name, headsRefPrefix)
+		case strings.HasPrefix(rw.name, tagsRefPrefix):
+			ref.Kind, ref.ShortName = domain.RefKindTag, strings.TrimPrefix(rw.name, tagsRefPrefix)
+		default:
+			continue
+		}
+		if ref.ID, err = domain.ParseObjectID(rw.id); err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case rw.typ == "commit":
+			ref.CommitID = ref.ID
+		case rw.typ == "tag" && rw.derefType == "commit":
+			if ref.CommitID, err = domain.ParseObjectID(rw.derefID); err != nil {
+				return nil, nil, err
+			}
+		case rw.typ == "tag" && rw.derefType == "tag":
+			nested = append(nested, len(refs))
+		}
+		refs = append(refs, ref)
+	}
+	return refs, nested, nil
+}
+
+// followNestedTags sets the commit of the tags of refs at the indices nested,
+// tags of tags, with one `cat-file` request each.
+func (g *Git) followNestedTags(ctx context.Context, dir string, refs []domain.Ref, nested []int) error {
+	return g.cat.do(ctx, dir, func(c *catConn) error {
+		for _, i := range nested {
+			h, err := c.info(refs[i].Name + "^{commit}")
+			if notFound(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if refs[i].CommitID, err = domain.ParseObjectID(h.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // readHead returns the ref HEAD of the bare repository in dir points to, or
@@ -192,7 +212,7 @@ func lookupRevisionCandidate(c *catConn, candidate domain.RevisionCandidate) (do
 }
 
 // ResolveRevision resolves a revision with `cat-file`.
-func (g *Git) ResolveRevision(ctx context.Context, repo domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error) {
+func (g *Git) ResolveRevision(ctx context.Context, repo domain.RepoID, rev domain.Revision) (domain.ResolvedRevision, error) {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.ResolvedRevision{}, err
@@ -212,7 +232,7 @@ func (g *Git) ResolveRevision(ctx context.Context, repo domain.RepoName, rev dom
 // tag, full ref name, HEAD; a single segment may also be a commit id), longest
 // first, with up to one `cat-file` request per candidate on the repository's
 // process. At most domain.MaxRefPathTries segments are tried.
-func (g *Git) ResolveRefPath(ctx context.Context, repo domain.RepoName, path string) (domain.RefPath, error) {
+func (g *Git) ResolveRefPath(ctx context.Context, repo domain.RepoID, path string) (domain.RefPath, error) {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.RefPath{}, err
@@ -269,7 +289,7 @@ func (g *Git) lookup(ctx context.Context, dir string, rev domain.Revision, path 
 // `git ls-tree -r -z`, in its order, up to the bounds of the port.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter parses git output into domain values; limits and rules come from the port
-func (g *Git) ListPaths(ctx context.Context, repo domain.RepoName, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error) {
+func (g *Git) ListPaths(ctx context.Context, repo domain.RepoID, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error) {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.PathList{}, err
@@ -318,7 +338,7 @@ var _ ports.TreeFileLister = (*Git)(nil)
 // ListFileSizes lists the regular files of a commit with their sizes, with one
 // `git ls-tree -r -l -z`, in tree order. Symbolic links and submodules are
 // skipped. At most limit files are returned; Truncated tells there were more.
-func (g *Git) ListFileSizes(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, limit int) (domain.FileSizes, error) {
+func (g *Git) ListFileSizes(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, limit int) (domain.FileSizes, error) {
 	return g.listFileSizes(ctx, repo, commit, limit, domain.MaxPathBytes)
 }
 
@@ -329,7 +349,7 @@ const maxSizeRecordBytes = 4096 + 128
 // listFileSizes is ListFileSizes with an aggregate bound on the path bytes.
 // It stops, Truncated, at limit files, at maxBytes of paths or at a record
 // longer than maxSizeRecordBytes.
-func (g *Git) listFileSizes(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, limit, maxBytes int) (domain.FileSizes, error) {
+func (g *Git) listFileSizes(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, limit, maxBytes int) (domain.FileSizes, error) {
 	if limit < 1 || commit.IsZero() {
 		return domain.FileSizes{}, fmt.Errorf("file sizes: %w: limit %d", domain.ErrInvalid, limit)
 	}
@@ -377,7 +397,7 @@ func (g *Git) listFileSizes(ctx context.Context, repo domain.RepoName, commit do
 // GetTree lists a directory with `git ls-tree -z -l`.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter parses git output into domain values; limits and rules come from the port
-func (g *Git) GetTree(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath, includeLast bool) (domain.Tree, error) {
+func (g *Git) GetTree(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath, includeLast bool) (domain.Tree, error) {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.Tree{}, err
@@ -603,7 +623,7 @@ func signature(name, email, unix string) (domain.Signature, error) {
 // ListCommits pages through `git log`, which stops after Skip+Limit+1 commits.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter parses git output into domain values; limits and rules come from the port
-func (g *Git) ListCommits(ctx context.Context, repo domain.RepoName, q ports.CommitQuery) (ports.CommitPage, error) {
+func (g *Git) ListCommits(ctx context.Context, repo domain.RepoID, q ports.CommitQuery) (ports.CommitPage, error) {
 	if err := q.Validate(); err != nil {
 		return ports.CommitPage{}, err
 	}

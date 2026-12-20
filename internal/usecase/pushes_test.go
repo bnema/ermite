@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -112,7 +111,8 @@ func TestPushesOpen(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return()
 
 		_, err := f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true)
@@ -131,6 +131,21 @@ func TestPushesOpen(t *testing.T) {
 		// The bus mock expects no Publish: the repository was not created here.
 		_, err := f.pushes.Open(ctx, domain.Root(), n, true)
 		require.NoError(t, err)
+	})
+
+	t.Run("a repository deleted during its first push is not found", func(t *testing.T) {
+		t.Parallel()
+		f := newPushFixture(t) // the bus mock expects no Publish
+		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
+		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(nil).Once()
+
+		_, err := f.pushes.Open(ctx, domain.Root(), n, true)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		assert.NotErrorIs(t, err, domain.ErrConflict)
 	})
 
 	t.Run("store failure", func(t *testing.T) {
@@ -306,10 +321,10 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("sets pushed_at, publishes the exact updates, schedules maintenance", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		repo := domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now.Add(-time.Hour)}
 		expectRepoMutation(t, f.meta, repo, domain.Repo{ID: testRepoID(n.String()), Name: n, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, PushedAt: now, ActiveAt: now}).Once()
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, domain.PushEvent{Repo: n, RepoID: repo.ID, Updates: ups, At: now, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt}).Return()
 
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
@@ -318,12 +333,12 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("tells the reader that the repository changed", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		fresh := mocks.NewRepoFreshener(t)
-		fresh.EXPECT().Refresh(ctx, n).Return().Once()
+		fresh.EXPECT().Refresh(ctx, testRepoID(n.String())).Return().Once()
 		f.pushes.WithFreshener(fresh)
 		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n}, nil)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -331,12 +346,12 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("tells the refs observer before publishing", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		refs := mocks.NewRefsObserver(t)
 		told := refs.EXPECT().RefsChanged(testRepoID(n.String())).Return().Once()
 		f.pushes.WithRefsObserver(refs)
 		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n}, nil)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().NotBefore(told)
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -344,10 +359,10 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("pushed_at preserves a later push", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		later := domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now.Add(time.Second), ActiveAt: now.Add(time.Second)}
 		expectPushMutation(t, f.meta, later, nil) // a later push recorded meanwhile
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -355,9 +370,9 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("a deleted repository is not an error", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		expectPushMutation(t, f.meta, domain.Repo{}, domain.ErrNotFound)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", true, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -365,9 +380,9 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("a repository deleted before the default branch step is not an error", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		expectPushMutation(t, f.meta, domain.Repo{}, domain.ErrNotFound)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("", false, domain.ErrNotFound)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("", false, domain.ErrNotFound)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -375,10 +390,10 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("a repository deleted before HEAD is set is not an error", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		expectPushMutation(t, f.meta, domain.Repo{}, domain.ErrNotFound)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("trunk", false, nil)
-		f.git.EXPECT().SetDefaultBranch(ctx, n, "main").Return(domain.ErrNotFound)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("trunk", false, nil)
+		f.git.EXPECT().SetDefaultBranch(ctx, testRepoID(n.String()), "main").Return(domain.ErrNotFound)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups))
 	})
@@ -386,10 +401,10 @@ func TestPushesRecord(t *testing.T) {
 	t.Run("every step runs when one fails", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		boom := errors.New("boom")
 		expectPushMutation(t, f.meta, domain.Repo{}, boom)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("", false, boom)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("", false, boom)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		err := f.pushes.Record(ctx, p, n, testRepoID(n.String()), ups)
 		assert.ErrorIs(t, err, boom)
@@ -424,11 +439,11 @@ func TestPushesDefaultBranchRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newPushFixture(t)
-			f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+			f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 			expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now, ActiveAt: now}, nil)
-			f.git.EXPECT().DefaultBranch(ctx, n).Return(tt.head, tt.exists, nil)
+			f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return(tt.head, tt.exists, nil)
 			if tt.want != "" {
-				f.git.EXPECT().SetDefaultBranch(ctx, n, tt.want).Return(nil)
+				f.git.EXPECT().SetDefaultBranch(ctx, testRepoID(n.String()), tt.want).Return(nil)
 			}
 			f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 			require.NoError(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), tt.updates))
@@ -438,11 +453,11 @@ func TestPushesDefaultBranchRule(t *testing.T) {
 	t.Run("set failure is reported", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
-		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
+		f.sched.EXPECT().Schedule(ctx, testRepoID(n.String())).Return().Once()
 		boom := errors.New("boom")
 		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n, PushedAt: now, ActiveAt: now}, nil)
-		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", false, nil)
-		f.git.EXPECT().SetDefaultBranch(ctx, n, "dev").Return(boom)
+		f.git.EXPECT().DefaultBranch(ctx, testRepoID(n.String())).Return("main", false, nil)
+		f.git.EXPECT().SetDefaultBranch(ctx, testRepoID(n.String()), "dev").Return(boom)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return()
 		assert.ErrorIs(t, f.pushes.Record(ctx, p, n, testRepoID(n.String()), []domain.RefUpdate{up("refs/heads/dev")}), boom)
 	})
@@ -453,45 +468,23 @@ var mockAny = mock.Anything
 
 // check is Pushes.Check for a push with nothing in quarantine.
 func (f *pushFixture) check(ctx context.Context, p domain.Principal, n domain.RepoName, ups []domain.RefUpdate) error {
-	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n}, nil).Maybe()
+	f.meta.EXPECT().GetByID(ctx, testRepoID(n.String())).Return(domain.Repo{ID: testRepoID(n.String()), Name: n}, nil).Maybe()
 	return f.pushes.Check(ctx, p, n, testRepoID(n.String()), ups, ports.PushObjects{})
 }
 
-type fakePushTrees struct {
-	path        string
-	err         error
-	diffErr     error
-	got         []domain.RefUpdate
-	objs        ports.PushObjects
-	bounds      domain.PushWalkBounds
-	subtreePath string
-	calls       int
-	old, new    domain.ObjectID
-	data        *domain.PushSubtrees
-	change      bool
-}
-
-func (g *fakePushTrees) PushSubtrees(_ context.Context, _ domain.RepoName, ups []domain.RefUpdate, o ports.PushObjects, path string, bounds domain.PushWalkBounds) (domain.PushSubtrees, error) {
-	g.got, g.objs, g.subtreePath, g.bounds = ups, o, path, bounds
-	if g.data != nil {
-		return *g.data, g.err
-	}
+// pushSubtrees is what PushSubtrees reads of ups: every end a commit, and,
+// when entry is set, a workflow directory in each new end.
+func pushSubtrees(ups []domain.RefUpdate, entry bool) domain.PushSubtrees {
 	t := domain.PushSubtrees{Ends: map[string]domain.PushObjectType{}, Subtrees: map[string]domain.Subtree{}}
 	for _, up := range ups {
 		t.Ends[up.Old] = domain.PushObjectCommit
 		t.Ends[up.New] = domain.PushObjectCommit
-		if g.path != "" || g.change {
+		if entry {
 			id, _ := domain.ParseObjectID(up.New)
 			t.Subtrees[up.New] = domain.Subtree{Kind: domain.EntryDirectory, ID: id}
 		}
 	}
-	return t, g.err
-}
-
-func (g *fakePushTrees) FirstDifferentEntry(_ context.Context, _ domain.RepoName, _ ports.PushObjects, old, new domain.ObjectID) (string, error) {
-	g.calls++
-	g.old, g.new = old, new
-	return strings.TrimPrefix(g.path, domain.WorkflowDir+"/"), g.diffErr
+	return t
 }
 
 // A push by the token of a job is judged on the workflows it changes, and by it
@@ -500,103 +493,110 @@ func TestPushesCheckRefusesWorkflowChangesOfJobTokens(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	n := name(t, "tools")
+	id := testRepoID("tools")
 	ups := []domain.RefUpdate{{Old: oidA, New: oidB, Ref: "refs/heads/main"}, {Old: domain.ZeroOID, New: oidB, Ref: "refs/tags/v1"}}
 	objs := ports.PushObjects{Dir: "/d/repos/tools.git/objects/incoming-1"}
+	newEnd, err := domain.ParseObjectID(oidB)
+	require.NoError(t, err)
 	exp := now.Add(time.Hour)
-	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j1", Repo: n, RepoID: testRepoID("tools"), ExpiresAt: exp, Permissions: map[string]string{"contents": "write"}})
-	readOnlyJob := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j2", Repo: n, RepoID: testRepoID("tools"), ExpiresAt: exp})
+	job := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j1", Repo: n, RepoID: id, ExpiresAt: exp, Permissions: map[string]string{"contents": "write"}})
+	readOnlyJob := domain.RepoTokenPrincipal(domain.CIRepoToken{ID: "j2", Repo: n, RepoID: id, ExpiresAt: exp})
 
-	build := func(t *testing.T, g *fakePushTrees) *pushFixture {
+	build := func(t *testing.T, g *mocks.PushTreeReader) *pushFixture {
 		f := newPushFixture(t)
-		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID("tools"), Name: n}, nil).Maybe()
+		f.meta.EXPECT().GetByID(ctx, id).Return(domain.Repo{ID: id, Name: n}, nil).Maybe()
 		if g != nil {
 			f.pushes.WithPushTreeReader(g)
 		}
 		f.cirepo.EXPECT().GetRepoToken(ctx, mock.Anything).Return(domain.CIRepoToken{ID: "j1", ExpiresAt: exp}, nil).Maybe()
 		return f
 	}
+	// trees reads the push by the ID of the repository checked: every ref,
+	// from the objects in quarantine, the workflow directory, the default
+	// bounds.
+	trees := func(t *testing.T, read domain.PushSubtrees, err error) *mocks.PushTreeReader {
+		g := mocks.NewPushTreeReader(t)
+		g.EXPECT().PushSubtrees(mock.Anything, id, ups, objs, domain.WorkflowDir, domain.DefaultPushWalkBounds()).Return(read, err).Once()
+		return g
+	}
+	// diff expects the one comparison of the pair the domain chose: the tag
+	// created from nothing to the new end.
+	diff := func(g *mocks.PushTreeReader, entry string, err error) {
+		g.EXPECT().FirstDifferentEntry(mock.Anything, id, objs, domain.ObjectID{}, newEnd).Return(entry, err).Once()
+	}
 
 	t.Run("no workflow touched", func(t *testing.T) {
 		t.Parallel()
-		g := &fakePushTrees{}
-		f := build(t, g)
-		require.NoError(t, f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs))
-		assert.Equal(t, ups, g.got, "every ref is judged")
-		assert.Equal(t, objs, g.objs, "from the objects of the push in quarantine")
-		assert.Equal(t, domain.WorkflowDir, g.subtreePath)
-		assert.Equal(t, domain.DefaultPushWalkBounds(), g.bounds)
-		assert.Zero(t, g.calls)
+		f := build(t, trees(t, pushSubtrees(ups, false), nil)) // no FirstDifferentEntry
+		require.NoError(t, f.pushes.Check(ctx, job, n, id, ups, objs))
 	})
 	t.Run("a workflow touched refuses the whole push with GitHub's text", func(t *testing.T) {
 		t.Parallel()
-		f := build(t, &fakePushTrees{path: ".github/workflows/ci.yml"})
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		g := trees(t, pushSubtrees(ups, true), nil)
+		diff(g, "ci.yml", nil)
+		f := build(t, g)
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission")
 	})
 	t.Run("empty differing entry reports the directory and uses the domain pair once", func(t *testing.T) {
-		g := &fakePushTrees{change: true}
+		g := trees(t, pushSubtrees(ups, true), nil)
+		diff(g, "", nil)
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "workflow `.github/workflows`")
-		assert.Equal(t, 1, g.calls)
-		assert.True(t, g.old.IsZero())
-		assert.Equal(t, oidB, g.new.String())
 	})
 	t.Run("diff invalid is rejected with reason", func(t *testing.T) {
-		g := &fakePushTrees{change: true, diffErr: fmt.Errorf("%w: path too long", domain.ErrInvalid)}
+		g := trees(t, pushSubtrees(ups, true), nil)
+		diff(g, "", fmt.Errorf("%w: path too long", domain.ErrInvalid))
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "path too long")
-		assert.Equal(t, 1, g.calls)
 	})
 	t.Run("diff I/O failure retains its class", func(t *testing.T) {
 		boom := errors.New("diff broke")
-		g := &fakePushTrees{change: true, diffErr: boom}
+		g := trees(t, pushSubtrees(ups, true), nil)
+		diff(g, "", boom)
 		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, boom)
 		assert.NotErrorIs(t, err, domain.ErrRejected)
 	})
 	t.Run("missing endpoint is rejected before diff", func(t *testing.T) {
-		g := &fakePushTrees{data: &domain.PushSubtrees{}}
-		f := build(t, g)
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		f := build(t, trees(t, domain.PushSubtrees{}, nil)) // no FirstDifferentEntry
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
-		assert.Zero(t, g.calls)
 	})
 	t.Run("a failure to tell refuses it, not as a policy", func(t *testing.T) {
 		t.Parallel()
-		f := build(t, &fakePushTrees{err: errors.New("git broke")})
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		f := build(t, trees(t, domain.PushSubtrees{}, errors.New("git broke")))
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, domain.ErrRejected)
 	})
 	t.Run("a push beyond the guard's bounds is refused as a policy, with the reason", func(t *testing.T) {
 		t.Parallel()
-		f := build(t, &fakePushTrees{err: fmt.Errorf("%w: the push brings more than 10000 commits", domain.ErrInvalid)})
-		err := f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs)
+		f := build(t, trees(t, domain.PushSubtrees{}, fmt.Errorf("%w: the push brings more than 10000 commits", domain.ErrInvalid)))
+		err := f.pushes.Check(ctx, job, n, id, ups, objs)
 		require.ErrorIs(t, err, domain.ErrRejected)
 		assert.Contains(t, err.Error(), "more than 10000 commits")
 	})
 	t.Run("without a guard a job token cannot be judged: refused", func(t *testing.T) {
 		t.Parallel()
 		f := build(t, nil)
-		assert.ErrorIs(t, f.pushes.Check(ctx, job, n, testRepoID(n.String()), ups, objs), domain.ErrRejected)
+		assert.ErrorIs(t, f.pushes.Check(ctx, job, n, id, ups, objs), domain.ErrRejected)
 	})
 	t.Run("a job token without contents: write cannot push at all", func(t *testing.T) {
 		t.Parallel()
-		f := build(t, &fakePushTrees{})
-		assert.ErrorIs(t, f.pushes.Check(ctx, readOnlyJob, n, testRepoID(n.String()), ups, objs), domain.ErrRejected)
+		f := build(t, mocks.NewPushTreeReader(t)) // never read
+		assert.ErrorIs(t, f.pushes.Check(ctx, readOnlyJob, n, id, ups, objs), domain.ErrRejected)
 	})
 	t.Run("the owner is not asked", func(t *testing.T) {
 		t.Parallel()
-		g := &fakePushTrees{path: ".github/workflows/ci.yml"}
-		f := build(t, g)
-		require.NoError(t, f.pushes.Check(ctx, domain.Root(), n, testRepoID(n.String()), ups, objs))
-		assert.Nil(t, g.got)
+		f := build(t, mocks.NewPushTreeReader(t)) // never read
+		require.NoError(t, f.pushes.Check(ctx, domain.Root(), n, id, ups, objs))
 	})
 	t.Run("a job token never creates a repository on push", func(t *testing.T) {
 		t.Parallel()
@@ -612,7 +612,7 @@ func TestPushArchivedAnyRef(t *testing.T) {
 		t.Run(ref, func(t *testing.T) {
 			f := newPushFixture(t)
 			n := name(t, "tools")
-			f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n, Archived: true}, nil).Once()
+			f.meta.EXPECT().GetByID(mock.Anything, testRepoID(n.String())).Return(domain.Repo{ID: testRepoID(n.String()), Name: n, Archived: true}, nil).Once()
 			err := f.pushes.Check(t.Context(), domain.Root(), n, testRepoID(n.String()), []domain.RefUpdate{{Ref: ref, Old: oidA, New: domain.ZeroOID}}, ports.PushObjects{})
 			require.ErrorIs(t, err, domain.ErrArchived)
 			require.ErrorIs(t, err, domain.ErrRejected)
@@ -633,7 +633,7 @@ func TestPushCheckRefusesARepositoryReplacedAfterOpen(t *testing.T) {
 	require.Equal(t, old.ID, id)
 	replacement := old
 	replacement.ID = replaceSettingsRepo(t, e, old)
-	f.meta.EXPECT().Get(ctx, e.repo).Return(replacement, nil).Once()
+	f.meta.EXPECT().GetByID(ctx, id).Return(domain.Repo{}, domain.ErrNotFound).Once() // the ID Open returned is gone
 	f.pushes.WithRefTips(e.store.CI())
 	const ref = "refs/heads/main"
 	updates := []domain.RefUpdate{{Ref: ref, Old: domain.ZeroOID, New: oidA}}
@@ -649,7 +649,7 @@ func TestPushCheckRecordsEveryTipInOneWrite(t *testing.T) {
 	f := newPushFixture(t)
 	n := name(t, "proj")
 	id := testRepoID(n.String())
-	f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: id, Name: n}, nil).Once()
+	f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: n}, nil).Once()
 	tips := mocks.NewCIRefTipStore(t)
 	f.pushes.WithRefTips(tips)
 	root := domain.Root()
@@ -675,7 +675,7 @@ func TestPushCheckRefusesWhenTheTipsCannotBeWritten(t *testing.T) {
 	setup := func(t *testing.T) (*pushFixture, *mocks.CIRefTipStore) {
 		t.Helper()
 		f := newPushFixture(t)
-		f.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: id, Name: n}, nil).Once()
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: n}, nil).Once()
 		tips := mocks.NewCIRefTipStore(t)
 		f.pushes.WithRefTips(tips)
 		return f, tips
@@ -718,7 +718,7 @@ func TestPushCheckOfAReplacedRepositoryLeavesEveryTip(t *testing.T) {
 	}
 	require.NoError(t, e.store.CI().WriteRefTips(ctx, e.repo, newID, before, nil))
 	f := newPushFixture(t)
-	f.meta.EXPECT().Get(ctx, e.repo).Return(old, nil).Once() // read before the replacement
+	f.meta.EXPECT().GetByID(ctx, old.ID).Return(old, nil).Once() // read before the replacement
 	f.pushes.WithRefTips(e.store.CI())
 	updates := []domain.RefUpdate{
 		{Ref: "refs/heads/feat", Old: domain.ZeroOID, New: oidB},
@@ -733,4 +733,47 @@ func TestPushCheckOfAReplacedRepositoryLeavesEveryTip(t *testing.T) {
 	}
 	_, err = e.store.CI().GetRefTip(ctx, newID, "refs/heads/feat")
 	require.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+// Check reads the repository by the ID Open authorized, never by name: a
+// missing ID, an ID no repository has any more, or one now under another
+// name refuses the push as not found, before any record is written.
+func TestPushCheckReadsTheRepositoryByID(t *testing.T) {
+	n := name(t, "proj")
+	id := domain.RepoID("01JPROJID")
+	updates := []domain.RefUpdate{{Ref: "refs/heads/main", Old: domain.ZeroOID, New: oidA}}
+	t.Run("the repository of the ID", func(t *testing.T) {
+		f := newPushFixture(t)
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: n}, nil).Once()
+		tips := mocks.NewCIRefTipStore(t)
+		tips.EXPECT().WriteRefTips(mock.Anything, n, id, mock.Anything, []string(nil)).Return(nil).Once()
+		f.pushes.WithRefTips(tips)
+		require.NoError(t, f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{}))
+	})
+	t.Run("no ID", func(t *testing.T) {
+		f := newPushFixture(t) // the metadata mock expects no call
+		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
+		require.ErrorIs(t, f.pushes.Check(t.Context(), domain.Root(), n, "", updates, ports.PushObjects{}), domain.ErrNotFound)
+	})
+	t.Run("an ID no repository has", func(t *testing.T) {
+		f := newPushFixture(t)
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
+		require.ErrorIs(t, f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{}), domain.ErrNotFound)
+	})
+	t.Run("the ID under another name", func(t *testing.T) {
+		f := newPushFixture(t)
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: name(t, "other")}, nil).Once()
+		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
+		require.ErrorIs(t, f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{}), domain.ErrNotFound)
+	})
+	t.Run("a metadata failure is not a refusal", func(t *testing.T) {
+		f := newPushFixture(t)
+		boom := errors.New("kv down")
+		f.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{}, boom).Once()
+		f.pushes.WithRefTips(mocks.NewCIRefTipStore(t))
+		err := f.pushes.Check(t.Context(), domain.Root(), n, id, updates, ports.PushObjects{})
+		require.ErrorIs(t, err, boom)
+		require.NotErrorIs(t, err, domain.ErrRejected)
+	})
 }

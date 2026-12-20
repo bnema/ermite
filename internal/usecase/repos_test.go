@@ -60,7 +60,8 @@ func TestCreateGeneratesDistinctRepoIDs(t *testing.T) {
 	ids := make(map[domain.RepoID]bool)
 	for _, n := range []domain.RepoName{name(t, "tools"), name(t, "docs")} {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil).Once()
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil).Once()
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), mock.Anything).Return(nil).Once()
+		f.meta.EXPECT().GetByID(mock.Anything, mock.Anything).Return(domain.Repo{}, nil).Once()
 		var stored domain.RepoID
 		f.meta.EXPECT().Create(ctx, mock.Anything).Run(func(_ context.Context, repo domain.Repo) {
 			stored = repo.ID
@@ -88,7 +89,8 @@ func TestCreate(t *testing.T) {
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Description: "d", Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
 
 		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n, Description: "d"})
@@ -103,7 +105,8 @@ func TestCreate(t *testing.T) {
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Topics: []string{"cli", "go"}, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 
 		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n, Topics: []string{"Go", "cli", "go"}})
@@ -154,7 +157,8 @@ func TestCreate(t *testing.T) {
 		n := name(t, "tools")
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 		_, err := f.repos.Create(ctx, tokenPrincipal(domain.ScopeRepoWrite), ports.CreateRepoParams{Name: n})
 		require.NoError(t, err)
@@ -198,7 +202,7 @@ func TestCreate(t *testing.T) {
 		n := name(t, "tools")
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(domain.ErrAlreadyExists)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(domain.ErrAlreadyExists)
 		f.meta.EXPECT().Delete(mock.Anything, n, mock.Anything).Return(nil)
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).Return(nil)
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
@@ -211,11 +215,65 @@ func TestCreate(t *testing.T) {
 		n := name(t, "tools")
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
-		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), n).Return(errBoom)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(errBoom)
 		f.meta.EXPECT().Delete(mock.Anything, n, mock.Anything).Return(nil)
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).Return(nil)
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
 		assert.ErrorIs(t, err, errBoom)
+	})
+
+	t.Run("metadata deleted before publish trashes the directory and announces nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t) // bus.Publish is not expected: no RepoCreated
+		n := name(t, "tools")
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
+		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(nil).Once()
+		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
+		assert.ErrorIs(t, err, domain.ErrConflict)
+	})
+
+	t.Run("a trash that finds no directory after a concurrent delete is a conflict", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		n := name(t, "tools")
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
+		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(domain.ErrNotFound).Once()
+		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
+		assert.ErrorIs(t, err, domain.ErrConflict)
+	})
+
+	t.Run("a failed metadata check after publish still creates", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		n := name(t, "tools")
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
+		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, errBoom)
+		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
+		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
+		require.NoError(t, err)
+		assert.Equal(t, fixtureRepoID, got.ID)
+	})
+
+	t.Run("a failed trash after a concurrent delete is still a conflict", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		n := name(t, "tools")
+		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
+		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
+		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(errBoom).Once()
+		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
+		assert.ErrorIs(t, err, domain.ErrConflict)
+		assert.NotErrorIs(t, err, errBoom)
 	})
 
 	t.Run("cleanup survives a canceled context", func(t *testing.T) {
@@ -225,8 +283,8 @@ func TestCreate(t *testing.T) {
 		cctx, cancel := context.WithCancel(ctx)
 		f.git.EXPECT().Stage(cctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(cctx, mock.Anything).Return(nil)
-		f.git.EXPECT().Publish(cctx, ports.StagedID("s1"), n).
-			RunAndReturn(func(context.Context, ports.StagedID, domain.RepoName) error {
+		f.git.EXPECT().Publish(cctx, ports.StagedID("s1"), fixtureRepoID).
+			RunAndReturn(func(context.Context, ports.StagedID, domain.RepoID) error {
 				cancel()
 				return errBoom
 			})
@@ -354,30 +412,95 @@ func TestGetAndListAccess(t *testing.T) {
 	})
 }
 
+func TestMoveNamedDirs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const a, b, c = domain.RepoID("0000000000000000000000000000000a"), domain.RepoID("0000000000000000000000000000000b"), domain.RepoID("0000000000000000000000000000000c")
+
+	t.Run("moves every repository with metadata, counts the moves", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: a, Name: name(t, "alpha")}, {ID: b, Name: name(t, "beta")}}, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "alpha"), a).Return(true, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "beta"), b).Return(false, nil) // moved before a crash
+		moved, err := f.repos.MoveNamedDirs(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, 1, moved)
+	})
+
+	t.Run("conflicts do not stop the other moves and are all returned", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		bothA, bothC := errors.New("alpha: both exist"), errors.New("gamma: both exist")
+		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: a, Name: name(t, "alpha")}, {ID: b, Name: name(t, "beta")}, {ID: c, Name: name(t, "gamma")}}, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "alpha"), a).Return(false, bothA).Once()
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "beta"), b).Return(true, nil).Once()
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "gamma"), c).Return(false, bothC).Once()
+		moved, err := f.repos.MoveNamedDirs(ctx)
+		require.ErrorIs(t, err, bothA)
+		require.ErrorIs(t, err, bothC)
+		assert.Equal(t, 1, moved, "beta moved")
+	})
+
+	t.Run("a move whose sync failed counts and is still an error", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		syncErr := errors.New("sync repos")
+		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: a, Name: name(t, "alpha")}, {ID: b, Name: name(t, "beta")}}, nil)
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "alpha"), a).Return(true, syncErr).Once()
+		f.git.EXPECT().MoveNamedDir(ctx, name(t, "beta"), b).Return(true, nil).Once()
+		moved, err := f.repos.MoveNamedDirs(ctx)
+		require.ErrorIs(t, err, syncErr)
+		assert.Equal(t, 2, moved)
+	})
+
+	t.Run("metadata failure moves nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		boom := errors.New("boom")
+		f.meta.EXPECT().List(ctx).Return(nil, boom)
+		_, err := f.repos.MoveNamedDirs(ctx)
+		require.ErrorIs(t, err, boom)
+	})
+}
+
 func TestReconcile(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	t.Run("registers orphan dir as private, reports missing dir, skips invalid", func(t *testing.T) {
+	t.Run("reports orphan, missing and invalid dirs, touches nothing", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t)
-		orphan, kept, ghost := name(t, "orphan"), name(t, "kept"), name(t, "ghost")
+		f := newFixture(t) // mockery: any Create, Trash or other call fails the test
+		const orphan, kept, ghost = domain.RepoID("0000000000000000000000000000000a"), domain.RepoID("0000000000000000000000000000000b"), domain.RepoID("0000000000000000000000000000000c")
 		f.git.EXPECT().PurgeStaging(ctx).Return(nil)
 		f.git.EXPECT().List(ctx).Return(ports.RepoDirs{
-			Names:   []domain.RepoName{orphan, kept},
-			Invalid: []string{"Bad Name.git"},
+			IDs:     []domain.RepoID{orphan, kept},
+			Invalid: []string{"tools.git"},
 		}, nil)
 		f.meta.EXPECT().List(ctx).Return([]domain.Repo{
-			{Name: ghost, Visibility: domain.VisibilityPublic},
-			{Name: kept, Visibility: domain.VisibilityPublic},
+			{ID: ghost, Name: name(t, "ghost"), Visibility: domain.VisibilityPublic},
+			{ID: kept, Name: name(t, "kept"), Visibility: domain.VisibilityPublic},
 		}, nil)
-		f.meta.EXPECT().Create(ctx, domain.Repo{ID: fixtureRepoID, Name: orphan, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}).Return(nil)
 
 		rep, err := f.repos.Reconcile(ctx)
 		require.NoError(t, err)
-		assert.Equal(t, []domain.RepoName{orphan}, rep.Registered)
-		assert.Equal(t, []domain.RepoName{ghost}, rep.MissingDirs)
-		assert.Equal(t, []string{"Bad Name.git"}, rep.InvalidDirs)
+		assert.Equal(t, []domain.RepoID{orphan}, rep.Orphans)
+		assert.Equal(t, []domain.RepoName{name(t, "ghost")}, rep.MissingDirs)
+		assert.Equal(t, []string{"tools.git"}, rep.InvalidDirs)
+	})
+
+	t.Run("a directory matches metadata by ID, not by name", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		const dirID, metaID = domain.RepoID("0000000000000000000000000000000a"), domain.RepoID("0000000000000000000000000000000b")
+		f.git.EXPECT().PurgeStaging(ctx).Return(nil)
+		f.git.EXPECT().List(ctx).Return(ports.RepoDirs{IDs: []domain.RepoID{dirID}}, nil)
+		f.meta.EXPECT().List(ctx).Return([]domain.Repo{{ID: metaID, Name: name(t, "tools")}}, nil)
+
+		rep, err := f.repos.Reconcile(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, []domain.RepoID{dirID}, rep.Orphans)
+		assert.Equal(t, []domain.RepoName{name(t, "tools")}, rep.MissingDirs)
 	})
 
 	t.Run("purge failure stops", func(t *testing.T) {
@@ -389,15 +512,12 @@ func TestReconcile(t *testing.T) {
 		assert.ErrorIs(t, err, boom)
 	})
 
-	t.Run("register failure stops", func(t *testing.T) {
+	t.Run("list failure stops", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		boom := errors.New("boom")
-		orphan := name(t, "orphan")
 		f.git.EXPECT().PurgeStaging(ctx).Return(nil)
-		f.git.EXPECT().List(ctx).Return(ports.RepoDirs{Names: []domain.RepoName{orphan}}, nil)
-		f.meta.EXPECT().List(ctx).Return(nil, nil)
-		f.meta.EXPECT().Create(ctx, mock.Anything).Return(boom)
+		f.git.EXPECT().List(ctx).Return(ports.RepoDirs{}, boom)
 		_, err := f.repos.Reconcile(ctx)
 		assert.ErrorIs(t, err, boom)
 	})

@@ -163,7 +163,7 @@ func (r *Releases) updateReleases(ctx context.Context, meta domain.Repo, fn func
 	}
 	return fmt.Errorf("%w: releases of %s keep changing, try again", domain.ErrUnavailable, repo)
 }
-func (r *Releases) resolve(ctx context.Context, repo domain.RepoName, rev string) (domain.ObjectID, error) {
+func (r *Releases) resolve(ctx context.Context, repo domain.RepoID, rev string) (domain.ObjectID, error) {
 	v, err := domain.ParseRevision(rev)
 	if err != nil {
 		return domain.ObjectID{}, err
@@ -174,7 +174,7 @@ func (r *Releases) resolve(ctx context.Context, repo domain.RepoName, rev string
 
 // resolveTarget resolves a requested target_commitish to a commit. A missing
 // or malformed revision is invalid; other failures pass through unchanged.
-func (r *Releases) resolveTarget(ctx context.Context, repo domain.RepoName, target string) (domain.ObjectID, error) {
+func (r *Releases) resolveTarget(ctx context.Context, repo domain.RepoID, target string) (domain.ObjectID, error) {
 	oid, err := r.resolve(ctx, repo, target)
 	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalidRevision) {
 		return oid, fmt.Errorf("%w: target_commitish %q: %v", domain.ErrInvalid, target, err)
@@ -182,17 +182,24 @@ func (r *Releases) resolveTarget(ctx context.Context, repo domain.RepoName, targ
 	return oid, err
 }
 
-// authorizedRepo reads the repository named name and checks that it is still
-// the one of ID id, the one authorized: a repository deleted, or created again
-// under its name, is domain.ErrNotFound, like a release write (ApplyReleases).
-// A replaced repository answers the plain domain.ErrNotFound of a missing one,
-// so the caller cannot tell them apart; the detail is logged.
+// authorizedRepo reads the repository of ID id, the one authorized, and
+// checks that it is still named name: a repository deleted (even when created
+// again under its name) is domain.ErrNotFound, like a release write
+// (ApplyReleases). A repository no longer named name answers the plain
+// domain.ErrNotFound of a missing one, so the caller cannot tell them apart;
+// the detail is logged.
 func (r *Releases) authorizedRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (domain.Repo, error) {
-	repo, err := lookupRepo(ctx, r.repos, name)
-	if err != nil {
-		return repo, err
+	if id == "" {
+		return domain.Repo{}, domain.ErrNotFound
 	}
-	if repo.ID != id {
+	repo, err := r.repos.GetByID(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Repo{}, err
+	}
+	if err != nil {
+		return domain.Repo{}, fmt.Errorf("get repository %s: %w", id, err)
+	}
+	if repo.Name != name {
 		ctxLog(ctx).Debug().Str("repo", name.String()).Msg("release write: repository replaced since its authorization")
 		return domain.Repo{}, domain.ErrNotFound
 	}
@@ -215,16 +222,15 @@ func (r *Releases) stillAuthorized(ctx context.Context, name domain.RepoName, id
 // under the ref rules of a push of that tag by p (access is the release
 // rules': release:write needs no repo:write). id is the ID of the repository
 // authorized: it is checked again right before each step that acts on the
-// repository named rel.Repo (the ref rules, the tag, the push record). That
-// narrows the window in which a repository replaced under the name gets the
-// tag; it does not close it, which needs a guard of the repository's lifecycle
-// around the Git write.
+// repository named rel.Repo (the ref rules, the push record). The tag itself
+// is written by ID, so it never lands in a repository created again under
+// the name: a repository deleted meanwhile only makes the write fail.
 func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoID, rel *domain.Release, target string, check bool) error {
-	oid, err := r.resolve(ctx, rel.Repo, "refs/tags/"+rel.Tag)
+	oid, err := r.resolve(ctx, id, "refs/tags/"+rel.Tag)
 	if errors.Is(err, domain.ErrNotFound) {
 		if rel.Draft {
 			if check && target != "" {
-				if _, err = r.resolveTarget(ctx, rel.Repo, target); err != nil {
+				if _, err = r.resolveTarget(ctx, id, target); err != nil {
 					return r.stillAuthorized(ctx, rel.Repo, id, err)
 				}
 			}
@@ -237,7 +243,7 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 		if r.pushes == nil {
 			return fmt.Errorf("%w: release tag creation is not configured", domain.ErrUnavailable)
 		}
-		oid, err = r.resolveTarget(ctx, rel.Repo, target)
+		oid, err = r.resolveTarget(ctx, id, target)
 		if err != nil {
 			return r.stillAuthorized(ctx, rel.Repo, id, err)
 		}
@@ -252,9 +258,9 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 		if _, err := r.authorizedRepo(ctx, rel.Repo, id); err != nil {
 			return err
 		}
-		err = r.tags.CreateTag(ctx, rel.Repo, rel.Tag, oid)
+		err = r.tags.CreateTag(ctx, id, rel.Tag, oid)
 		if errors.Is(err, domain.ErrAlreadyExists) {
-			oid, err = r.resolve(ctx, rel.Repo, "refs/tags/"+rel.Tag)
+			oid, err = r.resolve(ctx, id, "refs/tags/"+rel.Tag)
 		} else if err == nil {
 			if _, err = r.authorizedRepo(ctx, rel.Repo, id); err == nil {
 				err = r.pushes.Record(ctx, p, rel.Repo, id, update)
@@ -645,13 +651,15 @@ func (r *Releases) OnRefsMoved(ctx context.Context, name domain.RepoName, id dom
 	}
 }
 
-// AssetsOf snapshots assets before the repository's metadata is removed.
-func (r *Releases) AssetsOf(ctx context.Context, name domain.RepoName) ([]domain.ReleaseAsset, error) {
+// AssetsOf snapshots the assets of the repository of ID id before its
+// metadata is removed. A repository created again under its name is another
+// ID: its assets are not listed.
+func (r *Releases) AssetsOf(ctx context.Context, id domain.RepoID) ([]domain.ReleaseAsset, error) {
 	all, err := r.store.AllAssets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(all, func(a domain.ReleaseAsset) bool { return a.Repo != name }), nil
+	return slices.DeleteFunc(all, func(a domain.ReleaseAsset) bool { return a.RepoID != id }), nil
 }
 
 // OnRepoDeleted removes contents after repository metadata has been deleted.

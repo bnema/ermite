@@ -48,7 +48,7 @@ func (_m *ReleaseTagWriter) EXPECT() *ReleaseTagWriter_Expecter {
 }
 
 // CreateTag provides a mock function for the type ReleaseTagWriter
-func (_mock *ReleaseTagWriter) CreateTag(ctx context.Context, repo domain.RepoName, tag string, target domain.ObjectID) error {
+func (_mock *ReleaseTagWriter) CreateTag(ctx context.Context, repo domain.RepoID, tag string, target domain.ObjectID) error {
 	ret := _mock.Called(ctx, repo, tag, target)
 
 	if len(ret) == 0 {
@@ -56,7 +56,7 @@ func (_mock *ReleaseTagWriter) CreateTag(ctx context.Context, repo domain.RepoNa
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string, domain.ObjectID) error); ok {
 		r0 = returnFunc(ctx, repo, tag, target)
 	} else {
 		r0 = ret.Error(0)
@@ -71,22 +71,22 @@ type ReleaseTagWriter_CreateTag_Call struct {
 
 // CreateTag is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - tag string
 //   - target domain.ObjectID
 func (_e *ReleaseTagWriter_Expecter) CreateTag(ctx any, repo any, tag any, target any) *ReleaseTagWriter_CreateTag_Call {
 	return &ReleaseTagWriter_CreateTag_Call{Call: _e.mock.On("CreateTag", ctx, repo, tag, target)}
 }
 
-func (_c *ReleaseTagWriter_CreateTag_Call) Run(run func(ctx context.Context, repo domain.RepoName, tag string, target domain.ObjectID)) *ReleaseTagWriter_CreateTag_Call {
+func (_c *ReleaseTagWriter_CreateTag_Call) Run(run func(ctx context.Context, repo domain.RepoID, tag string, target domain.ObjectID)) *ReleaseTagWriter_CreateTag_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -111,7 +111,7 @@ func (_c *ReleaseTagWriter_CreateTag_Call) Return(err error) *ReleaseTagWriter_C
 	return _c
 }
 
-func (_c *ReleaseTagWriter_CreateTag_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, tag string, target domain.ObjectID) error) *ReleaseTagWriter_CreateTag_Call {
+func (_c *ReleaseTagWriter_CreateTag_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, tag string, target domain.ObjectID) error) *ReleaseTagWriter_CreateTag_Call {
 	_c.Call.Return(run)
 	return _c
 }

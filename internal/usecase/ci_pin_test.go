@@ -87,29 +87,30 @@ func newPinRig(t *testing.T, o pinOpts) *pinRig {
 	require.NoError(t, store.Create(ctx, domain.Repo{ID: r.old, Name: r.repo, Visibility: domain.VisibilityPrivate, CreatedAt: now}))
 
 	repos := mocks.NewGitRepos(t)
-	repos.EXPECT().DefaultBranch(mock.Anything, r.repo).Return("main", true, nil).Maybe()
-	repos.EXPECT().HeadBranch(mock.Anything, r.repo).Return("main", nil).Maybe()
+	repos.EXPECT().DefaultBranch(mock.Anything, mock.Anything).Return("main", true, nil).Maybe() // the old repository or its replacement
+	repos.EXPECT().HeadBranch(mock.Anything, mock.Anything).Return("main", nil).Maybe()
 	git := mocks.NewMergeGit(t)
-	git.EXPECT().BranchHead(mock.Anything, r.repo, mock.Anything).Return(r.tip, nil).Maybe()
-	git.EXPECT().IsAncestor(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(true, nil).Maybe()
-	git.EXPECT().CommitTree(mock.Anything, r.repo, mock.Anything).Return(oid("e"), nil).Maybe()
-	git.EXPECT().MergeBase(mock.Anything, r.repo, mock.Anything, mock.Anything).Return(r.tip, nil).Maybe()
-	git.EXPECT().ListRange(mock.Anything, r.repo, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID, int) ([]domain.Commit, bool, error) {
+	git.EXPECT().BranchHead(mock.Anything, r.old, mock.Anything).Return(r.tip, nil).Maybe()
+	git.EXPECT().IsAncestor(mock.Anything, r.old, mock.Anything, mock.Anything).Return(true, nil).Maybe()
+	git.EXPECT().CommitTree(mock.Anything, r.old, mock.Anything).Return(oid("e"), nil).Maybe()
+	git.EXPECT().MergeBase(mock.Anything, r.old, mock.Anything, mock.Anything).Return(r.tip, nil).Maybe()
+	git.EXPECT().ListRange(mock.Anything, r.old, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID, int) ([]domain.Commit, bool, error) {
 			r.hit(swapRange)
 			return []domain.Commit{{ID: r.tip, Message: "change"}}, false, nil
 		}).Maybe()
 	diff := mocks.NewCIGit(t)
-	diff.EXPECT().ChangedPaths(mock.Anything, r.repo, mock.Anything, mock.Anything, mock.Anything).Return([]string{"a"}, false, nil).Maybe()
+	diff.EXPECT().ChangedPaths(mock.Anything, r.old, mock.Anything, mock.Anything, mock.Anything).Return([]string{"a"}, false, nil).Maybe()
 	reader := mocks.NewRepoReader(t)
 	if !o.noReader {
-		reader.EXPECT().ResolveRevision(mock.Anything, r.repo, mock.Anything).
+		// Every read is of the repository the trigger is for, even once replaced.
+		reader.EXPECT().ResolveRevision(mock.Anything, r.old, mock.Anything).
 			Return(domain.ResolvedRevision{Ref: "refs/heads/main", CommitID: r.tip}, nil).Maybe()
-		reader.EXPECT().GetTree(mock.Anything, r.repo, mock.Anything, mock.Anything, false).Return(domain.Tree{Entries: []domain.TreeEntry{{
+		reader.EXPECT().GetTree(mock.Anything, r.old, mock.Anything, mock.Anything, false).Return(domain.Tree{Entries: []domain.TreeEntry{{
 			Name: "pin.yml", Path: pinWorkflowPath, Kind: domain.EntryFile, Size: int64(len(pinWorkflow)),
 		}}}, nil).Maybe()
-		reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, mock.Anything).RunAndReturn(
-			func(context.Context, domain.RepoName, domain.Revision, domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
+		reader.EXPECT().OpenBlob(mock.Anything, r.old, mock.Anything, mock.Anything).RunAndReturn(
+			func(context.Context, domain.RepoID, domain.Revision, domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
 				r.hit(swapBlob)
 				return domain.BlobInfo{Size: int64(len(pinWorkflow))}, io.NopCloser(strings.NewReader(pinWorkflow)), nil
 			}).Maybe()

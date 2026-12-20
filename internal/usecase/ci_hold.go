@@ -70,7 +70,7 @@ func (c *CI) heldPull(ctx context.Context, e pullEvent, mr domain.MergeRequest, 
 // create workflows run too). Asynchronous, as a push: it returns once the work
 // is queued.
 func (c *CI) ReleaseHold(ctx context.Context, repo domain.RepoName, id domain.RepoID, branch string, sha domain.ObjectID, created bool) error {
-	head, err := c.cfg.Git.BranchHead(ctx, repo, branch)
+	head, err := c.cfg.Git.BranchHead(ctx, id, branch)
 	if err != nil {
 		return fmt.Errorf("read the head of %s: %w", branch, err)
 	}
@@ -80,7 +80,7 @@ func (c *CI) ReleaseHold(ctx context.Context, repo domain.RepoName, id domain.Re
 	// The push replayed is the creation, or the one from the first parent, as
 	// a fast-forward of one commit; a root commit is a creation.
 	old := domain.ZeroOID
-	if cs, _, err := c.cfg.Git.ListRange(ctx, repo, domain.ObjectID{}, sha, 1); !created && err == nil && len(cs) == 1 && len(cs[0].Parents) > 0 {
+	if cs, _, err := c.cfg.Git.ListRange(ctx, id, domain.ObjectID{}, sha, 1); !created && err == nil && len(cs) == 1 && len(cs[0].Parents) > 0 {
 		old = cs[0].Parents[0].String()
 	}
 	updates := []domain.RefUpdate{{Ref: "refs/heads/" + branch, Old: old, New: sha.String()}}

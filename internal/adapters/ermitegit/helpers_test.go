@@ -36,7 +36,7 @@ func newAdapter(t testing.TB, routes ermitegit.Routes, tune func(*ermitegit.Conf
 	}
 	cfg := ermitegit.Config{
 		Fallback: g,
-		RepoDir:  func(n domain.RepoName) string { return gitcli.RepoDir(data, n) },
+		RepoDir:  func(id domain.RepoID) (string, error) { return gitcli.RepoDir(data, id) },
 		Routes:   &routes,
 	}
 	if tune != nil {

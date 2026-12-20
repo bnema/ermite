@@ -26,7 +26,7 @@ func TestResolveRevisionHexNonCommitReferences(t *testing.T) {
 	for _, input := range []string{tag, "deadbeef", commit[:7]} {
 		rev, err := domain.ParseRevision(input)
 		require.NoError(t, err)
-		resolved, err := g.ResolveRevision(t.Context(), f.Name, rev)
+		resolved, err := g.ResolveRevision(t.Context(), f.ID, rev)
 		require.NoError(t, err)
 		assert.Equal(t, commit, resolved.CommitID.String())
 		accepted := resolved.Ref == "" && strings.HasPrefix(resolved.CommitID.String(), input)

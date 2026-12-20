@@ -528,3 +528,73 @@ func TestNonMRPushRoutingNeverEmitsMRHead(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, fs)
 }
+
+// A repository watch that ends with not found after the deletion of its
+// repository (the use case does so) closes the stream it already answered
+// with 200: the page gets the gap of the deletion, which reloads it, then
+// the end of the stream; a reconnection is a 404 that opens no watch.
+func TestEventsStreamEndsAfterTheRepositoryIsDeleted(t *testing.T) {
+	t.Parallel()
+	m := mocks.NewEventService(t)
+	m.EXPECT().Watch(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ domain.Principal, params ports.WatchParams, send func(ports.WatchEvent) error) error {
+			params.Ready()
+			if err := send(ports.WatchEvent{ID: "b-1", Event: domain.RepoDeleted{Repo: repoName(t, "x"), RepoID: "id-x"}}); err != nil {
+				return err
+			}
+			return fmt.Errorf("%w: repository %q was deleted", domain.ErrNotFound, "x")
+		}).Once()
+	ts := httptest.NewServer(newTestServer(t, Config{
+		Repos:  reposServing(t, publicRepo(t, "x")),
+		Browse: mocks.NewBrowseService(t),
+		Events: m,
+	}))
+	t.Cleanup(ts.Close)
+	resp, _ := open(t, ts, "topic=repo:x&view=summary", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body) // ends: the handler closed the stream
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "event: gap\nid: b-1\ndata: gap\n\n", "the gap of the deletion reloads the page")
+
+	gone := httptest.NewServer(newTestServer(t, Config{
+		Repos:  reposServing(t),
+		Browse: mocks.NewBrowseService(t),
+		Events: mocks.NewEventService(t), // no watch opened
+	}))
+	t.Cleanup(gone.Close)
+	again, _ := open(t, gone, "topic=repo:x&view=summary", map[string]string{"Last-Event-ID": "b-1"})
+	assert.Equal(t, http.StatusNotFound, again.StatusCode)
+}
+
+// A repository watch that ends with the bare not found after its visitor lost
+// access (the use case does so after the notice of the new visibility)
+// closes the stream it already answered with 200: no 500, the page gets the
+// notice, then the end of the stream.
+func TestEventsStreamEndsAfterAccessIsLost(t *testing.T) {
+	t.Parallel()
+	m := mocks.NewEventService(t)
+	m.EXPECT().Watch(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ domain.Principal, params ports.WatchParams, send func(ports.WatchEvent) error) error {
+			params.Ready()
+			x := repoName(t, "x")
+			notice := ports.WatchEvent{
+				ID:    "b-1",
+				Event: domain.RepoUpdated{Repo: x, RepoID: "id-x", Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic},
+				Repo:  &ports.RepoView{Repo: domain.Repo{ID: "id-x", Name: x, Visibility: domain.VisibilityPrivate}},
+			}
+			if err := send(notice); err != nil {
+				return err
+			}
+			return domain.ErrNotFound
+		}).Once()
+	repos := mocks.NewRepoService(t)
+	repos.EXPECT().Get(mock.Anything, mock.Anything, repoName(t, "x")).Return(publicRepo(t, "x").Repo, nil).Once() // the topic
+	repos.EXPECT().Get(mock.Anything, mock.Anything, repoName(t, "x")).Return(domain.Repo{}, domain.ErrNotFound).Maybe()
+	ts := httptest.NewServer(newTestServer(t, Config{Repos: repos, Browse: mocks.NewBrowseService(t), Events: m}))
+	t.Cleanup(ts.Close)
+	resp, _ := open(t, ts, "topic=repo:x&view=summary", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body) // ends: the handler closed the stream
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "event: gap\nid: b-1\ndata: gap\n\n", "the notice reloads the page")
+}

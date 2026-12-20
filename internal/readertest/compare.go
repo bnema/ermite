@@ -199,170 +199,212 @@ func dedupe(s []string) []string {
 // Compare asks both readers the same questions about the repository and
 // requires the same answers: the same values, and the same kind of error. want
 // is the oracle (the CLI reader).
-func Compare(t *testing.T, want, got ports.RepoReader, repo domain.RepoName, dir string, b Budget) {
+func Compare(t *testing.T, want, got ports.RepoReader, repo domain.RepoID, dir string, b Budget) {
 	t.Helper()
-	ctx := context.Background()
 	q := Derive(t, dir, b)
 	t.Logf("%d revisions, %d dirs, %d files, %d log paths", len(q.Revs), len(q.Dirs), len(q.Files), len(q.LogPaths))
+	c := comparer{ctx: context.Background(), want: want, got: got, repo: repo, q: q, b: b}
 
-	t.Run("ListRefs", func(t *testing.T) {
-		w, werr := want.ListRefs(ctx, repo)
-		g, gerr := got.ListRefs(ctx, repo)
-		require.Equal(t, errClass(werr), errClass(gerr))
-		assert.Equal(t, w, g)
-	})
-	t.Run("ResolveRevision", func(t *testing.T) {
-		for _, s := range q.Revs {
-			rev, err := domain.ParseRevision(s)
-			if err != nil {
-				continue
-			}
-			w, werr := want.ResolveRevision(ctx, repo, rev)
-			g, gerr := got.ResolveRevision(ctx, repo, rev)
-			if assert.Equal(t, errClass(werr), errClass(gerr), "revision %q", s) {
-				assert.Equal(t, w, g, "revision %q", s)
-			}
-		}
-	})
-	t.Run("ResolveRefPath", func(t *testing.T) {
-		for _, p := range q.RefPaths {
-			w, werr := want.ResolveRefPath(ctx, repo, p)
-			g, gerr := got.ResolveRefPath(ctx, repo, p)
-			if assert.Equal(t, errClass(werr), errClass(gerr), "path %q", p) {
-				assert.Equal(t, w, g, "path %q", p)
-			}
-		}
-	})
-	revs := make([]domain.Revision, 0, len(q.Revs))
+	t.Run("ListRefs", c.listRefs)
+	t.Run("ResolveRevision", c.resolveRevision)
+	t.Run("ResolveRefPath", c.resolveRefPath)
+	c.revs = make([]domain.Revision, 0, len(q.Revs))
 	for _, s := range spread(q.Revs, b.Revs+8) {
 		if rev, err := domain.ParseRevision(s); err == nil {
-			revs = append(revs, rev)
+			c.revs = append(c.revs, rev)
 		}
 	}
-	t.Run("GetTree", func(t *testing.T) {
-		last := 0
-		for _, rev := range revs {
-			for _, p := range q.Dirs {
-				path, err := domain.ParseTreePath(p)
-				if err != nil {
-					continue
-				}
-				w, werr := want.GetTree(ctx, repo, rev, path, false)
-				g, gerr := got.GetTree(ctx, repo, rev, path, false)
-				if assert.Equal(t, errClass(werr), errClass(gerr), "tree %q at %q", p, rev) {
-					assert.Equal(t, w, g, "tree %q at %q", p, rev)
-				}
-				// Last commits for the first few revisions only: each is a history walk.
-				if werr == nil && last < b.LastTrees*3 && len(w.Entries) > 0 {
-					last++
-					w, werr := want.GetTree(ctx, repo, rev, path, true)
-					g, gerr := got.GetTree(ctx, repo, rev, path, true)
-					if assert.Equal(t, errClass(werr), errClass(gerr), "tree+last %q at %q", p, rev) {
-						assert.Equal(t, w, g, "tree+last %q at %q", p, rev)
-					}
-				}
-			}
+	t.Run("GetTree", c.getTree)
+	t.Run("ListPaths", c.listPaths)
+	t.Run("OpenBlob", c.openBlob)
+	t.Run("ListCommits", c.listCommits)
+	t.Run("missing repository", c.missingRepository)
+}
+
+// comparer asks the questions of Compare, one subtest each.
+type comparer struct {
+	ctx       context.Context
+	want, got ports.RepoReader
+	repo      domain.RepoID
+	q         Queries
+	b         Budget
+	revs      []domain.Revision // a spread of the parsable q.Revs
+}
+
+// listRefs compares the readers on ListRefs.
+func (c comparer) listRefs(t *testing.T) {
+	ctx, want, got, repo := c.ctx, c.want, c.got, c.repo
+	w, werr := want.ListRefs(ctx, repo)
+	g, gerr := got.ListRefs(ctx, repo)
+	require.Equal(t, errClass(werr), errClass(gerr))
+	assert.Equal(t, w, g)
+}
+
+// resolveRevision compares the readers on ResolveRevision.
+func (c comparer) resolveRevision(t *testing.T) {
+	ctx, want, got, repo, q := c.ctx, c.want, c.got, c.repo, c.q
+	for _, s := range q.Revs {
+		rev, err := domain.ParseRevision(s)
+		if err != nil {
+			continue
 		}
-	})
-	t.Run("ListPaths", func(t *testing.T) {
-		for _, rev := range revs {
-			for _, lim := range [...][2]int{{domain.MaxPathEntries, domain.MaxPathBytes}, {5, domain.MaxPathBytes}, {domain.MaxPathEntries, 60}} {
-				w, werr := want.ListPaths(ctx, repo, rev, lim[0], lim[1])
-				g, gerr := got.ListPaths(ctx, repo, rev, lim[0], lim[1])
-				if assert.Equal(t, errClass(werr), errClass(gerr), "paths at %q %v", rev, lim) {
-					assert.Equal(t, w, g, "paths at %q %v", rev, lim)
-				}
-			}
+		w, werr := want.ResolveRevision(ctx, repo, rev)
+		g, gerr := got.ResolveRevision(ctx, repo, rev)
+		if assert.Equal(t, errClass(werr), errClass(gerr), "revision %q", s) {
+			assert.Equal(t, w, g, "revision %q", s)
 		}
-	})
-	t.Run("OpenBlob", func(t *testing.T) {
-		read := func(r ports.RepoReader, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, []byte, error) {
-			info, rc, err := r.OpenBlob(ctx, repo, rev, path)
-			if err != nil {
-				require.Nil(t, rc)
-				return info, nil, err
-			}
-			body, rerr := io.ReadAll(rc)
-			require.NoError(t, rerr)
-			require.NoError(t, rc.Close())
-			return info, body, nil
+	}
+}
+
+// resolveRefPath compares the readers on ResolveRefPath.
+func (c comparer) resolveRefPath(t *testing.T) {
+	ctx, want, got, repo, q := c.ctx, c.want, c.got, c.repo, c.q
+	for _, p := range q.RefPaths {
+		w, werr := want.ResolveRefPath(ctx, repo, p)
+		g, gerr := got.ResolveRefPath(ctx, repo, p)
+		if assert.Equal(t, errClass(werr), errClass(gerr), "path %q", p) {
+			assert.Equal(t, w, g, "path %q", p)
 		}
-		for _, rev := range spread(revs, b.Revs/2+4) {
-			for _, p := range q.Files {
-				path, err := domain.ParseTreePath(p)
-				if err != nil {
-					continue
-				}
-				wi, wb, werr := read(want, rev, path)
-				gi, gb, gerr := read(got, rev, path)
-				if assert.Equal(t, errClass(werr), errClass(gerr), "blob %q at %q", p, rev) && werr == nil {
-					assert.Equal(t, wi, gi, "blob %q at %q", p, rev)
-					assert.True(t, bytes.Equal(wb, gb), "content of %q at %q differs", p, rev)
-				}
-			}
-		}
-	})
-	t.Run("ListCommits", func(t *testing.T) {
-		pages := [...][2]int{{0, 1000}, {0, 3}, {2, 3}, {5, 2}, {40, 7}, {5000, 20}}
-		ids := func(p ports.CommitPage) string {
-			var sb strings.Builder
-			for _, c := range p.Commits {
-				sb.WriteString(c.ID.String()[:8] + " ")
-			}
-			return sb.String()
-		}
-		for _, s := range q.LogRevs {
-			rev, err := domain.ParseRevision(s)
+	}
+}
+
+// getTree compares the readers on GetTree.
+func (c comparer) getTree(t *testing.T) {
+	ctx, want, got, repo, q, b, revs := c.ctx, c.want, c.got, c.repo, c.q, c.b, c.revs
+	last := 0
+	for _, rev := range revs {
+		for _, p := range q.Dirs {
+			path, err := domain.ParseTreePath(p)
 			if err != nil {
 				continue
 			}
-			for _, p := range q.LogPaths {
-				path, err := domain.ParseTreePath(p)
-				if err != nil {
-					continue
+			w, werr := want.GetTree(ctx, repo, rev, path, false)
+			g, gerr := got.GetTree(ctx, repo, rev, path, false)
+			if assert.Equal(t, errClass(werr), errClass(gerr), "tree %q at %q", p, rev) {
+				assert.Equal(t, w, g, "tree %q at %q", p, rev)
+			}
+			// Last commits for the first few revisions only: each is a history walk.
+			if werr == nil && last < b.LastTrees*3 && len(w.Entries) > 0 {
+				last++
+				w, werr := want.GetTree(ctx, repo, rev, path, true)
+				g, gerr := got.GetTree(ctx, repo, rev, path, true)
+				if assert.Equal(t, errClass(werr), errClass(gerr), "tree+last %q at %q", p, rev) {
+					assert.Equal(t, w, g, "tree+last %q at %q", p, rev)
 				}
-				for _, pg := range pages {
-					cq := ports.CommitQuery{Revision: rev, Path: path, Skip: pg[0], Limit: pg[1]}
-					w, werr := want.ListCommits(ctx, repo, cq)
-					g, gerr := got.ListCommits(ctx, repo, cq)
-					if assert.Equal(t, errClass(werr), errClass(gerr), "log %q -- %q %v", s, p, pg) {
-						if !assert.Equal(t, w, g, "log %q -- %q %v\nwant %s\n got %s", s, p, pg, ids(w), ids(g)) {
-							return
-						}
+			}
+		}
+	}
+}
+
+// listPaths compares the readers on ListPaths.
+func (c comparer) listPaths(t *testing.T) {
+	ctx, want, got, repo, revs := c.ctx, c.want, c.got, c.repo, c.revs
+	for _, rev := range revs {
+		for _, lim := range [...][2]int{{domain.MaxPathEntries, domain.MaxPathBytes}, {5, domain.MaxPathBytes}, {domain.MaxPathEntries, 60}} {
+			w, werr := want.ListPaths(ctx, repo, rev, lim[0], lim[1])
+			g, gerr := got.ListPaths(ctx, repo, rev, lim[0], lim[1])
+			if assert.Equal(t, errClass(werr), errClass(gerr), "paths at %q %v", rev, lim) {
+				assert.Equal(t, w, g, "paths at %q %v", rev, lim)
+			}
+		}
+	}
+}
+
+// openBlob compares the readers on OpenBlob.
+func (c comparer) openBlob(t *testing.T) {
+	ctx, want, got, repo, q, b, revs := c.ctx, c.want, c.got, c.repo, c.q, c.b, c.revs
+	read := func(r ports.RepoReader, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, []byte, error) {
+		info, rc, err := r.OpenBlob(ctx, repo, rev, path)
+		if err != nil {
+			require.Nil(t, rc)
+			return info, nil, err
+		}
+		body, rerr := io.ReadAll(rc)
+		require.NoError(t, rerr)
+		require.NoError(t, rc.Close())
+		return info, body, nil
+	}
+	for _, rev := range spread(revs, b.Revs/2+4) {
+		for _, p := range q.Files {
+			path, err := domain.ParseTreePath(p)
+			if err != nil {
+				continue
+			}
+			wi, wb, werr := read(want, rev, path)
+			gi, gb, gerr := read(got, rev, path)
+			if assert.Equal(t, errClass(werr), errClass(gerr), "blob %q at %q", p, rev) && werr == nil {
+				assert.Equal(t, wi, gi, "blob %q at %q", p, rev)
+				assert.True(t, bytes.Equal(wb, gb), "content of %q at %q differs", p, rev)
+			}
+		}
+	}
+}
+
+// listCommits compares the readers on ListCommits.
+func (c comparer) listCommits(t *testing.T) {
+	ctx, want, got, repo, q := c.ctx, c.want, c.got, c.repo, c.q
+	pages := [...][2]int{{0, 1000}, {0, 3}, {2, 3}, {5, 2}, {40, 7}, {5000, 20}}
+	ids := func(p ports.CommitPage) string {
+		var sb strings.Builder
+		for _, c := range p.Commits {
+			sb.WriteString(c.ID.String()[:8] + " ")
+		}
+		return sb.String()
+	}
+	for _, s := range q.LogRevs {
+		rev, err := domain.ParseRevision(s)
+		if err != nil {
+			continue
+		}
+		for _, p := range q.LogPaths {
+			path, err := domain.ParseTreePath(p)
+			if err != nil {
+				continue
+			}
+			for _, pg := range pages {
+				cq := ports.CommitQuery{Revision: rev, Path: path, Skip: pg[0], Limit: pg[1]}
+				w, werr := want.ListCommits(ctx, repo, cq)
+				g, gerr := got.ListCommits(ctx, repo, cq)
+				if assert.Equal(t, errClass(werr), errClass(gerr), "log %q -- %q %v", s, p, pg) {
+					if !assert.Equal(t, w, g, "log %q -- %q %v\nwant %s\n got %s", s, p, pg, ids(w), ids(g)) {
+						return
 					}
 				}
 			}
 		}
-		for _, cq := range []ports.CommitQuery{{Limit: 0}, {Limit: -1}, {Limit: ports.MaxCommitLimit + 1}, {Limit: 1, Skip: -1}} {
-			_, werr := want.ListCommits(ctx, repo, cq)
-			_, gerr := got.ListCommits(ctx, repo, cq)
-			assert.Equal(t, errClass(werr), errClass(gerr), "%+v", cq)
-		}
-	})
-	t.Run("missing repository", func(t *testing.T) {
-		nope := RepoName(t, "no-such-repo")
-		for name, call := range map[string]func(ports.RepoReader) error{
-			"ListRefs":        func(r ports.RepoReader) error { _, err := r.ListRefs(ctx, nope); return err },
-			"ResolveRevision": func(r ports.RepoReader) error { _, err := r.ResolveRevision(ctx, nope, domain.Revision{}); return err },
-			"ResolveRefPath":  func(r ports.RepoReader) error { _, err := r.ResolveRefPath(ctx, nope, "main"); return err },
-			"GetTree": func(r ports.RepoReader) error {
-				_, err := r.GetTree(ctx, nope, domain.Revision{}, domain.TreePath{}, false)
-				return err
-			},
-			"ListPaths": func(r ports.RepoReader) error {
-				_, err := r.ListPaths(ctx, nope, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
-				return err
-			},
-			"OpenBlob": func(r ports.RepoReader) error {
-				_, _, err := r.OpenBlob(ctx, nope, domain.Revision{}, domain.TreePath{})
-				return err
-			},
-			"ListCommits": func(r ports.RepoReader) error {
-				_, err := r.ListCommits(ctx, nope, ports.CommitQuery{Limit: 1})
-				return err
-			},
-		} {
-			assert.Equal(t, errClass(call(want)), errClass(call(got)), name)
-		}
-	})
+	}
+	for _, cq := range []ports.CommitQuery{{Limit: 0}, {Limit: -1}, {Limit: ports.MaxCommitLimit + 1}, {Limit: 1, Skip: -1}} {
+		_, werr := want.ListCommits(ctx, repo, cq)
+		_, gerr := got.ListCommits(ctx, repo, cq)
+		assert.Equal(t, errClass(werr), errClass(gerr), "%+v", cq)
+	}
+}
+
+// missingRepository compares the readers on missing repository.
+func (c comparer) missingRepository(t *testing.T) {
+	ctx, want, got := c.ctx, c.want, c.got
+	nope := IDOf("no-such-repo")
+	for name, call := range map[string]func(ports.RepoReader) error{
+		"ListRefs":        func(r ports.RepoReader) error { _, err := r.ListRefs(ctx, nope); return err },
+		"ResolveRevision": func(r ports.RepoReader) error { _, err := r.ResolveRevision(ctx, nope, domain.Revision{}); return err },
+		"ResolveRefPath":  func(r ports.RepoReader) error { _, err := r.ResolveRefPath(ctx, nope, "main"); return err },
+		"GetTree": func(r ports.RepoReader) error {
+			_, err := r.GetTree(ctx, nope, domain.Revision{}, domain.TreePath{}, false)
+			return err
+		},
+		"ListPaths": func(r ports.RepoReader) error {
+			_, err := r.ListPaths(ctx, nope, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
+			return err
+		},
+		"OpenBlob": func(r ports.RepoReader) error {
+			_, _, err := r.OpenBlob(ctx, nope, domain.Revision{}, domain.TreePath{})
+			return err
+		},
+		"ListCommits": func(r ports.RepoReader) error {
+			_, err := r.ListCommits(ctx, nope, ports.CommitQuery{Limit: 1})
+			return err
+		},
+	} {
+		assert.Equal(t, errClass(call(want)), errClass(call(got)), name)
+	}
 }

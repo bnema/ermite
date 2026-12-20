@@ -284,7 +284,7 @@ func sigCommit(c string) domain.Commit {
 func TestVerifyCommits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	repo := name(t, "r")
+	repo := testRepoID("r")
 	stored := []domain.TrustedKey{
 		{ID: "SHA256:s1", Format: domain.FormatSSH, Emails: []string{"a@b.c"}},
 		{ID: "ABCD", Format: domain.FormatGPG, Emails: []string{"a@b.c"}},
@@ -333,7 +333,7 @@ func TestVerifyCommits(t *testing.T) {
 		assert.Equal(t, want, f.sigs.VerifyCommits(ctx, repo, []domain.Commit{c})[c.ID])
 	})
 
-	t.Run("results are cached per repository", func(t *testing.T) {
+	t.Run("results are cached per repository ID", func(t *testing.T) {
 		t.Parallel()
 		f := newSigFixture(t, stored...)
 		c := sigCommit("1")
@@ -343,11 +343,16 @@ func TestVerifyCommits(t *testing.T) {
 		second := f.sigs.VerifyCommits(ctx, repo, []domain.Commit{c})
 		assert.Equal(t, first, second)
 
-		// Another repository is another entry.
-		other := name(t, "other")
-		f.objects.EXPECT().ReadCommitObjects(ctx, other, []domain.ObjectID{c.ID}).
-			Return(map[domain.ObjectID][]byte{c.ID: rawCommit("")}, nil).Once()
-		f.sigs.VerifyCommits(ctx, other, []domain.Commit{c})
+		// The repository created again under the same name has another ID: it
+		// never reads the results of the old one, even for the same commit id,
+		// and gets its own entry.
+		again := testRepoID("r-again")
+		f.objects.EXPECT().ReadCommitObjects(ctx, again, []domain.ObjectID{c.ID}).
+			Return(map[domain.ObjectID][]byte{c.ID: rawCommit(x509Armor)}, nil).Once()
+		want := map[domain.ObjectID]domain.CommitVerification{c.ID: {Format: domain.FormatX509, Status: domain.StatusUnsupported}}
+		assert.Equal(t, want, f.sigs.VerifyCommits(ctx, again, []domain.Commit{c}))
+		assert.Equal(t, want, f.sigs.VerifyCommits(ctx, again, []domain.Commit{c}), "cached for its ID")
+		assert.Equal(t, first, f.sigs.VerifyCommits(ctx, repo, []domain.Commit{c}), "the first ID keeps its own result")
 	})
 
 	t.Run("only the misses are read", func(t *testing.T) {
@@ -418,7 +423,7 @@ func TestVerifyCommits(t *testing.T) {
 		f := newSigFixture(t)
 		read := 0 // ids asked to the reader
 		f.objects.EXPECT().ReadCommitObjects(ctx, repo, mock.Anything).
-			RunAndReturn(func(_ context.Context, _ domain.RepoName, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error) {
+			RunAndReturn(func(_ context.Context, _ domain.RepoID, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error) {
 				read += len(ids)
 				m := make(map[domain.ObjectID][]byte, len(ids))
 				for _, id := range ids {

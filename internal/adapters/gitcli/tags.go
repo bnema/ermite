@@ -15,7 +15,7 @@ import (
 var _ ports.ReleaseTagWriter = (*Git)(nil)
 
 // CreateTag creates a lightweight tag without ever moving an existing ref.
-func (g *Git) CreateTag(ctx context.Context, repo domain.RepoName, tag string, target domain.ObjectID) error {
+func (g *Git) CreateTag(ctx context.Context, repo domain.RepoID, tag string, target domain.ObjectID) error {
 	if _, err := domain.ParseReleaseTag(tag); err != nil {
 		return err
 	}
@@ -37,6 +37,6 @@ func (g *Git) CreateTag(ctx context.Context, repo domain.RepoName, tag string, t
 		return fmt.Errorf("create tag %q in %q: %w", tag, repo, err)
 	}
 	log := zerowrap.FromCtx(ctx)
-	log.Info().Str("repo", repo.String()).Str("tag", tag).Msg("release tag created")
+	log.Info().Str("repo_id", string(repo)).Str("tag", tag).Msg("release tag created")
 	return nil
 }

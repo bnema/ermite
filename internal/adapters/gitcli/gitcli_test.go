@@ -18,6 +18,7 @@ import (
 	"bnema.dev/ermite/internal/adapters/gitcli"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/readertest"
 )
 
 func TestParseVersion(t *testing.T) {
@@ -87,11 +88,16 @@ func newGit(t *testing.T) (*gitcli.Git, string) {
 	return g, data
 }
 
-func name(t *testing.T, s string) domain.RepoName {
+// idOf is the ID of the test repository named s (readertest.IDOf).
+func idOf(s string) domain.RepoID { return readertest.IDOf(s) }
+
+// repoPath is the directory of the test repository named s, gitcli.RepoDir
+// of idOf(s).
+func repoPath(t testing.TB, data, s string) string {
 	t.Helper()
-	n, err := domain.ParseRepoName(s)
+	dir, err := gitcli.RepoDir(data, idOf(s))
 	require.NoError(t, err)
-	return n
+	return dir
 }
 
 func TestCheckVersion(t *testing.T) {
@@ -197,10 +203,10 @@ func TestStagePublish(t *testing.T) {
 		"v2 Bloom filters: no signed/unsigned char ambiguity")
 	assert.Equal(t, "refs/heads/main", gitOut(t, staged, "symbolic-ref", "HEAD"))
 
-	n := name(t, "tools")
+	n := idOf("tools")
 	require.NoError(t, g.Publish(ctx, id, n))
 	assert.NoDirExists(t, staged)
-	assert.Equal(t, "true", gitOut(t, filepath.Join(data, "repos", "tools.git"), "rev-parse", "--is-bare-repository"))
+	assert.Equal(t, "true", gitOut(t, repoPath(t, data, "tools"), "rev-parse", "--is-bare-repository"))
 
 	// A second staged repo cannot take the same name and is left for Discard.
 	id2, err := g.Stage(ctx)
@@ -216,10 +222,10 @@ func TestStagePublish(t *testing.T) {
 func TestPublishOverEmptyDirectoryDoesNotReplace(t *testing.T) {
 	ctx := context.Background()
 	g, data := newGit(t)
-	require.NoError(t, os.Mkdir(filepath.Join(data, "repos", "taken.git"), 0o700))
+	require.NoError(t, os.Mkdir(repoPath(t, data, "taken"), 0o700))
 	id, err := g.Stage(ctx)
 	require.NoError(t, err)
-	assert.ErrorIs(t, g.Publish(ctx, id, name(t, "taken")), domain.ErrAlreadyExists)
+	assert.ErrorIs(t, g.Publish(ctx, id, idOf("taken")), domain.ErrAlreadyExists)
 }
 
 func TestInvalidStagedID(t *testing.T) {
@@ -227,7 +233,7 @@ func TestInvalidStagedID(t *testing.T) {
 	g, data := newGit(t)
 	for _, id := range []ports.StagedID{"", "../../trash", "zz", ports.StagedID(strings.Repeat("g", 32))} {
 		assert.Error(t, g.Discard(ctx, id), string(id))
-		assert.Error(t, g.Publish(ctx, id, name(t, "x")), string(id))
+		assert.Error(t, g.Publish(ctx, id, idOf("x")), string(id))
 	}
 	assert.DirExists(t, filepath.Join(data, "trash"))
 }
@@ -235,7 +241,7 @@ func TestInvalidStagedID(t *testing.T) {
 func TestConcurrentPublishSameName(t *testing.T) {
 	ctx := context.Background()
 	g, data := newGit(t)
-	n := name(t, "race")
+	n := idOf("race")
 
 	const workers = 6
 	ids := make([]ports.StagedID, workers)
@@ -298,10 +304,13 @@ func TestPurgeStagingAndList(t *testing.T) {
 	_, err := g.Stage(ctx)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(repos, ".staging", "stray"), []byte("x"), 0o600))
-	for _, d := range []string{"good.git", "also-good.git", "Bad.git", "no-suffix", ".hidden.git", "x..y.git"} {
+	good, alsoGood := idOf("good"), idOf("also-good")
+	upper := "@" + strings.ToUpper(string(good)) + ".git"
+	for _, d := range []string{"@" + string(good) + ".git", "@" + string(alsoGood) + ".git", "name.git", upper, "@" + string(good), "@short.git", ".hidden.git", "no-suffix"} {
 		require.NoError(t, os.Mkdir(filepath.Join(repos, d), 0o700))
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(repos, "file.git"), []byte("x"), 0o600))
+	file := "@" + string(idOf("file")) + ".git"
+	require.NoError(t, os.WriteFile(filepath.Join(repos, file), []byte("x"), 0o600))
 
 	require.NoError(t, g.PurgeStaging(ctx))
 	entries, err := os.ReadDir(filepath.Join(repos, ".staging"))
@@ -311,14 +320,14 @@ func TestPurgeStagingAndList(t *testing.T) {
 
 	dirs, err := g.List(ctx)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []domain.RepoName{name(t, "good"), name(t, "also-good")}, dirs.Names)
-	assert.ElementsMatch(t, []string{"Bad.git", "no-suffix", ".hidden.git", "x..y.git", "file.git"}, dirs.Invalid)
+	assert.ElementsMatch(t, []domain.RepoID{good, alsoGood}, dirs.IDs)
+	assert.ElementsMatch(t, []string{"name.git", upper, "@" + string(good), "@short.git", ".hidden.git", "no-suffix", file}, dirs.Invalid)
 }
 
 func TestTrash(t *testing.T) {
 	ctx := context.Background()
 	g, data := newGit(t)
-	n := name(t, "old")
+	n := idOf("old")
 
 	assert.ErrorIs(t, g.Trash(ctx, n), domain.ErrNotFound)
 
@@ -328,11 +337,64 @@ func TestTrash(t *testing.T) {
 		require.NoError(t, g.Publish(ctx, id, n))
 		require.NoError(t, g.Trash(ctx, n))
 	}
-	assert.NoDirExists(t, filepath.Join(data, "repos", "old.git"))
+	assert.NoDirExists(t, repoPath(t, data, "old"))
 	entries, err := os.ReadDir(filepath.Join(data, "trash"))
 	require.NoError(t, err)
 	require.Len(t, entries, 2, "two trashings never overwrite each other")
 	for _, e := range entries {
-		assert.True(t, strings.HasPrefix(e.Name(), "old-") && strings.HasSuffix(e.Name(), ".git"), e.Name())
+		assert.Regexp(t, `^@`+string(n)+`-[0-9]+\.git$`, e.Name())
+	}
+}
+
+// The ID-taking methods build the directory from the ID: an ID without a
+// directory, or one that is not a valid ID (never turned into a path), is
+// domain.ErrNotFound, and nothing on disk moves, even when a directory of the
+// same spelling exists.
+func TestUnknownIDIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	g, data := newGit(t)
+	id, err := g.Stage(ctx)
+	require.NoError(t, err)
+	require.NoError(t, g.Publish(ctx, id, idOf("kept")))
+	require.NoError(t, os.Mkdir(filepath.Join(data, "repos", "kept.git"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(data, "repos", "@kept.git"), 0o700))
+
+	for _, unknown := range []domain.RepoID{idOf("other"), "kept", "", "../repos/@" + idOf("kept"), domain.RepoID(strings.ToUpper(string(idOf("kept"))))} {
+		assert.ErrorIs(t, g.Trash(ctx, unknown), domain.ErrNotFound, unknown)
+		_, _, err = g.DefaultBranch(ctx, unknown)
+		assert.ErrorIs(t, err, domain.ErrNotFound, unknown)
+		_, err = g.HasBranch(ctx, unknown, "main")
+		assert.ErrorIs(t, err, domain.ErrNotFound, unknown)
+		_, err = g.HeadBranch(ctx, unknown)
+		assert.ErrorIs(t, err, domain.ErrNotFound, unknown)
+		assert.ErrorIs(t, g.SetDefaultBranch(ctx, unknown, "dev"), domain.ErrNotFound, unknown)
+		assert.ErrorIs(t, g.Maintain(ctx, unknown), domain.ErrNotFound, unknown)
+		_, err = g.ListRefs(ctx, unknown)
+		assert.ErrorIs(t, err, domain.ErrNotFound, unknown)
+	}
+	staged, err := g.Stage(ctx)
+	require.NoError(t, err)
+	for _, invalid := range []domain.RepoID{"kept", ""} {
+		assert.ErrorIs(t, g.Publish(ctx, staged, invalid), domain.ErrNotFound, invalid)
+	}
+	assert.DirExists(t, filepath.Join(data, "repos", ".staging", string(staged)), "left for Discard")
+
+	assert.DirExists(t, repoPath(t, data, "kept"))
+	entries, err := os.ReadDir(filepath.Join(data, "trash"))
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+// RepoDir names the directory of an ID @<id>.git under repos/, and names none
+// for an invalid ID.
+func TestRepoDir(t *testing.T) {
+	id := domain.NewRepoID()
+	dir, err := gitcli.RepoDir("/data", id)
+	require.NoError(t, err)
+	assert.Equal(t, "/data/repos/@"+string(id)+".git", dir)
+	for _, bad := range []domain.RepoID{"", "tools", "../x", "@" + id} {
+		dir, err := gitcli.RepoDir("/data", bad)
+		require.ErrorIs(t, err, domain.ErrInvalid, bad)
+		assert.Empty(t, dir)
 	}
 }

@@ -7,6 +7,7 @@ package mocks
 import (
 	"context"
 
+	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -48,8 +49,8 @@ func (_m *GitBackend) EXPECT() *GitBackend_Expecter {
 }
 
 // HTTPBackend provides a mock function for the type GitBackend
-func (_mock *GitBackend) HTTPBackend(ctx context.Context, push bool) (ports.HTTPBackend, error) {
-	ret := _mock.Called(ctx, push)
+func (_mock *GitBackend) HTTPBackend(ctx context.Context, repo domain.RepoID, push bool) (ports.HTTPBackend, error) {
+	ret := _mock.Called(ctx, repo, push)
 
 	if len(ret) == 0 {
 		panic("no return value specified for HTTPBackend")
@@ -57,16 +58,16 @@ func (_mock *GitBackend) HTTPBackend(ctx context.Context, push bool) (ports.HTTP
 
 	var r0 ports.HTTPBackend
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, bool) (ports.HTTPBackend, error)); ok {
-		return returnFunc(ctx, push)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, bool) (ports.HTTPBackend, error)); ok {
+		return returnFunc(ctx, repo, push)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, bool) ports.HTTPBackend); ok {
-		r0 = returnFunc(ctx, push)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, bool) ports.HTTPBackend); ok {
+		r0 = returnFunc(ctx, repo, push)
 	} else {
 		r0 = ret.Get(0).(ports.HTTPBackend)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, bool) error); ok {
-		r1 = returnFunc(ctx, push)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, bool) error); ok {
+		r1 = returnFunc(ctx, repo, push)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -80,24 +81,30 @@ type GitBackend_HTTPBackend_Call struct {
 
 // HTTPBackend is a helper method to define mock.On call
 //   - ctx context.Context
+//   - repo domain.RepoID
 //   - push bool
-func (_e *GitBackend_Expecter) HTTPBackend(ctx any, push any) *GitBackend_HTTPBackend_Call {
-	return &GitBackend_HTTPBackend_Call{Call: _e.mock.On("HTTPBackend", ctx, push)}
+func (_e *GitBackend_Expecter) HTTPBackend(ctx any, repo any, push any) *GitBackend_HTTPBackend_Call {
+	return &GitBackend_HTTPBackend_Call{Call: _e.mock.On("HTTPBackend", ctx, repo, push)}
 }
 
-func (_c *GitBackend_HTTPBackend_Call) Run(run func(ctx context.Context, push bool)) *GitBackend_HTTPBackend_Call {
+func (_c *GitBackend_HTTPBackend_Call) Run(run func(ctx context.Context, repo domain.RepoID, push bool)) *GitBackend_HTTPBackend_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 bool
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(bool)
+			arg1 = args[1].(domain.RepoID)
+		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -108,7 +115,7 @@ func (_c *GitBackend_HTTPBackend_Call) Return(hTTPBackend ports.HTTPBackend, err
 	return _c
 }
 
-func (_c *GitBackend_HTTPBackend_Call) RunAndReturn(run func(ctx context.Context, push bool) (ports.HTTPBackend, error)) *GitBackend_HTTPBackend_Call {
+func (_c *GitBackend_HTTPBackend_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, push bool) (ports.HTTPBackend, error)) *GitBackend_HTTPBackend_Call {
 	_c.Call.Return(run)
 	return _c
 }

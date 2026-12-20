@@ -52,7 +52,7 @@ type Event interface {
 
 // RepoCreated is published when a repository comes into being.
 type RepoCreated struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Repo       RepoName
 	Visibility Visibility
@@ -70,7 +70,7 @@ func (RepoCreated) EventKind() string { return "repo.created" }
 // name can be deleted and created again): the event stream decides who may be
 // told from them.
 type RepoUpdated struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID RepoID
 	Repo   RepoName
 	At     time.Time
@@ -104,7 +104,7 @@ func (RepoDeleted) EventKind() string { return "repo.deleted" }
 // when the repository may have changed or been recreated. A zero CreatedAt
 // means the repository was unknown: the event is not delivered.
 type PushEvent struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID  RepoID
 	Repo    RepoName
 	Updates []RefUpdate
@@ -120,7 +120,7 @@ func (PushEvent) EventKind() string { return "repo.pushed" }
 
 // MergeRequestOpened is published when a merge request is opened.
 type MergeRequestOpened struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID       RepoID
 	MergeRequest MergeRequest
 	At           time.Time
@@ -136,7 +136,7 @@ func (MergeRequestOpened) EventKind() string { return "mr.opened" }
 // MergeRequestMerged is published when a merge request was merged, before the
 // PushEvent of the target branch.
 type MergeRequestMerged struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID       RepoID
 	MergeRequest MergeRequest
 	At           time.Time
@@ -152,7 +152,7 @@ func (MergeRequestMerged) EventKind() string { return "mr.merged" }
 // MergeRequestAutoMergeEnabled is published when auto-merge was enabled on a
 // merge request.
 type MergeRequestAutoMergeEnabled struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID       RepoID
 	MergeRequest MergeRequest
 	At           time.Time
@@ -166,7 +166,7 @@ func (MergeRequestAutoMergeEnabled) EventKind() string { return "mr.auto_merge_e
 // MergeRequestAutoMergeCancelled is published when auto-merge was cancelled
 // on a merge request, by hand or by the server.
 type MergeRequestAutoMergeCancelled struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID       RepoID
 	MergeRequest MergeRequest
 	// Reason says why, in words.
@@ -182,7 +182,7 @@ func (MergeRequestAutoMergeCancelled) EventKind() string { return "mr.auto_merge
 // MergeRequestClosed is published when a merge request was closed without
 // merging.
 type MergeRequestClosed struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID       RepoID
 	MergeRequest MergeRequest
 	At           time.Time
@@ -196,7 +196,7 @@ func (MergeRequestClosed) EventKind() string { return "mr.closed" }
 // MergeRequestReady is published when a draft merge request was marked ready
 // for review: its title lost the draft prefix.
 type MergeRequestReady struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID       RepoID
 	MergeRequest MergeRequest
 	At           time.Time
@@ -209,7 +209,7 @@ func (MergeRequestReady) EventKind() string { return "mr.ready" }
 
 // CommentAdded is published when a comment was added to a merge request.
 type CommentAdded struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Repo       RepoName
 	Number     int64
@@ -224,7 +224,7 @@ func (CommentAdded) EventKind() string { return "mr.comment_added" }
 
 // IssueOpened is published when an issue is opened.
 type IssueOpened struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID RepoID
 	Issue  Issue
 	At     time.Time
@@ -239,7 +239,7 @@ func (IssueOpened) EventKind() string { return "issue.opened" }
 
 // IssueReferenced refreshes an issue's merge request back-references.
 type IssueReferenced struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID              RepoID
 	Repo                RepoName
 	Issue, MergeRequest int64
@@ -253,7 +253,7 @@ func (IssueReferenced) EventKind() string { return "issue.referenced" }
 
 // IssueClosed is published when an issue was closed.
 type IssueClosed struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Issue      Issue
 	At         time.Time
@@ -266,7 +266,7 @@ func (IssueClosed) EventKind() string { return "issue.closed" }
 
 // IssueResolved is published when an issue was resolved.
 type IssueResolved struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Issue      Issue
 	At         time.Time
@@ -279,7 +279,7 @@ func (IssueResolved) EventKind() string { return "issue.resolved" }
 
 // IssueReopened is published when a closed issue was reopened.
 type IssueReopened struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Issue      Issue
 	At         time.Time
@@ -292,7 +292,7 @@ func (IssueReopened) EventKind() string { return "issue.reopened" }
 
 // IssueCommented is published when a comment was added to an issue.
 type IssueCommented struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Repo       RepoName
 	Number     int64
@@ -309,7 +309,7 @@ func (IssueCommented) EventKind() string { return "issue.commented" }
 // It carries no content, and is delivered to the owner topic only: never to
 // home or to a repository topic.
 type IssueSubmitted struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID RepoID
 	Repo   RepoName
 	ID     PendingIssueID
@@ -323,7 +323,7 @@ func (IssueSubmitted) EventKind() string { return "issue.submitted" }
 // the other open inboxes drop it. Like IssueSubmitted it carries no content
 // and is delivered to the owner topic only.
 type IssuePendingRemoved struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID RepoID
 	Repo   RepoName
 	ID     PendingIssueID
@@ -337,7 +337,7 @@ func (IssuePendingRemoved) EventKind() string { return "issue.pending_removed" }
 // absent from the previous check. Count is the number of new ones. It carries
 // no version details and is delivered to the owner topic only.
 type DependencyUpdatesFound struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID RepoID
 	Repo   RepoName
 	Count  int
@@ -352,7 +352,7 @@ func (DependencyUpdatesFound) EventKind() string { return "deps.updates_found" }
 // carries no details, goes to the owner topic of the internal bus only and has
 // no API representation: it is a signal for the web live view to refresh.
 type DependencyUpdatesChanged struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID RepoID
 	Repo   RepoName
 	At     time.Time
@@ -366,7 +366,7 @@ func (DependencyUpdatesChanged) EventKind() string { return "deps.changed" }
 // carries no details and goes to the owner topic only: a signal for the inbox
 // to refresh. The other entries come with events the inbox follows already.
 type JournalUpdated struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID RepoID
 	Repo   RepoName
 	At     time.Time
@@ -377,7 +377,7 @@ func (JournalUpdated) EventKind() string { return "journal.updated" }
 
 // CommentEdited is published when the text of a note was edited.
 type CommentEdited struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Repo       RepoName
 	Number     int64
@@ -392,7 +392,7 @@ func (CommentEdited) EventKind() string { return "mr.comment_edited" }
 
 // CommentDeleted is published when the text of a note was deleted.
 type CommentDeleted struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Repo       RepoName
 	Number     int64
@@ -407,7 +407,7 @@ func (CommentDeleted) EventKind() string { return "mr.comment_deleted" }
 
 // CommentResolved is published when a thread was resolved or reopened.
 type CommentResolved struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Repo       RepoName
 	Number     int64
@@ -423,7 +423,7 @@ func (CommentResolved) EventKind() string { return "mr.comment_resolved" }
 // MergeRequestMergeability is published when the mergeability of an open merge
 // request changed.
 type MergeRequestMergeability struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID       RepoID
 	Repo         RepoName
 	Number       int64
@@ -445,7 +445,7 @@ func (EventGap) EventKind() string { return "gap" }
 
 // MirrorFailed is published when a mirror enters failing or paused (transitions only).
 type MirrorFailed struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Repo       RepoName
 	State      MirrorState
@@ -459,7 +459,7 @@ func (MirrorFailed) EventKind() string { return "mirror.failed" }
 
 // MirrorRecovered is published when a failing or paused mirror succeeds again.
 type MirrorRecovered struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Repo       RepoName
 	At         time.Time
@@ -471,7 +471,7 @@ func (MirrorRecovered) EventKind() string { return "mirror.recovered" }
 
 // ReleasePublished records a release lifecycle change.
 type ReleasePublished struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Release    Release
 	At         time.Time
@@ -484,7 +484,7 @@ func (ReleasePublished) EventKind() string { return "release.published" }
 
 // ReleaseUpdated records a release lifecycle change.
 type ReleaseUpdated struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Release    Release
 	At         time.Time
@@ -497,7 +497,7 @@ func (ReleaseUpdated) EventKind() string { return "release.updated" }
 
 // ReleaseDeleted records a release lifecycle change.
 type ReleaseDeleted struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Release    Release
 	At         time.Time
@@ -510,7 +510,7 @@ func (ReleaseDeleted) EventKind() string { return "release.deleted" }
 
 // ReleaseUnpublished records a release lifecycle change.
 type ReleaseUnpublished struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID     RepoID
 	Release    Release
 	At         time.Time
@@ -523,7 +523,7 @@ func (ReleaseUnpublished) EventKind() string { return "release.unpublished" }
 
 // IssueEdited reports changed text fields.
 type IssueEdited struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID        RepoID
 	Issue         Issue
 	ChangedFields []string
@@ -536,7 +536,7 @@ func (IssueEdited) EventKind() string { return "issue.edited" }
 
 // MergeRequestEdited reports changed text fields.
 type MergeRequestEdited struct {
-	// RepoID is the ID of the repository; empty where the publisher does not set it yet.
+	// RepoID is the ID of the repository.
 	RepoID        RepoID
 	MergeRequest  MergeRequest
 	ChangedFields []string

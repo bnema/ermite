@@ -159,7 +159,7 @@ func TestMergeRetargetsStackedRequests(t *testing.T) {
 			push, ok := events[2].(domain.PushEvent)
 			require.True(t, ok)
 			assert.Contains(t, push.Updates, domain.RefUpdate{Old: head.String(), New: domain.ZeroOID, Ref: "refs/heads/feat"})
-			_, err = r.git.BranchHead(r.ctx, r.repo, "feat")
+			_, err = r.git.BranchHead(r.ctx, r.repoID(t), "feat")
 			require.ErrorIs(t, err, domain.ErrNotFound)
 		})
 	}
@@ -294,10 +294,10 @@ func TestMergeWhenChildrenCannotBePlanned(t *testing.T) {
 			meta.EXPECT().Get(mock.Anything, repo.Name).Return(repo, nil)
 			meta.EXPECT().GetByID(mock.Anything, repo.ID).Return(repo, nil)
 			store.EXPECT().Get(mock.Anything, repo.ID, int64(1)).Return(open, nil)
-			git.EXPECT().BranchHead(mock.Anything, repo.Name, "feat").Return(head, nil)
-			git.EXPECT().BranchHead(mock.Anything, repo.Name, "main").Return(tip, nil)
-			git.EXPECT().IsAncestor(mock.Anything, repo.Name, tip, head).Return(true, nil)
-			git.EXPECT().IsAncestor(mock.Anything, repo.Name, head, tip).Return(false, nil)
+			git.EXPECT().BranchHead(mock.Anything, repo.ID, "feat").Return(head, nil)
+			git.EXPECT().BranchHead(mock.Anything, repo.ID, "main").Return(tip, nil)
+			git.EXPECT().IsAncestor(mock.Anything, repo.ID, tip, head).Return(true, nil)
+			git.EXPECT().IsAncestor(mock.Anything, repo.ID, head, tip).Return(false, nil)
 			store.EXPECT().ListOpen(mock.Anything, repo.ID).Return(nil, boom).Once()
 
 			params := ports.MergeParams{HeadID: head, DeleteSource: tc.deleteSource}
@@ -308,9 +308,9 @@ func TestMergeWhenChildrenCannotBePlanned(t *testing.T) {
 				require.ErrorIs(t, err, boom)
 				return
 			}
-			git.EXPECT().UpdateBranch(mock.Anything, repo.Name, "main", tip, head).Return(nil).Once()
+			git.EXPECT().UpdateBranch(mock.Anything, repo.ID, "main", tip, head).Return(nil).Once()
 			meta.EXPECT().MutateForRepo(mock.Anything, repo.Name, repo.ID, mock.Anything).Return(repo, nil)
-			sched.EXPECT().Schedule(mock.Anything, repo.Name).Return().Once()
+			sched.EXPECT().Schedule(mock.Anything, repo.ID).Return().Once()
 			// The only request written is the merged one: no child is updated.
 			store.EXPECT().Update(mock.Anything, repo.ID, mock.MatchedBy(func(mr domain.MergeRequest) bool {
 				return mr.Number == 1 && mr.State == domain.MRStateMerged && mr.Target == "main"

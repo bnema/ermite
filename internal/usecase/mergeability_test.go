@@ -301,14 +301,13 @@ func newMockRig(t *testing.T) *mockRig {
 
 func TestMergeabilityDedupsTriggers(t *testing.T) {
 	r := newMockRig(t)
-	repo := r.mr.Repo
 	head, tip := fakeOID(t, "a"), fakeOID(t, "b")
-	r.git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
-	r.git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
+	r.git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").Return(head, nil)
+	r.git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(tip, nil)
 	computed := make(chan struct{}, 1)
 	var computes atomic.Int32
-	r.git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).RunAndReturn(
-		func(context.Context, domain.RepoName, domain.ObjectID, domain.ObjectID) (bool, error) {
+	r.git.EXPECT().IsAncestor(mock.Anything, mergeID, tip, head).RunAndReturn(
+		func(context.Context, domain.RepoID, domain.ObjectID, domain.ObjectID) (bool, error) {
 			computes.Add(1)
 			computed <- struct{}{}
 			return true, nil
@@ -327,11 +326,10 @@ func TestMergeabilityDedupsTriggers(t *testing.T) {
 
 func TestMergeabilityNoWriteForClosedRequest(t *testing.T) {
 	r := newMockRig(t)
-	repo := r.mr.Repo
 	head, tip := fakeOID(t, "a"), fakeOID(t, "b")
-	r.git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
-	r.git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
-	r.git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
+	r.git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").Return(head, nil)
+	r.git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(tip, nil)
+	r.git.EXPECT().IsAncestor(mock.Anything, mergeID, tip, head).Return(true, nil)
 	r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).Return(domain.ErrNotFound).Once() // closed meanwhile
 	r.svc.ReconcileForTest(mergeID)                                                                                            // no event, no further write
 }
@@ -339,16 +337,15 @@ func TestMergeabilityNoWriteForClosedRequest(t *testing.T) {
 func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {
 	t.Run("conflict paths", func(t *testing.T) {
 		r := newMockRig(t)
-		repo := r.mr.Repo
 		head, tip := fakeOID(t, "a"), fakeOID(t, "b")
-		r.git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
-		r.git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
-		r.git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(false, nil)
+		r.git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").Return(head, nil)
+		r.git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(tip, nil)
+		r.git.EXPECT().IsAncestor(mock.Anything, mergeID, tip, head).Return(false, nil)
 		var paths []string
 		for i := 0; i < domain.MaxConflictPaths+3; i++ {
 			paths = append(paths, strings.Repeat("p", i+1))
 		}
-		r.git.EXPECT().MergeTree(mock.Anything, repo, tip, head).Return(domain.MergeTreeResult{ConflictPaths: paths}, nil)
+		r.git.EXPECT().MergeTree(mock.Anything, mergeID, tip, head).Return(domain.MergeTreeResult{ConflictPaths: paths}, nil)
 		var put domain.Mergeability
 		r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).RunAndReturn(
 			func(_ context.Context, _ domain.RepoID, m domain.Mergeability) error { put = m; return nil })
@@ -360,13 +357,12 @@ func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {
 	})
 	t.Run("behind", func(t *testing.T) {
 		r := newMockRig(t)
-		repo := r.mr.Repo
 		head, tip := fakeOID(t, "a"), fakeOID(t, "b")
-		r.git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
-		r.git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
-		r.git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(false, nil)
-		r.git.EXPECT().MergeTree(mock.Anything, repo, tip, head).Return(domain.MergeTreeResult{Clean: true}, nil)
-		r.git.EXPECT().CountBehind(mock.Anything, repo, head, tip, domain.MaxBehindCount+1).Return(domain.MaxBehindCount+1, nil)
+		r.git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").Return(head, nil)
+		r.git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(tip, nil)
+		r.git.EXPECT().IsAncestor(mock.Anything, mergeID, tip, head).Return(false, nil)
+		r.git.EXPECT().MergeTree(mock.Anything, mergeID, tip, head).Return(domain.MergeTreeResult{Clean: true}, nil)
+		r.git.EXPECT().CountBehind(mock.Anything, mergeID, head, tip, domain.MaxBehindCount+1).Return(domain.MaxBehindCount+1, nil)
 		var put domain.Mergeability
 		r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).RunAndReturn(
 			func(_ context.Context, _ domain.RepoID, m domain.Mergeability) error { put = m; return nil })
@@ -390,15 +386,15 @@ func TestMergeabilityRetriesATransientFailureWithBackoff(t *testing.T) {
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
 	meta.EXPECT().GetByID(mock.Anything, mergeID).Return(domain.Repo{ID: mergeID, Name: repo, CreatedAt: now}, nil)
 	var fails atomic.Int32
-	git.EXPECT().BranchHead(mock.Anything, repo, "feat").RunAndReturn(
-		func(context.Context, domain.RepoName, string) (domain.ObjectID, error) {
+	git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").RunAndReturn(
+		func(context.Context, domain.RepoID, string) (domain.ObjectID, error) {
 			if fails.Add(1) == 1 {
 				return domain.ObjectID{}, errors.New("transient")
 			}
 			return head, nil
 		})
-	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
-	git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
+	git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(tip, nil)
+	git.EXPECT().IsAncestor(mock.Anything, mergeID, tip, head).Return(true, nil)
 	published := make(chan struct{})
 	bus.EXPECT().Publish(mock.Anything, mock.Anything).Run(func(context.Context, domain.Event) { close(published) }).Return().Once()
 
@@ -455,9 +451,9 @@ func TestMergeabilityWorkersOutliveTheParentContext(t *testing.T) {
 	store.EXPECT().PutMergeability(mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
 	meta.EXPECT().GetByID(mock.Anything, mergeID).Return(domain.Repo{ID: mergeID, Name: repo, CreatedAt: now}, nil)
-	git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
-	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
-	git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
+	git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").Return(head, nil)
+	git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(tip, nil)
+	git.EXPECT().IsAncestor(mock.Anything, mergeID, tip, head).Return(true, nil)
 	published := make(chan struct{})
 	bus.EXPECT().Publish(mock.Anything, mock.Anything).Run(func(context.Context, domain.Event) { close(published) }).Return().Once()
 
@@ -653,8 +649,8 @@ func TestMergeabilityDeleteOfAReplacedRepositoryIsDone(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := name(t, "proj")
 			store, meta, git, _ := reconcileMocks(t, repo)
-			git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(domain.ObjectID{}, domain.ErrNotFound)
-			git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(fakeOID(t, "b"), nil)
+			git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").Return(domain.ObjectID{}, domain.ErrNotFound)
+			git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(fakeOID(t, "b"), nil)
 			store.EXPECT().DeleteMergeability(mock.Anything, repo, domain.RepoID("proj-id"), int64(7)).Return(tc.err).Once()
 			svc := usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
 				Store: store, Meta: meta, Git: git, Clock: fixedClock{},
@@ -668,8 +664,8 @@ func TestMergeabilityDeleteOfAReplacedRepositoryIsDone(t *testing.T) {
 func TestMergeabilityDisappearedBranchDeletesTheRecord(t *testing.T) {
 	repo := name(t, "proj")
 	store, meta, git, _ := reconcileMocks(t, repo)
-	git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(domain.ObjectID{}, domain.ErrNotFound)
-	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(fakeOID(t, "b"), nil)
+	git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").Return(domain.ObjectID{}, domain.ErrNotFound)
+	git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(fakeOID(t, "b"), nil)
 	store.EXPECT().DeleteMergeability(mock.Anything, repo, domain.RepoID("proj-id"), int64(7)).Return(nil).Once()
 	svc := usecase.NewMergeability(context.Background(), usecase.MergeabilityConfig{
 		Store: store, Meta: meta, Git: git, Clock: fixedClock{},
@@ -683,9 +679,9 @@ func TestMergeabilityConflictMakesThePassFailAndRetries(t *testing.T) {
 	head, tip := fakeOID(t, "a"), fakeOID(t, "b")
 	store, meta, git, mr := reconcileMocks(t, repo)
 	meta.EXPECT().List(mock.Anything).Return(nil, nil)
-	git.EXPECT().BranchHead(mock.Anything, repo, "feat").Return(head, nil)
-	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
-	git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
+	git.EXPECT().BranchHead(mock.Anything, mergeID, "feat").Return(head, nil)
+	git.EXPECT().BranchHead(mock.Anything, mergeID, "main").Return(tip, nil)
+	git.EXPECT().IsAncestor(mock.Anything, mergeID, tip, head).Return(true, nil)
 	store.EXPECT().GetMergeability(mock.Anything, mergeID, int64(7)).Return(domain.Mergeability{}, domain.ErrNotFound)
 	store.EXPECT().PutMergeability(mock.Anything, mock.Anything, mock.Anything).Return(domain.ErrConflict)
 

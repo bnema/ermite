@@ -59,8 +59,9 @@ type StagedID string
 
 // RepoDirs is the result of listing the repository directories.
 type RepoDirs struct {
-	// Names are the directories that hold a valid repository name.
-	Names []domain.RepoName
+	// IDs are the repositories of the directories named after a valid
+	// repository ID.
+	IDs []domain.RepoID
 	// Invalid are the entries that cannot be a repository directory.
 	Invalid []string
 }
@@ -70,10 +71,10 @@ type GitRepos interface {
 	// Stage creates an empty bare repository outside the public directory
 	// and returns its identifier.
 	Stage(ctx context.Context) (StagedID, error)
-	// Publish moves a staged repository to its final place under name. It
-	// returns domain.ErrAlreadyExists if a directory for name exists; the
-	// staged repository is left in place for Discard.
-	Publish(ctx context.Context, id StagedID, name domain.RepoName) error
+	// Publish moves a staged repository to the final place of the repository
+	// repo. It returns domain.ErrAlreadyExists if a directory for it exists;
+	// the staged repository is left in place for Discard.
+	Publish(ctx context.Context, id StagedID, repo domain.RepoID) error
 	// Discard removes a staged repository. A missing one is not an error.
 	Discard(ctx context.Context, id StagedID) error
 	// PurgeStaging removes every staged repository left by a previous run.
@@ -82,24 +83,32 @@ type GitRepos interface {
 	List(ctx context.Context) (RepoDirs, error)
 	// Trash moves the repository directory to the trash, where it can be
 	// recovered by hand. It returns domain.ErrNotFound if there is none.
-	Trash(ctx context.Context, name domain.RepoName) error
+	Trash(ctx context.Context, repo domain.RepoID) error
 	// DefaultBranch returns the branch HEAD points to (without refs/heads/)
 	// and whether that branch exists. It returns domain.ErrNotFound if there
 	// is no such repository.
-	DefaultBranch(ctx context.Context, name domain.RepoName) (branch string, exists bool, err error)
+	DefaultBranch(ctx context.Context, repo domain.RepoID) (branch string, exists bool, err error)
 	// HasBranch reports whether refs/heads/<branch> exists. A name that
 	// cannot be a branch does not exist. It returns domain.ErrNotFound if
 	// there is no such repository.
-	HasBranch(ctx context.Context, name domain.RepoName, branch string) (bool, error)
+	HasBranch(ctx context.Context, repo domain.RepoID, branch string) (bool, error)
 	// HeadBranch returns the short name of the branch HEAD points to, whether
 	// or not that branch exists, and "" when HEAD is detached. It reads no
 	// refs, so it is cheap enough for a listing. It returns
 	// domain.ErrNotFound if there is no such repository.
-	HeadBranch(ctx context.Context, name domain.RepoName) (string, error)
+	HeadBranch(ctx context.Context, repo domain.RepoID) (string, error)
 	// SetDefaultBranch points HEAD to the branch, which need not exist yet.
-	SetDefaultBranch(ctx context.Context, name domain.RepoName, branch string) error
+	SetDefaultBranch(ctx context.Context, repo domain.RepoID, branch string) error
 	// Maintain refreshes the commit-graph of the repository.
-	Maintain(ctx context.Context, name domain.RepoName) error
+	Maintain(ctx context.Context, repo domain.RepoID) error
+	// MoveNamedDir moves the directory of the repository named name, from
+	// before directories were named by ID, to the directory of repo. It
+	// reports whether it moved one: nothing moves when only the directory of
+	// repo exists, or neither. When both exist, or when the old entry is not
+	// a directory, it moves nothing and returns an error naming the paths.
+	// moved with an error means the directory moved but the move may not
+	// survive a crash.
+	MoveNamedDir(ctx context.Context, name domain.RepoName, repo domain.RepoID) (moved bool, err error)
 }
 
 // RepoFreshener is implemented by a RepoReader that keeps repositories open
@@ -110,7 +119,7 @@ type GitRepos interface {
 type RepoFreshener interface {
 	// Refresh tells the reader that the repository changed on disk. It does
 	// not fail: a reader that cannot refresh finds out on its next read.
-	Refresh(ctx context.Context, name domain.RepoName)
+	Refresh(ctx context.Context, repo domain.RepoID)
 }
 
 // CommitQuery selects a page of history.
@@ -154,58 +163,59 @@ type CommitPage struct {
 	HasMore bool
 }
 
-// RepoReader reads the Git data of repositories: refs, trees, blobs, history
-// and diffs. A repository that has no directory gives domain.ErrNotFound; so
-// do an unknown revision, an empty repository (which has no commit) and a
-// path that does not exist at the revision.
+// RepoReader reads the Git data of repositories, each named by its ID: refs,
+// trees, blobs, history and diffs. An unknown ID, or a repository that has no
+// directory, gives domain.ErrNotFound; so do an unknown revision, an empty
+// repository (which has no commit) and a path that does not exist at the
+// revision.
 type RepoReader interface {
 	// ListRefs returns HEAD, then the branches, then the tags, the last two
 	// ordered by name. HEAD is always listed: when its branch does not exist
 	// yet its ShortName and ids are empty.
-	ListRefs(ctx context.Context, repo domain.RepoName) ([]domain.Ref, error)
+	ListRefs(ctx context.Context, repo domain.RepoID) ([]domain.Ref, error)
 	// ResolveRevision turns a revision into the commit it designates. A name
 	// that is both a branch and a tag means the branch.
-	ResolveRevision(ctx context.Context, repo domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error)
+	ResolveRevision(ctx context.Context, repo domain.RepoID, rev domain.Revision) (domain.ResolvedRevision, error)
 	// ResolveRefPath splits a path such as "feature/x/dir/file" into the
 	// longest leading part that names a branch or a tag and the rest. When no
 	// ref matches, the first segment may be a commit id (full, or abbreviated
 	// to MinAbbrevLen or more). It returns domain.ErrNotFound if nothing
 	// matches.
-	ResolveRefPath(ctx context.Context, repo domain.RepoName, path string) (domain.RefPath, error)
+	ResolveRefPath(ctx context.Context, repo domain.RepoID, path string) (domain.RefPath, error)
 	// GetTree lists the directory at path, at most domain.MaxTreeEntries
 	// entries (Tree.Truncated tells). With includeLastCommit, the first
 	// domain.MaxLastCommitEntries entries get their last commit. It returns
 	// domain.ErrNotDirectory if path names something else.
-	GetTree(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error)
+	GetTree(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error)
 	// ListPaths lists the file and symlink paths of rev recursively in tree
 	// order, at most maxPaths paths and maxBytes bytes of paths (PathList.Truncated
 	// tells), skipping submodules and paths that are not addressable
 	// (domain.IsAddressablePath).
-	ListPaths(ctx context.Context, repo domain.RepoName, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error)
+	ListPaths(ctx context.Context, repo domain.RepoID, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error)
 	// OpenBlob returns the description of the file at path and a reader of its
 	// content, which streams without holding the whole file in memory. The
 	// caller must close the reader. It returns domain.ErrNotFile if path names
 	// something else.
-	OpenBlob(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error)
+	OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error)
 	// ListCommits returns a page of history.
-	ListCommits(ctx context.Context, repo domain.RepoName, q CommitQuery) (CommitPage, error)
+	ListCommits(ctx context.Context, repo domain.RepoID, q CommitQuery) (CommitPage, error)
 	// GetCommit returns a commit with its statistics and its diff against the
 	// first parent, bounded by limits.
-	GetCommit(ctx context.Context, repo domain.RepoName, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error)
+	GetCommit(ctx context.Context, repo domain.RepoID, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error)
 	// CountCommits counts the commits reachable from head.
-	CountCommits(ctx context.Context, repo domain.RepoName, head domain.ObjectID) (int, error)
+	CountCommits(ctx context.Context, repo domain.RepoID, head domain.ObjectID) (int, error)
 	// CommitTimes are the committer dates of the commits reachable from head
 	// committed at or after since, in no particular order; at most
 	// MaxCommitTimes, truncated tells there were more.
-	CommitTimes(ctx context.Context, repo domain.RepoName, head domain.ObjectID, since time.Time) (times []time.Time, truncated bool, err error)
+	CommitTimes(ctx context.Context, repo domain.RepoID, head domain.ObjectID, since time.Time) (times []time.Time, truncated bool, err error)
 	// LatestTag is the most recently created tag (the commit date for a
 	// lightweight tag); ok is false when the repository has no tag.
-	LatestTag(ctx context.Context, repo domain.RepoName) (tag domain.TagInfo, ok bool, err error)
+	LatestTag(ctx context.Context, repo domain.RepoID) (tag domain.TagInfo, ok bool, err error)
 	// TagDistance walks back from head, newest first, until a commit that a
 	// tag (refs/tags/*, peeled) points to, counting at most limit commits
 	// before it. ok is false when no tag of the repository leads to a commit.
 	// A missing head is domain.ErrNotFound.
-	TagDistance(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) (d domain.TagDistance, ok bool, err error)
+	TagDistance(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) (d domain.TagDistance, ok bool, err error)
 }
 
 // HTTPBackend tells how to run `git http-backend` for one request.
@@ -218,14 +228,19 @@ type HTTPBackend struct {
 	// environment, GIT_PROJECT_ROOT and the Git configuration of the request
 	// (GIT_CONFIG_COUNT/KEY/VALUE). The caller may append to it.
 	Env []string
+	// RepoPath is the directory of the repository relative to
+	// GIT_PROJECT_ROOT, slash-separated: the request path given to the
+	// backend is "/" + RepoPath + "/" + the Git service path.
+	RepoPath string
 }
 
 // GitBackend provides the Git side of smart HTTP.
 type GitBackend interface {
-	// HTTPBackend returns how to run git http-backend. For a push it also
-	// enables http.receivepack and sets REMOTE_USER; a read request cannot
-	// reach receive-pack.
-	HTTPBackend(ctx context.Context, push bool) (HTTPBackend, error)
+	// HTTPBackend returns how to run git http-backend for the repository of
+	// ID repo. For a push it also enables http.receivepack and sets
+	// REMOTE_USER; a read request cannot reach receive-pack. It returns
+	// domain.ErrNotFound when the ID is unknown or its directory is missing.
+	HTTPBackend(ctx context.Context, repo domain.RepoID, push bool) (HTTPBackend, error)
 }
 
 // GitArchive writes the archive of a commit.
@@ -233,7 +248,7 @@ type GitArchive interface {
 	// Archive writes the tree of the commit as a gzip-compressed tar to w, all
 	// the paths below the directory prefix. It writes nothing and returns
 	// domain.ErrNotFound when the repository or the commit does not exist.
-	Archive(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, prefix string, w io.Writer) error
+	Archive(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, prefix string, w io.Writer) error
 }
 
 // TokenStore keeps the stored tokens and the index from secret hash to token.
@@ -436,32 +451,33 @@ type MergeRequestStore interface {
 }
 
 // MergeGit is what merge requests need from the Git repositories beyond
-// RepoReader. Every method returns domain.ErrNotFound when the repository has
-// no directory.
+// RepoReader. Every method takes the ID of the repository and returns
+// domain.ErrNotFound when the ID is unknown or the repository has no
+// directory.
 type MergeGit interface {
 	// BranchHead returns the commit refs/heads/<branch> points to, or
 	// domain.ErrNotFound when there is no such branch.
-	BranchHead(ctx context.Context, repo domain.RepoName, branch string) (domain.ObjectID, error)
+	BranchHead(ctx context.Context, repo domain.RepoID, branch string) (domain.ObjectID, error)
 	// HasCommit reports whether the repository holds that commit.
-	HasCommit(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (bool, error)
+	HasCommit(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (bool, error)
 	// MergeBase returns the best common ancestor of two commits, or
 	// domain.ErrNotFound when they share no history.
-	MergeBase(ctx context.Context, repo domain.RepoName, a, b domain.ObjectID) (domain.ObjectID, error)
+	MergeBase(ctx context.Context, repo domain.RepoID, a, b domain.ObjectID) (domain.ObjectID, error)
 	// IsAncestor reports whether ancestor is reachable from descendant, a
 	// commit being its own ancestor.
-	IsAncestor(ctx context.Context, repo domain.RepoName, ancestor, descendant domain.ObjectID) (bool, error)
+	IsAncestor(ctx context.Context, repo domain.RepoID, ancestor, descendant domain.ObjectID) (bool, error)
 	// ListRange returns the commits reachable from head and not from exclude
 	// ("exclude..head"), newest first, at most limit; more is true when the
 	// range holds more. A zero exclude means the whole history of head.
-	ListRange(ctx context.Context, repo domain.RepoName, exclude, head domain.ObjectID, limit int) (commits []domain.Commit, more bool, err error)
+	ListRange(ctx context.Context, repo domain.RepoID, exclude, head domain.ObjectID, limit int) (commits []domain.Commit, more bool, err error)
 	// DiffCommits returns the statistics and the diff from commit base to
 	// commit head (renames detected), bounded by limits.
-	DiffCommits(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error)
+	DiffCommits(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID, limits domain.DiffLimits) (domain.DiffStats, domain.Diff, error)
 	// CommitTree returns the tree of a commit.
-	CommitTree(ctx context.Context, repo domain.RepoName, id domain.ObjectID) (domain.ObjectID, error)
+	CommitTree(ctx context.Context, repo domain.RepoID, id domain.ObjectID) (domain.ObjectID, error)
 	// WriteCommit stores a commit object, given as the text of the object,
 	// and returns its id.
-	WriteCommit(ctx context.Context, repo domain.RepoName, object []byte) (domain.ObjectID, error)
+	WriteCommit(ctx context.Context, repo domain.RepoID, object []byte) (domain.ObjectID, error)
 	// WriteTree returns the id of the tree that is base with the content of
 	// the given files replaced. base is a tree or a commit id. An existing
 	// regular (or executable) file keeps its mode. A path that does not exist
@@ -469,23 +485,23 @@ type MergeGit interface {
 	// included, unless an ancestor is a file, symlink or submodule. A
 	// directory, a symlink or a submodule at the path yields domain.ErrInvalid. Nothing in the refs, index or worktree of the repository
 	// is touched; only objects are added.
-	WriteTree(ctx context.Context, repo domain.RepoName, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error)
+	WriteTree(ctx context.Context, repo domain.RepoID, base domain.ObjectID, changes map[domain.TreePath][]byte) (domain.ObjectID, error)
 	// UpdateBranch moves refs/heads/<branch> from old to new. A zero old
 	// creates the branch and conflicts when it exists. It returns
 	// domain.ErrConflict when the branch no longer points to old.
-	UpdateBranch(ctx context.Context, repo domain.RepoName, branch string, old, new domain.ObjectID) error
+	UpdateBranch(ctx context.Context, repo domain.RepoID, branch string, old, new domain.ObjectID) error
 	// DeleteBranch deletes refs/heads/<branch> if it still points to old. It
 	// returns domain.ErrConflict when the branch moved or is gone.
-	DeleteBranch(ctx context.Context, repo domain.RepoName, branch string, old domain.ObjectID) error
+	DeleteBranch(ctx context.Context, repo domain.RepoID, branch string, old domain.ObjectID) error
 	// MergeTree merges head into base without creating a commit. When the
 	// merge is not clean (or the commits share no history) Clean is false and
 	// ConflictPaths lists every conflicted path, unbounded: the caller bounds
 	// them (MergeTreeResult.Bounded).
-	MergeTree(ctx context.Context, repo domain.RepoName, base, head domain.ObjectID) (domain.MergeTreeResult, error)
+	MergeTree(ctx context.Context, repo domain.RepoID, base, head domain.ObjectID) (domain.MergeTreeResult, error)
 	// CountBehind counts the commits of target that head lacks, stopping at
 	// limit: the raw count, at most limit. The caller interprets it
 	// (domain.BoundBehind).
-	CountBehind(ctx context.Context, repo domain.RepoName, head, target domain.ObjectID, limit int) (n int, err error)
+	CountBehind(ctx context.Context, repo domain.RepoID, head, target domain.ObjectID, limit int) (n int, err error)
 }
 
 // AutoMergeTrigger asks the auto-merge evaluator to look at the repository of
@@ -694,7 +710,7 @@ type TreeFileLister interface {
 	// ListFileSizes lists the regular files (no symlinks, no submodules) of
 	// the tree of commit, recursively, in tree order, at most max of them
 	// (FileSizes.Truncated tells). Unknown repository or commit: ErrNotFound.
-	ListFileSizes(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, max int) (domain.FileSizes, error)
+	ListFileSizes(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, max int) (domain.FileSizes, error)
 }
 
 // TrafficStore records privacy-preserving hits in UTC daily and hourly buckets.

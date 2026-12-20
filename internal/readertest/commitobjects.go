@@ -42,7 +42,7 @@ func CommitObjects(t *testing.T, mk CommitObjectsMaker) {
 	missing := ObjectID(t, strings.Repeat("1", 40))
 
 	ids := []domain.ObjectID{ObjectID(t, unsigned), ObjectID(t, signed), ObjectID(t, again)}
-	got, err := r.ReadCommitObjects(ctx, f.Name, ids)
+	got, err := r.ReadCommitObjects(ctx, f.ID, ids)
 	require.NoError(t, err)
 	require.Len(t, got, len(ids))
 	for _, id := range ids {
@@ -54,19 +54,19 @@ func CommitObjects(t *testing.T, mk CommitObjectsMaker) {
 
 	// Missing ids, a tree and a blob are left out; duplicates are fine.
 	mixed := []domain.ObjectID{ids[1], missing, ObjectID(t, tree), ObjectID(t, blob), ids[1], ids[0]}
-	got, err = r.ReadCommitObjects(ctx, f.Name, mixed)
+	got, err = r.ReadCommitObjects(ctx, f.ID, mixed)
 	require.NoError(t, err)
 	assert.Len(t, got, 2)
 	assert.Contains(t, got, ids[0])
 	assert.Contains(t, got, ids[1])
 
-	got, err = r.ReadCommitObjects(ctx, f.Name, nil)
+	got, err = r.ReadCommitObjects(ctx, f.ID, nil)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 
 	// A repository reads the same after its objects were packed.
 	f.Git("gc", "--quiet")
-	got, err = r.ReadCommitObjects(ctx, f.Name, ids)
+	got, err = r.ReadCommitObjects(ctx, f.ID, ids)
 	require.NoError(t, err)
 	assert.Equal(t, rawCommit(t, f, signed), got[ids[1]], "packed")
 
@@ -74,19 +74,19 @@ func CommitObjects(t *testing.T, mk CommitObjectsMaker) {
 
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	_, err = r.ReadCommitObjects(cancelled, f.Name, ids)
+	_, err = r.ReadCommitObjects(cancelled, f.ID, ids)
 	assert.ErrorIs(t, err, context.Canceled)
 
-	_, err = r.ReadCommitObjects(ctx, RepoName(t, "nope"), ids)
+	_, err = r.ReadCommitObjects(ctx, IDOf("nope"), ids)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	many := make([]domain.ObjectID, ports.MaxCommitLimit+1)
 	for i := range many {
 		many[i] = missing
 	}
-	_, err = r.ReadCommitObjects(ctx, f.Name, many)
+	_, err = r.ReadCommitObjects(ctx, f.ID, many)
 	assert.ErrorIs(t, err, domain.ErrInvalid)
-	_, err = r.ReadCommitObjects(ctx, f.Name, many[:ports.MaxCommitLimit])
+	_, err = r.ReadCommitObjects(ctx, f.ID, many[:ports.MaxCommitLimit])
 	require.NoError(t, err)
 }
 
@@ -103,7 +103,7 @@ func commitObjectsBudget(t *testing.T, r ports.CommitObjectReader, f *Fixture) {
 		raw := fmt.Sprintf("tree %s\nauthor A <a@x.org> 1 +0000\ncommitter A <a@x.org> 1 +0000\n\n%s", tree, msg)
 		big[i] = ObjectID(t, f.WriteObject("commit", raw))
 	}
-	got, err := r.ReadCommitObjects(context.Background(), f.Name, big)
+	got, err := r.ReadCommitObjects(context.Background(), f.ID, big)
 	require.NoError(t, err)
 	var total int
 	for id, raw := range got {

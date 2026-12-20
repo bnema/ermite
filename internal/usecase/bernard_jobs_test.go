@@ -183,8 +183,8 @@ func TestBernardScheduledCheckHasADeadline(t *testing.T) {
 	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo, ID: testRepoID(r.repo.String())}}, nil)
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil)
 	var left time.Duration
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).RunAndReturn(
-		func(ctx context.Context, _ domain.RepoName, _ domain.Revision) (domain.ResolvedRevision, error) {
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), domain.Revision{}).RunAndReturn(
+		func(ctx context.Context, _ domain.RepoID, _ domain.Revision) (domain.ResolvedRevision, error) {
 			dl, ok := ctx.Deadline()
 			require.True(t, ok, "no deadline")
 			left = time.Until(dl)

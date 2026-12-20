@@ -6,6 +6,8 @@
 package readertest
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -25,19 +27,23 @@ import (
 type Fixture struct {
 	T    testing.TB
 	Name domain.RepoName
+	ID   domain.RepoID // IDOf(Name): Bare is the directory of this ID
 	Bare string
 	Work string
 	When time.Time
 }
 
-// NewFixture creates an empty bare repository repos/<name>.git whose HEAD
-// is refs/heads/main.
+// NewFixture creates an empty bare repository whose HEAD is refs/heads/main
+// in the directory of IDOf(repo), repos/@<id>.git: the layout of
+// gitcli.RepoDir, which this package may not import.
 func NewFixture(t testing.TB, data, repo string) *Fixture {
 	t.Helper()
+	id := IDOf(repo)
 	f := &Fixture{
 		T:    t,
 		Name: RepoName(t, repo),
-		Bare: filepath.Join(data, "repos", repo+".git"),
+		ID:   id,
+		Bare: filepath.Join(data, "repos", id.Scope()+".git"),
 		Work: t.TempDir(),
 		When: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
 	}
@@ -179,4 +185,12 @@ func RepoName(t testing.TB, s string) domain.RepoName {
 	n, err := domain.ParseRepoName(s)
 	require.NoError(t, err)
 	return n
+}
+
+// IDOf is the ID of the fixture repository named name: a valid repository
+// ID (domain.ParseRepoID) derived from the name, so that a test finds the
+// repository of a name again.
+func IDOf(name string) domain.RepoID {
+	sum := sha256.Sum256([]byte(name))
+	return domain.RepoID(hex.EncodeToString(sum[:16]))
 }

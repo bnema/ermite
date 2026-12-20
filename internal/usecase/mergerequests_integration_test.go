@@ -31,19 +31,19 @@ import (
 // queuedRepos records the repositories whose maintenance was queued.
 type queuedRepos struct {
 	mu sync.Mutex
-	rs []domain.RepoName
+	rs []domain.RepoID
 }
 
-func (q *queuedRepos) add(_ context.Context, n domain.RepoName) {
+func (q *queuedRepos) add(_ context.Context, id domain.RepoID) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.rs = append(q.rs, n)
+	q.rs = append(q.rs, id)
 }
 
-func (q *queuedRepos) names() []domain.RepoName {
+func (q *queuedRepos) ids() []domain.RepoID {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return append([]domain.RepoName(nil), q.rs...)
+	return append([]domain.RepoID(nil), q.rs...)
 }
 
 // mrRig runs the merge request use cases over the real adapters: a data
@@ -90,14 +90,14 @@ func newMRRig(t *testing.T) *mrRig {
 	for _, d := range []string{"repos/.staging", "trash", "run/git-home", "kv"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(data, d), 0o700))
 	}
+	store, err := kvstore.Open(ctx, filepath.Join(data, "kv"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 	git := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH")})
 	if _, err := git.CheckVersion(ctx); err != nil {
 		unusable(t, "git is not usable by ermite: %v", err)
 	}
 	t.Cleanup(func() { _ = git.Close(context.Background()) })
-	store, err := kvstore.Open(ctx, filepath.Join(data, "kv"))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	signer, err := sshsig.New(bytes.Repeat([]byte{9}, ed25519.SeedSize))
 	require.NoError(t, err)
@@ -124,7 +124,15 @@ func newMRRig(t *testing.T) *mrRig {
 	return r
 }
 
-func (r *mrRig) bare() string { return filepath.Join(r.data, "repos", r.repo.String()+".git") }
+// bare is the directory of the repository of the rig.
+func (r *mrRig) bare() string {
+	r.t.Helper()
+	repo, err := r.store.Get(r.ctx, r.repo)
+	require.NoError(r.t, err)
+	dir, err := gitcli.RepoDir(r.data, repo.ID)
+	require.NoError(r.t, err)
+	return dir
+}
 
 func (r *mrRig) env(who domain.Identity, extra ...string) []string {
 	return append([]string{
@@ -1319,7 +1327,7 @@ func TestMergeRecordsAPush(t *testing.T) {
 			before, err := r.repos.Get(r.ctx, root, r.repo)
 			require.NoError(t, err)
 			require.True(t, before.PushedAt.IsZero(), "no push recorded yet")
-			assert.Empty(t, r.queued.names())
+			assert.Empty(t, r.queued.ids())
 
 			_, err = r.mrs.Merge(r.ctx, mrM, r.repo, mr.Number, ports.MergeParams{Mode: mode, HeadID: head})
 			require.NoError(t, err)
@@ -1327,7 +1335,7 @@ func TestMergeRecordsAPush(t *testing.T) {
 			after, err := r.repos.Get(r.ctx, root, r.repo)
 			require.NoError(t, err)
 			assert.Equal(t, now, after.PushedAt)
-			assert.Equal(t, []domain.RepoName{r.repo}, r.queued.names(), "maintenance queued")
+			assert.Equal(t, []domain.RepoID{r.repoID(t)}, r.queued.ids(), "maintenance queued")
 		})
 	}
 }

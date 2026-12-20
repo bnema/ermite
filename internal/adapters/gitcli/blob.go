@@ -30,7 +30,7 @@ const smallBlob = 256 << 10
 // io.ErrUnexpectedEOF if git stops before the announced size.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter builds domain values from git output; size and binary rules are the port contract
-func (g *Git) OpenBlob(ctx context.Context, repo domain.RepoName, rev domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
+func (g *Git) OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
 	dir, err := g.repoDir(repo)
 	if err != nil {
 		return domain.BlobInfo{}, nil, err

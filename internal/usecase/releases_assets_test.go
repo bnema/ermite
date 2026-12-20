@@ -91,7 +91,7 @@ func TestReleaseAssetCountBoundary(t *testing.T) {
 	for range 999 {
 		id, err := r.store.Releases().NextReleaseID(r.ctx)
 		require.NoError(t, err)
-		w.PutAssets = append(w.PutAssets, domain.ReleaseAsset{ID: id, ReleaseID: rel.ID, Repo: r.repo, Name: fmt.Sprint(id), State: domain.ReleaseAssetUploaded})
+		w.PutAssets = append(w.PutAssets, domain.ReleaseAsset{ID: id, ReleaseID: rel.ID, RepoID: r.repoID, Repo: r.repo, Name: fmt.Sprint(id), State: domain.ReleaseAssetUploaded})
 	}
 	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, w))
 	r.upload(t, rel, "thousandth", nil)
@@ -262,7 +262,7 @@ func TestReleaseAssetDraftAccessAndRenameCollision(t *testing.T) {
 	got, err := r.svc.GetAsset(r.ctx, domain.Root(), r.repo, ports.AssetRef{Tag: rel.Tag, Name: a.Name})
 	require.NoError(t, err)
 	require.Equal(t, a.ID, got.ID)
-	assets, err := r.svc.AssetsOf(r.ctx, r.repo)
+	assets, err := r.svc.AssetsOf(r.ctx, r.repoID)
 	require.NoError(t, err)
 	require.Len(t, assets, 2)
 	require.NoError(t, deleteNamed(r.ctx, r.store, r.repo))
