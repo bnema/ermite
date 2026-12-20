@@ -320,31 +320,23 @@ type watch struct {
 	// resolved once when the watch starts: a repository deleted and created
 	// again under the same name is another repository, not followed.
 	repos map[domain.RepoID]bool
-	// names are the names of those repositories, matched only against an
-	// event that does not carry the ID of its repository.
-	names map[domain.RepoName]bool
 
 	checked time.Time // when the token store last confirmed the principal
 }
 
-// follows reports whether the watch has the topic of the repository of ID id,
-// named name when the event was published. The ID decides; the name only for
-// an event without one.
-func (w *watch) follows(id domain.RepoID, name domain.RepoName) bool {
-	if id != "" {
-		return w.repos[id]
-	}
-	return w.names[name]
+// follows reports whether the watch has the topic of the repository of ID id.
+func (w *watch) follows(id domain.RepoID) bool {
+	return w.repos[id]
 }
 
-func (w *watch) wants(id domain.RepoID, name domain.RepoName) bool {
-	return w.home || w.follows(id, name)
+func (w *watch) wants(id domain.RepoID) bool {
+	return w.home || w.follows(id)
 }
 
 // wantsEvent is wants for an event: the owner topic also follows the events
 // about merge requests and issues of every repository.
-func (w *watch) wantsEvent(id domain.RepoID, name domain.RepoName, ev domain.Event) bool {
-	return w.wants(id, name) || (w.owner && (isItemEvent(ev) || isRepoLifecycleEvent(ev)))
+func (w *watch) wantsEvent(id domain.RepoID, ev domain.Event) bool {
+	return w.wants(id) || (w.owner && (isItemEvent(ev) || isRepoLifecycleEvent(ev)))
 }
 
 // parseTopics validates the topics of a watch. A repository topic needs a
@@ -354,7 +346,7 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 	if len(topics) > MaxWatchTopics {
 		return nil, fmt.Errorf("%w: %d topics, at most %d", domain.ErrInvalid, len(topics), MaxWatchTopics)
 	}
-	w := &watch{p: p, repos: make(map[domain.RepoID]bool), names: make(map[domain.RepoName]bool), checked: time.Now()}
+	w := &watch{p: p, repos: make(map[domain.RepoID]bool), checked: time.Now()}
 	if len(topics) == 0 {
 		w.home = true
 	}
@@ -382,7 +374,6 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 			return nil, err
 		}
 		w.repos[repo.ID] = true
-		w.names[name] = true
 	}
 	return w, nil
 }
@@ -573,7 +564,7 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 		return send(ports.WatchEvent{Gap: true})
 	case domain.RepoDeleted:
 		// The repository is gone: use the visibility it had.
-		if !w.wantsEvent(ev.RepoID, ev.Repo, ev) || !canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID) {
+		if !w.wantsEvent(ev.RepoID, ev) || !canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID) {
 			return nil
 		}
 		return send(out)
@@ -584,7 +575,7 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 	case domain.DependencyUpdatesChanged:
 		// The owner topic, and the owner's watch of the repository: its merge
 		// request page shows the state of Bernard's batch. No content travels.
-		if !w.owner && (!w.follows(ev.RepoID, ev.Repo) || !w.p.HasOwnerRights()) {
+		if !w.owner && (!w.follows(ev.RepoID) || !w.p.HasOwnerRights()) {
 			return nil
 		}
 		return send(out)
@@ -657,7 +648,7 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 		// Home gets a job when it ends only: a failed job turns the state to
 		// failing before its run ends. Its progress stays on the topic of its
 		// repository.
-		if !w.follows(ev.RepoID, ev.Job.Repo) && ev.Job.Phase != domain.CIPhaseEnded {
+		if !w.follows(ev.RepoID) && ev.Job.Phase != domain.CIPhaseEnded {
 			return nil
 		}
 		return e.deliverRepo(ctx, w, ev.RepoID, ev.Job.Repo, false, be, out, send)
@@ -690,7 +681,7 @@ func (e *Events) deliverOwnerOnly(ctx context.Context, w *watch, id domain.RepoI
 // read it before are told once, with its ID, its name and its new visibility only,
 // so that what they show can be removed.
 func (e *Events) deliverRepo(ctx context.Context, w *watch, id domain.RepoID, name domain.RepoName, withRepo bool, be bufferedEvent, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
-	if !w.wantsEvent(id, name, be.ev) || !be.known {
+	if !w.wantsEvent(id, be.ev) || !be.known {
 		return nil
 	}
 	repo, ok, err := e.currentRepo(ctx, id, name)
@@ -700,17 +691,11 @@ func (e *Events) deliverRepo(ctx context.Context, w *watch, id domain.RepoID, na
 	return e.deliverRepoAs(ctx, w, repo, withRepo, be, out, send)
 }
 
-// currentRepo reads the repository of an event by its ID, by its name only
-// for an event without one: ok false, with a nil error, when it no longer
-// exists or the context ended.
+// currentRepo reads the repository of an event by its ID; name, the name of
+// the repository when the event was published, is for the error message. ok
+// is false, with a nil error, when it no longer exists or the context ended.
 func (e *Events) currentRepo(ctx context.Context, id domain.RepoID, name domain.RepoName) (domain.Repo, bool, error) {
-	var repo domain.Repo
-	var err error
-	if id == "" {
-		repo, err = lookupRepo(ctx, e.repos.meta, name)
-	} else {
-		repo, err = e.repos.meta.GetByID(ctx, id)
-	}
+	repo, err := e.repos.meta.GetByID(ctx, id)
 	switch {
 	case errors.Is(err, domain.ErrNotFound), ctx.Err() != nil:
 		return domain.Repo{}, false, nil
@@ -755,7 +740,7 @@ func (e *Events) deliverRelease(ctx context.Context, w *watch, id domain.RepoID,
 	if !rel.Draft {
 		return e.deliverRepo(ctx, w, id, rel.Repo, false, be, out, send)
 	}
-	if !w.wantsEvent(id, rel.Repo, be.ev) || !be.known {
+	if !w.wantsEvent(id, be.ev) || !be.known {
 		return nil
 	}
 	repo, ok, err := e.currentRepo(ctx, id, rel.Repo)

@@ -74,18 +74,23 @@ func newEventRigConfig(t *testing.T, cfg usecase.EventsConfig) *eventRig {
 // repo declares a repository the rig knows.
 func (r *eventRig) repo(s string, vis domain.Visibility) domain.RepoName {
 	n := name(r.t, s)
-	r.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: testRepoID(s), Name: n, Visibility: vis, CreatedAt: now}, nil).Maybe()
+	repo := domain.Repo{ID: testRepoID(s), Name: n, Visibility: vis, CreatedAt: now}
+	r.meta.EXPECT().Get(mock.Anything, n).Return(repo, nil).Maybe() // repository topics
+	r.meta.EXPECT().GetByID(mock.Anything, repo.ID).Return(repo, nil).Maybe()
 	return n
 }
+
+// eventRepoID is the ID of the repository named n in the rig.
+func eventRepoID(n domain.RepoName) domain.RepoID { return testRepoID(n.String()) }
 
 // pushEvent builds the PushEvent the Pushes use case would publish now: it
 // carries the repository as the store answers at this moment.
 func (r *eventRig) pushEvent(n domain.RepoName, oid, ref string) domain.PushEvent {
-	repo, err := r.meta.Get(context.Background(), n)
+	repo, err := r.meta.GetByID(context.Background(), eventRepoID(n))
 	require.NoError(r.t, err)
 	return domain.PushEvent{
 		Repo: n, Updates: []domain.RefUpdate{{Old: domain.ZeroOID, New: oid, Ref: ref}}, At: now,
-		Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
+		RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	}
 }
 
@@ -184,10 +189,10 @@ func TestWatchRechecksAccessPerEvent(t *testing.T) {
 		n := name(t, "flip")
 		vis := domain.VisibilityPublic
 		var mu sync.Mutex
-		r.meta.EXPECT().Get(mock.Anything, n).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) {
+		r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(n)).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			return domain.Repo{Name: n, Visibility: vis, CreatedAt: now}, nil
+			return domain.Repo{ID: eventRepoID(n), Name: n, Visibility: vis, CreatedAt: now}, nil
 		})
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -213,12 +218,12 @@ func TestWatchDropsIssueEventsOnceIssuesAreOff(t *testing.T) {
 		n := name(t, "iss")
 		var mu sync.Mutex
 		mode := domain.IssuesOwner
-		r.meta.EXPECT().Get(mock.Anything, n).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) {
+		r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(n)).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			st := domain.DefaultRepoSettings()
 			st.Issues = mode
-			return domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: st}, nil
+			return domain.Repo{ID: eventRepoID(n), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: st}, nil
 		})
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -227,7 +232,7 @@ func TestWatchDropsIssueEventsOnceIssuesAreOff(t *testing.T) {
 
 		r.push(n, 1)
 		pushID := first.next(t).ID
-		r.feed <- domain.IssueResolved{Issue: domain.Issue{Repo: n, Number: 1}, At: now, Visibility: domain.VisibilityPublic, CreatedAt: now}
+		r.feed <- domain.IssueResolved{Issue: domain.Issue{Repo: n, Number: 1}, At: now, RepoID: eventRepoID(n), Visibility: domain.VisibilityPublic, CreatedAt: now}
 		_, ok := first.next(t).Event.(domain.IssueResolved)
 		require.True(t, ok, "delivered while issues are on")
 		r.push(n, 2)
@@ -244,7 +249,7 @@ func TestWatchDropsIssueEventsOnceIssuesAreOff(t *testing.T) {
 		require.True(t, isPush, "got %T", e.Event)
 		w.quiet(t, r, n)
 
-		r.feed <- domain.IssueResolved{Issue: domain.Issue{Repo: n, Number: 2}, At: now, Visibility: domain.VisibilityPublic, CreatedAt: now}
+		r.feed <- domain.IssueResolved{Issue: domain.Issue{Repo: n, Number: 2}, At: now, RepoID: eventRepoID(n), Visibility: domain.VisibilityPublic, CreatedAt: now}
 		w.quiet(t, r, n)
 	})
 }
@@ -492,11 +497,11 @@ func TestEventsRepoPayloads(t *testing.T) {
 		synctest.Wait()
 		require.Equal(t, 2, r.events.Watchers())
 
-		r.feed <- domain.RepoCreated{Repo: pub, Visibility: domain.VisibilityPublic, At: now}
-		r.feed <- domain.RepoUpdated{Repo: pub, At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPublic, CreatedAt: now}
+		r.feed <- domain.RepoCreated{Repo: pub, RepoID: eventRepoID(pub), Visibility: domain.VisibilityPublic, At: now}
+		r.feed <- domain.RepoUpdated{Repo: pub, RepoID: eventRepoID(pub), At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPublic, CreatedAt: now}
 		// A deleted repository cannot be read any more: its visibility decides.
-		r.feed <- domain.RepoDeleted{Repo: priv, Visibility: domain.VisibilityPrivate, At: now}
-		r.feed <- domain.RepoDeleted{Repo: pub, Visibility: domain.VisibilityPublic, At: now}
+		r.feed <- domain.RepoDeleted{Repo: priv, RepoID: eventRepoID(priv), Visibility: domain.VisibilityPrivate, At: now}
+		r.feed <- domain.RepoDeleted{Repo: pub, RepoID: eventRepoID(pub), Visibility: domain.VisibilityPublic, At: now}
 
 		for _, w := range []*watcher{anon, root} {
 			created := w.next(t)
@@ -738,10 +743,16 @@ func (l *liveRepo) set(f func(*domain.Repo)) {
 func (r *eventRig) liveRepo(s string, vis domain.Visibility, created time.Time) (*liveRepo, domain.RepoName) {
 	n := name(r.t, s)
 	l := &liveRepo{repo: domain.Repo{ID: testRepoID(s), Name: n, Visibility: vis, CreatedAt: created}}
-	r.meta.EXPECT().Get(mock.Anything, n).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) {
+	current := func() domain.Repo {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		return l.repo, nil
+		return l.repo
+	}
+	r.meta.EXPECT().Get(mock.Anything, n).RunAndReturn(func(context.Context, domain.RepoName) (domain.Repo, error) {
+		return current(), nil
+	}).Maybe() // repository topics
+	r.meta.EXPECT().GetByID(mock.Anything, l.repo.ID).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
+		return current(), nil
 	}).Maybe()
 	return l, n
 }
@@ -764,7 +775,7 @@ func TestEventsKeepTheVisibilityOfTheirTime(t *testing.T) {
 			root.next(t) // both are buffered now
 
 			l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPublic })
-			r.feed <- domain.RepoUpdated{Repo: n, At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPrivate, CreatedAt: now}
+			r.feed <- domain.RepoUpdated{Repo: n, RepoID: eventRepoID(n), At: now, Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPrivate, CreatedAt: now}
 			root.next(t)
 			r.push(n, 3) // public era
 
@@ -824,7 +835,7 @@ func TestEventsKeepTheVisibilityOfTheirTime(t *testing.T) {
 			require.Equal(t, 4, r.events.Watchers())
 
 			l.set(func(repo *domain.Repo) { repo.Visibility = domain.VisibilityPrivate })
-			r.feed <- domain.RepoUpdated{Repo: n, At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic, CreatedAt: now}
+			r.feed <- domain.RepoUpdated{Repo: n, RepoID: eventRepoID(n), At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPublic, CreatedAt: now}
 
 			for name, w := range map[string]*watcher{"anonymous": anon, "reader": reader, "other": other, "root": root} {
 				e := w.next(t)
@@ -856,7 +867,7 @@ func TestEventsKeepTheVisibilityOfTheirTime(t *testing.T) {
 			anon := r.watch(ctx, domain.Anonymous(), ports.WatchParams{})
 			synctest.Wait()
 			require.Equal(t, 1, r.events.Watchers())
-			r.feed <- domain.RepoUpdated{Repo: n, At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPrivate, CreatedAt: now}
+			r.feed <- domain.RepoUpdated{Repo: n, RepoID: eventRepoID(n), At: now, Visibility: domain.VisibilityPrivate, Previous: domain.VisibilityPrivate, CreatedAt: now}
 			r.push(n, 1)
 			anon.quiet(t, r, r.repo("open", domain.VisibilityPublic))
 		})
@@ -920,7 +931,7 @@ func TestPushEventsKeepTheirSnapshot(t *testing.T) {
 			root := r.watch(ctx, domain.Root(), ports.WatchParams{})
 			synctest.Wait()
 			require.Equal(t, 1, r.events.Watchers())
-			r.feed <- domain.PushEvent{Repo: n, Visibility: domain.VisibilityPublic, At: now}
+			r.feed <- domain.PushEvent{Repo: n, RepoID: eventRepoID(n), Visibility: domain.VisibilityPublic, At: now}
 			root.quiet(t, r, n)
 		})
 	})
@@ -944,10 +955,10 @@ func TestWatchHomeGetsRunUpdates(t *testing.T) {
 		require.Equal(t, 2, r.events.Watchers())
 
 		run := func(n domain.RepoName, vis domain.Visibility) domain.RunUpdated {
-			return domain.RunUpdated{Run: domain.CIRun{Repo: n, ID: 1}, At: now, Visibility: vis, CreatedAt: now}
+			return domain.RunUpdated{Run: domain.CIRun{Repo: n, ID: 1}, At: now, RepoID: eventRepoID(n), Visibility: vis, CreatedAt: now}
 		}
 		job := func(n domain.RepoName, vis domain.Visibility, phase domain.CIJobPhase) domain.JobUpdated {
-			return domain.JobUpdated{Job: domain.CIJob{Repo: n, Phase: phase}, At: now, Visibility: vis, CreatedAt: now}
+			return domain.JobUpdated{Job: domain.CIJob{Repo: n, Phase: phase}, At: now, RepoID: eventRepoID(n), Visibility: vis, CreatedAt: now}
 		}
 		r.feed <- job(pub, domain.VisibilityPublic, domain.CIPhaseRunning)
 		r.feed <- run(priv, domain.VisibilityPrivate)
@@ -985,11 +996,11 @@ func TestNoteMutationEventVisibility(t *testing.T) {
 				}
 				switch kind {
 				case "edited":
-					r.feed <- domain.CommentEdited{Repo: n, Visibility: vis, CreatedAt: now, At: now}
+					r.feed <- domain.CommentEdited{Repo: n, RepoID: eventRepoID(n), Visibility: vis, CreatedAt: now, At: now}
 				case "deleted":
-					r.feed <- domain.CommentDeleted{Repo: n, Visibility: vis, CreatedAt: now, At: now}
+					r.feed <- domain.CommentDeleted{Repo: n, RepoID: eventRepoID(n), Visibility: vis, CreatedAt: now, At: now}
 				case "resolved":
-					r.feed <- domain.CommentResolved{Repo: n, Visibility: vis, CreatedAt: now, At: now}
+					r.feed <- domain.CommentResolved{Repo: n, RepoID: eventRepoID(n), Visibility: vis, CreatedAt: now, At: now}
 				}
 			}
 			assert.Equal(t, "mr.comment_"+kind, anon.next(t).Event.EventKind())
@@ -1007,7 +1018,7 @@ func TestMergeabilityEventReachesOwnerTopic(t *testing.T) {
 		defer cancel()
 		owner := r.watch(ctx, domain.Root(), ports.WatchParams{Topics: []string{"repo:priv"}})
 		synctest.Wait()
-		r.feed <- domain.MergeRequestMergeability{Repo: priv, Number: 1, Visibility: domain.VisibilityPrivate, CreatedAt: now, At: now}
+		r.feed <- domain.MergeRequestMergeability{Repo: priv, RepoID: eventRepoID(priv), Number: 1, Visibility: domain.VisibilityPrivate, CreatedAt: now, At: now}
 		assert.Equal(t, priv, owner.next(t).Event.(domain.MergeRequestMergeability).Repo)
 	})
 }
@@ -1018,13 +1029,15 @@ func TestIssueReferencedRepoOnly(t *testing.T) {
 		n := name(t, "linked")
 		settings := domain.DefaultRepoSettings()
 		settings.Issues = domain.IssuesOwner
-		r.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: settings}, nil).Maybe()
+		linked := domain.Repo{ID: eventRepoID(n), Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: settings}
+		r.meta.EXPECT().Get(mock.Anything, n).Return(linked, nil).Maybe() // the repository topic
+		r.meta.EXPECT().GetByID(mock.Anything, linked.ID).Return(linked, nil).Maybe()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		repo := r.watch(ctx, domain.Root(), ports.WatchParams{Topics: []string{"repo:linked"}})
 		owner := r.watch(ctx, domain.Owner(), ports.WatchParams{Topics: []string{"owner"}})
 		synctest.Wait()
-		ev := domain.IssueReferenced{Repo: n, Issue: 2, MergeRequest: 3, At: now, Visibility: domain.VisibilityPublic, CreatedAt: now}
+		ev := domain.IssueReferenced{Repo: n, RepoID: eventRepoID(n), Issue: 2, MergeRequest: 3, At: now, Visibility: domain.VisibilityPublic, CreatedAt: now}
 		r.feed <- ev
 		assert.Equal(t, ev, repo.next(t).Event)
 		synctest.Wait()
@@ -1072,10 +1085,10 @@ func TestDraftReleaseEventsReachOnlyReleaseWriters(t *testing.T) {
 		published := domain.Release{ID: 2, Repo: pub, Tag: "v1"}
 		events := func(rel domain.Release) []domain.Event {
 			return []domain.Event{
-				domain.ReleasePublished{Release: rel, At: now, CreatedAt: now, Visibility: domain.VisibilityPublic},
-				domain.ReleaseUpdated{Release: rel, At: now, CreatedAt: now, Visibility: domain.VisibilityPublic},
-				domain.ReleaseDeleted{Release: rel, At: now, CreatedAt: now, Visibility: domain.VisibilityPublic},
-				domain.ReleaseUnpublished{Release: rel, At: now, CreatedAt: now, Visibility: domain.VisibilityPublic},
+				domain.ReleasePublished{Release: rel, RepoID: eventRepoID(rel.Repo), At: now, CreatedAt: now, Visibility: domain.VisibilityPublic},
+				domain.ReleaseUpdated{Release: rel, RepoID: eventRepoID(rel.Repo), At: now, CreatedAt: now, Visibility: domain.VisibilityPublic},
+				domain.ReleaseDeleted{Release: rel, RepoID: eventRepoID(rel.Repo), At: now, CreatedAt: now, Visibility: domain.VisibilityPublic},
+				domain.ReleaseUnpublished{Release: rel, RepoID: eventRepoID(rel.Repo), At: now, CreatedAt: now, Visibility: domain.VisibilityPublic},
 			}
 		}
 		check := func(t *testing.T, w *watcher, want bool) {
@@ -1150,16 +1163,18 @@ func TestEditEventVisibilityAndTopics(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) {
 						r := newEventRig(t, 16)
 						n := name(t, "proj")
-						r.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{Name: n, Visibility: vis, CreatedAt: now, Settings: withIssues(domain.IssuesOwner)}, nil).Maybe()
+						proj := domain.Repo{ID: eventRepoID(n), Name: n, Visibility: vis, CreatedAt: now, Settings: withIssues(domain.IssuesOwner)}
+						r.meta.EXPECT().Get(mock.Anything, n).Return(proj, nil).Maybe() // the repository topic
+						r.meta.EXPECT().GetByID(mock.Anything, proj.ID).Return(proj, nil).Maybe()
 						other := r.repo("other", domain.VisibilityPublic)
 						ctx, cancel := context.WithCancel(context.Background())
 						defer cancel()
 						w := r.watch(ctx, tc.p, ports.WatchParams{Topics: []string{tc.topic}})
 						synctest.Wait()
 						require.Equal(t, 1, r.events.Watchers())
-						var event domain.Event = domain.IssueEdited{Issue: domain.Issue{Repo: n, Number: 1}, ChangedFields: []string{"title"}, At: now, Visibility: vis, CreatedAt: now}
+						var event domain.Event = domain.IssueEdited{Issue: domain.Issue{Repo: n, Number: 1}, ChangedFields: []string{"title"}, At: now, RepoID: proj.ID, Visibility: vis, CreatedAt: now}
 						if kind == "mr.edited" {
-							event = domain.MergeRequestEdited{MergeRequest: domain.MergeRequest{Repo: n, Number: 1}, ChangedFields: []string{"description"}, At: now, Visibility: vis, CreatedAt: now}
+							event = domain.MergeRequestEdited{MergeRequest: domain.MergeRequest{Repo: n, Number: 1}, ChangedFields: []string{"description"}, At: now, RepoID: proj.ID, Visibility: vis, CreatedAt: now}
 						}
 						r.feed <- event
 						if tc.want {

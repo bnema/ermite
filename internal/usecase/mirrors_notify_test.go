@@ -96,8 +96,8 @@ func TestMirrorsEventsAreDeliveredByVisibility(t *testing.T) {
 			if n == priv {
 				vis = domain.VisibilityPrivate
 			}
-			r.feed <- domain.MirrorFailed{Repo: n, State: domain.MirrorPaused, Class: domain.MirrorClassDiverged, At: now, Visibility: vis, CreatedAt: now}
-			r.feed <- domain.MirrorRecovered{Repo: n, At: now, Visibility: vis, CreatedAt: now}
+			r.feed <- domain.MirrorFailed{Repo: n, RepoID: eventRepoID(n), State: domain.MirrorPaused, Class: domain.MirrorClassDiverged, At: now, Visibility: vis, CreatedAt: now}
+			r.feed <- domain.MirrorRecovered{Repo: n, RepoID: eventRepoID(n), At: now, Visibility: vis, CreatedAt: now}
 		}
 		for _, n := range []domain.RepoName{priv, pub} {
 			failed := root.next(t).Event.(domain.MirrorFailed)

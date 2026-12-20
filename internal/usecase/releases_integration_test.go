@@ -267,10 +267,10 @@ func TestReleaseEventsReachHomeAndRepositoryTopics(t *testing.T) {
 				vis = domain.VisibilityPrivate
 			}
 			rel := domain.Release{ID: 1, Repo: n, Tag: "v1"}
-			r.feed <- domain.ReleasePublished{Release: rel, At: now, CreatedAt: now, Visibility: vis}
-			r.feed <- domain.ReleaseUpdated{Release: rel, At: now, CreatedAt: now, Visibility: vis}
-			r.feed <- domain.ReleaseDeleted{Release: rel, At: now, CreatedAt: now, Visibility: vis}
-			r.feed <- domain.ReleaseUnpublished{Release: rel, At: now, CreatedAt: now, Visibility: vis}
+			r.feed <- domain.ReleasePublished{Release: rel, RepoID: eventRepoID(n), At: now, CreatedAt: now, Visibility: vis}
+			r.feed <- domain.ReleaseUpdated{Release: rel, RepoID: eventRepoID(n), At: now, CreatedAt: now, Visibility: vis}
+			r.feed <- domain.ReleaseDeleted{Release: rel, RepoID: eventRepoID(n), At: now, CreatedAt: now, Visibility: vis}
+			r.feed <- domain.ReleaseUnpublished{Release: rel, RepoID: eventRepoID(n), At: now, CreatedAt: now, Visibility: vis}
 		}
 		for _, w := range []*watcher{anon, owner} {
 			for _, kind := range []string{"release.published", "release.updated", "release.deleted", "release.unpublished"} {

@@ -190,8 +190,8 @@ func TestIssueSubmittedReachesOnlyTheOwnerTopic(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newEventRig(t, 16)
 		a := r.repo("aaa", domain.VisibilityPublic)
-		r.meta.EXPECT().Get(mock.Anything, a).Unset()
-		r.meta.EXPECT().Get(mock.Anything, a).Return(domain.Repo{Name: a, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: withIssues(domain.IssuesPublic)}, nil).Maybe()
+		r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(a)).Unset()
+		r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(a)).Return(domain.Repo{ID: eventRepoID(a), Name: a, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: withIssues(domain.IssuesPublic)}, nil).Maybe()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
@@ -202,9 +202,9 @@ func TestIssueSubmittedReachesOnlyTheOwnerTopic(t *testing.T) {
 		anon := r.watch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:aaa", "home"}})
 		synctest.Wait()
 
-		r.feed <- domain.IssueSubmitted{Repo: a, ID: "x", At: now}
+		r.feed <- domain.IssueSubmitted{Repo: a, RepoID: eventRepoID(a), ID: "x", At: now}
 		// A sentinel every watcher sees, to prove the first one was skipped.
-		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: a, Number: 1}, At: now, Visibility: domain.VisibilityPublic, CreatedAt: now}
+		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: a, Number: 1}, At: now, RepoID: eventRepoID(a), Visibility: domain.VisibilityPublic, CreatedAt: now}
 
 		sub, ok := owner.next(t).Event.(domain.IssueSubmitted)
 		require.True(t, ok, "the owner topic gets it")
@@ -223,8 +223,8 @@ func TestIssuePendingRemovedReachesOnlyOwnerTopics(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newEventRig(t, 16)
 		a := r.repo("aaa", domain.VisibilityPublic)
-		r.meta.EXPECT().Get(mock.Anything, a).Unset()
-		r.meta.EXPECT().Get(mock.Anything, a).Return(domain.Repo{Name: a, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: withIssues(domain.IssuesPublic)}, nil).Maybe()
+		r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(a)).Unset()
+		r.meta.EXPECT().GetByID(mock.Anything, eventRepoID(a)).Return(domain.Repo{ID: eventRepoID(a), Name: a, Visibility: domain.VisibilityPublic, CreatedAt: now, Settings: withIssues(domain.IssuesPublic)}, nil).Maybe()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
@@ -235,8 +235,8 @@ func TestIssuePendingRemovedReachesOnlyOwnerTopics(t *testing.T) {
 		anon := r.watch(ctx, domain.Anonymous(), ports.WatchParams{Topics: []string{"repo:aaa", "home"}})
 		synctest.Wait()
 
-		r.feed <- domain.IssuePendingRemoved{Repo: a, ID: "x", At: now}
-		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: a, Number: 1}, At: now, Visibility: domain.VisibilityPublic, CreatedAt: now}
+		r.feed <- domain.IssuePendingRemoved{Repo: a, RepoID: eventRepoID(a), ID: "x", At: now}
+		r.feed <- domain.IssueOpened{Issue: domain.Issue{Repo: a, Number: 1}, At: now, RepoID: eventRepoID(a), Visibility: domain.VisibilityPublic, CreatedAt: now}
 
 		for name, w := range map[string]*watcher{"owner 1": owner1, "owner 2": owner2} {
 			_, ok := w.next(t).Event.(domain.IssuePendingRemoved)
