@@ -128,7 +128,7 @@ func TestRepoShow(t *testing.T) {
 
 func TestRepoHelpListsID(t *testing.T) {
 	res := runCLI(t, envFor("http://127.0.0.1:1"), "", "repo", "--help").ok(t)
-	assert.Contains(t, res.stdout, "--json): id (stable, never changes, rename included), name,")
+	assert.Contains(t, res.stdout, "--json): id (never changes, rename included), name,")
 	res = runCLI(t, envFor("http://127.0.0.1:1"), "", "repo", "show", "--help").ok(t)
 	assert.Contains(t, res.stdout, "see `ermite repo --help`")
 }

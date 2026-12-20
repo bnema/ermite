@@ -25,7 +25,7 @@ const (
 
 // jsonRepo is the stable JSON shape of a repository.
 type jsonRepo struct {
-	ID            string      `json:"id" help:"stable, never changes, rename included"`
+	ID            string      `json:"id" help:"never changes, rename included"`
 	Name          string      `json:"name"`
 	Description   string      `json:"description"`
 	Topics        []string    `json:"topics"`

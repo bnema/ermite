@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -132,6 +133,9 @@ func TestPullRequestOpenedSynchronizeRuns(t *testing.T) {
 	assert.Equal(t, "main", base["ref"])
 	assert.Equal(t, main, base["sha"])
 	assert.Equal(t, "owner/proj", head["repo"].(map[string]any)["full_name"])
+	num := strconv.FormatInt(repoNumber(string(c.refTipRepoID())), 10)
+	assert.Equal(t, num, jsonNumber(head["repo"].(map[string]any)["id"]), "derived from the repository ID")
+	assert.Equal(t, num, jsonNumber(base["repo"].(map[string]any)["id"]))
 	assert.Equal(t, "owner/proj", ev["repository"].(map[string]any)["full_name"])
 	assert.NotEmpty(t, ev["sender"].(map[string]any)["login"])
 
