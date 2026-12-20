@@ -20,11 +20,11 @@ var _ ports.CommitObjectReader = (*Git)(nil)
 // `info`, before any content is read, so the stream stays consistent).
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter streams object headers and bytes; eligibility, deduplication and byte limits are decided by domain.CommitObjectBudget, request validation by domain.ValidateCommitObjects
-func (g *Git) ReadCommitObjects(ctx context.Context, repo domain.RepoName, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error) {
+func (g *Git) ReadCommitObjects(ctx context.Context, repo domain.RepoID, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error) {
 	if err := domain.ValidateCommitObjects(ids, ports.MaxCommitLimit); err != nil {
 		return nil, err
 	}
-	dir, err := g.repoDir(repo)
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return nil, err
 	}

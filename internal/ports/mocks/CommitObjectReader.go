@@ -48,7 +48,7 @@ func (_m *CommitObjectReader) EXPECT() *CommitObjectReader_Expecter {
 }
 
 // ReadCommitObjects provides a mock function for the type CommitObjectReader
-func (_mock *CommitObjectReader) ReadCommitObjects(ctx context.Context, repo domain.RepoName, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error) {
+func (_mock *CommitObjectReader) ReadCommitObjects(ctx context.Context, repo domain.RepoID, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error) {
 	ret := _mock.Called(ctx, repo, ids)
 
 	if len(ret) == 0 {
@@ -57,17 +57,17 @@ func (_mock *CommitObjectReader) ReadCommitObjects(ctx context.Context, repo dom
 
 	var r0 map[domain.ObjectID][]byte
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, []domain.ObjectID) (map[domain.ObjectID][]byte, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, []domain.ObjectID) (map[domain.ObjectID][]byte, error)); ok {
 		return returnFunc(ctx, repo, ids)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, []domain.ObjectID) map[domain.ObjectID][]byte); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, []domain.ObjectID) map[domain.ObjectID][]byte); ok {
 		r0 = returnFunc(ctx, repo, ids)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(map[domain.ObjectID][]byte)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, []domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, []domain.ObjectID) error); ok {
 		r1 = returnFunc(ctx, repo, ids)
 	} else {
 		r1 = ret.Error(1)
@@ -82,21 +82,21 @@ type CommitObjectReader_ReadCommitObjects_Call struct {
 
 // ReadCommitObjects is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - ids []domain.ObjectID
 func (_e *CommitObjectReader_Expecter) ReadCommitObjects(ctx any, repo any, ids any) *CommitObjectReader_ReadCommitObjects_Call {
 	return &CommitObjectReader_ReadCommitObjects_Call{Call: _e.mock.On("ReadCommitObjects", ctx, repo, ids)}
 }
 
-func (_c *CommitObjectReader_ReadCommitObjects_Call) Run(run func(ctx context.Context, repo domain.RepoName, ids []domain.ObjectID)) *CommitObjectReader_ReadCommitObjects_Call {
+func (_c *CommitObjectReader_ReadCommitObjects_Call) Run(run func(ctx context.Context, repo domain.RepoID, ids []domain.ObjectID)) *CommitObjectReader_ReadCommitObjects_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 []domain.ObjectID
 		if args[2] != nil {
@@ -116,7 +116,7 @@ func (_c *CommitObjectReader_ReadCommitObjects_Call) Return(objectIDToBytes map[
 	return _c
 }
 
-func (_c *CommitObjectReader_ReadCommitObjects_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error)) *CommitObjectReader_ReadCommitObjects_Call {
+func (_c *CommitObjectReader_ReadCommitObjects_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error)) *CommitObjectReader_ReadCommitObjects_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -38,7 +38,7 @@ func TestGeneratedReportRejectsNonRegularTargetsAndParents(t *testing.T) {
 			rr := newRunnerRig(t, goModText("go 1.24", "", textOld))
 			rr.rec.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"**"}}
 			rr.open(goUpdate())
-			rr.reader.EXPECT().GetTree(t.Context(), rr.repo, domain.RevisionOf(oid("a")), domain.TreePath{}, false).
+			rr.reader.EXPECT().GetTree(t.Context(), testRepoID(rr.repo.String()), domain.RevisionOf(oid("a")), domain.TreePath{}, false).
 				Return(domain.Tree{Entries: []domain.TreeEntry{{Name: "out", Kind: c.kind}}}, nil).Once()
 			run, job := rr.endedRun(domain.CISuccess)
 			report := ports.DepsReport{Files: []ports.DepsFile{{Path: c.file}}}
@@ -53,7 +53,7 @@ func TestGeneratedReportPublishesSnapshotFilesWithMajorUpdate(t *testing.T) {
 	rr.rec.Generate = &domain.DependencyGenerate{Command: "make generate", Paths: []string{"main.go", "**/*_templ.go", "go.mod", "go.sum"}}
 	rr.open(domain.DepUpdate{DepRef: domain.DepRef{Ecosystem: domain.EcosystemGoMod, Name: "example.com/lib", Version: "v2.0.0"}, Current: "v1.0.0", NewName: "example.com/lib/v2"})
 	rr.rec.Generate = &domain.DependencyGenerate{Command: "other", Paths: []string{"outside.txt"}}
-	rr.reader.EXPECT().GetTree(mock.Anything, rr.repo, domain.RevisionOf(oid("a")), domain.TreePath{}, false).
+	rr.reader.EXPECT().GetTree(mock.Anything, testRepoID(rr.repo.String()), domain.RevisionOf(oid("a")), domain.TreePath{}, false).
 		Return(domain.Tree{Entries: []domain.TreeEntry{{Name: "go.mod", Kind: domain.EntryFile}, {Name: "go.sum", Kind: domain.EntryFile}, {Name: "main.go", Kind: domain.EntryExecutable}}}, nil)
 	mod := "module example.com/app\ngo 1.24\nrequire example.com/lib/v2 v2.0.0\n"
 	main := "package main\nimport _ \"example.com/lib/v2/sub\"\nvar X = 2\n"
@@ -142,7 +142,7 @@ func TestGeneratedReportLimits(t *testing.T) {
 			// The base already has the selected Go version; the report contains only generated files.
 			rr.files["go.mod"] = goModText("go 1.24", "", textNew)
 			if tc.wantError == "" {
-				rr.reader.EXPECT().GetTree(mock.Anything, rr.repo, domain.RevisionOf(oid("a")), domain.TreePath{}, false).
+				rr.reader.EXPECT().GetTree(mock.Anything, testRepoID(rr.repo.String()), domain.RevisionOf(oid("a")), domain.TreePath{}, false).
 					Return(domain.Tree{Entries: []domain.TreeEntry{{Name: "go.mod", Kind: domain.EntryFile}}}, nil).Once()
 			}
 			var report ports.DepsReport

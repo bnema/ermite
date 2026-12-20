@@ -232,8 +232,8 @@ func (l *Languages) compute(ctx context.Context, id domain.RepoID) error {
 	if err != nil {
 		return fmt.Errorf("get the repository: %w", err)
 	}
-	repo := r.Name // the Git directory is still named by the repository name
-	head, err := l.cfg.Reader.ResolveRevision(ctx, repo, domain.Revision{})
+	repo := r.Name
+	head, err := l.cfg.Reader.ResolveRevision(ctx, id, domain.Revision{})
 	if errors.Is(err, domain.ErrNotFound) { // empty, or HEAD names no branch
 		return l.cfg.Store.Delete(ctx, repo, r.ID)
 	}
@@ -248,7 +248,7 @@ func (l *Languages) compute(ctx context.Context, id domain.RepoID) error {
 		return nil
 	}
 	// Read at the commit id, so that a moving HEAD cannot mix two trees.
-	files, err := l.cfg.Files.ListFileSizes(ctx, repo, head.CommitID, domain.MaxLanguageFiles)
+	files, err := l.cfg.Files.ListFileSizes(ctx, id, head.CommitID, domain.MaxLanguageFiles)
 	if err != nil {
 		return fmt.Errorf("list the files: %w", err)
 	}
@@ -256,7 +256,7 @@ func (l *Languages) compute(ctx context.Context, id domain.RepoID) error {
 	rec.Repo, rec.RepoCreatedAt, rec.Commit = repo, r.CreatedAt, head.CommitID
 	rec.Version, rec.ComputedAt = domain.LanguagesVersion, l.cfg.Clock.Now().UTC()
 
-	again, err := l.cfg.Reader.ResolveRevision(ctx, repo, domain.Revision{})
+	again, err := l.cfg.Reader.ResolveRevision(ctx, id, domain.Revision{})
 	if errors.Is(err, domain.ErrNotFound) { // the branch vanished meanwhile
 		return l.cfg.Store.Delete(ctx, repo, r.ID)
 	}

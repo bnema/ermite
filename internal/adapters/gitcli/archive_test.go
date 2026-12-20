@@ -24,7 +24,7 @@ func TestArchiveWritesAGzipTarUnderThePrefix(t *testing.T) {
 	t.Cleanup(func() { _ = g.Close(ctx) })
 
 	var buf bytes.Buffer
-	require.NoError(t, g.Archive(ctx, m.f.Name, m.d, "owner-proj-abcdef0", &buf))
+	require.NoError(t, g.Archive(ctx, m.f.ID, m.d, "owner-proj-abcdef0", &buf))
 	zr, err := gzip.NewReader(&buf)
 	require.NoError(t, err)
 	tr := tar.NewReader(zr)
@@ -60,11 +60,11 @@ func TestArchiveOfAMissingCommitWritesNothing(t *testing.T) {
 	var buf bytes.Buffer
 	missing, err := domain.ParseObjectID(strings.Repeat("1", 40))
 	require.NoError(t, err)
-	err = g.Archive(ctx, m.f.Name, missing, "p", &buf)
+	err = g.Archive(ctx, m.f.ID, missing, "p", &buf)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	assert.Zero(t, buf.Len(), "nothing was written, so the caller can still answer 404")
 
-	err = g.Archive(ctx, name(t, "nope"), m.d, "p", &buf)
+	err = g.Archive(ctx, idOf("nope"), m.d, "p", &buf)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -75,6 +75,6 @@ func TestArchiveStopsWithItsContext(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := g.Archive(ctx, m.f.Name, m.d, "p", io.Discard)
+	err := g.Archive(ctx, m.f.ID, m.d, "p", io.Discard)
 	assert.ErrorIs(t, err, context.Canceled)
 }

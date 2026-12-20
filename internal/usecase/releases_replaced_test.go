@@ -53,7 +53,7 @@ func TestCreateReleaseOnAReplacedRepository(t *testing.T) {
 	v, err := domain.ParseRevision("refs/tags/v1")
 	require.NoError(t, err)
 	// The tag lookup runs after the authorization and before the write.
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), v).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 		r.replaceRepo(t)
 		return domain.ResolvedRevision{}, domain.ErrNotFound
 	}).Once()
@@ -93,6 +93,7 @@ func TestCreateReleaseRetryOnAReplacedRepository(t *testing.T) {
 func TestTagDeletionSparesAReplacedRepository(t *testing.T) {
 	r := newReleaseRig(t, ports.ReleaseLimits{})
 	r.resolve(t, "v1", nil)
+	r.resolveIn(t, testRepoID("replacement"), "v1", nil) // the replacement's own release
 	git := mocks.NewGitRepos(t)
 	bus := mocks.NewEventBus(t)
 	bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
@@ -131,9 +132,9 @@ func TestReleaseTagCreationOnAReplacedRepository(t *testing.T) {
 			require.NoError(t, err)
 			oid, err := domain.ParseObjectID(oidA)
 			require.NoError(t, err)
-			resolved := r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, rev)
+			resolved := r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), rev)
 			if during == "target resolution" {
-				resolved.RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+				resolved.RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 					r.replaceRepo(t)
 					return domain.ResolvedRevision{CommitID: oid}, nil
 				}).Once()
@@ -201,6 +202,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 			name: "the replacement has the tag", params: ports.CreateReleaseParams{Tag: "v1", Draft: true}, before: domain.ErrAlreadyExists,
 			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
 				r.resolve(t, "v1", nil)
+				r.resolveIn(t, testRepoID("replacement"), "v1", nil) // the replacement's own release
 				real := r.store.Releases()
 				store := mocks.NewReleaseStore(t)
 				// The tag lookup is the first read of the releases: the
@@ -223,7 +225,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 		{
 			name: "the replacement lacks the tag", params: ports.CreateReleaseParams{Tag: "v1"}, before: domain.ErrPreconditionFailed,
 			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
-				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, tag).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+				r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), tag).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 					r.replaceRepo(t)
 					return domain.ResolvedRevision{}, domain.ErrNotFound
 				}).Once()
@@ -234,7 +236,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 			name: "the replacement lacks the target", params: ports.CreateReleaseParams{Tag: "v1", Draft: true, TargetCommitish: "main"}, before: domain.ErrInvalid,
 			setup: func(t *testing.T, r *releaseRig) *usecase.Releases {
 				r.resolve(t, "v1", domain.ErrNotFound)
-				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, main).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+				r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), main).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 					r.replaceRepo(t)
 					return domain.ResolvedRevision{}, domain.ErrNotFound
 				}).Once()
@@ -247,7 +249,7 @@ func TestCreateReleaseValidationOnAReplacedRepository(t *testing.T) {
 				r.resolve(t, "v1", domain.ErrNotFound)
 				oid, err := domain.ParseObjectID(oidA)
 				require.NoError(t, err)
-				r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, main).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+				r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), main).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 				r.pushes.EXPECT().CheckRefRules(mock.Anything, domain.Root(), r.repo, r.repoID, mock.Anything, ports.PushObjects{}).RunAndReturn(func(context.Context, domain.Principal, domain.RepoName, domain.RepoID, []domain.RefUpdate, ports.PushObjects) error {
 					r.replaceRepo(t)
 					return fmt.Errorf("%w: protected tag", domain.ErrRejected)

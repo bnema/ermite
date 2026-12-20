@@ -138,8 +138,8 @@ func TestRepoStatsCache(t *testing.T) {
 	now := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
 	var reads atomic.Int32
 	gate := make(chan struct{})
-	f.reader.EXPECT().CountCommits(mock.Anything, repo.Name, mock.Anything).RunAndReturn(
-		func(context.Context, domain.RepoName, domain.ObjectID) (int, error) {
+	f.reader.EXPECT().CountCommits(mock.Anything, repo.ID, mock.Anything).RunAndReturn(
+		func(context.Context, domain.RepoID, domain.ObjectID) (int, error) {
 			reads.Add(1)
 			<-gate
 			return 900, nil
@@ -148,9 +148,9 @@ func TestRepoStatsCache(t *testing.T) {
 	for i := range recent {
 		recent[i] = now.Add(-time.Duration(i) * time.Hour)
 	}
-	f.reader.EXPECT().CommitTimes(mock.Anything, repo.Name, mock.Anything, mock.Anything).Return(recent, false, nil)
+	f.reader.EXPECT().CommitTimes(mock.Anything, repo.ID, mock.Anything, mock.Anything).Return(recent, false, nil)
 	tag := domain.TagInfo{Name: "v1", At: now, CommitID: oid("c")}
-	f.reader.EXPECT().LatestTag(mock.Anything, repo.Name).Return(tag, true, nil)
+	f.reader.EXPECT().LatestTag(mock.Anything, repo.ID).Return(tag, true, nil)
 
 	stats := func(head string, at time.Time) ports.RepoStats {
 		st, err := f.browse.RepoStats(ctx, domain.Anonymous(), repo.Name, oid(head), at)
@@ -208,9 +208,9 @@ func TestRepoStatsActivity(t *testing.T) {
 		now.Add(-31 * day),    // not recent
 		now.Add(-89*day - 1),  // the first day of the span
 	}
-	f.reader.EXPECT().CountCommits(mock.Anything, repo.Name, oid("a")).Return(100, nil)
-	f.reader.EXPECT().CommitTimes(mock.Anything, repo.Name, oid("a"), now.Add(-ports.ActivityDays*day)).Return(times, false, nil)
-	f.reader.EXPECT().LatestTag(mock.Anything, repo.Name).Return(domain.TagInfo{}, false, nil)
+	f.reader.EXPECT().CountCommits(mock.Anything, repo.ID, oid("a")).Return(100, nil)
+	f.reader.EXPECT().CommitTimes(mock.Anything, repo.ID, oid("a"), now.Add(-ports.ActivityDays*day)).Return(times, false, nil)
+	f.reader.EXPECT().LatestTag(mock.Anything, repo.ID).Return(domain.TagInfo{}, false, nil)
 	st, err := f.browse.RepoStats(ctx, domain.Anonymous(), repo.Name, oid("a"), now)
 	require.NoError(t, err)
 	assert.Equal(t, 4, st.Recent)
@@ -244,9 +244,9 @@ func TestRepoStatsActivityAcrossDST(t *testing.T) {
 	since := now.Add(-ports.ActivityDays * day)
 	require.NotEqual(t, now.AddDate(0, 0, -ports.ActivityDays), since, "the calendar would differ by an hour")
 	times := []time.Time{since.Add(time.Minute), now.Add(-30*day + time.Minute)}
-	f.reader.EXPECT().CommitTimes(mock.Anything, repo.Name, oid("a"), since).Return(times, true, nil)
-	f.reader.EXPECT().CountCommits(mock.Anything, repo.Name, oid("a")).Return(200_000, nil)
-	f.reader.EXPECT().LatestTag(mock.Anything, repo.Name).Return(domain.TagInfo{}, false, nil)
+	f.reader.EXPECT().CommitTimes(mock.Anything, repo.ID, oid("a"), since).Return(times, true, nil)
+	f.reader.EXPECT().CountCommits(mock.Anything, repo.ID, oid("a")).Return(200_000, nil)
+	f.reader.EXPECT().LatestTag(mock.Anything, repo.ID).Return(domain.TagInfo{}, false, nil)
 	st, err := f.browse.RepoStats(ctx, domain.Anonymous(), repo.Name, oid("a"), now)
 	require.NoError(t, err)
 	assert.Equal(t, 1, st.Activity[0], "the start of the span is in the first day")
@@ -261,12 +261,12 @@ func TestRepoStatsDoesNotKeepAFailure(t *testing.T) {
 	repo := domain.Repo{Name: name(t, "pub"), Visibility: domain.VisibilityPublic}
 	f.meta.EXPECT().Get(ctx, repo.Name).Return(repo, nil)
 	now := time.Now()
-	f.reader.EXPECT().CountCommits(mock.Anything, repo.Name, oid("a")).Return(0, errors.New("boom")).Once()
+	f.reader.EXPECT().CountCommits(mock.Anything, repo.ID, oid("a")).Return(0, errors.New("boom")).Once()
 	_, err := f.browse.RepoStats(ctx, domain.Anonymous(), repo.Name, oid("a"), now)
 	require.Error(t, err)
-	f.reader.EXPECT().CountCommits(mock.Anything, repo.Name, oid("a")).Return(3, nil).Once()
-	f.reader.EXPECT().CommitTimes(mock.Anything, repo.Name, oid("a"), mock.Anything).Return([]time.Time{now}, false, nil).Once()
-	f.reader.EXPECT().LatestTag(mock.Anything, repo.Name).Return(domain.TagInfo{}, false, nil).Once()
+	f.reader.EXPECT().CountCommits(mock.Anything, repo.ID, oid("a")).Return(3, nil).Once()
+	f.reader.EXPECT().CommitTimes(mock.Anything, repo.ID, oid("a"), mock.Anything).Return([]time.Time{now}, false, nil).Once()
+	f.reader.EXPECT().LatestTag(mock.Anything, repo.ID).Return(domain.TagInfo{}, false, nil).Once()
 	st, err := f.browse.RepoStats(ctx, domain.Anonymous(), repo.Name, oid("a"), now)
 	require.NoError(t, err)
 	assert.Equal(t, 3, st.Commits)
@@ -345,7 +345,7 @@ func TestBrowseHidesPrivateOnReaderErrors(t *testing.T) {
 	f := newBrowseFixture(t)
 	pub := domain.Repo{Name: name(t, "pub"), Visibility: domain.VisibilityPublic}
 	f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil)
-	f.reader.EXPECT().GetTree(ctx, pub.Name, domain.Revision{}, domain.TreePath{}, false).Return(domain.Tree{}, domain.ErrNotDirectory)
+	f.reader.EXPECT().GetTree(ctx, pub.ID, domain.Revision{}, domain.TreePath{}, false).Return(domain.Tree{}, domain.ErrNotDirectory)
 	_, err := f.browse.GetTree(ctx, domain.Anonymous(), pub.Name, domain.Revision{}, domain.TreePath{}, false)
 	assert.ErrorIs(t, err, domain.ErrNotDirectory)
 }
@@ -376,7 +376,7 @@ func TestListRefsPagingAndKinds(t *testing.T) {
 	setup := func(t *testing.T, refs []domain.Ref) *usecase.Browse {
 		f := newBrowseFixture(t)
 		f.meta.EXPECT().Get(mock.Anything, pub.Name).Return(pub, nil)
-		f.reader.EXPECT().ListRefs(mock.Anything, pub.Name).Return(refs, nil)
+		f.reader.EXPECT().ListRefs(mock.Anything, pub.ID).Return(refs, nil)
 		return f.browse
 	}
 
@@ -466,7 +466,7 @@ func TestListCommitsPaging(t *testing.T) {
 		t.Parallel()
 		f := newBrowseFixture(t)
 		f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil)
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, ports.CommitQuery{Path: p, Limit: 10}).
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, ports.CommitQuery{Path: p, Limit: 10}).
 			Return(ports.CommitPage{Head: oid("a"), Commits: []domain.Commit{{ID: oid("b")}}, HasMore: true}, nil)
 		page, err := f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{Path: p, PageSize: 10})
 		require.NoError(t, err)
@@ -474,7 +474,7 @@ func TestListCommitsPaging(t *testing.T) {
 		require.NotEmpty(t, page.NextPageToken)
 
 		// The next page starts from the pinned head, after the commits read.
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, ports.CommitQuery{
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, ports.CommitQuery{
 			Revision: domain.RevisionOf(oid("a")), Path: p, Skip: 1, Limit: 10,
 		}).Return(ports.CommitPage{Head: oid("a"), Commits: []domain.Commit{{ID: oid("c")}}}, nil)
 		f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil)
@@ -492,7 +492,7 @@ func TestListCommitsPaging(t *testing.T) {
 		t.Parallel()
 		f := newBrowseFixture(t)
 		f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil)
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, mock.Anything).
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, mock.Anything).
 			Return(ports.CommitPage{Head: oid("a"), Commits: []domain.Commit{{ID: oid("b")}}, HasMore: true}, nil)
 		page, err := f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{Path: p})
 		require.NoError(t, err)
@@ -513,7 +513,7 @@ func TestListCommitsPaging(t *testing.T) {
 		t.Parallel()
 		f := newBrowseFixture(t)
 		f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil).Maybe()
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, mock.Anything).
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, mock.Anything).
 			Return(ports.CommitPage{Head: oid("a"), Commits: []domain.Commit{{ID: oid("b")}}, HasMore: true}, nil).Once()
 		page, err := f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{Path: p})
 		require.NoError(t, err)
@@ -526,7 +526,7 @@ func TestListCommitsPaging(t *testing.T) {
 			return base64.RawURLEncoding.EncodeToString([]byte(strings.Join(parts, ":")))
 		}
 
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, mock.MatchedBy(func(q ports.CommitQuery) bool { return q.Skip == usecase.MaxCommitSkip })).
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, mock.MatchedBy(func(q ports.CommitQuery) bool { return q.Skip == usecase.MaxCommitSkip })).
 			Return(ports.CommitPage{Head: oid("a")}, nil).Once()
 		_, err = f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{Path: p, PageToken: withSkip(usecase.MaxCommitSkip)})
 		require.NoError(t, err, "the cap itself is allowed")
@@ -538,8 +538,8 @@ func TestListCommitsPaging(t *testing.T) {
 		t.Parallel()
 		f := newBrowseFixture(t)
 		f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil).Times(2)
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, ports.CommitQuery{Limit: usecase.DefaultPageSize}).Return(ports.CommitPage{}, nil)
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, ports.CommitQuery{Limit: 100}).Return(ports.CommitPage{}, nil)
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, ports.CommitQuery{Limit: usecase.DefaultPageSize}).Return(ports.CommitPage{}, nil)
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, ports.CommitQuery{Limit: 100}).Return(ports.CommitPage{}, nil)
 		_, err := f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{})
 		require.NoError(t, err)
 		_, err = f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{PageSize: 5000})
@@ -552,7 +552,7 @@ func TestListCommitsPaging(t *testing.T) {
 		priv := domain.Repo{Name: name(t, "priv"), Visibility: domain.VisibilityPrivate}
 		f := newBrowseFixture(t)
 		f.meta.EXPECT().Get(ctx, priv.Name).Return(priv, nil)
-		f.reader.EXPECT().ListCommits(ctx, priv.Name, mock.Anything).
+		f.reader.EXPECT().ListCommits(ctx, priv.ID, mock.Anything).
 			Return(ports.CommitPage{Head: oid("a"), Commits: []domain.Commit{{ID: oid("b")}}, HasMore: true}, nil)
 		page, err := f.browse.ListCommits(ctx, domain.Root(), priv.Name, ports.ListCommitsParams{})
 		require.NoError(t, err)
@@ -588,8 +588,8 @@ func TestBrowseVerifiesCommits(t *testing.T) {
 		t.Parallel()
 		f, v := newFixture(t)
 		cs := []domain.Commit{{ID: oid("a")}, {ID: oid("b")}, {ID: oid("c")}}
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, mock.Anything).Return(ports.CommitPage{Head: oid("a"), Commits: cs}, nil)
-		v.EXPECT().VerifyCommits(ctx, pub.Name, cs).Return(map[domain.ObjectID]domain.CommitVerification{
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, mock.Anything).Return(ports.CommitPage{Head: oid("a"), Commits: cs}, nil)
+		v.EXPECT().VerifyCommits(ctx, pub.ID, cs).Return(map[domain.ObjectID]domain.CommitVerification{
 			oid("a"): verified, oid("b"): unsigned,
 		}).Once()
 		page, err := f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{})
@@ -605,9 +605,9 @@ func TestBrowseVerifiesCommits(t *testing.T) {
 		f, v := newFixture(t)
 		f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil).Maybe()
 		full := oid("a")
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, mock.Anything).
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, mock.Anything).
 			Return(ports.CommitPage{Head: full, Commits: []domain.Commit{{ID: full}}}, nil).Once()
-		v.EXPECT().VerifyCommits(ctx, pub.Name, mock.Anything).
+		v.EXPECT().VerifyCommits(ctx, pub.ID, mock.Anything).
 			Return(map[domain.ObjectID]domain.CommitVerification{full: verified}).Twice()
 		params := ports.ListCommitsParams{Revision: domain.RevisionOf(full), PageSize: 1}
 		for range 2 { // the second answer comes from the history cache
@@ -626,9 +626,9 @@ func TestBrowseVerifiesCommits(t *testing.T) {
 		t.Parallel()
 		f, v := newFixture(t)
 		c := domain.Commit{ID: oid("a")}
-		f.reader.EXPECT().GetCommit(ctx, pub.Name, mock.Anything, domain.DefaultDiffLimits()).
+		f.reader.EXPECT().GetCommit(ctx, pub.ID, mock.Anything, domain.DefaultDiffLimits()).
 			Return(domain.CommitDetail{Commit: c, Stats: domain.DiffStats{FilesChanged: 2}}, nil)
-		v.EXPECT().VerifyCommits(ctx, pub.Name, []domain.Commit{c}).
+		v.EXPECT().VerifyCommits(ctx, pub.ID, []domain.Commit{c}).
 			Return(map[domain.ObjectID]domain.CommitVerification{oid("a"): verified})
 		d, err := f.browse.GetCommit(ctx, domain.Anonymous(), pub.Name, domain.Revision{}, ports.GetCommitOptions{})
 		require.NoError(t, err)
@@ -639,7 +639,7 @@ func TestBrowseVerifiesCommits(t *testing.T) {
 	t.Run("GetCommit Page collapses past the window and loads one file", func(t *testing.T) {
 		t.Parallel()
 		f, v := newFixture(t)
-		v.EXPECT().VerifyCommits(ctx, pub.Name, mock.Anything).Return(nil).Maybe()
+		v.EXPECT().VerifyCommits(ctx, pub.ID, mock.Anything).Return(nil).Maybe()
 		f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil).Maybe()
 		files := make([]domain.FileDiff, domain.CommitPageFiles+2)
 		for i := range files {
@@ -647,12 +647,12 @@ func TestBrowseVerifiesCommits(t *testing.T) {
 		}
 		win := domain.DefaultDiffLimits()
 		win.MaxFiles, win.From, win.To, win.SkipGenerated = 0, 0, domain.CommitPageFiles, true
-		f.reader.EXPECT().GetCommit(ctx, pub.Name, mock.Anything, win).
+		f.reader.EXPECT().GetCommit(ctx, pub.ID, mock.Anything, win).
 			Return(domain.CommitDetail{Diff: domain.Diff{Files: slices.Clone(files)}}, nil)
 		i := domain.CommitPageFiles + 1
 		loaded := slices.Clone(files)
 		loaded[i].Hunks = []domain.Hunk{{}}
-		f.reader.EXPECT().GetCommit(ctx, pub.Name, mock.Anything, domain.OneFileDiffLimits(i)).
+		f.reader.EXPECT().GetCommit(ctx, pub.ID, mock.Anything, domain.OneFileDiffLimits(i)).
 			Return(domain.CommitDetail{Diff: domain.Diff{Files: loaded}}, nil)
 
 		d, err := f.browse.GetCommit(ctx, domain.Anonymous(), pub.Name, domain.Revision{}, ports.GetCommitOptions{Page: true, Load: &i})
@@ -671,10 +671,10 @@ func TestBrowseVerifiesCommits(t *testing.T) {
 	t.Run("nothing is verified for an empty page or a failed read", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newFixture(t) // the verifier mock fails the test if called
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, mock.Anything).Return(ports.CommitPage{}, nil)
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, mock.Anything).Return(ports.CommitPage{}, nil)
 		_, err := f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{})
 		require.NoError(t, err)
-		f.reader.EXPECT().GetCommit(ctx, pub.Name, mock.Anything, mock.Anything).Return(domain.CommitDetail{}, domain.ErrNotFound)
+		f.reader.EXPECT().GetCommit(ctx, pub.ID, mock.Anything, mock.Anything).Return(domain.CommitDetail{}, domain.ErrNotFound)
 		_, err = f.browse.GetCommit(ctx, domain.Anonymous(), pub.Name, domain.Revision{}, ports.GetCommitOptions{})
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
@@ -683,9 +683,9 @@ func TestBrowseVerifiesCommits(t *testing.T) {
 		t.Parallel()
 		f := newBrowseFixture(t)
 		f.meta.EXPECT().Get(ctx, pub.Name).Return(pub, nil)
-		f.reader.EXPECT().ListCommits(ctx, pub.Name, mock.Anything).
+		f.reader.EXPECT().ListCommits(ctx, pub.ID, mock.Anything).
 			Return(ports.CommitPage{Commits: []domain.Commit{{ID: oid("a")}}}, nil)
-		f.reader.EXPECT().GetCommit(ctx, pub.Name, mock.Anything, mock.Anything).
+		f.reader.EXPECT().GetCommit(ctx, pub.ID, mock.Anything, mock.Anything).
 			Return(domain.CommitDetail{Commit: domain.Commit{ID: oid("a")}}, nil)
 		page, err := f.browse.ListCommits(ctx, domain.Anonymous(), pub.Name, ports.ListCommitsParams{})
 		require.NoError(t, err)

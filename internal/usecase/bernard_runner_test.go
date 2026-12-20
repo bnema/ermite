@@ -219,21 +219,7 @@ func newRunnerRig(t *testing.T, goMod string) *runnerRig {
 		return []ports.DepsEcosystem{deps.GoMod{}, r.eco}
 	})
 	rr.fakeForge()
-	rr.reader.EXPECT().ListPaths(mock.Anything, rr.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision, int, int) (domain.PathList, error) {
-		var paths []string
-		for p := range rr.files {
-			paths = append(paths, p)
-		}
-		return domain.PathList{Paths: paths}, nil
-	}).Maybe()
-	rr.reader.EXPECT().OpenBlob(mock.Anything, rr.repo, domain.RevisionOf(oid("a")), mock.Anything).RunAndReturn(
-		func(_ context.Context, _ domain.RepoName, _ domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
-			c, ok := rr.files[p.String()]
-			if !ok {
-				return domain.BlobInfo{}, nil, domain.ErrNotFound
-			}
-			return domain.BlobInfo{Size: int64(len(c))}, io.NopCloser(strings.NewReader(c)), nil
-		}).Maybe()
+	rr.treeReads(testRepoID(rr.repo.String()))
 	rr.runs.EXPECT().StartDepsRun(mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, p ports.DepsRunParams) (domain.CIRun, error) {
 			rr.mu.Lock()
@@ -246,6 +232,26 @@ func newRunnerRig(t *testing.T, goMod string) *runnerRig {
 	rr.repos.EXPECT().DefaultBranch(mock.Anything, testRepoID(rr.repo.String())).Return("main", true, nil).Maybe()
 	rr.git.EXPECT().BranchHead(mock.Anything, rr.repo, "main").Return(oid("a"), nil).Maybe()
 	return rr
+}
+
+// treeReads serves the files of the rig from the tree of the repository with
+// ID id.
+func (rr *runnerRig) treeReads(id domain.RepoID) {
+	rr.reader.EXPECT().ListPaths(mock.Anything, id, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision, int, int) (domain.PathList, error) {
+		var paths []string
+		for p := range rr.files {
+			paths = append(paths, p)
+		}
+		return domain.PathList{Paths: paths}, nil
+	}).Maybe()
+	rr.reader.EXPECT().OpenBlob(mock.Anything, id, domain.RevisionOf(oid("a")), mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.RepoID, _ domain.Revision, p domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
+			c, ok := rr.files[p.String()]
+			if !ok {
+				return domain.BlobInfo{}, nil, domain.ErrNotFound
+			}
+			return domain.BlobInfo{Size: int64(len(c))}, io.NopCloser(strings.NewReader(c)), nil
+		}).Maybe()
 }
 
 func goUpdate() domain.DepUpdate {

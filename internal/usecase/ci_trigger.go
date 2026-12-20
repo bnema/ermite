@@ -377,7 +377,7 @@ func (c *CI) collect(ctx context.Context, repo domain.RepoName, id domain.RepoID
 	if def, _, err := c.cfg.Repos.DefaultBranch(ctx, id); err == nil {
 		f.defaultBranch = def
 	}
-	res, err := c.cfg.Reader.ResolveRevision(ctx, repo, domain.RevisionOf(newID))
+	res, err := c.cfg.Reader.ResolveRevision(ctx, id, domain.RevisionOf(newID))
 	if err != nil {
 		return f, fmt.Errorf("resolve %s: %w", u.New, err)
 	}
@@ -496,7 +496,7 @@ type workflowFile struct {
 // workflows the repository disabled: every event that starts a run reads its
 // workflows here, so a disabled one starts none (ci_workflows.go).
 func (c *CI) workflowFiles(ctx context.Context, repo domain.RepoName, id domain.RepoID, commit domain.ObjectID) ([]workflowFile, error) {
-	files, err := c.listWorkflowFiles(ctx, repo, commit)
+	files, err := c.listWorkflowFiles(ctx, id, commit)
 	if err != nil || len(files) == 0 {
 		return files, err
 	}
@@ -510,7 +510,7 @@ func (c *CI) workflowFiles(ctx context.Context, repo domain.RepoName, id domain.
 // listWorkflowFiles is workflowFiles with the disabled ones. The disabled state
 // is also enforced where a run is stored (CIStore.CreateRun), which is what
 // holds against a change made while a push is being planned.
-func (c *CI) listWorkflowFiles(ctx context.Context, repo domain.RepoName, commit domain.ObjectID) ([]workflowFile, error) {
+func (c *CI) listWorkflowFiles(ctx context.Context, repo domain.RepoID, commit domain.ObjectID) ([]workflowFile, error) {
 	dir, err := domain.ParseTreePath(workflowDir)
 	if err != nil {
 		return nil, err
@@ -730,7 +730,7 @@ func (c *CI) registeredNameOf(ctx context.Context, repo domain.RepoName, id doma
 	if err != nil {
 		return "", err
 	}
-	_, rc, err := c.cfg.Reader.OpenBlob(ctx, repo, domain.RevisionOf(tip), tp)
+	_, rc, err := c.cfg.Reader.OpenBlob(ctx, id, domain.RevisionOf(tip), tp)
 	if err != nil {
 		return "", err
 	}

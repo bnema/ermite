@@ -131,7 +131,7 @@ func (c *CI) archiveTarget(ctx context.Context, p domain.Principal, owner, name,
 	if err != nil {
 		return domain.Repo{}, domain.ObjectID{}, domain.ErrNotFound
 	}
-	res, err := c.cfg.Reader.ResolveRevision(ctx, repo.Name, rev)
+	res, err := c.cfg.Reader.ResolveRevision(ctx, repo.ID, rev)
 	if err != nil {
 		return domain.Repo{}, domain.ObjectID{}, err
 	}
@@ -166,7 +166,7 @@ func (c *CI) Tarball(ctx context.Context, p domain.Principal, owner, name, ref s
 		return err
 	}
 	dir := c.archiveDir(repo, commit)
-	return c.cfg.Archive.Archive(ctx, repo.Name, commit, dir, &lazyWriter{begin: func() io.Writer { return begin(dir + ".tar.gz") }})
+	return c.cfg.Archive.Archive(ctx, repo.ID, commit, dir, &lazyWriter{begin: func() io.Writer { return begin(dir + ".tar.gz") }})
 }
 
 // lazyWriter calls begin at the first write, so that nothing is sent before git

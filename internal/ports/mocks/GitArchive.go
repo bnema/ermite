@@ -49,7 +49,7 @@ func (_m *GitArchive) EXPECT() *GitArchive_Expecter {
 }
 
 // Archive provides a mock function for the type GitArchive
-func (_mock *GitArchive) Archive(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, prefix string, w io.Writer) error {
+func (_mock *GitArchive) Archive(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, prefix string, w io.Writer) error {
 	ret := _mock.Called(ctx, repo, commit, prefix, w)
 
 	if len(ret) == 0 {
@@ -57,7 +57,7 @@ func (_mock *GitArchive) Archive(ctx context.Context, repo domain.RepoName, comm
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, string, io.Writer) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, string, io.Writer) error); ok {
 		r0 = returnFunc(ctx, repo, commit, prefix, w)
 	} else {
 		r0 = ret.Error(0)
@@ -72,7 +72,7 @@ type GitArchive_Archive_Call struct {
 
 // Archive is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - commit domain.ObjectID
 //   - prefix string
 //   - w io.Writer
@@ -80,15 +80,15 @@ func (_e *GitArchive_Expecter) Archive(ctx any, repo any, commit any, prefix any
 	return &GitArchive_Archive_Call{Call: _e.mock.On("Archive", ctx, repo, commit, prefix, w)}
 }
 
-func (_c *GitArchive_Archive_Call) Run(run func(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, prefix string, w io.Writer)) *GitArchive_Archive_Call {
+func (_c *GitArchive_Archive_Call) Run(run func(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, prefix string, w io.Writer)) *GitArchive_Archive_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -118,7 +118,7 @@ func (_c *GitArchive_Archive_Call) Return(err error) *GitArchive_Archive_Call {
 	return _c
 }
 
-func (_c *GitArchive_Archive_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, prefix string, w io.Writer) error) *GitArchive_Archive_Call {
+func (_c *GitArchive_Archive_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, prefix string, w io.Writer) error) *GitArchive_Archive_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -47,14 +47,14 @@ func TestCatFileProcessIsReusedAndStopsWhenIdle(t *testing.T) {
 	h := readertest.NewHistory(t, data)
 
 	assert.Empty(t, g.CatFilePIDs(), "nothing runs before the first read")
-	_, err := g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	_, err := g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	require.NoError(t, err)
 	pids := g.CatFilePIDs()
 	require.Len(t, pids, 1)
 	require.True(t, alive(pids[0]))
 
 	for range 5 {
-		_, err = g.GetTree(ctx, h.Name, domain.Revision{}, domain.TreePath{}, false)
+		_, err = g.GetTree(ctx, h.ID, domain.Revision{}, domain.TreePath{}, false)
 		require.NoError(t, err)
 	}
 	assert.Equal(t, pids, g.CatFilePIDs(), "one long-lived process serves every request")
@@ -69,7 +69,7 @@ func TestCatFileProcessIsReusedAndStopsWhenIdle(t *testing.T) {
 	requireGone(t, pids...)
 
 	// The next request starts a new one.
-	_, err = g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	_, err = g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	require.NoError(t, err)
 	next := g.CatFilePIDs()
 	require.Len(t, next, 1)
@@ -80,7 +80,7 @@ func TestCatFileIdleTimerStopsAnUnusedProcess(t *testing.T) {
 	ctx := context.Background()
 	g, data := newReader(t, func(c *gitcli.Config) { c.CatFileIdle = 20 * time.Millisecond })
 	h := readertest.NewHistory(t, data)
-	_, err := g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	_, err := g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	require.NoError(t, err)
 	pids := g.CatFilePIDs()
 	require.Eventually(t, func() bool { return len(g.CatFilePIDs()) == 0 }, 5*time.Second, 5*time.Millisecond)
@@ -96,11 +96,11 @@ func TestCloseStopsEveryProcess(t *testing.T) {
 	big := readertest.NewFixture(t, data, "bigone")
 	big.WriteBytes("big", readertest.RandomBytes(600<<10, 1)).Commit("big")
 
-	_, err := g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	_, err := g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	require.NoError(t, err)
-	_, err = g.ResolveRevision(ctx, f2.Name, domain.Revision{})
+	_, err = g.ResolveRevision(ctx, f2.ID, domain.Revision{})
 	require.NoError(t, err)
-	_, rc, err := g.OpenBlob(ctx, big.Name, domain.Revision{}, readertest.TreePath(t, "big"))
+	_, rc, err := g.OpenBlob(ctx, big.ID, domain.Revision{}, readertest.TreePath(t, "big"))
 	require.NoError(t, err)
 	_ = rc // left open on purpose: Close must stop its process too
 
@@ -116,9 +116,9 @@ func TestCloseStopsEveryProcess(t *testing.T) {
 	requireGone(t, pids...)
 	assert.Empty(t, g.CatFilePIDs())
 
-	_, err = g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	_, err = g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	assert.ErrorIs(t, err, gitcli.ErrClosed)
-	_, _, err = g.OpenBlob(ctx, big.Name, domain.Revision{}, readertest.TreePath(t, "big"))
+	_, _, err = g.OpenBlob(ctx, big.ID, domain.Revision{}, readertest.TreePath(t, "big"))
 	assert.ErrorIs(t, err, gitcli.ErrClosed)
 	assert.NoError(t, g.Close(ctx), "Close is idempotent")
 	_, err = io.Copy(io.Discard, rc)
@@ -130,11 +130,11 @@ func TestCloseStopsEveryProcess(t *testing.T) {
 func TestPoolIsBounded(t *testing.T) {
 	ctx := context.Background()
 	g, data := newReader(t, func(c *gitcli.Config) { c.MaxCatFiles = 2 })
-	var names []domain.RepoName
+	var names []domain.RepoID
 	for i := range 6 {
 		f := readertest.NewFixture(t, data, fmt.Sprintf("r%d", i))
 		f.Write("x", "x").Commit("x")
-		names = append(names, f.Name)
+		names = append(names, f.ID)
 	}
 	var seen []int
 	for _, n := range names {
@@ -161,7 +161,7 @@ func TestPoolRestartsAfterProcessDeath(t *testing.T) {
 	g, data := newReader(t, nil)
 	h := readertest.NewHistory(t, data)
 
-	_, err := g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	_, err := g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	require.NoError(t, err)
 	old := g.CatFilePIDs()
 	require.Len(t, old, 1)
@@ -169,7 +169,7 @@ func TestPoolRestartsAfterProcessDeath(t *testing.T) {
 	requireGone(t, old[0])
 
 	// The request that finds the dead process succeeds on a fresh one.
-	got, err := g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	got, err := g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	require.NoError(t, err)
 	assert.Equal(t, h.Merge, got.CommitID.String())
 	now := g.CatFilePIDs()
@@ -189,13 +189,13 @@ func TestConcurrentReadsAreCorrectAndBounded(t *testing.T) {
 			for j := range 10 {
 				switch (i + j) % 4 {
 				case 0:
-					res, err := g.ResolveRevision(ctx, h.Name, readertest.Rev(t, "feature/x"))
+					res, err := g.ResolveRevision(ctx, h.ID, readertest.Rev(t, "feature/x"))
 					if err == nil && res.CommitID.String() != h.Side {
 						err = fmt.Errorf("resolved %s", res.CommitID)
 					}
 					errs <- err
 				case 1:
-					info, rc, err := g.OpenBlob(ctx, h.Name, domain.Revision{}, readertest.TreePath(t, "b.txt"))
+					info, rc, err := g.OpenBlob(ctx, h.ID, domain.Revision{}, readertest.TreePath(t, "b.txt"))
 					if err == nil {
 						var body []byte
 						body, err = io.ReadAll(rc)
@@ -206,13 +206,13 @@ func TestConcurrentReadsAreCorrectAndBounded(t *testing.T) {
 					}
 					errs <- err
 				case 2:
-					tree, err := g.GetTree(ctx, h.Name, readertest.Rev(t, "v2"), readertest.TreePath(t, "d"), false)
+					tree, err := g.GetTree(ctx, h.ID, readertest.Rev(t, "v2"), readertest.TreePath(t, "d"), false)
 					if err == nil && len(tree.Entries) != 2 {
 						err = fmt.Errorf("tree of %d entries", len(tree.Entries))
 					}
 					errs <- err
 				default:
-					_, err := g.ResolveRefPath(ctx, h.Name, "feature/x/d/f")
+					_, err := g.ResolveRefPath(ctx, h.ID, "feature/x/d/f")
 					errs <- err
 				}
 			}
@@ -238,7 +238,7 @@ func TestCancelledRequestDoesNotPoisonTheProcess(t *testing.T) {
 		wg.Go(func() {
 			for j := range 20 {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Duration((i*7+j*3)%5)*time.Millisecond)
-				res, err := g.ResolveRevision(ctx, h.Name, readertest.Rev(t, "v2"))
+				res, err := g.ResolveRevision(ctx, h.ID, readertest.Rev(t, "v2"))
 				cancel()
 				if err == nil {
 					assert.Equal(t, h.C2, res.CommitID.String())
@@ -249,7 +249,7 @@ func TestCancelledRequestDoesNotPoisonTheProcess(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	res, err := g.ResolveRevision(context.Background(), h.Name, readertest.Rev(t, "v2"))
+	res, err := g.ResolveRevision(context.Background(), h.ID, readertest.Rev(t, "v2"))
 	require.NoError(t, err)
 	assert.Equal(t, h.C2, res.CommitID.String())
 }
@@ -260,7 +260,7 @@ func TestBlobStreamStopsWhenContextEndsOrReaderCloses(t *testing.T) {
 	f.WriteBytes("big", readertest.RandomBytes(2<<20, 3)).Commit("big")
 
 	ctx, cancel := context.WithCancel(context.Background())
-	_, rc, err := g.OpenBlob(ctx, f.Name, domain.Revision{}, readertest.TreePath(t, "big"))
+	_, rc, err := g.OpenBlob(ctx, f.ID, domain.Revision{}, readertest.TreePath(t, "big"))
 	require.NoError(t, err)
 	pids := g.BlobStreamPIDs()
 	require.Len(t, pids, 1)
@@ -275,7 +275,7 @@ func TestBlobStreamStopsWhenContextEndsOrReaderCloses(t *testing.T) {
 	assert.Equal(t, 0, g.BlobStreams())
 
 	// Closing early stops the process as well.
-	_, rc, err = g.OpenBlob(context.Background(), f.Name, domain.Revision{}, readertest.TreePath(t, "big"))
+	_, rc, err = g.OpenBlob(context.Background(), f.ID, domain.Revision{}, readertest.TreePath(t, "big"))
 	require.NoError(t, err)
 	pids = g.BlobStreamPIDs()
 	require.Len(t, pids, 1)
@@ -286,7 +286,7 @@ func TestBlobStreamStopsWhenContextEndsOrReaderCloses(t *testing.T) {
 	// A context that is already cancelled starts nothing.
 	cctx, cancel2 := context.WithCancel(context.Background())
 	cancel2()
-	_, _, err = g.OpenBlob(cctx, f.Name, domain.Revision{}, readertest.TreePath(t, "big"))
+	_, _, err = g.OpenBlob(cctx, f.ID, domain.Revision{}, readertest.TreePath(t, "big"))
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, 0, g.BlobStreams())
 }
@@ -312,7 +312,7 @@ func TestOpenBlobStreams50MiB(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 
-	info, rc, err := g.OpenBlob(ctx, f.Name, domain.Revision{}, readertest.TreePath(t, "huge.bin"))
+	info, rc, err := g.OpenBlob(ctx, f.ID, domain.Revision{}, readertest.TreePath(t, "huge.bin"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(size), info.Size)
 	assert.True(t, info.Binary)
@@ -388,7 +388,7 @@ func TestBlobStreamsAreBounded(t *testing.T) {
 	f := readertest.NewFixture(t, data, "bigone")
 	f.WriteBytes("big", readertest.RandomBytes(600<<10, 5)).Commit("big")
 	open := func() (io.ReadCloser, error) {
-		_, rc, err := g.OpenBlob(ctx, f.Name, domain.Revision{}, readertest.TreePath(t, "big"))
+		_, rc, err := g.OpenBlob(ctx, f.ID, domain.Revision{}, readertest.TreePath(t, "big"))
 		return rc, err
 	}
 
@@ -410,7 +410,7 @@ func TestBlobStreamsAreBounded(t *testing.T) {
 
 // hold runs HoldCatFile in the background and returns once the process is
 // held. The returned func releases it and waits for the request to end.
-func hold(t *testing.T, g *gitcli.Git, repo domain.RepoName) (release func()) {
+func hold(t *testing.T, g *gitcli.Git, repo domain.RepoID) (release func()) {
 	t.Helper()
 	held, free, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
@@ -437,14 +437,14 @@ func TestConcurrentReadsOnOneRepoDoNotSerialize(t *testing.T) {
 	g, data := newReader(t, nil)
 	h := readertest.NewHistory(t, data)
 
-	_, err := g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	_, err := g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	require.NoError(t, err)
 	require.Len(t, g.CatFilePIDs(), 1, "no contention, one process")
 
-	release := hold(t, g, h.Name)
+	release := hold(t, g, h.ID)
 	// The slow request holds the only process; this one must not wait for it
 	// (it would block forever: the holder is released after).
-	res, err := g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	res, err := g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	require.NoError(t, err)
 	assert.Equal(t, h.Merge, res.CommitID.String())
 	pids := g.CatFilePIDs()
@@ -477,11 +477,11 @@ func TestCatFileProcessBounds(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			g, data := newReader(t, func(c *gitcli.Config) { c.MaxCatFiles = tt.max })
-			var names []domain.RepoName
+			var names []domain.RepoID
 			for i := range 2 {
 				f := readertest.NewFixture(t, data, fmt.Sprintf("r%d", i))
 				f.Write("x", "x").Commit("x")
-				names = append(names, f.Name)
+				names = append(names, f.ID)
 			}
 			var releases []func()
 			for _, i := range tt.holds {
@@ -520,11 +520,11 @@ func TestCatFileProcessBounds(t *testing.T) {
 func TestWaitingForAProcessEndsWithTheContext(t *testing.T) {
 	g, data := newReader(t, func(c *gitcli.Config) { c.MaxCatFiles = 1 })
 	h := readertest.NewHistory(t, data)
-	release := hold(t, g, h.Name)
+	release := hold(t, g, h.ID)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { _, err := g.ResolveRevision(ctx, h.Name, domain.Revision{}); done <- err }()
+	go func() { _, err := g.ResolveRevision(ctx, h.ID, domain.Revision{}); done <- err }()
 	require.Eventually(t, func() bool { return g.CatFileWaiting() == 1 }, 5*time.Second, time.Millisecond)
 	cancel()
 	assert.ErrorIs(t, <-done, context.Canceled)
@@ -532,7 +532,7 @@ func TestWaitingForAProcessEndsWithTheContext(t *testing.T) {
 	assert.Len(t, g.CatFilePIDs(), 1)
 
 	release()
-	_, err := g.ResolveRevision(context.Background(), h.Name, domain.Revision{})
+	_, err := g.ResolveRevision(context.Background(), h.ID, domain.Revision{})
 	require.NoError(t, err, "the process survived the abandoned wait")
 }
 
@@ -541,11 +541,11 @@ func TestWaitingForAProcessEndsWithTheContext(t *testing.T) {
 func TestPoolBoundCountsProcessesAcrossRepositories(t *testing.T) {
 	ctx := context.Background()
 	g, data := newReader(t, func(c *gitcli.Config) { c.MaxCatFiles = 3 })
-	var names []domain.RepoName
+	var names []domain.RepoID
 	for i := range 4 {
 		f := readertest.NewFixture(t, data, fmt.Sprintf("r%d", i))
 		f.Write("x", "x").Commit("x")
-		names = append(names, f.Name)
+		names = append(names, f.ID)
 	}
 	// Repository 0 grows to three processes.
 	releases := []func(){hold(t, g, names[0]), hold(t, g, names[0]), hold(t, g, names[0])}

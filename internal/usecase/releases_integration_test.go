@@ -54,11 +54,17 @@ func newReleaseRig(t *testing.T, limits ports.ReleaseLimits) *releaseRig {
 }
 func (r *releaseRig) resolve(t *testing.T, tag string, err error) {
 	t.Helper()
+	r.resolveIn(t, testRepoID(r.repo.String()), tag, err)
+}
+
+// resolveIn answers the lookup of tag in the repository of ID id.
+func (r *releaseRig) resolveIn(t *testing.T, id domain.RepoID, tag string, err error) {
+	t.Helper()
 	v, e := domain.ParseRevision("refs/tags/" + tag)
 	require.NoError(t, e)
 	oid, e := domain.ParseObjectID(oidA)
 	require.NoError(t, e)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, err).Maybe()
+	r.reader.EXPECT().ResolveRevision(mock.Anything, id, v).Return(domain.ResolvedRevision{CommitID: oid}, err).Maybe()
 }
 func (r *releaseRig) create(t *testing.T, tag string, draft bool) domain.Release {
 	t.Helper()
@@ -183,7 +189,7 @@ func TestReleaseMissingTag(t *testing.T) {
 	require.NoError(t, err)
 	oid, err := domain.ParseObjectID(oidA)
 	require.NoError(t, err)
-	r.reader.EXPECT().ResolveRevision(r.ctx, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+	r.reader.EXPECT().ResolveRevision(r.ctx, testRepoID(r.repo.String()), v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 	r.tags.EXPECT().CreateTag(r.ctx, r.repo, "new", oid).Return(nil).Once()
 	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/new", Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(nil).Once()
 	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/new", Old: domain.ZeroOID, New: oidA}}).Return(nil).Once()
@@ -289,7 +295,7 @@ func TestReleaseWriteRetriesUsageConflict(t *testing.T) {
 	clock.EXPECT().Now().Return(now).Maybe()
 	rev, err := domain.ParseRevision("refs/tags/v1")
 	require.NoError(t, err)
-	reader.EXPECT().ResolveRevision(ctx, repo, rev).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
+	reader.EXPECT().ResolveRevision(ctx, testRepoID(repo.String()), rev).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
 	store.EXPECT().GetReleaseByTag(ctx, id, "v1").Return(domain.Release{}, domain.ErrNotFound)
 	store.EXPECT().NextReleaseID(ctx).Return(int64(1), nil)
 	store.EXPECT().ListReleases(ctx, id).Return(nil, nil).Twice()
@@ -350,7 +356,7 @@ func TestReleaseUpdateTargetCreatesMissingTag(t *testing.T) {
 	require.NoError(t, err)
 	oid, err := domain.ParseObjectID(oidA)
 	require.NoError(t, err)
-	r.reader.EXPECT().ResolveRevision(r.ctx, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+	r.reader.EXPECT().ResolveRevision(r.ctx, testRepoID(r.repo.String()), v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 	r.tags.EXPECT().CreateTag(r.ctx, r.repo, "missing", oid).Return(nil).Once()
 	r.pushes.EXPECT().CheckRefRules(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/missing", Old: domain.ZeroOID, New: oidA}}, ports.PushObjects{}).Return(nil).Once()
 	r.pushes.EXPECT().Record(r.ctx, domain.Root(), r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/missing", Old: domain.ZeroOID, New: oidA}}).Return(nil).Once()
@@ -435,7 +441,7 @@ func (r *releaseRig) resolveRev(t *testing.T, rev, id string, err error) {
 	require.NoError(t, e)
 	oid, e := domain.ParseObjectID(id)
 	require.NoError(t, e)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, err).Maybe()
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), v).Return(domain.ResolvedRevision{CommitID: oid}, err).Maybe()
 }
 func (r *releaseRig) expectTag(t *testing.T, tag, id string) {
 	t.Helper()
@@ -504,10 +510,10 @@ func TestReleaseDraftKeepsTarget(t *testing.T) {
 		require.NoError(t, err)
 		oid, err := domain.ParseObjectID(oidA)
 		require.NoError(t, err)
-		r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+		r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 		draft, err := r.svc.CreateRelease(r.ctx, domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1", Draft: true, TargetCommitish: "gone"})
 		require.NoError(t, err)
-		r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
+		r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), v).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
 		title := "t"
 		got, err := r.svc.UpdateRelease(r.ctx, domain.Root(), r.repo, draft.ID, ports.UpdateReleaseParams{Title: &title})
 		require.NoError(t, err)
@@ -547,11 +553,11 @@ func TestReleaseDraftKeepsTarget(t *testing.T) {
 		require.NoError(t, err)
 		oid, err := domain.ParseObjectID(oidA)
 		require.NoError(t, err)
-		r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+		r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 		rel, err := r.svc.CreateRelease(r.ctx, domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1"})
 		require.NoError(t, err)
 		r.svc.OnRefsMoved(r.ctx, r.repo, r.repoID, []domain.RefUpdate{{Ref: "refs/tags/v1", Old: oidA, New: domain.ZeroOID}})
-		r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
+		r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), v).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
 		_, err = r.svc.UpdateRelease(r.ctx, domain.Root(), r.repo, rel.ID, ports.UpdateReleaseParams{Draft: &no})
 		require.ErrorIs(t, err, domain.ErrPreconditionFailed)
 	})
@@ -597,7 +603,7 @@ func TestReleaseDraftTagDeletionClearsTargetSilently(t *testing.T) {
 	require.NoError(t, err)
 	oid, err := domain.ParseObjectID(oidA)
 	require.NoError(t, err)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), v).Return(domain.ResolvedRevision{CommitID: oid}, nil).Once()
 	draft, err := r.svc.CreateRelease(r.ctx, domain.Root(), r.repo, ports.CreateReleaseParams{Tag: "v1", Draft: true})
 	require.NoError(t, err)
 	require.Equal(t, oidA, draft.TargetCommitish)

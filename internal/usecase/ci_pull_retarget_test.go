@@ -216,9 +216,9 @@ func TestPullEventStartsNoRunWhenRetargetedBeforeItsCreation(t *testing.T) {
 	repos.EXPECT().DefaultBranch(mock.Anything, id).Return("main", true, nil).Once()
 	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, head, 1).Return([]domain.Commit{{ID: head, Message: "change"}}, false, nil).Once()
 	git.EXPECT().MergeBase(mock.Anything, repo, base, head).Return(domain.ObjectID{}, errors.New("unavailable")).Once()
-	reader.EXPECT().GetTree(mock.Anything, repo, domain.RevisionOf(merge), mock.Anything, false).
+	reader.EXPECT().GetTree(mock.Anything, id, domain.RevisionOf(merge), mock.Anything, false).
 		Return(domain.Tree{Entries: []domain.TreeEntry{{Name: "pr.yml", Path: wfPath, Kind: domain.EntryFile, Size: int64(len(wf))}}}, nil).Once()
-	reader.EXPECT().OpenBlob(mock.Anything, repo, domain.RevisionOf(merge), mock.Anything).
+	reader.EXPECT().OpenBlob(mock.Anything, id, domain.RevisionOf(merge), mock.Anything).
 		Return(domain.BlobInfo{}, io.NopCloser(strings.NewReader(wf)), nil).Once()
 
 	c := &CI{cfg: CIConfig{MRs: mrs, Git: git, Pull: pull, Store: store, Meta: meta, Repos: repos, Reader: reader, Clock: retargetClock{}}}

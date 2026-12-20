@@ -186,7 +186,7 @@ func (g *Git) Trash(ctx context.Context, repo domain.RepoID) error {
 		// before it is dropped here.
 		g.cat.forget(src)
 		if fn := g.onTrash.Load(); fn != nil {
-			(*fn)(src)
+			(*fn)(repo)
 		}
 		if err := syncDir(g.reposDir()); err != nil {
 			return fmt.Errorf("trash repository %s: %w", repo, err)
@@ -242,11 +242,11 @@ func RepoDir(dataDir string, name domain.RepoName) string {
 	return filepath.Join(dataDir, "repos", name.String()+gitSuffix)
 }
 
-// OnTrash registers fn, which Trash calls with the directory the repository
-// had, after it moved it away. Another reader of the repository (the
+// OnTrash registers fn, which Trash calls with the ID of the repository after
+// it moved its directory away. Another reader of the repository (the
 // ermitegit adapter) uses it to drop what it holds open. Call it once while
 // wiring, before the adapter serves.
-func (g *Git) OnTrash(fn func(dir string)) { g.onTrash.Store(&fn) }
+func (g *Git) OnTrash(fn func(id domain.RepoID)) { g.onTrash.Store(&fn) }
 
 // repoDir returns repos/<name>.git, or domain.ErrNotFound if it is missing.
 func (g *Git) repoDir(name domain.RepoName) (string, error) {

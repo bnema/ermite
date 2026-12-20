@@ -18,11 +18,11 @@ import (
 
 // CountCommits runs `git rev-list --count`, from the commit graph when the
 // repository has one.
-func (g *Git) CountCommits(ctx context.Context, repo domain.RepoName, head domain.ObjectID) (int, error) {
+func (g *Git) CountCommits(ctx context.Context, repo domain.RepoID, head domain.ObjectID) (int, error) {
 	if head.IsZero() {
 		return 0, fmt.Errorf("count commits: %w: no head", domain.ErrInvalid)
 	}
-	dir, err := g.repoDir(repo)
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return 0, err
 	}
@@ -43,11 +43,11 @@ func (g *Git) CountCommits(ctx context.Context, repo domain.RepoName, head domai
 // CommitTimes runs `git rev-list --since-as-filter --format=%ct`. The filter
 // looks at every reachable commit: --since stops the walk at the first older
 // one, and misses newer commits behind it when dates are out of order.
-func (g *Git) CommitTimes(ctx context.Context, repo domain.RepoName, head domain.ObjectID, since time.Time) ([]time.Time, bool, error) {
+func (g *Git) CommitTimes(ctx context.Context, repo domain.RepoID, head domain.ObjectID, since time.Time) ([]time.Time, bool, error) {
 	if head.IsZero() {
 		return nil, false, fmt.Errorf("commit times: %w: no head", domain.ErrInvalid)
 	}
-	dir, err := g.repoDir(repo)
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return nil, false, err
 	}
@@ -91,11 +91,11 @@ func (g *Git) CommitTimes(ctx context.Context, repo domain.RepoName, head domain
 // `git for-each-ref --sort=-creatordate` against them, keeping the tag of the
 // nearest commit met: the memory is bounded by the limit, not by the number
 // of tags.
-func (g *Git) TagDistance(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) (domain.TagDistance, bool, error) {
+func (g *Git) TagDistance(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) (domain.TagDistance, bool, error) {
 	if head.IsZero() || limit < 1 {
 		return domain.TagDistance{}, false, fmt.Errorf("tag distance: %w: head %s, limit %d", domain.ErrInvalid, head, limit)
 	}
-	dir, err := g.repoDir(repo)
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return domain.TagDistance{}, false, err
 	}
@@ -214,8 +214,8 @@ func parseTagLine(line string) (domain.TagInfo, error) {
 }
 
 // LatestTag runs `git for-each-ref --sort=-creatordate --count=1` on the tags.
-func (g *Git) LatestTag(ctx context.Context, repo domain.RepoName) (domain.TagInfo, bool, error) {
-	dir, err := g.repoDir(repo)
+func (g *Git) LatestTag(ctx context.Context, repo domain.RepoID) (domain.TagInfo, bool, error) {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return domain.TagInfo{}, false, err
 	}

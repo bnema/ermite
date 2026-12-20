@@ -273,7 +273,7 @@ func (b *Bernard) applyRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 		}
 	}
 	if len(serverUps) > 0 {
-		more, err := b.changes(ctx, run.Repo, base, serverUps)
+		more, err := b.changes(ctx, rec.RepoID, base, serverUps)
 		if err != nil {
 			return err
 		}
@@ -389,7 +389,7 @@ func (b *Bernard) checkRunnerReport(ctx context.Context, rec domain.RepoDeps, ru
 	if err != nil {
 		return nil, domain.ObjectID{}, nil, err
 	}
-	changes, effects, err := b.validateDepsFiles(ctx, run.Repo, domain.RevisionOf(base), after, job.Deps.Generate, ecosystems, groups)
+	changes, effects, err := b.validateDepsFiles(ctx, rec.RepoID, domain.RevisionOf(base), after, job.Deps.Generate, ecosystems, groups)
 	return changes, base, effects, err
 }
 
@@ -448,7 +448,7 @@ func rejectReportPathConflicts(files map[domain.TreePath][]byte) error {
 	return nil
 }
 
-func (b *Bernard) validateDepsFiles(ctx context.Context, repo domain.RepoName, rev domain.Revision, after map[domain.TreePath][]byte, generate *domain.DependencyGenerate, ecosystems []ports.DepsEcosystem, groups map[domain.DepsEcosystem][]domain.DepUpdate) (map[domain.TreePath][]byte, []domain.DepSideEffect, error) {
+func (b *Bernard) validateDepsFiles(ctx context.Context, repo domain.RepoID, rev domain.Revision, after map[domain.TreePath][]byte, generate *domain.DependencyGenerate, ecosystems []ports.DepsEcosystem, groups map[domain.DepsEcosystem][]domain.DepUpdate) (map[domain.TreePath][]byte, []domain.DepSideEffect, error) {
 	before, partial := map[domain.TreePath][]byte{}, map[domain.TreePath]bool{}
 	if generate != nil {
 		if err := b.readGeneratedInputs(ctx, repo, rev, after, generate, before); err != nil {

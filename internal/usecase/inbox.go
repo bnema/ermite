@@ -389,7 +389,7 @@ func (in *Inbox) unreleased(ctx context.Context, repo domain.Repo) (ports.Unrele
 	if err != nil {
 		return ports.UnreleasedRepo{}, false, err
 	}
-	head, err := in.reader.ResolveRevision(ctx, name, domain.Revision{})
+	head, err := in.reader.ResolveRevision(ctx, repo.ID, domain.Revision{})
 	if errors.Is(err, domain.ErrNotFound) {
 		return ports.UnreleasedRepo{}, false, nil
 	}
@@ -400,7 +400,7 @@ func (in *Inbox) unreleased(ctx context.Context, repo domain.Repo) (ports.Unrele
 	if e, ok := in.warnings.get(repo.ID, key); ok {
 		return e.u, e.ok, nil
 	}
-	d, ok, err := in.reader.TagDistance(ctx, name, head.CommitID, domain.MaxTagDistance)
+	d, ok, err := in.reader.TagDistance(ctx, repo.ID, head.CommitID, domain.MaxTagDistance)
 	if err != nil {
 		return ports.UnreleasedRepo{}, false, err // not cached: tried again
 	}

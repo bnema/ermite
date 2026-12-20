@@ -406,7 +406,7 @@ func (c *CI) resolveAction(ctx context.Context, j domain.CIJob, a actionRef, rem
 		} else if !ok {
 			return res, errUnresolvedRepo(a), nil
 		}
-		sha, found, err := c.resolveOnErmite(ctx, repo.Name, a.ref)
+		sha, found, err := c.resolveOnErmite(ctx, repo, a.ref)
 		if err != nil {
 			return res, "", err
 		}
@@ -458,8 +458,9 @@ func pickRemoteRef(refs []ports.RemoteRef, name string) string {
 
 // resolveOnErmite resolves a ref on a repository of this server: a tag, else
 // a branch, else a full commit id that exists.
-func (c *CI) resolveOnErmite(ctx context.Context, repo domain.RepoName, ref string) (sha string, found bool, err error) {
-	refs, err := c.cfg.Reader.ListRefs(ctx, repo)
+func (c *CI) resolveOnErmite(ctx context.Context, r domain.Repo, ref string) (sha string, found bool, err error) {
+	repo := r.Name
+	refs, err := c.cfg.Reader.ListRefs(ctx, r.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return "", false, err
 	}

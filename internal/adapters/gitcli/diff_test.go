@@ -124,7 +124,7 @@ func TestGetCommitMatchesGitShow(t *testing.T) {
 		{"side branch", h.Side},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			d, err := g.GetCommit(ctx, h.Name, domain.RevisionOf(readertest.MustID(t, tt.id)), domain.DefaultDiffLimits())
+			d, err := g.GetCommit(ctx, h.ID, domain.RevisionOf(readertest.MustID(t, tt.id)), domain.DefaultDiffLimits())
 			require.NoError(t, err)
 			assert.Equal(t, tt.id, d.Commit.ID.String())
 			assert.False(t, d.Diff.Truncated)
@@ -147,7 +147,7 @@ func TestGetCommitFileMetadata(t *testing.T) {
 	}
 	id := func(spec string) domain.ObjectID { return readertest.MustID(t, h.Git("rev-parse", spec)) }
 
-	d, err := g.GetCommit(ctx, h.Name, readertest.Rev(t, "v2"), domain.DefaultDiffLimits())
+	d, err := g.GetCommit(ctx, h.ID, readertest.Rev(t, "v2"), domain.DefaultDiffLimits())
 	require.NoError(t, err)
 	assert.Equal(t, h.C2, d.Commit.ID.String())
 	files := byPath(d.Diff)
@@ -204,7 +204,7 @@ func TestGetCommitFileMetadata(t *testing.T) {
 	last := add.Hunks[0].Lines[1]
 	assert.Equal(t, domain.Line{Kind: domain.LineAddition, NewNumber: 2, Text: "nonl", NoNewlineAtEOF: true}, last)
 
-	d, err = g.GetCommit(ctx, h.Name, readertest.Rev(t, h.C3), domain.DefaultDiffLimits())
+	d, err = g.GetCommit(ctx, h.ID, readertest.Rev(t, h.C3), domain.DefaultDiffLimits())
 	require.NoError(t, err)
 	require.Len(t, d.Diff.Files, 1)
 	tc := d.Diff.Files[0]
@@ -219,7 +219,7 @@ func TestGetCommitMergeDiffIsAgainstFirstParent(t *testing.T) {
 	g, data := newReader(t, nil)
 	h := readertest.NewHistory(t, data)
 
-	d, err := g.GetCommit(ctx, h.Name, readertest.Rev(t, "main"), domain.DefaultDiffLimits())
+	d, err := g.GetCommit(ctx, h.ID, readertest.Rev(t, "main"), domain.DefaultDiffLimits())
 	require.NoError(t, err)
 	require.Len(t, d.Commit.Parents, 2)
 	require.Len(t, d.Diff.Files, 1)
@@ -233,7 +233,7 @@ func TestGetCommitEmptyCommit(t *testing.T) {
 	f := readertest.NewFixture(t, data, "empty-commit")
 	id := f.Commit("nothing")
 
-	d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, domain.DefaultDiffLimits())
+	d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, domain.DefaultDiffLimits())
 	require.NoError(t, err)
 	assert.Equal(t, id, d.Commit.ID.String())
 	assert.Empty(t, d.Diff.Files)
@@ -246,9 +246,9 @@ func TestGetCommitErrors(t *testing.T) {
 	g, data := newReader(t, nil)
 	h := readertest.NewHistory(t, data)
 
-	_, err := g.GetCommit(ctx, h.Name, readertest.Rev(t, "nope"), domain.DefaultDiffLimits())
+	_, err := g.GetCommit(ctx, h.ID, readertest.Rev(t, "nope"), domain.DefaultDiffLimits())
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = g.GetCommit(ctx, name(t, "nope"), domain.Revision{}, domain.DefaultDiffLimits())
+	_, err = g.GetCommit(ctx, idOf("nope"), domain.Revision{}, domain.DefaultDiffLimits())
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -267,7 +267,7 @@ func TestGetCommitHunkHeaderAndNonUTF8(t *testing.T) {
 	f.Write("x.go", strings.Replace(src.String(), "\tline(30)", "\tchanged(30)", 1)).Write("latin", "caf\xe9\nOK\n")
 	id := f.Commit("v2")
 
-	d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, domain.DefaultDiffLimits())
+	d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, domain.DefaultDiffLimits())
 	require.NoError(t, err)
 	assertMatchesGitShow(t, f, id, d)
 	var gofile, latin domain.FileDiff
@@ -311,7 +311,7 @@ func TestDiffLimits(t *testing.T) {
 	t.Run("a file at the line limit is kept, one line more is truncated", func(t *testing.T) {
 		f := readertest.NewFixture(t, data, "limit-file")
 		commitFiles(f, "files", map[string]int{"exact": 2000, "over": 2001, "small": 3})
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, defaults)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, defaults)
 		require.NoError(t, err)
 		exact, over, small := find(d.Diff, "exact"), find(d.Diff, "over"), find(d.Diff, "small")
 
@@ -343,7 +343,7 @@ func TestDiffLimits(t *testing.T) {
 		f.Write("big", b.String())
 		f.Write("tiny", "x\n")
 		id := f.Commit("v2")
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, defaults)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, defaults)
 		require.NoError(t, err)
 		big, tiny := find(d.Diff, "big"), find(d.Diff, "tiny")
 		assert.Equal(t, domain.OmitNone, big.Omitted)
@@ -367,7 +367,7 @@ func TestDiffLimits(t *testing.T) {
 		files["h-big"] = 1500 // does not fit
 		files["i-small"] = 10 // fits
 		commitFiles(f, "total", files)
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, defaults)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, defaults)
 		require.NoError(t, err)
 		require.Len(t, d.Diff.Files, 14)
 		total := 0
@@ -395,7 +395,7 @@ func TestDiffLimits(t *testing.T) {
 			f.Write(fmt.Sprintf("many/f%03d", i), "x\n")
 		}
 		f.Commit("many")
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, defaults)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, defaults)
 		require.NoError(t, err)
 		assert.Len(t, d.Diff.Files, 300)
 		assert.True(t, d.Diff.Truncated)
@@ -414,7 +414,7 @@ func TestDiffLimits(t *testing.T) {
 			f.Write(fmt.Sprintf("f%03d", i), "x\n")
 		}
 		f.Commit("300")
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, defaults)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, defaults)
 		require.NoError(t, err)
 		assert.Len(t, d.Diff.Files, 300)
 		assert.False(t, d.Diff.Truncated)
@@ -423,14 +423,14 @@ func TestDiffLimits(t *testing.T) {
 	t.Run("custom limits and the byte limit", func(t *testing.T) {
 		f := readertest.NewFixture(t, data, "limit-custom")
 		commitFiles(f, "c", map[string]int{"a": 10, "b": 10, "c": 10})
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, domain.DiffLimits{MaxFiles: 2, MaxFileLines: 100, MaxTotalLines: 15, MaxTotalBytes: 1 << 20})
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, domain.DiffLimits{MaxFiles: 2, MaxFileLines: 100, MaxTotalLines: 15, MaxTotalBytes: 1 << 20})
 		require.NoError(t, err)
 		require.Len(t, d.Diff.Files, 2)
 		assert.Equal(t, domain.OmitNone, d.Diff.Files[0].Omitted)
 		assert.NotEqual(t, domain.OmitNone, d.Diff.Files[1].Omitted, "10 lines do not fit in the 5 left")
 		assert.Equal(t, 3, d.Stats.FilesChanged)
 
-		d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, domain.DiffLimits{MaxFiles: 10, MaxFileLines: 100, MaxTotalLines: 100, MaxTotalBytes: 50})
+		d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, domain.DiffLimits{MaxFiles: 10, MaxFileLines: 100, MaxTotalLines: 100, MaxTotalBytes: 50})
 		require.NoError(t, err)
 		require.Len(t, d.Diff.Files, 3)
 		assert.Equal(t, domain.OmitNone, d.Diff.Files[0].Omitted, "30 bytes of text fit in 50")
@@ -443,7 +443,7 @@ func TestDiffLimits(t *testing.T) {
 	t.Run("a very long line truncates its file instead of being cut", func(t *testing.T) {
 		f := readertest.NewFixture(t, data, "limit-line")
 		f.Write("long", strings.Repeat("x", 200<<10)+"\n").Write("short", "ok\n").Commit("long")
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, defaults)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, defaults)
 		require.NoError(t, err)
 		long, short := find(d.Diff, "long"), find(d.Diff, "short")
 		assert.NotEqual(t, domain.OmitNone, long.Omitted)
@@ -458,7 +458,7 @@ func TestDiffLimits(t *testing.T) {
 		f.Commit("v1")
 		f.Lines("a-big", "y", 2500).WriteBytes("b-bin", []byte{0, 3}).Chmod("c-mode", 0o755).Write("d-text", "t2\n")
 		id := f.Commit("v2")
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, defaults)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, defaults)
 		require.NoError(t, err)
 		assert.NotEqual(t, domain.OmitNone, find(d.Diff, "a-big").Omitted)
 		assert.True(t, find(d.Diff, "b-bin").Binary)
@@ -479,7 +479,7 @@ func TestGetCommitStopsGitEarly(t *testing.T) {
 	f.Lines("a", "x", 5).Lines("z-huge", "y", 100000).Commit("c")
 
 	// z-huge is truncated by the numstat alone, so nothing of it is read.
-	d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, domain.DefaultDiffLimits())
+	d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, domain.DefaultDiffLimits())
 	require.NoError(t, err)
 	require.Len(t, d.Diff.Files, 2)
 	assert.Equal(t, domain.OmitNone, d.Diff.Files[0].Omitted)
@@ -517,7 +517,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 
 	t.Run("a window reads the hunks of its files only, whatever the files around it", func(t *testing.T) {
 		f, id := windowFixture(t, data, "win-mixed")
-		full, err := g.GetCommit(ctx, f.Name, readertest.Rev(t, id), domain.DefaultDiffLimits())
+		full, err := g.GetCommit(ctx, f.ID, readertest.Rev(t, id), domain.DefaultDiffLimits())
 		require.NoError(t, err)
 		assertMatchesGitShow(t, f, id, full)
 		n := len(full.Diff.Files)
@@ -552,7 +552,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				limits := domain.DefaultDiffLimits()
 				limits.From, limits.To = tc.from, tc.to
-				d, err := g.GetCommit(ctx, f.Name, readertest.Rev(t, id), limits)
+				d, err := g.GetCommit(ctx, f.ID, readertest.Rev(t, id), limits)
 				require.NoError(t, err)
 				require.Len(t, d.Diff.Files, n)
 				assert.Equal(t, full.Stats, d.Stats)
@@ -576,7 +576,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 		f := readertest.NewFixture(t, data, "win-budget")
 		commitFiles(f, "five", map[string]int{"a": 10, "b": 10, "c": 10, "d": 10, "e": 10})
 		limits := domain.DiffLimits{MaxFileLines: 100, MaxTotalLines: 15, MaxTotalBytes: 1 << 20, From: 3, To: 5}
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, limits)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, limits)
 		require.NoError(t, err)
 		require.Len(t, d.Diff.Files, 5)
 		for i, file := range d.Diff.Files {
@@ -596,7 +596,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 
 		limits.From, limits.To = 0, 0
 		limits.MaxTotalBytes = 25 // "a 0\n".."a 9\n" is 30 bytes of text per file
-		d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, limits)
+		d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, limits)
 		require.NoError(t, err)
 		assert.NotEqual(t, domain.OmitNone, d.Diff.Files[0].Omitted)
 	})
@@ -606,7 +606,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 		f.Lines("a", "x", 5).Lines("z-huge", "y", 5000).Commit("c")
 		limits := domain.DefaultDiffLimits()
 		limits.From, limits.To = 0, 1
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, limits)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, limits)
 		require.NoError(t, err)
 		require.Len(t, d.Diff.Files, 2)
 		assert.Len(t, d.Diff.Files[0].Hunks, 1)
@@ -614,7 +614,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 		assert.Empty(t, d.Diff.Files[1].Hunks)
 		assert.False(t, d.Diff.Truncated)
 		limits.From, limits.To = 1, 2
-		d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, limits)
+		d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, limits)
 		require.NoError(t, err)
 		assert.NotEqual(t, domain.OmitNone, d.Diff.Files[1].Omitted, "in the window, over the per-file limit")
 		assert.False(t, d.Diff.Truncated)
@@ -629,7 +629,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 		f.Commit("many")
 		limits := domain.DefaultDiffLimits()
 		limits.MaxFiles = 0
-		d, err := g.GetCommit(ctx, f.Name, domain.Revision{}, limits)
+		d, err := g.GetCommit(ctx, f.ID, domain.Revision{}, limits)
 		require.NoError(t, err)
 		require.Len(t, d.Diff.Files, total)
 		assert.False(t, d.Diff.Truncated)
@@ -641,7 +641,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 
 		// A window past the 300th file reads its own hunks.
 		limits.From, limits.To = 320, 330
-		d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, limits)
+		d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, limits)
 		require.NoError(t, err)
 		require.Len(t, d.Diff.Files, total)
 		assert.False(t, d.Diff.Truncated)
@@ -656,7 +656,7 @@ func TestDiffLimitsWindow(t *testing.T) {
 		}
 
 		// The default limits still cut at 300.
-		d, err = g.GetCommit(ctx, f.Name, domain.Revision{}, domain.DefaultDiffLimits())
+		d, err = g.GetCommit(ctx, f.ID, domain.Revision{}, domain.DefaultDiffLimits())
 		require.NoError(t, err)
 		assert.Len(t, d.Diff.Files, 300)
 		assert.True(t, d.Diff.Truncated)

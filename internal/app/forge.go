@@ -292,7 +292,6 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	if cfg.GitReader == config.GitReaderErmiteGit {
 		f.reader = ermitegit.New(ermitegit.Config{
 			Fallback:  git,
-			RepoDir:   func(name domain.RepoName) string { return gitcli.RepoDir(cfg.DataDir, name) },
 			RepoDirOf: dirOf,
 		})
 		git.OnTrash(f.reader.Forget)

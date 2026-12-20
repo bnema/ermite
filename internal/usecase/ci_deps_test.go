@@ -783,6 +783,7 @@ func TestDepsReportValidationRefusalFailsJobRunAndRecord(t *testing.T) {
 		run := r.start(10 * time.Minute)
 		rr.rec.Base().RunID = run.ID
 		rr.rec.RepoID = r.repoID // the record is of the repository of the run
+		rr.treeReads(r.repoID)
 		r.ci.SetDepsObserver(rr.b)
 		j := r.fetch("deps")
 		require.NotNil(t, j)

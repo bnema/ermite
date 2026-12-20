@@ -79,9 +79,9 @@ func TestLanguagesCountsAndStores(t *testing.T) {
 	r := newLangRig(t)
 	n := name(t, "tools")
 	r.repo(n)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(headA, nil)
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).Return(headA, nil)
 	r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
-	r.files.EXPECT().ListFileSizes(mock.Anything, n, headA.CommitID, domain.MaxLanguageFiles).Return(goFiles, nil)
+	r.files.EXPECT().ListFileSizes(mock.Anything, testRepoID(n.String()), headA.CommitID, domain.MaxLanguageFiles).Return(goFiles, nil)
 	done := make(chan struct{})
 	r.store.EXPECT().Put(mock.Anything, testRepoID(n.String()), mock.Anything).Run(func(_ context.Context, _ domain.RepoID, rec domain.RepoLanguages) {
 		assert.Equal(t, n, rec.Repo)
@@ -104,7 +104,7 @@ func TestLanguagesSkipsAnUnchangedHeadButNotAnOldVersion(t *testing.T) {
 	r.reader.EXPECT().ResolveRevision(mock.Anything, mock.Anything, domain.Revision{}).Return(headA, nil)
 	r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{Repo: n, Commit: headA.CommitID, Version: domain.LanguagesVersion, RepoCreatedAt: now}, true, nil).Once()
 	r.store.EXPECT().Get(mock.Anything, rid(m)).Return(domain.RepoLanguages{Repo: m, Commit: headA.CommitID, Version: domain.LanguagesVersion - 1, RepoCreatedAt: now}, true, nil).Once()
-	r.files.EXPECT().ListFileSizes(mock.Anything, m, headA.CommitID, mock.Anything).Return(goFiles, nil).Once() // n: no call
+	r.files.EXPECT().ListFileSizes(mock.Anything, testRepoID(m.String()), headA.CommitID, mock.Anything).Return(goFiles, nil).Once() // n: no call
 	done := make(chan struct{})
 	r.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Run(func(context.Context, domain.RepoID, domain.RepoLanguages) { close(done) }).Return(nil).Once()
 	r.l.Start()
@@ -117,7 +117,7 @@ func TestLanguagesEmptyRepositoryDeletesTheRecord(t *testing.T) {
 	r := newLangRig(t)
 	n := name(t, "empty")
 	r.repo(n)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
 	done := make(chan struct{})
 	r.store.EXPECT().Delete(mock.Anything, n, testRepoID(n.String())).Run(func(context.Context, domain.RepoName, domain.RepoID) { close(done) }).Return(nil).Once()
 	r.l.Start()
@@ -131,14 +131,14 @@ func TestLanguagesDropsAStaleResultAndComputesAgain(t *testing.T) {
 	r.repo(n)
 	var resolves atomic.Int32
 	// HEAD: A (job 1), B (re-check, moved), then B and B (job 2).
-	r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 		if resolves.Add(1) == 1 {
 			return headA, nil
 		}
 		return headB, nil
 	})
 	r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
-	r.files.EXPECT().ListFileSizes(mock.Anything, n, mock.Anything, mock.Anything).Return(goFiles, nil)
+	r.files.EXPECT().ListFileSizes(mock.Anything, testRepoID(n.String()), mock.Anything, mock.Anything).Return(goFiles, nil)
 	done := make(chan struct{})
 	r.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoID, rec domain.RepoLanguages) {
 		assert.Equal(t, headB.CommitID, rec.Commit, "the stale count was never stored")
@@ -154,11 +154,11 @@ func TestLanguagesTriggerDuringARunRunsExactlyOnceMore(t *testing.T) {
 		r := newLangRig(t)
 		n := name(t, "tools")
 		r.repo(n)
-		r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(headA, nil)
+		r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).Return(headA, nil)
 		r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
 		entered, release := make(chan struct{}, 4), make(chan struct{})
 		var runs atomic.Int32
-		r.files.EXPECT().ListFileSizes(mock.Anything, n, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ domain.RepoName, _ domain.ObjectID, _ int) (domain.FileSizes, error) {
+		r.files.EXPECT().ListFileSizes(mock.Anything, testRepoID(n.String()), mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ domain.RepoID, _ domain.ObjectID, _ int) (domain.FileSizes, error) {
 			runs.Add(1)
 			entered <- struct{}{}
 			select {
@@ -203,14 +203,14 @@ func TestLanguagesFinalHeadCheck(t *testing.T) {
 				n := name(t, "tools")
 				r.repo(n)
 				var resolves atomic.Int32
-				r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).RunAndReturn(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error) {
+				r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 					if resolves.Add(1) == 1 {
 						return headA, nil
 					}
 					return domain.ResolvedRevision{}, tc.err
 				})
 				r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
-				r.files.EXPECT().ListFileSizes(mock.Anything, n, mock.Anything, mock.Anything).Return(goFiles, nil).Once() // no requeue
+				r.files.EXPECT().ListFileSizes(mock.Anything, testRepoID(n.String()), mock.Anything, mock.Anything).Return(goFiles, nil).Once() // no requeue
 				if tc.deletes {
 					r.store.EXPECT().Delete(mock.Anything, n, testRepoID(n.String())).Return(nil).Once()
 				}
@@ -231,8 +231,8 @@ func TestLanguagesPanicIsRecoveredAndTheNextRepositoryIsServed(t *testing.T) {
 	r.repo(good)
 	r.reader.EXPECT().ResolveRevision(mock.Anything, mock.Anything, domain.Revision{}).Return(headA, nil)
 	r.store.EXPECT().Get(mock.Anything, mock.Anything).Return(domain.RepoLanguages{}, false, nil)
-	r.files.EXPECT().ListFileSizes(mock.Anything, bad, mock.Anything, mock.Anything).Panic("boom")
-	r.files.EXPECT().ListFileSizes(mock.Anything, good, mock.Anything, mock.Anything).Return(goFiles, nil)
+	r.files.EXPECT().ListFileSizes(mock.Anything, testRepoID(bad.String()), mock.Anything, mock.Anything).Panic("boom")
+	r.files.EXPECT().ListFileSizes(mock.Anything, testRepoID(good.String()), mock.Anything, mock.Anything).Return(goFiles, nil)
 	done := make(chan struct{})
 	r.store.EXPECT().Put(mock.Anything, mock.Anything, mock.MatchedBy(func(rec domain.RepoLanguages) bool { return rec.Repo == good })).
 		Run(func(context.Context, domain.RepoID, domain.RepoLanguages) { close(done) }).Return(nil).Once()
@@ -275,10 +275,10 @@ func TestLanguagesCloseCancelsABlockedJob(t *testing.T) {
 	r := newLangRig(t)
 	n := name(t, "tools")
 	r.repo(n)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(headA, nil)
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).Return(headA, nil)
 	r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
 	entered := make(chan struct{})
-	r.files.EXPECT().ListFileSizes(mock.Anything, n, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ domain.RepoName, _ domain.ObjectID, _ int) (domain.FileSizes, error) {
+	r.files.EXPECT().ListFileSizes(mock.Anything, testRepoID(n.String()), mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ domain.RepoID, _ domain.ObjectID, _ int) (domain.FileSizes, error) {
 		close(entered)
 		<-ctx.Done()
 		return domain.FileSizes{}, ctx.Err()
@@ -371,9 +371,9 @@ func TestLanguagesOldIDNeverCountsTheReplacement(t *testing.T) {
 		old, cur := testRepoID("tools-old"), testRepoID("tools-new")
 		r.meta.EXPECT().GetByID(mock.Anything, old).Return(domain.Repo{}, domain.ErrNotFound).Once()
 		r.meta.EXPECT().GetByID(mock.Anything, cur).Return(domain.Repo{ID: cur, Name: n, CreatedAt: now}, nil).Once()
-		r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(headA, nil)
+		r.reader.EXPECT().ResolveRevision(mock.Anything, cur, domain.Revision{}).Return(headA, nil)
 		r.store.EXPECT().Get(mock.Anything, cur).Return(domain.RepoLanguages{}, false, nil).Once()
-		r.files.EXPECT().ListFileSizes(mock.Anything, n, headA.CommitID, domain.MaxLanguageFiles).Return(goFiles, nil).Once()
+		r.files.EXPECT().ListFileSizes(mock.Anything, cur, headA.CommitID, domain.MaxLanguageFiles).Return(goFiles, nil).Once()
 		r.store.EXPECT().Put(mock.Anything, cur, mock.Anything).Return(nil).Once()
 		r.l.Start()
 		r.l.OnRepoChanged(context.Background(), old)

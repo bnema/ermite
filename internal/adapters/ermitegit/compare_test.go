@@ -17,7 +17,7 @@ func TestCompareWithCLI(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			a, g, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), nil)
 			f := c.Build(t, data)
-			readertest.Compare(t, g, a, f.Name, f.Bare, readertest.SmallBudget)
+			readertest.Compare(t, g, a, f.ID, f.Bare, readertest.SmallBudget)
 		})
 	}
 }
@@ -28,7 +28,7 @@ func TestCompareDefaultRoutes(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			a, g, data := newAdapter(t, ermitegit.DefaultRoutes(), nil)
 			f := c.Build(t, data)
-			readertest.Compare(t, g, a, f.Name, f.Bare, readertest.SmallBudget)
+			readertest.Compare(t, g, a, f.ID, f.Bare, readertest.SmallBudget)
 		})
 	}
 }
@@ -40,5 +40,5 @@ func TestCompareDefaultRoutes(t *testing.T) {
 func TestCompareWithCLIOnBenchRepo(t *testing.T) {
 	a, g, data := newAdapter(t, ermitegit.AllRoutes(ermitegit.ErmiteGit), nil)
 	repo := cloneBench(t, g, data)
-	readertest.Compare(t, g, a, repo.name, repo.dir, readertest.LargeBudget)
+	readertest.Compare(t, g, a, repo.id, repo.dir, readertest.LargeBudget)
 }

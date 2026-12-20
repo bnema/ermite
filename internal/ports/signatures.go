@@ -19,7 +19,7 @@ type CommitObjectReader interface {
 	// are left out (the caller leaves those commits unchecked). A cancelled
 	// ctx is returned as its error.
 	// domain.ErrNotFound when the repository has no directory.
-	ReadCommitObjects(ctx context.Context, repo domain.RepoName, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error)
+	ReadCommitObjects(ctx context.Context, repo domain.RepoID, ids []domain.ObjectID) (map[domain.ObjectID][]byte, error)
 }
 
 // KeyInspector parses public keys for the trusted key list.
@@ -74,5 +74,5 @@ type TrustedKeyService interface {
 type CommitVerifier interface {
 	// VerifyCommits returns one verification per commit, keyed by id. A
 	// commit that could not be read is left out (unchecked).
-	VerifyCommits(ctx context.Context, repo domain.RepoName, commits []domain.Commit) map[domain.ObjectID]domain.CommitVerification
+	VerifyCommits(ctx context.Context, repo domain.RepoID, commits []domain.Commit) map[domain.ObjectID]domain.CommitVerification
 }

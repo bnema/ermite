@@ -192,7 +192,7 @@ func newMirrorFixtureWith(t *testing.T, tweak func(*usecase.MirrorsConfig)) *mir
 		f.snaps[n] = s
 		return nil
 	}).Maybe()
-	reader.EXPECT().ListRefs(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoName) ([]domain.Ref, error) {
+	reader.EXPECT().ListRefs(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID) ([]domain.Ref, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.listRefs++

@@ -80,7 +80,7 @@ func testListRefs(t *testing.T, mk Maker) {
 	g, data := mk(t)
 	h := NewHistory(t, data)
 
-	refs, err := g.ListRefs(ctx, h.Name)
+	refs, err := g.ListRefs(ctx, h.ID)
 	require.NoError(t, err)
 
 	type row struct {
@@ -114,7 +114,7 @@ func testCountCommitsAndLatestTag(t *testing.T, mk Maker) {
 	g, data := mk(t)
 	f := NewFixture(t, data, "stats")
 
-	_, ok, err := g.LatestTag(ctx, f.Name)
+	_, ok, err := g.LatestTag(ctx, f.ID)
 	require.NoError(t, err)
 	assert.False(t, ok, "no tag yet")
 
@@ -123,13 +123,13 @@ func testCountCommitsAndLatestTag(t *testing.T, mk Maker) {
 		ids = append(ids, f.Commit("c"+itoa(i)))
 	}
 	head := MustID(t, ids[3])
-	n, err := g.CountCommits(ctx, f.Name, head)
+	n, err := g.CountCommits(ctx, f.ID, head)
 	require.NoError(t, err)
 	assert.Equal(t, 4, n)
-	n, err = g.CountCommits(ctx, f.Name, MustID(t, ids[1]))
+	n, err = g.CountCommits(ctx, f.ID, MustID(t, ids[1]))
 	require.NoError(t, err)
 	assert.Equal(t, 2, n, "from another commit")
-	_, err = g.CountCommits(ctx, f.Name, MustID(t, strings.Repeat("ab", 20)))
+	_, err = g.CountCommits(ctx, f.ID, MustID(t, strings.Repeat("ab", 20)))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	unix := func(ts []time.Time) []int64 {
@@ -141,11 +141,11 @@ func testCountCommitsAndLatestTag(t *testing.T, mk Maker) {
 		return out
 	}
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	times, more, err := g.CommitTimes(ctx, f.Name, head, base.Add(150*time.Second))
+	times, more, err := g.CommitTimes(ctx, f.ID, head, base.Add(150*time.Second))
 	require.NoError(t, err)
 	assert.False(t, more)
 	assert.Equal(t, []int64{base.Add(3 * time.Minute).Unix(), base.Add(4 * time.Minute).Unix()}, unix(times), "12:03 and 12:04")
-	_, _, err = g.CommitTimes(ctx, f.Name, MustID(t, strings.Repeat("ab", 20)), base)
+	_, _, err = g.CommitTimes(ctx, f.ID, MustID(t, strings.Repeat("ab", 20)), base)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// Dates out of order: a commit dated in the past on top of recent ones
@@ -154,7 +154,7 @@ func testCountCommitsAndLatestTag(t *testing.T, mk Maker) {
 	f.When = recent.Add(-48 * time.Hour)
 	old := f.Commit("backdated")
 	f.When = recent
-	times, _, err = g.CommitTimes(ctx, f.Name, MustID(t, old), base.Add(150*time.Second))
+	times, _, err = g.CommitTimes(ctx, f.ID, MustID(t, old), base.Add(150*time.Second))
 	require.NoError(t, err)
 	assert.Len(t, times, 2, "the recent commits behind an old one count")
 
@@ -164,7 +164,7 @@ func testCountCommitsAndLatestTag(t *testing.T, mk Maker) {
 	f.When = f.When.Add(time.Hour)
 	f.Git("tag", "-a", "-m", "new", "v2", ids[0])
 	f.Git("tag", "light-new", ids[3])
-	tag, ok, err := g.LatestTag(ctx, f.Name)
+	tag, ok, err := g.LatestTag(ctx, f.ID)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, "v2", tag.Name)
@@ -173,13 +173,13 @@ func testCountCommitsAndLatestTag(t *testing.T, mk Maker) {
 
 	f.When = f.When.Add(time.Hour)
 	f.Git("tag", "-a", "-m", "tree", "tree-tag", ids[0]+"^{tree}")
-	tag, ok, err = g.LatestTag(ctx, f.Name)
+	tag, ok, err = g.LatestTag(ctx, f.ID)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, "tree-tag", tag.Name)
 	assert.True(t, tag.CommitID.IsZero(), "a tag of a tree has no commit")
 
-	_, _, err = g.LatestTag(ctx, RepoName(t, "nope"))
+	_, _, err = g.LatestTag(ctx, IDOf("nope"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -189,11 +189,11 @@ func testTagDistance(t *testing.T, mk Maker) {
 	f := NewFixture(t, data, "distance")
 	base := f.Commit("base")
 
-	_, ok, err := g.TagDistance(ctx, f.Name, MustID(t, base), 10)
+	_, ok, err := g.TagDistance(ctx, f.ID, MustID(t, base), 10)
 	require.NoError(t, err)
 	assert.False(t, ok, "no tag")
 	missing := MustID(t, strings.Repeat("ab", 20))
-	_, _, err = g.TagDistance(ctx, f.Name, missing, 10)
+	_, _, err = g.TagDistance(ctx, f.ID, missing, 10)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "a missing head, without any tag")
 
 	// Tags that lead to no commit: annotated and lightweight, of a tree and
@@ -202,10 +202,10 @@ func testTagDistance(t *testing.T, mk Maker) {
 	f.Git("tag", "-a", "-m", "tree", "tree-tag", base+"^{tree}")
 	f.Git("tag", "light-tree", base+"^{tree}")
 	f.Git("tag", "light-blob", blob)
-	_, ok, err = g.TagDistance(ctx, f.Name, MustID(t, base), 10)
+	_, ok, err = g.TagDistance(ctx, f.ID, MustID(t, base), 10)
 	require.NoError(t, err)
 	assert.False(t, ok, "a tag of a tree or a blob leads to no commit")
-	_, _, err = g.TagDistance(ctx, f.Name, missing, 10)
+	_, _, err = g.TagDistance(ctx, f.ID, missing, 10)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "a missing head, with tags of no commit")
 
 	// Two tags on the base: the annotated one made later wins.
@@ -217,7 +217,7 @@ func testTagDistance(t *testing.T, mk Maker) {
 		ids = append(ids, f.Commit("after"+itoa(i)))
 	}
 	head := MustID(t, ids[2])
-	d, ok, err := g.TagDistance(ctx, f.Name, head, 10)
+	d, ok, err := g.TagDistance(ctx, f.ID, head, 10)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, 3, d.Commits)
@@ -228,7 +228,7 @@ func testTagDistance(t *testing.T, mk Maker) {
 	assert.True(t, d.Ahead())
 
 	// The limit stops the walk.
-	d, ok, err = g.TagDistance(ctx, f.Name, head, 2)
+	d, ok, err = g.TagDistance(ctx, f.ID, head, 2)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, 2, d.Commits)
@@ -237,7 +237,7 @@ func testTagDistance(t *testing.T, mk Maker) {
 
 	// A tag on the head itself: nothing after it.
 	f.Git("tag", "v1.1.0", ids[2])
-	d, ok, err = g.TagDistance(ctx, f.Name, head, 10)
+	d, ok, err = g.TagDistance(ctx, f.ID, head, 10)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Zero(t, d.Commits)
@@ -245,7 +245,7 @@ func testTagDistance(t *testing.T, mk Maker) {
 	assert.Equal(t, "v1.1.0", d.Tag.Name)
 
 	// From an older commit, the nearer tag is the base again.
-	d, _, err = g.TagDistance(ctx, f.Name, MustID(t, ids[0]), 10)
+	d, _, err = g.TagDistance(ctx, f.ID, MustID(t, ids[0]), 10)
 	require.NoError(t, err)
 	assert.Equal(t, 1, d.Commits)
 	assert.Equal(t, "v1.0.0", d.Tag.Name)
@@ -253,15 +253,15 @@ func testTagDistance(t *testing.T, mk Maker) {
 	// Lightweight tags of one commit share its date: the first by name wins.
 	f.Git("tag", "zz-light", ids[1])
 	f.Git("tag", "mm-light", ids[1])
-	d, _, err = g.TagDistance(ctx, f.Name, MustID(t, ids[1]), 10)
+	d, _, err = g.TagDistance(ctx, f.ID, MustID(t, ids[1]), 10)
 	require.NoError(t, err)
 	assert.Zero(t, d.Commits)
 	assert.Equal(t, "mm-light", d.Tag.Name)
 	assert.Equal(t, ids[1], d.Tag.CommitID.String())
 
-	_, _, err = g.TagDistance(ctx, f.Name, MustID(t, strings.Repeat("ab", 20)), 10)
+	_, _, err = g.TagDistance(ctx, f.ID, MustID(t, strings.Repeat("ab", 20)), 10)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "a missing head")
-	_, _, err = g.TagDistance(ctx, RepoName(t, "nope"), head, 10)
+	_, _, err = g.TagDistance(ctx, IDOf("nope"), head, 10)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -270,7 +270,7 @@ func testListRefsEmptyAndMissing(t *testing.T, mk Maker) {
 	g, data := mk(t)
 	f := NewFixture(t, data, "empty")
 
-	refs, err := g.ListRefs(ctx, f.Name)
+	refs, err := g.ListRefs(ctx, f.ID)
 	require.NoError(t, err)
 	require.Len(t, refs, 1)
 	assert.Equal(t, "HEAD", refs[0].Name)
@@ -278,15 +278,15 @@ func testListRefsEmptyAndMissing(t *testing.T, mk Maker) {
 	assert.True(t, refs[0].ID.IsZero())
 	assert.True(t, refs[0].CommitID.IsZero())
 
-	_, err = g.ListRefs(ctx, RepoName(t, "nope"))
+	_, err = g.ListRefs(ctx, IDOf("nope"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	// No commit to resolve in an empty repository.
-	_, err = g.ResolveRevision(ctx, f.Name, domain.Revision{})
+	_, err = g.ResolveRevision(ctx, f.ID, domain.Revision{})
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = g.GetTree(ctx, f.Name, domain.Revision{}, domain.TreePath{}, false)
+	_, err = g.GetTree(ctx, f.ID, domain.Revision{}, domain.TreePath{}, false)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = g.ListCommits(ctx, f.Name, ports.CommitQuery{Limit: 10})
+	_, err = g.ListCommits(ctx, f.ID, ports.CommitQuery{Limit: 10})
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -296,7 +296,7 @@ func testDetachedHead(t *testing.T, mk Maker) {
 	h := NewHistory(t, data)
 	h.Git("update-ref", "--no-deref", "HEAD", h.C1)
 
-	refs, err := g.ListRefs(ctx, h.Name)
+	refs, err := g.ListRefs(ctx, h.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "HEAD", refs[0].Name)
 	assert.Empty(t, refs[0].ShortName)
@@ -327,7 +327,7 @@ func testResolveRevision(t *testing.T, mk Maker) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.rev, func(t *testing.T) {
-			got, err := g.ResolveRevision(ctx, h.Name, Rev(t, tt.rev))
+			got, err := g.ResolveRevision(ctx, h.ID, Rev(t, tt.rev))
 			require.NoError(t, err)
 			assert.Equal(t, tt.commit, got.CommitID.String())
 			assert.Equal(t, tt.ref, got.Ref)
@@ -339,7 +339,7 @@ func testResolveRevision(t *testing.T, mk Maker) {
 			if err != nil {
 				return // not a revision at all, rejected before the reader
 			}
-			_, err = g.ResolveRevision(ctx, h.Name, r)
+			_, err = g.ResolveRevision(ctx, h.ID, r)
 			assert.ErrorIs(t, err, domain.ErrNotFound)
 		})
 	}
@@ -347,7 +347,7 @@ func testResolveRevision(t *testing.T, mk Maker) {
 	t.Run("a branch wins over a tag of the same name", func(t *testing.T) {
 		h.Git("branch", "both", h.C1)
 		h.Git("tag", "both", h.C2)
-		got, err := g.ResolveRevision(ctx, h.Name, Rev(t, "both"))
+		got, err := g.ResolveRevision(ctx, h.ID, Rev(t, "both"))
 		require.NoError(t, err)
 		assert.Equal(t, h.C1, got.CommitID.String())
 	})
@@ -380,7 +380,7 @@ func testResolveRefPath(t *testing.T, mk Maker) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
-			got, err := g.ResolveRefPath(ctx, h.Name, tt.path)
+			got, err := g.ResolveRefPath(ctx, h.ID, tt.path)
 			require.NoError(t, err)
 			assert.Equal(t, tt.name, got.Name)
 			assert.Equal(t, tt.ref, got.Ref)
@@ -390,11 +390,11 @@ func testResolveRefPath(t *testing.T, mk Maker) {
 	}
 	for _, bad := range []string{"", "/", "nope", "nope/d/f", "a//b", "../x", "d/f"} {
 		t.Run("missing "+bad, func(t *testing.T) {
-			_, err := g.ResolveRefPath(ctx, h.Name, bad)
+			_, err := g.ResolveRefPath(ctx, h.ID, bad)
 			assert.ErrorIs(t, err, domain.ErrNotFound)
 		})
 	}
-	_, err := g.ResolveRefPath(ctx, RepoName(t, "nope"), "main")
+	_, err := g.ResolveRefPath(ctx, IDOf("nope"), "main")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -404,7 +404,7 @@ func testGetTree(t *testing.T, mk Maker) {
 	h := NewHistory(t, data)
 
 	t.Run("root at HEAD", func(t *testing.T) {
-		tree, err := g.GetTree(ctx, h.Name, domain.Revision{}, domain.TreePath{}, false)
+		tree, err := g.GetTree(ctx, h.ID, domain.Revision{}, domain.TreePath{}, false)
 		require.NoError(t, err)
 		assert.Equal(t, h.Merge, tree.CommitID.String())
 		assert.Equal(t, h.Git("rev-parse", h.Merge+"^{tree}"), tree.ID.String())
@@ -433,7 +433,7 @@ func testGetTree(t *testing.T, mk Maker) {
 	})
 
 	t.Run("subdirectory with an executable", func(t *testing.T) {
-		tree, err := g.GetTree(ctx, h.Name, Rev(t, "v2"), TreePath(t, "d"), false)
+		tree, err := g.GetTree(ctx, h.ID, Rev(t, "v2"), TreePath(t, "d"), false)
 		require.NoError(t, err)
 		require.Len(t, tree.Entries, 2)
 		assert.Equal(t, "sub", tree.Entries[0].Name)
@@ -445,21 +445,21 @@ func testGetTree(t *testing.T, mk Maker) {
 	})
 
 	t.Run("errors", func(t *testing.T) {
-		_, err := g.GetTree(ctx, h.Name, domain.Revision{}, TreePath(t, "nope"), false)
+		_, err := g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "nope"), false)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
-		_, err = g.GetTree(ctx, h.Name, domain.Revision{}, TreePath(t, "d/nope/x"), false)
+		_, err = g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "d/nope/x"), false)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
-		_, err = g.GetTree(ctx, h.Name, domain.Revision{}, TreePath(t, "b.txt"), false)
+		_, err = g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "b.txt"), false)
 		assert.ErrorIs(t, err, domain.ErrNotDirectory)
-		_, err = g.GetTree(ctx, h.Name, Rev(t, "nope"), domain.TreePath{}, false)
+		_, err = g.GetTree(ctx, h.ID, Rev(t, "nope"), domain.TreePath{}, false)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 
 	t.Run("paths are literal", func(t *testing.T) {
-		tree, err := g.GetTree(ctx, h.Name, domain.Revision{}, TreePath(t, "d"), true)
+		tree, err := g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "d"), true)
 		require.NoError(t, err)
 		require.Len(t, tree.Entries, 2)
-		_, err = g.GetTree(ctx, h.Name, domain.Revision{}, TreePath(t, "*"), false)
+		_, err = g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "*"), false)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }
@@ -469,7 +469,7 @@ func testGetTreeLastCommit(t *testing.T, mk Maker) {
 	g, data := mk(t)
 	h := NewHistory(t, data)
 
-	tree, err := g.GetTree(ctx, h.Name, Rev(t, "main"), domain.TreePath{}, true)
+	tree, err := g.GetTree(ctx, h.ID, Rev(t, "main"), domain.TreePath{}, true)
 	require.NoError(t, err)
 	got := map[string]string{}
 	for _, e := range tree.Entries {
@@ -496,7 +496,7 @@ func testGetTreeLastCommitBound(t *testing.T, mk Maker) {
 	}
 	f.Commit("wide")
 
-	tree, err := g.GetTree(ctx, f.Name, domain.Revision{}, domain.TreePath{}, true)
+	tree, err := g.GetTree(ctx, f.ID, domain.Revision{}, domain.TreePath{}, true)
 	require.NoError(t, err)
 	require.Len(t, tree.Entries, n)
 	assert.True(t, tree.LastCommitsOmitted)
@@ -510,7 +510,7 @@ func testGetTreeLastCommitBound(t *testing.T, mk Maker) {
 	assert.NotNil(t, tree.Entries[0].LastCommit)
 	assert.Nil(t, tree.Entries[n-1].LastCommit)
 
-	tree, err = g.GetTree(ctx, f.Name, domain.Revision{}, domain.TreePath{}, false)
+	tree, err = g.GetTree(ctx, f.ID, domain.Revision{}, domain.TreePath{}, false)
 	require.NoError(t, err)
 	assert.False(t, tree.LastCommitsOmitted)
 }
@@ -535,7 +535,7 @@ func testListCommits(t *testing.T, mk Maker) {
 	require.Len(t, oracle, 6)
 
 	t.Run("all", func(t *testing.T) {
-		page, err := g.ListCommits(ctx, h.Name, ports.CommitQuery{Limit: 100})
+		page, err := g.ListCommits(ctx, h.ID, ports.CommitQuery{Limit: 100})
 		require.NoError(t, err)
 		assert.Equal(t, h.Merge, page.Head.String())
 		assert.False(t, page.HasMore)
@@ -550,7 +550,7 @@ func testListCommits(t *testing.T, mk Maker) {
 		var ids []string
 		skip := 0
 		for {
-			page, err := g.ListCommits(ctx, h.Name, ports.CommitQuery{Skip: skip, Limit: 2})
+			page, err := g.ListCommits(ctx, h.ID, ports.CommitQuery{Skip: skip, Limit: 2})
 			require.NoError(t, err)
 			for _, c := range page.Commits {
 				ids = append(ids, c.ID.String())
@@ -565,7 +565,7 @@ func testListCommits(t *testing.T, mk Maker) {
 	})
 
 	t.Run("path", func(t *testing.T) {
-		page, err := g.ListCommits(ctx, h.Name, ports.CommitQuery{Path: TreePath(t, "d/f"), Limit: 10})
+		page, err := g.ListCommits(ctx, h.ID, ports.CommitQuery{Path: TreePath(t, "d/f"), Limit: 10})
 		require.NoError(t, err)
 		var ids []string
 		for _, c := range page.Commits {
@@ -574,16 +574,16 @@ func testListCommits(t *testing.T, mk Maker) {
 		assert.Equal(t, strings.Split(h.Git("log", "--format=%H", h.Merge, "--", "d/f"), "\n"), ids)
 		assert.Len(t, ids, 2)
 
-		page, err = g.ListCommits(ctx, h.Name, ports.CommitQuery{Path: TreePath(t, "we:ird*.txt"), Limit: 10})
+		page, err = g.ListCommits(ctx, h.ID, ports.CommitQuery{Path: TreePath(t, "we:ird*.txt"), Limit: 10})
 		require.NoError(t, err)
 		require.Len(t, page.Commits, 1, "paths are literal")
-		page, err = g.ListCommits(ctx, h.Name, ports.CommitQuery{Path: TreePath(t, "*"), Limit: 10})
+		page, err = g.ListCommits(ctx, h.ID, ports.CommitQuery{Path: TreePath(t, "*"), Limit: 10})
 		require.NoError(t, err)
 		assert.Empty(t, page.Commits)
 	})
 
 	t.Run("revision", func(t *testing.T) {
-		page, err := g.ListCommits(ctx, h.Name, ports.CommitQuery{Revision: Rev(t, "v2"), Limit: 10})
+		page, err := g.ListCommits(ctx, h.ID, ports.CommitQuery{Revision: Rev(t, "v2"), Limit: 10})
 		require.NoError(t, err)
 		require.Len(t, page.Commits, 2)
 		assert.Equal(t, h.C2, page.Head.String())
@@ -591,7 +591,7 @@ func testListCommits(t *testing.T, mk Maker) {
 	})
 
 	t.Run("metadata", func(t *testing.T) {
-		page, err := g.ListCommits(ctx, h.Name, ports.CommitQuery{Revision: domain.RevisionOf(MustID(t, h.C1)), Limit: 10})
+		page, err := g.ListCommits(ctx, h.ID, ports.CommitQuery{Revision: domain.RevisionOf(MustID(t, h.C1)), Limit: 10})
 		require.NoError(t, err)
 		require.Len(t, page.Commits, 1)
 		c := page.Commits[0]
@@ -602,7 +602,7 @@ func testListCommits(t *testing.T, mk Maker) {
 		assert.Equal(t, "Grace Hopper", c.Committer.Name)
 		assert.Equal(t, "grace@example.org", c.Committer.Email)
 
-		page, err = g.ListCommits(ctx, h.Name, ports.CommitQuery{Limit: 1})
+		page, err = g.ListCommits(ctx, h.ID, ports.CommitQuery{Limit: 1})
 		require.NoError(t, err)
 		require.Len(t, page.Commits, 1)
 		assert.Equal(t, []string{h.Git("rev-parse", h.Merge+"^1"), h.Side}, idStrings(page.Commits[0].Parents))
@@ -610,12 +610,12 @@ func testListCommits(t *testing.T, mk Maker) {
 
 	t.Run("bad queries", func(t *testing.T) {
 		for _, q := range []ports.CommitQuery{{Limit: 0}, {Limit: -1}, {Limit: ports.MaxCommitLimit + 1}, {Limit: 1, Skip: -1}} {
-			_, err := g.ListCommits(ctx, h.Name, q)
+			_, err := g.ListCommits(ctx, h.ID, q)
 			assert.ErrorIs(t, err, domain.ErrInvalidPageSize, "%+v", q)
 		}
-		_, err := g.ListCommits(ctx, h.Name, ports.CommitQuery{Revision: Rev(t, "nope"), Limit: 1})
+		_, err := g.ListCommits(ctx, h.ID, ports.CommitQuery{Revision: Rev(t, "nope"), Limit: 1})
 		assert.ErrorIs(t, err, domain.ErrNotFound)
-		_, err = g.ListCommits(ctx, RepoName(t, "nope"), ports.CommitQuery{Limit: 1})
+		_, err = g.ListCommits(ctx, IDOf("nope"), ports.CommitQuery{Limit: 1})
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }
@@ -643,7 +643,7 @@ func testOpenBlob(t *testing.T, mk Maker) {
 
 	read := func(t *testing.T, r string, p string) (domain.BlobInfo, string) {
 		t.Helper()
-		info, rc, err := g.OpenBlob(ctx, h.Name, Rev(t, r), TreePath(t, p))
+		info, rc, err := g.OpenBlob(ctx, h.ID, Rev(t, r), TreePath(t, p))
 		require.NoError(t, err)
 		body, err := io.ReadAll(rc)
 		require.NoError(t, err)
@@ -681,11 +681,11 @@ func testOpenBlob(t *testing.T, mk Maker) {
 	assert.Equal(t, "text/plain", info.MediaType)
 
 	for p, want := range map[string]error{"d": domain.ErrNotFile, "nope": domain.ErrNotFound, "d/nope": domain.ErrNotFound, "": domain.ErrNotFile} {
-		_, rc, err := g.OpenBlob(ctx, h.Name, domain.Revision{}, TreePath(t, p))
+		_, rc, err := g.OpenBlob(ctx, h.ID, domain.Revision{}, TreePath(t, p))
 		assert.ErrorIs(t, err, want, p)
 		assert.Nil(t, rc)
 	}
-	_, _, err := g.OpenBlob(ctx, h.Name, Rev(t, "nope"), TreePath(t, "b.txt"))
+	_, _, err := g.OpenBlob(ctx, h.ID, Rev(t, "nope"), TreePath(t, "b.txt"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -722,7 +722,7 @@ func testOpenBlobMediaTypes(t *testing.T, mk Maker) {
 		"latin":     {"text/plain", false},
 	}
 	for p, w := range want {
-		info, rc, err := g.OpenBlob(ctx, f.Name, domain.Revision{}, TreePath(t, p))
+		info, rc, err := g.OpenBlob(ctx, f.ID, domain.Revision{}, TreePath(t, p))
 		require.NoError(t, err, p)
 		require.NoError(t, rc.Close())
 		assert.Equal(t, w.media, info.MediaType, p)
@@ -743,7 +743,7 @@ func testBinaryRuleLooksAtFirst8000Bytes(t *testing.T, mk Maker) {
 	f.Commit("sniff")
 
 	for p, binary := range map[string]bool{"late": false, "early": true, "biglate": false, "bigearly": true} {
-		info, rc, err := g.OpenBlob(ctx, f.Name, domain.Revision{}, TreePath(t, p))
+		info, rc, err := g.OpenBlob(ctx, f.ID, domain.Revision{}, TreePath(t, p))
 		require.NoError(t, err, p)
 		require.NoError(t, rc.Close())
 		assert.Equal(t, binary, info.Binary, p)
@@ -757,7 +757,7 @@ func testOpenBlobLargeThroughStream(t *testing.T, mk Maker) {
 	content := RandomBytes(1<<20+17, 7)
 	f.WriteBytes("big.bin", content).Commit("big")
 
-	info, rc, err := g.OpenBlob(ctx, f.Name, domain.Revision{}, TreePath(t, "big.bin"))
+	info, rc, err := g.OpenBlob(ctx, f.ID, domain.Revision{}, TreePath(t, "big.bin"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(len(content)), info.Size)
 	got, err := io.ReadAll(rc)
@@ -773,17 +773,17 @@ func testCancelledContext(t *testing.T, mk Maker) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := g.ListRefs(ctx, h.Name)
+	_, err := g.ListRefs(ctx, h.ID)
 	assert.ErrorIs(t, err, context.Canceled)
-	_, err = g.ResolveRevision(ctx, h.Name, domain.Revision{})
+	_, err = g.ResolveRevision(ctx, h.ID, domain.Revision{})
 	assert.ErrorIs(t, err, context.Canceled)
-	_, err = g.GetCommit(ctx, h.Name, domain.Revision{}, domain.DefaultDiffLimits())
+	_, err = g.GetCommit(ctx, h.ID, domain.Revision{}, domain.DefaultDiffLimits())
 	assert.ErrorIs(t, err, context.Canceled)
-	_, err = g.ListCommits(ctx, h.Name, ports.CommitQuery{Limit: 5})
+	_, err = g.ListCommits(ctx, h.ID, ports.CommitQuery{Limit: 5})
 	assert.ErrorIs(t, err, context.Canceled)
 
 	// The adapter still works with a live context.
-	_, err = g.ResolveRevision(context.Background(), h.Name, domain.Revision{})
+	_, err = g.ResolveRevision(context.Background(), h.ID, domain.Revision{})
 	assert.NoError(t, err)
 }
 
@@ -798,9 +798,9 @@ func testHostileRevisionAndPathStayLiteral(t *testing.T, mk Maker) {
 		_, err := domain.ParseRevision(s)
 		assert.ErrorIs(t, err, domain.ErrInvalidRevision, s)
 	}
-	_, err := g.ResolveRevision(ctx, h.Name, Rev(t, "HEAD.x"))
+	_, err := g.ResolveRevision(ctx, h.ID, Rev(t, "HEAD.x"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = g.GetTree(ctx, h.Name, domain.Revision{}, TreePath(t, ":(top)d"), false)
+	_, err = g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, ":(top)d"), false)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	var pe *domain.InvalidNameError
 	assert.False(t, errors.As(err, &pe))
@@ -817,19 +817,19 @@ func testResolveRevisionObjectIDBeatsRefs(t *testing.T, mk Maker) {
 	h.Git("-c", "advice.objectNameWarning=false", "branch", h.C1, h.C3)
 	h.Git("-c", "advice.objectNameWarning=false", "tag", h.C2, h.C3)
 
-	got, err := g.ResolveRevision(ctx, h.Name, Rev(t, h.C1))
+	got, err := g.ResolveRevision(ctx, h.ID, Rev(t, h.C1))
 	require.NoError(t, err)
 	assert.Equal(t, h.C1, got.CommitID.String(), "the commit, not the branch of the same name")
 	assert.Empty(t, got.Ref)
 
-	got, err = g.ResolveRevision(ctx, h.Name, Rev(t, h.C2))
+	got, err = g.ResolveRevision(ctx, h.ID, Rev(t, h.C2))
 	require.NoError(t, err)
 	assert.Equal(t, h.C2, got.CommitID.String(), "the commit, not the tag of the same name")
 
 	// An abbreviation is still a name first, as before.
 	h.Git("branch", "abc1234", h.C3)
 	if !strings.HasPrefix(h.C1, "abc1234") {
-		got, err = g.ResolveRevision(ctx, h.Name, Rev(t, "abc1234"))
+		got, err = g.ResolveRevision(ctx, h.ID, Rev(t, "abc1234"))
 		require.NoError(t, err)
 		assert.Equal(t, h.C3, got.CommitID.String())
 		assert.Equal(t, "refs/heads/abc1234", got.Ref)
@@ -838,7 +838,7 @@ func testResolveRevisionObjectIDBeatsRefs(t *testing.T, mk Maker) {
 	// The ref is used when no object has that id.
 	ghost := strings.Repeat("ab", 20)
 	h.Git("-c", "advice.objectNameWarning=false", "branch", ghost, h.C3)
-	got, err = g.ResolveRevision(ctx, h.Name, Rev(t, ghost))
+	got, err = g.ResolveRevision(ctx, h.ID, Rev(t, ghost))
 	require.NoError(t, err)
 	assert.Equal(t, h.C3, got.CommitID.String())
 	assert.Equal(t, "refs/heads/"+ghost, got.Ref)
@@ -854,14 +854,14 @@ func testGetTreeIsBounded(t *testing.T, mk Maker) {
 	}
 	f.Commit("wide")
 
-	tree, err := g.GetTree(ctx, f.Name, domain.Revision{}, TreePath(t, "d"), false)
+	tree, err := g.GetTree(ctx, f.ID, domain.Revision{}, TreePath(t, "d"), false)
 	require.NoError(t, err)
 	assert.True(t, tree.Truncated)
 	require.Len(t, tree.Entries, domain.MaxTreeEntries)
 	assert.Equal(t, "f00000", tree.Entries[0].Name, "the first entries in order")
 	assert.Equal(t, fmt.Sprintf("f%05d", domain.MaxTreeEntries-1), tree.Entries[domain.MaxTreeEntries-1].Name)
 
-	small, err := g.GetTree(ctx, f.Name, domain.Revision{}, domain.TreePath{}, false)
+	small, err := g.GetTree(ctx, f.ID, domain.Revision{}, domain.TreePath{}, false)
 	require.NoError(t, err)
 	assert.False(t, small.Truncated)
 }
@@ -884,7 +884,7 @@ func testListPaths(t *testing.T, mk Maker) {
 		"a-b.txt", "a/b.txt", "a/b/c.txt", "d/e/f/deep.txt", "héllo wörld.txt", "link", "run.sh", "z.txt",
 	}, want, "the fixture")
 
-	got, err := g.ListPaths(ctx, f.Name, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
+	got, err := g.ListPaths(ctx, f.ID, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
 	require.NoError(t, err)
 	assert.Equal(t, want, got.Paths)
 	assert.False(t, got.Truncated)
@@ -893,12 +893,12 @@ func testListPaths(t *testing.T, mk Maker) {
 
 	t.Run("revisions", func(t *testing.T) {
 		for _, s := range []string{"main", "v1", "refs/tags/v1", f.Git("rev-parse", "HEAD"), f.Git("rev-parse", "HEAD")[:10]} {
-			list, err := g.ListPaths(ctx, f.Name, Rev(t, s), domain.MaxPathEntries, domain.MaxPathBytes)
+			list, err := g.ListPaths(ctx, f.ID, Rev(t, s), domain.MaxPathEntries, domain.MaxPathBytes)
 			require.NoError(t, err, s)
 			assert.Equal(t, want, list.Paths, s)
 		}
 		// The first commit has no submodule: the same files.
-		first, err := g.ListPaths(ctx, f.Name, Rev(t, f.Git("rev-parse", "HEAD~1")), domain.MaxPathEntries, domain.MaxPathBytes)
+		first, err := g.ListPaths(ctx, f.ID, Rev(t, f.Git("rev-parse", "HEAD~1")), domain.MaxPathEntries, domain.MaxPathBytes)
 		require.NoError(t, err)
 		assert.Equal(t, want, first.Paths)
 		assert.Equal(t, GitOut(t, f.Bare, "rev-parse", "HEAD~1^{tree}"), first.TreeID.String())
@@ -906,37 +906,37 @@ func testListPaths(t *testing.T, mk Maker) {
 	})
 	t.Run("not found", func(t *testing.T) {
 		for _, s := range []string{"nope", "refs/heads/nope", strings.Repeat("ab", 20), "deadbeef"} {
-			_, err := g.ListPaths(ctx, f.Name, Rev(t, s), domain.MaxPathEntries, domain.MaxPathBytes)
+			_, err := g.ListPaths(ctx, f.ID, Rev(t, s), domain.MaxPathEntries, domain.MaxPathBytes)
 			assert.ErrorIs(t, err, domain.ErrNotFound, s)
 		}
-		_, err := g.ListPaths(ctx, RepoName(t, "no-such-repo"), domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
+		_, err := g.ListPaths(ctx, IDOf("no-such-repo"), domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 	t.Run("empty repository", func(t *testing.T) {
 		e := NewFixture(t, data, "empty-paths")
-		_, err := g.ListPaths(ctx, e.Name, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
+		_, err := g.ListPaths(ctx, e.ID, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 	t.Run("bounds", func(t *testing.T) {
-		list, err := g.ListPaths(ctx, f.Name, domain.Revision{}, 3, domain.MaxPathBytes)
+		list, err := g.ListPaths(ctx, f.ID, domain.Revision{}, 3, domain.MaxPathBytes)
 		require.NoError(t, err)
 		assert.Equal(t, want[:3], list.Paths)
 		assert.True(t, list.Truncated)
 		assert.Equal(t, got.CommitID, list.CommitID)
 		assert.Equal(t, got.TreeID, list.TreeID)
 
-		list, err = g.ListPaths(ctx, f.Name, domain.Revision{}, len(want), domain.MaxPathBytes)
+		list, err = g.ListPaths(ctx, f.ID, domain.Revision{}, len(want), domain.MaxPathBytes)
 		require.NoError(t, err)
 		assert.Equal(t, want, list.Paths)
 		assert.False(t, list.Truncated, "exactly maxPaths paths is not truncated")
 
 		sum := len(want[0]) + len(want[1]) + len(want[2])
-		list, err = g.ListPaths(ctx, f.Name, domain.Revision{}, domain.MaxPathEntries, sum-1)
+		list, err = g.ListPaths(ctx, f.ID, domain.Revision{}, domain.MaxPathEntries, sum-1)
 		require.NoError(t, err)
 		assert.Equal(t, want[:2], list.Paths)
 		assert.True(t, list.Truncated)
 
-		list, err = g.ListPaths(ctx, f.Name, domain.Revision{}, domain.MaxPathEntries, sum)
+		list, err = g.ListPaths(ctx, f.ID, domain.Revision{}, domain.MaxPathEntries, sum)
 		require.NoError(t, err)
 		assert.Equal(t, want[:3], list.Paths, "bytes up to maxBytes fit")
 		assert.True(t, list.Truncated)
@@ -945,7 +945,7 @@ func testListPaths(t *testing.T, mk Maker) {
 		for _, p := range want {
 			total += len(p)
 		}
-		list, err = g.ListPaths(ctx, f.Name, domain.Revision{}, domain.MaxPathEntries, total)
+		list, err = g.ListPaths(ctx, f.ID, domain.Revision{}, domain.MaxPathEntries, total)
 		require.NoError(t, err)
 		assert.Equal(t, want, list.Paths)
 		assert.False(t, list.Truncated, "exactly maxBytes bytes is not truncated")
@@ -953,7 +953,7 @@ func testListPaths(t *testing.T, mk Maker) {
 	t.Run("cancelled context", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(ctx)
 		cancel()
-		_, err := g.ListPaths(ctx, f.Name, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
+		_, err := g.ListPaths(ctx, f.ID, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
 		assert.ErrorIs(t, err, context.Canceled)
 	})
 	t.Run("a large tree", func(t *testing.T) {
@@ -963,10 +963,10 @@ func testListPaths(t *testing.T, mk Maker) {
 		}
 		w.Commit("wide")
 		order := lines(GitOut(t, w.Bare, "ls-tree", "-r", "--name-only", "HEAD"))
-		list, err := g.ListPaths(ctx, w.Name, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
+		list, err := g.ListPaths(ctx, w.ID, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
 		require.NoError(t, err)
 		assert.Equal(t, order, list.Paths)
-		list, err = g.ListPaths(ctx, w.Name, domain.Revision{}, 100, domain.MaxPathBytes)
+		list, err = g.ListPaths(ctx, w.ID, domain.Revision{}, 100, domain.MaxPathBytes)
 		require.NoError(t, err)
 		assert.Equal(t, order[:100], list.Paths)
 		assert.True(t, list.Truncated)
@@ -999,10 +999,10 @@ func testGetTreeRefusesAGitlinkToATree(t *testing.T, mk Maker) {
 	commit := f.Git("commit-tree", both, "-m", "gitlink")
 	f.Git("update-ref", "refs/heads/main", commit)
 
-	tree, err := g.GetTree(ctx, f.Name, Rev(t, commit), TreePath(t, "asdir"), false)
+	tree, err := g.GetTree(ctx, f.ID, Rev(t, commit), TreePath(t, "asdir"), false)
 	require.NoError(t, err)
 	require.Len(t, tree.Entries, 1)
 	assert.Equal(t, "f.txt", tree.Entries[0].Name)
-	_, err = g.GetTree(ctx, f.Name, Rev(t, commit), TreePath(t, "sub"), false)
+	_, err = g.GetTree(ctx, f.ID, Rev(t, commit), TreePath(t, "sub"), false)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "a gitlink is no directory, whatever it names")
 }

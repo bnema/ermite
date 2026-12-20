@@ -26,7 +26,7 @@ import (
 // benchTarget is what the benchmarks ask about: a repository and the names in
 // it, found with git.
 type benchTarget struct {
-	name       domain.RepoName
+	id         domain.RepoID
 	dir        string
 	branch     string // a branch name
 	head       string // the full id of HEAD
@@ -47,10 +47,10 @@ func newBenchTarget(b *testing.B, g *gitcli.Git, data string) benchTarget {
 	var t benchTarget
 	if os.Getenv(EnvBenchRepo) != "" {
 		r := cloneBench(b, g, data)
-		t.name, t.dir = r.name, r.dir
+		t.id, t.dir = r.id, r.dir
 	} else {
 		f := benchFixture(b, data)
-		t.name, t.dir = f.Name, f.Bare
+		t.id, t.dir = f.ID, f.Bare
 		f.Maintain()
 	}
 	ageFiles(b, t.dir)
@@ -115,7 +115,7 @@ func BenchmarkRepoReader(b *testing.B) {
 		return p
 	}
 	drain := func(r ports.RepoReader, v domain.Revision, p domain.TreePath) error {
-		_, rc, err := r.OpenBlob(ctx, t.name, v, p)
+		_, rc, err := r.OpenBlob(ctx, t.id, v, p)
 		if err != nil {
 			return err
 		}
@@ -135,60 +135,60 @@ func BenchmarkRepoReader(b *testing.B) {
 		run  func(r ports.RepoReader) error
 	}
 	methods := []method{
-		{"ListRefs", func(r ports.RepoReader) (err error) { _, err = r.ListRefs(ctx, t.name); return }},
+		{"ListRefs", func(r ports.RepoReader) (err error) { _, err = r.ListRefs(ctx, t.id); return }},
 		{"ResolveRevision/branch", func(r ports.RepoReader) (err error) {
-			_, err = r.ResolveRevision(ctx, t.name, rev(t.branch))
+			_, err = r.ResolveRevision(ctx, t.id, rev(t.branch))
 			return
 		}},
 		{"ResolveRevision/fullid", func(r ports.RepoReader) (err error) {
-			_, err = r.ResolveRevision(ctx, t.name, rev(t.head))
+			_, err = r.ResolveRevision(ctx, t.id, rev(t.head))
 			return
 		}},
 		{"ResolveRevision/abbrev", func(r ports.RepoReader) (err error) {
-			_, err = r.ResolveRevision(ctx, t.name, rev(t.abbrev))
+			_, err = r.ResolveRevision(ctx, t.id, rev(t.abbrev))
 			return
 		}},
-		{"ResolveRefPath", func(r ports.RepoReader) (err error) { _, err = r.ResolveRefPath(ctx, t.name, t.refPath); return }},
+		{"ResolveRefPath", func(r ports.RepoReader) (err error) { _, err = r.ResolveRefPath(ctx, t.id, t.refPath); return }},
 		{"GetTree/root", func(r ports.RepoReader) (err error) {
-			_, err = r.GetTree(ctx, t.name, domain.Revision{}, domain.TreePath{}, false)
+			_, err = r.GetTree(ctx, t.id, domain.Revision{}, domain.TreePath{}, false)
 			return
 		}},
 		{"GetTree/dir", func(r ports.RepoReader) (err error) {
-			_, err = r.GetTree(ctx, t.name, domain.Revision{}, path(t.treeDir), false)
+			_, err = r.GetTree(ctx, t.id, domain.Revision{}, path(t.treeDir), false)
 			return
 		}},
 		{"GetTree/root+last", func(r ports.RepoReader) (err error) {
-			_, err = r.GetTree(ctx, t.name, domain.Revision{}, domain.TreePath{}, true)
+			_, err = r.GetTree(ctx, t.id, domain.Revision{}, domain.TreePath{}, true)
 			return
 		}},
 		{"GetTree/dir+last", func(r ports.RepoReader) (err error) {
-			_, err = r.GetTree(ctx, t.name, domain.Revision{}, path(t.treeDir), true)
+			_, err = r.GetTree(ctx, t.id, domain.Revision{}, path(t.treeDir), true)
 			return
 		}},
 		{"ListPaths", func(r ports.RepoReader) (err error) {
-			_, err = r.ListPaths(ctx, t.name, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
+			_, err = r.ListPaths(ctx, t.id, domain.Revision{}, domain.MaxPathEntries, domain.MaxPathBytes)
 			return
 		}},
 		{"OpenBlob/small", func(r ports.RepoReader) error { return drain(r, domain.Revision{}, path(t.file)) }},
 		{"OpenBlob/largest", func(r ports.RepoReader) error { return drain(r, domain.Revision{}, path(t.big)) }},
 		{"ListCommits/page1", func(r ports.RepoReader) (err error) {
-			_, err = r.ListCommits(ctx, t.name, ports.CommitQuery{Limit: 30})
+			_, err = r.ListCommits(ctx, t.id, ports.CommitQuery{Limit: 30})
 			return
 		}},
 		{"ListCommits/deep", func(r ports.RepoReader) (err error) {
-			_, err = r.ListCommits(ctx, t.name, ports.CommitQuery{Skip: t.deepSkip, Limit: 30})
+			_, err = r.ListCommits(ctx, t.id, ports.CommitQuery{Skip: t.deepSkip, Limit: 30})
 			return
 		}},
 		{"ListCommits/path", func(r ports.RepoReader) (err error) {
-			_, err = r.ListCommits(ctx, t.name, ports.CommitQuery{Path: path(t.history), Limit: 30})
+			_, err = r.ListCommits(ctx, t.id, ports.CommitQuery{Path: path(t.history), Limit: 30})
 			return
 		}},
 		{"ListCommits/dirpath", func(r ports.RepoReader) (err error) {
-			_, err = r.ListCommits(ctx, t.name, ports.CommitQuery{Path: path(t.treeDir), Limit: 30})
+			_, err = r.ListCommits(ctx, t.id, ports.CommitQuery{Path: path(t.treeDir), Limit: 30})
 			return
 		}},
 		{"TagDistance", func(r ports.RepoReader) (err error) {
-			_, _, err = r.TagDistance(ctx, t.name, headID, domain.MaxTagDistance)
+			_, _, err = r.TagDistance(ctx, t.id, headID, domain.MaxTagDistance)
 			return
 		}},
 	}
@@ -205,7 +205,7 @@ func BenchmarkRepoReader(b *testing.B) {
 				cold func() // closes what the reader holds open
 			}{
 				{"cli", g, func() {}},
-				{"ermitegit", a, func() { a.Forget(t.dir) }},
+				{"ermitegit", a, func() { a.Forget(t.id) }},
 			} {
 				b.Run(ad.name, func(b *testing.B) {
 					require.NoError(b, m.run(ad.r)) // warm-up: processes, caches, graph

@@ -18,11 +18,11 @@ func TestCreateReleaseTag(t *testing.T) {
 	require.NoError(t, g.CreateTag(ctx, m.f.Name, "v1.0", m.a))
 	rev, err := domain.ParseRevision("refs/tags/v1.0")
 	require.NoError(t, err)
-	got, err := g.ResolveRevision(ctx, m.f.Name, rev)
+	got, err := g.ResolveRevision(ctx, m.f.ID, rev)
 	require.NoError(t, err)
 	require.Equal(t, m.a, got.CommitID)
 	require.ErrorIs(t, g.CreateTag(ctx, m.f.Name, "v1.0", m.d), domain.ErrAlreadyExists)
-	got, err = g.ResolveRevision(ctx, m.f.Name, rev)
+	got, err = g.ResolveRevision(ctx, m.f.ID, rev)
 	require.NoError(t, err)
 	require.Equal(t, m.a, got.CommitID)
 	for _, tag := range []string{"", "../bad", "bad^{commit}", "bad\\name"} {

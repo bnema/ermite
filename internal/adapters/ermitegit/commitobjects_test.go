@@ -27,10 +27,10 @@ func TestReadCommitObjectsUnsupportedRepositoryFallsBack(t *testing.T) {
 	tip := readertest.ObjectID(t, h.Git("rev-parse", "HEAD"))
 	ids := []domain.ObjectID{tip, readertest.ObjectID(t, h.Git("rev-parse", "HEAD^{tree}"))}
 	require.NoError(t, os.WriteFile(filepath.Join(h.Bare, "objects", "info", "alternates"), []byte(filepath.Join(t.TempDir(), "objects")+"\n"), 0o644))
-	want, err := g.ReadCommitObjects(ctx, h.Name, ids)
+	want, err := g.ReadCommitObjects(ctx, h.ID, ids)
 	require.NoError(t, err)
 	require.Len(t, want, 1)
-	got, err := a.ReadCommitObjects(ctx, h.Name, ids)
+	got, err := a.ReadCommitObjects(ctx, h.ID, ids)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 }
@@ -45,9 +45,9 @@ func TestReadCommitObjectsMatchesCLI(t *testing.T) {
 		ids = append(ids, readertest.ObjectID(t, line))
 	}
 	require.NotEmpty(t, ids)
-	want, err := g.ReadCommitObjects(ctx, h.Name, ids)
+	want, err := g.ReadCommitObjects(ctx, h.ID, ids)
 	require.NoError(t, err)
-	got, err := a.ReadCommitObjects(ctx, h.Name, ids)
+	got, err := a.ReadCommitObjects(ctx, h.ID, ids)
 	require.NoError(t, err)
 	assert.Len(t, got, len(ids))
 	assert.Equal(t, want, got)

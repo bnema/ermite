@@ -121,7 +121,10 @@ func isCallFailure(err error) (string, bool) {
 // calledFile is a workflow file read for a call.
 type calledFile struct {
 	repository, path, ref, sha string
-	yaml                       []byte
+	// repoID is the repository of this server the file is read from, when the
+	// resolution found it already; zero: readCallee looks repository up.
+	repoID domain.RepoID
+	yaml   []byte
 }
 
 // loadCallee finds the file a "uses:" names. home is the call whose file holds
@@ -191,11 +194,29 @@ func (c *CI) loadCallee(ctx context.Context, rs *runState, home *domain.CICall, 
 		if !onErmite {
 			return f, callFailure{errUnresolvedRepo(ar)}
 		}
-		f.repository = repo.Name.String()
+		f.repository, f.repoID = repo.Name.String(), repo.ID
 	default:
 		f.repository = ref.owner + "/" + ref.repo
 	}
 	return f, c.readCallee(ctx, &f)
+}
+
+// calleeRepoID is the ID of the repository of this server f is read from: the
+// one the resolution found, else the one named f.repository now. A name that
+// is not a repository's is domain.ErrNotFound or domain.ErrInvalidName.
+func (c *CI) calleeRepoID(ctx context.Context, f *calledFile) (domain.RepoID, error) {
+	if f.repoID != "" {
+		return f.repoID, nil
+	}
+	name, err := domain.ParseRepoName(f.repository)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", domain.ErrInvalidName, err)
+	}
+	repo, err := lookupRepo(ctx, c.cfg.Meta, name)
+	if err != nil {
+		return "", err
+	}
+	return repo.ID, nil
 }
 
 // readCallee fills f.yaml from the repository of the server or github.com.
@@ -217,9 +238,12 @@ func (c *CI) readCallee(ctx context.Context, f *calledFile) error {
 		f.yaml = data
 		return nil
 	}
-	name, err := domain.ParseRepoName(f.repository)
+	repoID, err := c.calleeRepoID(ctx, f)
 	if err != nil {
-		return notFound
+		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalidName) {
+			return notFound
+		}
+		return err
 	}
 	id, err := domain.ParseObjectID(f.sha)
 	if err != nil {
@@ -229,7 +253,7 @@ func (c *CI) readCallee(ctx context.Context, f *calledFile) error {
 	if err != nil {
 		return notFound
 	}
-	_, rc, err := c.cfg.Reader.OpenBlob(ctx, name, domain.RevisionOf(id), tp)
+	_, rc, err := c.cfg.Reader.OpenBlob(ctx, repoID, domain.RevisionOf(id), tp)
 	if errors.Is(err, domain.ErrNotFound) {
 		return notFound
 	}

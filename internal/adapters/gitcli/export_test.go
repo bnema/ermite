@@ -90,8 +90,8 @@ func (g *Git) ExecSlots() (size, taken int) { return cap(g.exec), len(g.exec) }
 
 // HoldCatFile runs fn while holding a cat-file process of the repository, as
 // a request in flight would.
-func (g *Git) HoldCatFile(ctx context.Context, repo domain.RepoName, fn func()) error {
-	dir, err := g.repoDir(repo)
+func (g *Git) HoldCatFile(ctx context.Context, repo domain.RepoID, fn func()) error {
+	dir, err := g.repoDirOf(ctx, repo)
 	if err != nil {
 		return err
 	}
@@ -118,6 +118,6 @@ func ParseRevList(r io.Reader, maxCommits, maxIDs int) (int, error) {
 }
 
 // ListFileSizesBounded is ListFileSizes with a chosen bound on path bytes.
-func (g *Git) ListFileSizesBounded(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, limit, maxBytes int) (domain.FileSizes, error) {
+func (g *Git) ListFileSizesBounded(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, limit, maxBytes int) (domain.FileSizes, error) {
 	return g.listFileSizes(ctx, repo, commit, limit, maxBytes)
 }

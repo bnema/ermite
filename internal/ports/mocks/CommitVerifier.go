@@ -48,7 +48,7 @@ func (_m *CommitVerifier) EXPECT() *CommitVerifier_Expecter {
 }
 
 // VerifyCommits provides a mock function for the type CommitVerifier
-func (_mock *CommitVerifier) VerifyCommits(ctx context.Context, repo domain.RepoName, commits []domain.Commit) map[domain.ObjectID]domain.CommitVerification {
+func (_mock *CommitVerifier) VerifyCommits(ctx context.Context, repo domain.RepoID, commits []domain.Commit) map[domain.ObjectID]domain.CommitVerification {
 	ret := _mock.Called(ctx, repo, commits)
 
 	if len(ret) == 0 {
@@ -56,7 +56,7 @@ func (_mock *CommitVerifier) VerifyCommits(ctx context.Context, repo domain.Repo
 	}
 
 	var r0 map[domain.ObjectID]domain.CommitVerification
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, []domain.Commit) map[domain.ObjectID]domain.CommitVerification); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, []domain.Commit) map[domain.ObjectID]domain.CommitVerification); ok {
 		r0 = returnFunc(ctx, repo, commits)
 	} else {
 		if ret.Get(0) != nil {
@@ -73,21 +73,21 @@ type CommitVerifier_VerifyCommits_Call struct {
 
 // VerifyCommits is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - commits []domain.Commit
 func (_e *CommitVerifier_Expecter) VerifyCommits(ctx any, repo any, commits any) *CommitVerifier_VerifyCommits_Call {
 	return &CommitVerifier_VerifyCommits_Call{Call: _e.mock.On("VerifyCommits", ctx, repo, commits)}
 }
 
-func (_c *CommitVerifier_VerifyCommits_Call) Run(run func(ctx context.Context, repo domain.RepoName, commits []domain.Commit)) *CommitVerifier_VerifyCommits_Call {
+func (_c *CommitVerifier_VerifyCommits_Call) Run(run func(ctx context.Context, repo domain.RepoID, commits []domain.Commit)) *CommitVerifier_VerifyCommits_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 []domain.Commit
 		if args[2] != nil {
@@ -107,7 +107,7 @@ func (_c *CommitVerifier_VerifyCommits_Call) Return(objectIDToCommitVerification
 	return _c
 }
 
-func (_c *CommitVerifier_VerifyCommits_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, commits []domain.Commit) map[domain.ObjectID]domain.CommitVerification) *CommitVerifier_VerifyCommits_Call {
+func (_c *CommitVerifier_VerifyCommits_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, commits []domain.Commit) map[domain.ObjectID]domain.CommitVerification) *CommitVerifier_VerifyCommits_Call {
 	_c.Call.Return(run)
 	return _c
 }

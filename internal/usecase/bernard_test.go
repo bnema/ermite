@@ -119,12 +119,17 @@ func newBernardRig(t *testing.T, checkAt string) *bernardRig {
 
 // repoReads sets the repository reads: one go.mod manifest.
 func (r *bernardRig) repoReads() {
+	r.repoReadsOf(testRepoID(r.repo.String()))
+}
+
+// repoReadsOf sets the repository reads of the repository with ID id.
+func (r *bernardRig) repoReadsOf(id domain.RepoID) {
 	tp, err := domain.ParseTreePath("go.mod")
 	require.NoError(r.t, err)
-	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil).Maybe()
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{}, nil)
-	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod"}}, nil)
-	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, tp).Return(domain.BlobInfo{Size: 4}, io.NopCloser(bytes.NewReader([]byte("mod\n"))), nil)
+	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: id}, nil).Maybe()
+	r.reader.EXPECT().ResolveRevision(mock.Anything, id, domain.Revision{}).Return(domain.ResolvedRevision{}, nil)
+	r.reader.EXPECT().ListPaths(mock.Anything, id, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod"}}, nil)
+	r.reader.EXPECT().OpenBlob(mock.Anything, id, mock.Anything, tp).Return(domain.BlobInfo{Size: 4}, io.NopCloser(bytes.NewReader([]byte("mod\n"))), nil)
 	r.eco.EXPECT().Manifests(mock.Anything).Return([]ports.DepsInput{{Path: tp}})
 	r.eco.EXPECT().Detect(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(context.Context, map[domain.TreePath][]byte, ports.DepsRegistry) ([]domain.DepCandidate, []ports.DepsSkip, error) {
@@ -221,7 +226,7 @@ func TestBernardCheckSkipsArchived(t *testing.T) {
 func TestBernardCheckEmptyRepository(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil)
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), domain.Revision{}).Return(domain.ResolvedRevision{}, domain.ErrNotFound)
 	got, err := r.b.Check(context.Background(), domain.Owner(), r.repo)
 	require.NoError(t, err)
 	assert.Empty(t, got.Base().Updates)
@@ -460,9 +465,9 @@ func TestBernardScheduleLogsANotFoundOfTheDetectionAsAnError(t *testing.T) {
 	r.meta.EXPECT().List(mock.Anything).Return([]domain.Repo{{Name: r.repo, ID: testRepoID(r.repo.String())}}, nil).Once()
 	r.store.EXPECT().List(mock.Anything).Return(nil, nil).Once()
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: testRepoID(r.repo.String())}, nil).Once()
-	r.reader.EXPECT().ResolveRevision(mock.Anything, r.repo, domain.Revision{}).Return(domain.ResolvedRevision{}, nil).Once()
-	r.reader.EXPECT().ListPaths(mock.Anything, r.repo, mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod"}}, nil).Once()
-	r.reader.EXPECT().OpenBlob(mock.Anything, r.repo, mock.Anything, tp).Return(domain.BlobInfo{Size: 4}, io.NopCloser(bytes.NewReader([]byte("mod\n"))), nil).Once()
+	r.reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(r.repo.String()), domain.Revision{}).Return(domain.ResolvedRevision{}, nil).Once()
+	r.reader.EXPECT().ListPaths(mock.Anything, testRepoID(r.repo.String()), mock.Anything, domain.MaxPathEntries, domain.MaxPathBytes).Return(domain.PathList{Paths: []string{"go.mod"}}, nil).Once()
+	r.reader.EXPECT().OpenBlob(mock.Anything, testRepoID(r.repo.String()), mock.Anything, tp).Return(domain.BlobInfo{Size: 4}, io.NopCloser(bytes.NewReader([]byte("mod\n"))), nil).Once()
 	r.eco.EXPECT().Manifests(mock.Anything).Return([]ports.DepsInput{{Path: tp}}).Once()
 	r.eco.EXPECT().Detect(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil, fmt.Errorf("module index: %w", domain.ErrNotFound)).Once()
 
@@ -864,7 +869,7 @@ func TestBernardCheckRechecksRegistrySkips(t *testing.T) {
 func TestBernardWritesArePinnedToTheRepositoryRead(t *testing.T) {
 	r := newBernardRig(t, "0 6 * * *")
 	id := domain.RepoID("id-read")
-	r.repoReads()
+	r.repoReadsOf(id)
 	r.meta.ExpectedCalls = nil
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: id}, nil)
 	metaByID(r.meta, r.repo)

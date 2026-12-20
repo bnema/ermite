@@ -134,18 +134,18 @@ func (b *Browse) RepoStats(ctx context.Context, p domain.Principal, repo domain.
 		rctx := context.WithoutCancel(ctx)
 		var st ports.RepoStats
 		var err error
-		if st.Commits, err = b.reader.CountCommits(rctx, repo, head); err != nil {
+		if st.Commits, err = b.reader.CountCommits(rctx, r.ID, head); err != nil {
 			return ports.RepoStats{}, err
 		}
 		// One walk gives both the recent count and the activity.
 		span := max(ports.RecentDays, ports.ActivityDays)
-		times, truncated, err := b.reader.CommitTimes(rctx, repo, head, daysBefore(now, span))
+		times, truncated, err := b.reader.CommitTimes(rctx, r.ID, head, daysBefore(now, span))
 		if err != nil {
 			return ports.RepoStats{}, err
 		}
 		st.Recent, st.Activity = activity(times, now)
 		st.Partial = truncated
-		tag, ok, err := b.reader.LatestTag(rctx, repo)
+		tag, ok, err := b.reader.LatestTag(rctx, r.ID)
 		if err != nil {
 			return ports.RepoStats{}, err
 		}

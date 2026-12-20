@@ -164,8 +164,8 @@ func TestInboxAttentionKindsOrderAndCounts(t *testing.T) {
 	tag := domain.TagInfo{Name: "v1", At: now.Add(-24 * time.Hour)}
 	for n, commits := range map[domain.RepoName]int{alpha: 10, beta: 3} {
 		repos.EXPECT().HeadBranch(mock.Anything, testRepoID(n.String())).Return("main", nil)
-		reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
-		reader.EXPECT().TagDistance(mock.Anything, n, oid("a"), domain.MaxTagDistance).Return(domain.TagDistance{Tag: tag, Commits: commits}, true, nil)
+		reader.EXPECT().ResolveRevision(mock.Anything, testRepoID(n.String()), domain.Revision{}).Return(domain.ResolvedRevision{CommitID: oid("a")}, nil)
+		reader.EXPECT().TagDistance(mock.Anything, testRepoID(n.String()), oid("a"), domain.MaxTagDistance).Return(domain.TagDistance{Tag: tag, Commits: commits}, true, nil)
 	}
 
 	a, err := in.Attention(t.Context(), domain.Owner())

@@ -75,7 +75,7 @@ type Git struct {
 
 	cat *catPool // long-lived cat-file processes of the read side
 
-	onTrash atomic.Pointer[func(dir string)] // see OnTrash
+	onTrash atomic.Pointer[func(id domain.RepoID)] // see OnTrash
 
 	dirOf func(context.Context, domain.RepoID) (string, error) // see Config.RepoDirOf
 

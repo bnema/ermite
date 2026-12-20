@@ -51,7 +51,7 @@ func (_m *RepoReader) EXPECT() *RepoReader_Expecter {
 }
 
 // CommitTimes provides a mock function for the type RepoReader
-func (_mock *RepoReader) CommitTimes(ctx context.Context, repo domain.RepoName, head domain.ObjectID, since time.Time) ([]time.Time, bool, error) {
+func (_mock *RepoReader) CommitTimes(ctx context.Context, repo domain.RepoID, head domain.ObjectID, since time.Time) ([]time.Time, bool, error) {
 	ret := _mock.Called(ctx, repo, head, since)
 
 	if len(ret) == 0 {
@@ -61,22 +61,22 @@ func (_mock *RepoReader) CommitTimes(ctx context.Context, repo domain.RepoName, 
 	var r0 []time.Time
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, time.Time) ([]time.Time, bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, time.Time) ([]time.Time, bool, error)); ok {
 		return returnFunc(ctx, repo, head, since)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, time.Time) []time.Time); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, time.Time) []time.Time); ok {
 		r0 = returnFunc(ctx, repo, head, since)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]time.Time)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, time.Time) bool); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, time.Time) bool); ok {
 		r1 = returnFunc(ctx, repo, head, since)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.ObjectID, time.Time) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, domain.ObjectID, time.Time) error); ok {
 		r2 = returnFunc(ctx, repo, head, since)
 	} else {
 		r2 = ret.Error(2)
@@ -91,22 +91,22 @@ type RepoReader_CommitTimes_Call struct {
 
 // CommitTimes is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - head domain.ObjectID
 //   - since time.Time
 func (_e *RepoReader_Expecter) CommitTimes(ctx any, repo any, head any, since any) *RepoReader_CommitTimes_Call {
 	return &RepoReader_CommitTimes_Call{Call: _e.mock.On("CommitTimes", ctx, repo, head, since)}
 }
 
-func (_c *RepoReader_CommitTimes_Call) Run(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID, since time.Time)) *RepoReader_CommitTimes_Call {
+func (_c *RepoReader_CommitTimes_Call) Run(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID, since time.Time)) *RepoReader_CommitTimes_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -131,13 +131,13 @@ func (_c *RepoReader_CommitTimes_Call) Return(times []time.Time, truncated bool,
 	return _c
 }
 
-func (_c *RepoReader_CommitTimes_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID, since time.Time) ([]time.Time, bool, error)) *RepoReader_CommitTimes_Call {
+func (_c *RepoReader_CommitTimes_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID, since time.Time) ([]time.Time, bool, error)) *RepoReader_CommitTimes_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // CountCommits provides a mock function for the type RepoReader
-func (_mock *RepoReader) CountCommits(ctx context.Context, repo domain.RepoName, head domain.ObjectID) (int, error) {
+func (_mock *RepoReader) CountCommits(ctx context.Context, repo domain.RepoID, head domain.ObjectID) (int, error) {
 	ret := _mock.Called(ctx, repo, head)
 
 	if len(ret) == 0 {
@@ -146,15 +146,15 @@ func (_mock *RepoReader) CountCommits(ctx context.Context, repo domain.RepoName,
 
 	var r0 int
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID) (int, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID) (int, error)); ok {
 		return returnFunc(ctx, repo, head)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID) int); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID) int); ok {
 		r0 = returnFunc(ctx, repo, head)
 	} else {
 		r0 = ret.Get(0).(int)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID) error); ok {
 		r1 = returnFunc(ctx, repo, head)
 	} else {
 		r1 = ret.Error(1)
@@ -169,21 +169,21 @@ type RepoReader_CountCommits_Call struct {
 
 // CountCommits is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - head domain.ObjectID
 func (_e *RepoReader_Expecter) CountCommits(ctx any, repo any, head any) *RepoReader_CountCommits_Call {
 	return &RepoReader_CountCommits_Call{Call: _e.mock.On("CountCommits", ctx, repo, head)}
 }
 
-func (_c *RepoReader_CountCommits_Call) Run(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID)) *RepoReader_CountCommits_Call {
+func (_c *RepoReader_CountCommits_Call) Run(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID)) *RepoReader_CountCommits_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -203,13 +203,13 @@ func (_c *RepoReader_CountCommits_Call) Return(n int, err error) *RepoReader_Cou
 	return _c
 }
 
-func (_c *RepoReader_CountCommits_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID) (int, error)) *RepoReader_CountCommits_Call {
+func (_c *RepoReader_CountCommits_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID) (int, error)) *RepoReader_CountCommits_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetCommit provides a mock function for the type RepoReader
-func (_mock *RepoReader) GetCommit(ctx context.Context, repo domain.RepoName, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error) {
+func (_mock *RepoReader) GetCommit(ctx context.Context, repo domain.RepoID, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error) {
 	ret := _mock.Called(ctx, repo, rev, limits)
 
 	if len(ret) == 0 {
@@ -218,15 +218,15 @@ func (_mock *RepoReader) GetCommit(ctx context.Context, repo domain.RepoName, re
 
 	var r0 domain.CommitDetail
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision, domain.DiffLimits) (domain.CommitDetail, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision, domain.DiffLimits) (domain.CommitDetail, error)); ok {
 		return returnFunc(ctx, repo, rev, limits)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision, domain.DiffLimits) domain.CommitDetail); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision, domain.DiffLimits) domain.CommitDetail); ok {
 		r0 = returnFunc(ctx, repo, rev, limits)
 	} else {
 		r0 = ret.Get(0).(domain.CommitDetail)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.Revision, domain.DiffLimits) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.Revision, domain.DiffLimits) error); ok {
 		r1 = returnFunc(ctx, repo, rev, limits)
 	} else {
 		r1 = ret.Error(1)
@@ -241,22 +241,22 @@ type RepoReader_GetCommit_Call struct {
 
 // GetCommit is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - rev domain.Revision
 //   - limits domain.DiffLimits
 func (_e *RepoReader_Expecter) GetCommit(ctx any, repo any, rev any, limits any) *RepoReader_GetCommit_Call {
 	return &RepoReader_GetCommit_Call{Call: _e.mock.On("GetCommit", ctx, repo, rev, limits)}
 }
 
-func (_c *RepoReader_GetCommit_Call) Run(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision, limits domain.DiffLimits)) *RepoReader_GetCommit_Call {
+func (_c *RepoReader_GetCommit_Call) Run(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision, limits domain.DiffLimits)) *RepoReader_GetCommit_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.Revision
 		if args[2] != nil {
@@ -281,13 +281,13 @@ func (_c *RepoReader_GetCommit_Call) Return(commitDetail domain.CommitDetail, er
 	return _c
 }
 
-func (_c *RepoReader_GetCommit_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error)) *RepoReader_GetCommit_Call {
+func (_c *RepoReader_GetCommit_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error)) *RepoReader_GetCommit_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetTree provides a mock function for the type RepoReader
-func (_mock *RepoReader) GetTree(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error) {
+func (_mock *RepoReader) GetTree(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error) {
 	ret := _mock.Called(ctx, repo, rev, path, includeLastCommit)
 
 	if len(ret) == 0 {
@@ -296,15 +296,15 @@ func (_mock *RepoReader) GetTree(ctx context.Context, repo domain.RepoName, rev 
 
 	var r0 domain.Tree
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision, domain.TreePath, bool) (domain.Tree, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision, domain.TreePath, bool) (domain.Tree, error)); ok {
 		return returnFunc(ctx, repo, rev, path, includeLastCommit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision, domain.TreePath, bool) domain.Tree); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision, domain.TreePath, bool) domain.Tree); ok {
 		r0 = returnFunc(ctx, repo, rev, path, includeLastCommit)
 	} else {
 		r0 = ret.Get(0).(domain.Tree)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.Revision, domain.TreePath, bool) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.Revision, domain.TreePath, bool) error); ok {
 		r1 = returnFunc(ctx, repo, rev, path, includeLastCommit)
 	} else {
 		r1 = ret.Error(1)
@@ -319,7 +319,7 @@ type RepoReader_GetTree_Call struct {
 
 // GetTree is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - rev domain.Revision
 //   - path domain.TreePath
 //   - includeLastCommit bool
@@ -327,15 +327,15 @@ func (_e *RepoReader_Expecter) GetTree(ctx any, repo any, rev any, path any, inc
 	return &RepoReader_GetTree_Call{Call: _e.mock.On("GetTree", ctx, repo, rev, path, includeLastCommit)}
 }
 
-func (_c *RepoReader_GetTree_Call) Run(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath, includeLastCommit bool)) *RepoReader_GetTree_Call {
+func (_c *RepoReader_GetTree_Call) Run(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath, includeLastCommit bool)) *RepoReader_GetTree_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.Revision
 		if args[2] != nil {
@@ -365,13 +365,13 @@ func (_c *RepoReader_GetTree_Call) Return(tree domain.Tree, err error) *RepoRead
 	return _c
 }
 
-func (_c *RepoReader_GetTree_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error)) *RepoReader_GetTree_Call {
+func (_c *RepoReader_GetTree_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error)) *RepoReader_GetTree_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // LatestTag provides a mock function for the type RepoReader
-func (_mock *RepoReader) LatestTag(ctx context.Context, repo domain.RepoName) (domain.TagInfo, bool, error) {
+func (_mock *RepoReader) LatestTag(ctx context.Context, repo domain.RepoID) (domain.TagInfo, bool, error) {
 	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
@@ -381,20 +381,20 @@ func (_mock *RepoReader) LatestTag(ctx context.Context, repo domain.RepoName) (d
 	var r0 domain.TagInfo
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (domain.TagInfo, bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (domain.TagInfo, bool, error)); ok {
 		return returnFunc(ctx, repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) domain.TagInfo); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) domain.TagInfo); ok {
 		r0 = returnFunc(ctx, repo)
 	} else {
 		r0 = ret.Get(0).(domain.TagInfo)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) bool); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) bool); ok {
 		r1 = returnFunc(ctx, repo)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID) error); ok {
 		r2 = returnFunc(ctx, repo)
 	} else {
 		r2 = ret.Error(2)
@@ -409,20 +409,20 @@ type RepoReader_LatestTag_Call struct {
 
 // LatestTag is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 func (_e *RepoReader_Expecter) LatestTag(ctx any, repo any) *RepoReader_LatestTag_Call {
 	return &RepoReader_LatestTag_Call{Call: _e.mock.On("LatestTag", ctx, repo)}
 }
 
-func (_c *RepoReader_LatestTag_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *RepoReader_LatestTag_Call {
+func (_c *RepoReader_LatestTag_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *RepoReader_LatestTag_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -437,13 +437,13 @@ func (_c *RepoReader_LatestTag_Call) Return(tag domain.TagInfo, ok bool, err err
 	return _c
 }
 
-func (_c *RepoReader_LatestTag_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) (domain.TagInfo, bool, error)) *RepoReader_LatestTag_Call {
+func (_c *RepoReader_LatestTag_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) (domain.TagInfo, bool, error)) *RepoReader_LatestTag_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ListCommits provides a mock function for the type RepoReader
-func (_mock *RepoReader) ListCommits(ctx context.Context, repo domain.RepoName, q ports.CommitQuery) (ports.CommitPage, error) {
+func (_mock *RepoReader) ListCommits(ctx context.Context, repo domain.RepoID, q ports.CommitQuery) (ports.CommitPage, error) {
 	ret := _mock.Called(ctx, repo, q)
 
 	if len(ret) == 0 {
@@ -452,15 +452,15 @@ func (_mock *RepoReader) ListCommits(ctx context.Context, repo domain.RepoName, 
 
 	var r0 ports.CommitPage
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, ports.CommitQuery) (ports.CommitPage, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, ports.CommitQuery) (ports.CommitPage, error)); ok {
 		return returnFunc(ctx, repo, q)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, ports.CommitQuery) ports.CommitPage); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, ports.CommitQuery) ports.CommitPage); ok {
 		r0 = returnFunc(ctx, repo, q)
 	} else {
 		r0 = ret.Get(0).(ports.CommitPage)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, ports.CommitQuery) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, ports.CommitQuery) error); ok {
 		r1 = returnFunc(ctx, repo, q)
 	} else {
 		r1 = ret.Error(1)
@@ -475,21 +475,21 @@ type RepoReader_ListCommits_Call struct {
 
 // ListCommits is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - q ports.CommitQuery
 func (_e *RepoReader_Expecter) ListCommits(ctx any, repo any, q any) *RepoReader_ListCommits_Call {
 	return &RepoReader_ListCommits_Call{Call: _e.mock.On("ListCommits", ctx, repo, q)}
 }
 
-func (_c *RepoReader_ListCommits_Call) Run(run func(ctx context.Context, repo domain.RepoName, q ports.CommitQuery)) *RepoReader_ListCommits_Call {
+func (_c *RepoReader_ListCommits_Call) Run(run func(ctx context.Context, repo domain.RepoID, q ports.CommitQuery)) *RepoReader_ListCommits_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 ports.CommitQuery
 		if args[2] != nil {
@@ -509,13 +509,13 @@ func (_c *RepoReader_ListCommits_Call) Return(commitPage ports.CommitPage, err e
 	return _c
 }
 
-func (_c *RepoReader_ListCommits_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, q ports.CommitQuery) (ports.CommitPage, error)) *RepoReader_ListCommits_Call {
+func (_c *RepoReader_ListCommits_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, q ports.CommitQuery) (ports.CommitPage, error)) *RepoReader_ListCommits_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ListPaths provides a mock function for the type RepoReader
-func (_mock *RepoReader) ListPaths(ctx context.Context, repo domain.RepoName, rev domain.Revision, maxPaths int, maxBytes int) (domain.PathList, error) {
+func (_mock *RepoReader) ListPaths(ctx context.Context, repo domain.RepoID, rev domain.Revision, maxPaths int, maxBytes int) (domain.PathList, error) {
 	ret := _mock.Called(ctx, repo, rev, maxPaths, maxBytes)
 
 	if len(ret) == 0 {
@@ -524,15 +524,15 @@ func (_mock *RepoReader) ListPaths(ctx context.Context, repo domain.RepoName, re
 
 	var r0 domain.PathList
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision, int, int) (domain.PathList, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision, int, int) (domain.PathList, error)); ok {
 		return returnFunc(ctx, repo, rev, maxPaths, maxBytes)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision, int, int) domain.PathList); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision, int, int) domain.PathList); ok {
 		r0 = returnFunc(ctx, repo, rev, maxPaths, maxBytes)
 	} else {
 		r0 = ret.Get(0).(domain.PathList)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.Revision, int, int) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.Revision, int, int) error); ok {
 		r1 = returnFunc(ctx, repo, rev, maxPaths, maxBytes)
 	} else {
 		r1 = ret.Error(1)
@@ -547,7 +547,7 @@ type RepoReader_ListPaths_Call struct {
 
 // ListPaths is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - rev domain.Revision
 //   - maxPaths int
 //   - maxBytes int
@@ -555,15 +555,15 @@ func (_e *RepoReader_Expecter) ListPaths(ctx any, repo any, rev any, maxPaths an
 	return &RepoReader_ListPaths_Call{Call: _e.mock.On("ListPaths", ctx, repo, rev, maxPaths, maxBytes)}
 }
 
-func (_c *RepoReader_ListPaths_Call) Run(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision, maxPaths int, maxBytes int)) *RepoReader_ListPaths_Call {
+func (_c *RepoReader_ListPaths_Call) Run(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision, maxPaths int, maxBytes int)) *RepoReader_ListPaths_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.Revision
 		if args[2] != nil {
@@ -593,13 +593,13 @@ func (_c *RepoReader_ListPaths_Call) Return(pathList domain.PathList, err error)
 	return _c
 }
 
-func (_c *RepoReader_ListPaths_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision, maxPaths int, maxBytes int) (domain.PathList, error)) *RepoReader_ListPaths_Call {
+func (_c *RepoReader_ListPaths_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision, maxPaths int, maxBytes int) (domain.PathList, error)) *RepoReader_ListPaths_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ListRefs provides a mock function for the type RepoReader
-func (_mock *RepoReader) ListRefs(ctx context.Context, repo domain.RepoName) ([]domain.Ref, error) {
+func (_mock *RepoReader) ListRefs(ctx context.Context, repo domain.RepoID) ([]domain.Ref, error) {
 	ret := _mock.Called(ctx, repo)
 
 	if len(ret) == 0 {
@@ -608,17 +608,17 @@ func (_mock *RepoReader) ListRefs(ctx context.Context, repo domain.RepoName) ([]
 
 	var r0 []domain.Ref
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) ([]domain.Ref, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) ([]domain.Ref, error)); ok {
 		return returnFunc(ctx, repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) []domain.Ref); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) []domain.Ref); ok {
 		r0 = returnFunc(ctx, repo)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.Ref)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
 		r1 = returnFunc(ctx, repo)
 	} else {
 		r1 = ret.Error(1)
@@ -633,20 +633,20 @@ type RepoReader_ListRefs_Call struct {
 
 // ListRefs is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 func (_e *RepoReader_Expecter) ListRefs(ctx any, repo any) *RepoReader_ListRefs_Call {
 	return &RepoReader_ListRefs_Call{Call: _e.mock.On("ListRefs", ctx, repo)}
 }
 
-func (_c *RepoReader_ListRefs_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *RepoReader_ListRefs_Call {
+func (_c *RepoReader_ListRefs_Call) Run(run func(ctx context.Context, repo domain.RepoID)) *RepoReader_ListRefs_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -661,13 +661,13 @@ func (_c *RepoReader_ListRefs_Call) Return(refs []domain.Ref, err error) *RepoRe
 	return _c
 }
 
-func (_c *RepoReader_ListRefs_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) ([]domain.Ref, error)) *RepoReader_ListRefs_Call {
+func (_c *RepoReader_ListRefs_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID) ([]domain.Ref, error)) *RepoReader_ListRefs_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // OpenBlob provides a mock function for the type RepoReader
-func (_mock *RepoReader) OpenBlob(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
+func (_mock *RepoReader) OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error) {
 	ret := _mock.Called(ctx, repo, rev, path)
 
 	if len(ret) == 0 {
@@ -677,22 +677,22 @@ func (_mock *RepoReader) OpenBlob(ctx context.Context, repo domain.RepoName, rev
 	var r0 domain.BlobInfo
 	var r1 io.ReadCloser
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision, domain.TreePath) (domain.BlobInfo, io.ReadCloser, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision, domain.TreePath) (domain.BlobInfo, io.ReadCloser, error)); ok {
 		return returnFunc(ctx, repo, rev, path)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision, domain.TreePath) domain.BlobInfo); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision, domain.TreePath) domain.BlobInfo); ok {
 		r0 = returnFunc(ctx, repo, rev, path)
 	} else {
 		r0 = ret.Get(0).(domain.BlobInfo)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.Revision, domain.TreePath) io.ReadCloser); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.Revision, domain.TreePath) io.ReadCloser); ok {
 		r1 = returnFunc(ctx, repo, rev, path)
 	} else {
 		if ret.Get(1) != nil {
 			r1 = ret.Get(1).(io.ReadCloser)
 		}
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.Revision, domain.TreePath) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, domain.Revision, domain.TreePath) error); ok {
 		r2 = returnFunc(ctx, repo, rev, path)
 	} else {
 		r2 = ret.Error(2)
@@ -707,22 +707,22 @@ type RepoReader_OpenBlob_Call struct {
 
 // OpenBlob is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - rev domain.Revision
 //   - path domain.TreePath
 func (_e *RepoReader_Expecter) OpenBlob(ctx any, repo any, rev any, path any) *RepoReader_OpenBlob_Call {
 	return &RepoReader_OpenBlob_Call{Call: _e.mock.On("OpenBlob", ctx, repo, rev, path)}
 }
 
-func (_c *RepoReader_OpenBlob_Call) Run(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath)) *RepoReader_OpenBlob_Call {
+func (_c *RepoReader_OpenBlob_Call) Run(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath)) *RepoReader_OpenBlob_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.Revision
 		if args[2] != nil {
@@ -747,13 +747,13 @@ func (_c *RepoReader_OpenBlob_Call) Return(blobInfo domain.BlobInfo, readCloser 
 	return _c
 }
 
-func (_c *RepoReader_OpenBlob_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error)) *RepoReader_OpenBlob_Call {
+func (_c *RepoReader_OpenBlob_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error)) *RepoReader_OpenBlob_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ResolveRefPath provides a mock function for the type RepoReader
-func (_mock *RepoReader) ResolveRefPath(ctx context.Context, repo domain.RepoName, path string) (domain.RefPath, error) {
+func (_mock *RepoReader) ResolveRefPath(ctx context.Context, repo domain.RepoID, path string) (domain.RefPath, error) {
 	ret := _mock.Called(ctx, repo, path)
 
 	if len(ret) == 0 {
@@ -762,15 +762,15 @@ func (_mock *RepoReader) ResolveRefPath(ctx context.Context, repo domain.RepoNam
 
 	var r0 domain.RefPath
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) (domain.RefPath, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) (domain.RefPath, error)); ok {
 		return returnFunc(ctx, repo, path)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) domain.RefPath); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) domain.RefPath); ok {
 		r0 = returnFunc(ctx, repo, path)
 	} else {
 		r0 = ret.Get(0).(domain.RefPath)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, string) error); ok {
 		r1 = returnFunc(ctx, repo, path)
 	} else {
 		r1 = ret.Error(1)
@@ -785,21 +785,21 @@ type RepoReader_ResolveRefPath_Call struct {
 
 // ResolveRefPath is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - path string
 func (_e *RepoReader_Expecter) ResolveRefPath(ctx any, repo any, path any) *RepoReader_ResolveRefPath_Call {
 	return &RepoReader_ResolveRefPath_Call{Call: _e.mock.On("ResolveRefPath", ctx, repo, path)}
 }
 
-func (_c *RepoReader_ResolveRefPath_Call) Run(run func(ctx context.Context, repo domain.RepoName, path string)) *RepoReader_ResolveRefPath_Call {
+func (_c *RepoReader_ResolveRefPath_Call) Run(run func(ctx context.Context, repo domain.RepoID, path string)) *RepoReader_ResolveRefPath_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -819,13 +819,13 @@ func (_c *RepoReader_ResolveRefPath_Call) Return(refPath domain.RefPath, err err
 	return _c
 }
 
-func (_c *RepoReader_ResolveRefPath_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, path string) (domain.RefPath, error)) *RepoReader_ResolveRefPath_Call {
+func (_c *RepoReader_ResolveRefPath_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, path string) (domain.RefPath, error)) *RepoReader_ResolveRefPath_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ResolveRevision provides a mock function for the type RepoReader
-func (_mock *RepoReader) ResolveRevision(ctx context.Context, repo domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error) {
+func (_mock *RepoReader) ResolveRevision(ctx context.Context, repo domain.RepoID, rev domain.Revision) (domain.ResolvedRevision, error) {
 	ret := _mock.Called(ctx, repo, rev)
 
 	if len(ret) == 0 {
@@ -834,15 +834,15 @@ func (_mock *RepoReader) ResolveRevision(ctx context.Context, repo domain.RepoNa
 
 	var r0 domain.ResolvedRevision
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision) (domain.ResolvedRevision, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error)); ok {
 		return returnFunc(ctx, repo, rev)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.Revision) domain.ResolvedRevision); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.Revision) domain.ResolvedRevision); ok {
 		r0 = returnFunc(ctx, repo, rev)
 	} else {
 		r0 = ret.Get(0).(domain.ResolvedRevision)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.Revision) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.Revision) error); ok {
 		r1 = returnFunc(ctx, repo, rev)
 	} else {
 		r1 = ret.Error(1)
@@ -857,21 +857,21 @@ type RepoReader_ResolveRevision_Call struct {
 
 // ResolveRevision is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - rev domain.Revision
 func (_e *RepoReader_Expecter) ResolveRevision(ctx any, repo any, rev any) *RepoReader_ResolveRevision_Call {
 	return &RepoReader_ResolveRevision_Call{Call: _e.mock.On("ResolveRevision", ctx, repo, rev)}
 }
 
-func (_c *RepoReader_ResolveRevision_Call) Run(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision)) *RepoReader_ResolveRevision_Call {
+func (_c *RepoReader_ResolveRevision_Call) Run(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision)) *RepoReader_ResolveRevision_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.Revision
 		if args[2] != nil {
@@ -891,13 +891,13 @@ func (_c *RepoReader_ResolveRevision_Call) Return(resolvedRevision domain.Resolv
 	return _c
 }
 
-func (_c *RepoReader_ResolveRevision_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error)) *RepoReader_ResolveRevision_Call {
+func (_c *RepoReader_ResolveRevision_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, rev domain.Revision) (domain.ResolvedRevision, error)) *RepoReader_ResolveRevision_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // TagDistance provides a mock function for the type RepoReader
-func (_mock *RepoReader) TagDistance(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) (domain.TagDistance, bool, error) {
+func (_mock *RepoReader) TagDistance(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) (domain.TagDistance, bool, error) {
 	ret := _mock.Called(ctx, repo, head, limit)
 
 	if len(ret) == 0 {
@@ -907,20 +907,20 @@ func (_mock *RepoReader) TagDistance(ctx context.Context, repo domain.RepoName, 
 	var r0 domain.TagDistance
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, int) (domain.TagDistance, bool, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, int) (domain.TagDistance, bool, error)); ok {
 		return returnFunc(ctx, repo, head, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, domain.ObjectID, int) domain.TagDistance); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.ObjectID, int) domain.TagDistance); ok {
 		r0 = returnFunc(ctx, repo, head, limit)
 	} else {
 		r0 = ret.Get(0).(domain.TagDistance)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, domain.ObjectID, int) bool); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.ObjectID, int) bool); ok {
 		r1 = returnFunc(ctx, repo, head, limit)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, domain.ObjectID, int) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, domain.ObjectID, int) error); ok {
 		r2 = returnFunc(ctx, repo, head, limit)
 	} else {
 		r2 = ret.Error(2)
@@ -935,22 +935,22 @@ type RepoReader_TagDistance_Call struct {
 
 // TagDistance is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repo domain.RepoID
 //   - head domain.ObjectID
 //   - limit int
 func (_e *RepoReader_Expecter) TagDistance(ctx any, repo any, head any, limit any) *RepoReader_TagDistance_Call {
 	return &RepoReader_TagDistance_Call{Call: _e.mock.On("TagDistance", ctx, repo, head, limit)}
 }
 
-func (_c *RepoReader_TagDistance_Call) Run(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int)) *RepoReader_TagDistance_Call {
+func (_c *RepoReader_TagDistance_Call) Run(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int)) *RepoReader_TagDistance_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 domain.ObjectID
 		if args[2] != nil {
@@ -975,7 +975,7 @@ func (_c *RepoReader_TagDistance_Call) Return(d domain.TagDistance, ok bool, err
 	return _c
 }
 
-func (_c *RepoReader_TagDistance_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) (domain.TagDistance, bool, error)) *RepoReader_TagDistance_Call {
+func (_c *RepoReader_TagDistance_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) (domain.TagDistance, bool, error)) *RepoReader_TagDistance_Call {
 	_c.Call.Return(run)
 	return _c
 }

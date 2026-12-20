@@ -163,7 +163,7 @@ func (r *Releases) updateReleases(ctx context.Context, meta domain.Repo, fn func
 	}
 	return fmt.Errorf("%w: releases of %s keep changing, try again", domain.ErrUnavailable, repo)
 }
-func (r *Releases) resolve(ctx context.Context, repo domain.RepoName, rev string) (domain.ObjectID, error) {
+func (r *Releases) resolve(ctx context.Context, repo domain.RepoID, rev string) (domain.ObjectID, error) {
 	v, err := domain.ParseRevision(rev)
 	if err != nil {
 		return domain.ObjectID{}, err
@@ -174,7 +174,7 @@ func (r *Releases) resolve(ctx context.Context, repo domain.RepoName, rev string
 
 // resolveTarget resolves a requested target_commitish to a commit. A missing
 // or malformed revision is invalid; other failures pass through unchanged.
-func (r *Releases) resolveTarget(ctx context.Context, repo domain.RepoName, target string) (domain.ObjectID, error) {
+func (r *Releases) resolveTarget(ctx context.Context, repo domain.RepoID, target string) (domain.ObjectID, error) {
 	oid, err := r.resolve(ctx, repo, target)
 	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalidRevision) {
 		return oid, fmt.Errorf("%w: target_commitish %q: %v", domain.ErrInvalid, target, err)
@@ -220,11 +220,11 @@ func (r *Releases) stillAuthorized(ctx context.Context, name domain.RepoName, id
 // tag; it does not close it, which needs a guard of the repository's lifecycle
 // around the Git write.
 func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoID, rel *domain.Release, target string, check bool) error {
-	oid, err := r.resolve(ctx, rel.Repo, "refs/tags/"+rel.Tag)
+	oid, err := r.resolve(ctx, id, "refs/tags/"+rel.Tag)
 	if errors.Is(err, domain.ErrNotFound) {
 		if rel.Draft {
 			if check && target != "" {
-				if _, err = r.resolveTarget(ctx, rel.Repo, target); err != nil {
+				if _, err = r.resolveTarget(ctx, id, target); err != nil {
 					return r.stillAuthorized(ctx, rel.Repo, id, err)
 				}
 			}
@@ -237,7 +237,7 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 		if r.pushes == nil {
 			return fmt.Errorf("%w: release tag creation is not configured", domain.ErrUnavailable)
 		}
-		oid, err = r.resolveTarget(ctx, rel.Repo, target)
+		oid, err = r.resolveTarget(ctx, id, target)
 		if err != nil {
 			return r.stillAuthorized(ctx, rel.Repo, id, err)
 		}
@@ -254,7 +254,7 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 		}
 		err = r.tags.CreateTag(ctx, rel.Repo, rel.Tag, oid)
 		if errors.Is(err, domain.ErrAlreadyExists) {
-			oid, err = r.resolve(ctx, rel.Repo, "refs/tags/"+rel.Tag)
+			oid, err = r.resolve(ctx, id, "refs/tags/"+rel.Tag)
 		} else if err == nil {
 			if _, err = r.authorizedRepo(ctx, rel.Repo, id); err == nil {
 				err = r.pushes.Record(ctx, p, rel.Repo, id, update)

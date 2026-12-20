@@ -154,58 +154,59 @@ type CommitPage struct {
 	HasMore bool
 }
 
-// RepoReader reads the Git data of repositories: refs, trees, blobs, history
-// and diffs. A repository that has no directory gives domain.ErrNotFound; so
-// do an unknown revision, an empty repository (which has no commit) and a
-// path that does not exist at the revision.
+// RepoReader reads the Git data of repositories, each named by its ID: refs,
+// trees, blobs, history and diffs. An unknown ID, or a repository that has no
+// directory, gives domain.ErrNotFound; so do an unknown revision, an empty
+// repository (which has no commit) and a path that does not exist at the
+// revision.
 type RepoReader interface {
 	// ListRefs returns HEAD, then the branches, then the tags, the last two
 	// ordered by name. HEAD is always listed: when its branch does not exist
 	// yet its ShortName and ids are empty.
-	ListRefs(ctx context.Context, repo domain.RepoName) ([]domain.Ref, error)
+	ListRefs(ctx context.Context, repo domain.RepoID) ([]domain.Ref, error)
 	// ResolveRevision turns a revision into the commit it designates. A name
 	// that is both a branch and a tag means the branch.
-	ResolveRevision(ctx context.Context, repo domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error)
+	ResolveRevision(ctx context.Context, repo domain.RepoID, rev domain.Revision) (domain.ResolvedRevision, error)
 	// ResolveRefPath splits a path such as "feature/x/dir/file" into the
 	// longest leading part that names a branch or a tag and the rest. When no
 	// ref matches, the first segment may be a commit id (full, or abbreviated
 	// to MinAbbrevLen or more). It returns domain.ErrNotFound if nothing
 	// matches.
-	ResolveRefPath(ctx context.Context, repo domain.RepoName, path string) (domain.RefPath, error)
+	ResolveRefPath(ctx context.Context, repo domain.RepoID, path string) (domain.RefPath, error)
 	// GetTree lists the directory at path, at most domain.MaxTreeEntries
 	// entries (Tree.Truncated tells). With includeLastCommit, the first
 	// domain.MaxLastCommitEntries entries get their last commit. It returns
 	// domain.ErrNotDirectory if path names something else.
-	GetTree(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error)
+	GetTree(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath, includeLastCommit bool) (domain.Tree, error)
 	// ListPaths lists the file and symlink paths of rev recursively in tree
 	// order, at most maxPaths paths and maxBytes bytes of paths (PathList.Truncated
 	// tells), skipping submodules and paths that are not addressable
 	// (domain.IsAddressablePath).
-	ListPaths(ctx context.Context, repo domain.RepoName, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error)
+	ListPaths(ctx context.Context, repo domain.RepoID, rev domain.Revision, maxPaths, maxBytes int) (domain.PathList, error)
 	// OpenBlob returns the description of the file at path and a reader of its
 	// content, which streams without holding the whole file in memory. The
 	// caller must close the reader. It returns domain.ErrNotFile if path names
 	// something else.
-	OpenBlob(ctx context.Context, repo domain.RepoName, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error)
+	OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.Revision, path domain.TreePath) (domain.BlobInfo, io.ReadCloser, error)
 	// ListCommits returns a page of history.
-	ListCommits(ctx context.Context, repo domain.RepoName, q CommitQuery) (CommitPage, error)
+	ListCommits(ctx context.Context, repo domain.RepoID, q CommitQuery) (CommitPage, error)
 	// GetCommit returns a commit with its statistics and its diff against the
 	// first parent, bounded by limits.
-	GetCommit(ctx context.Context, repo domain.RepoName, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error)
+	GetCommit(ctx context.Context, repo domain.RepoID, rev domain.Revision, limits domain.DiffLimits) (domain.CommitDetail, error)
 	// CountCommits counts the commits reachable from head.
-	CountCommits(ctx context.Context, repo domain.RepoName, head domain.ObjectID) (int, error)
+	CountCommits(ctx context.Context, repo domain.RepoID, head domain.ObjectID) (int, error)
 	// CommitTimes are the committer dates of the commits reachable from head
 	// committed at or after since, in no particular order; at most
 	// MaxCommitTimes, truncated tells there were more.
-	CommitTimes(ctx context.Context, repo domain.RepoName, head domain.ObjectID, since time.Time) (times []time.Time, truncated bool, err error)
+	CommitTimes(ctx context.Context, repo domain.RepoID, head domain.ObjectID, since time.Time) (times []time.Time, truncated bool, err error)
 	// LatestTag is the most recently created tag (the commit date for a
 	// lightweight tag); ok is false when the repository has no tag.
-	LatestTag(ctx context.Context, repo domain.RepoName) (tag domain.TagInfo, ok bool, err error)
+	LatestTag(ctx context.Context, repo domain.RepoID) (tag domain.TagInfo, ok bool, err error)
 	// TagDistance walks back from head, newest first, until a commit that a
 	// tag (refs/tags/*, peeled) points to, counting at most limit commits
 	// before it. ok is false when no tag of the repository leads to a commit.
 	// A missing head is domain.ErrNotFound.
-	TagDistance(ctx context.Context, repo domain.RepoName, head domain.ObjectID, limit int) (d domain.TagDistance, ok bool, err error)
+	TagDistance(ctx context.Context, repo domain.RepoID, head domain.ObjectID, limit int) (d domain.TagDistance, ok bool, err error)
 }
 
 // HTTPBackend tells how to run `git http-backend` for one request.
@@ -233,7 +234,7 @@ type GitArchive interface {
 	// Archive writes the tree of the commit as a gzip-compressed tar to w, all
 	// the paths below the directory prefix. It writes nothing and returns
 	// domain.ErrNotFound when the repository or the commit does not exist.
-	Archive(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, prefix string, w io.Writer) error
+	Archive(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, prefix string, w io.Writer) error
 }
 
 // TokenStore keeps the stored tokens and the index from secret hash to token.
@@ -694,7 +695,7 @@ type TreeFileLister interface {
 	// ListFileSizes lists the regular files (no symlinks, no submodules) of
 	// the tree of commit, recursively, in tree order, at most max of them
 	// (FileSizes.Truncated tells). Unknown repository or commit: ErrNotFound.
-	ListFileSizes(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, max int) (domain.FileSizes, error)
+	ListFileSizes(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, max int) (domain.FileSizes, error)
 }
 
 // TrafficStore records privacy-preserving hits in UTC daily and hourly buckets.

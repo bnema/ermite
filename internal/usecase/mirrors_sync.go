@@ -273,7 +273,7 @@ func (m *Mirrors) attempt(ctx context.Context, id domain.RepoID, req mirrorReq) 
 	var refs []domain.Ref
 	var selected []domain.MirrorRef
 	if runErr == nil {
-		refs, runErr = m.cfg.Reader.ListRefs(ctx, repo)
+		refs, runErr = m.cfg.Reader.ListRefs(ctx, id)
 	}
 	if runErr == nil {
 		var branch string

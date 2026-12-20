@@ -31,15 +31,13 @@ func newAdapter(t testing.TB, routes ermitegit.Routes, tune func(*ermitegit.Conf
 	for _, d := range []string{"repos/.staging", "trash", "run/git-home", "kv"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(data, d), 0o700))
 	}
-	repoDir := func(n domain.RepoName) string { return gitcli.RepoDir(data, n) }
-	dirOf := readertest.DirResolver(repoDir)
+	dirOf := readertest.DirResolver(func(n domain.RepoName) string { return gitcli.RepoDir(data, n) })
 	g := gitcli.New(gitcli.Config{Bin: bin, DataDir: data, Path: os.Getenv("PATH"), RepoDirOf: dirOf})
 	if _, err := g.CheckVersion(context.Background()); err != nil {
 		unusable(t, "git is not usable by ermite: %v", err)
 	}
 	cfg := ermitegit.Config{
 		Fallback:  g,
-		RepoDir:   repoDir,
 		RepoDirOf: dirOf,
 		Routes:    &routes,
 	}

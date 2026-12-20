@@ -48,7 +48,7 @@ func (c *CI) DispatchWorkflow(ctx context.Context, p domain.Principal, name doma
 	} else if off {
 		return domain.CIRun{}, fmt.Errorf("%w: %s is disabled (`ermite workflow enable`)", domain.ErrPreconditionFailed, wfPath)
 	}
-	pin, err := c.dispatchRef(ctx, name, repo.ID, params.Ref)
+	pin, err := c.dispatchRef(ctx, repo.ID, params.Ref)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -59,7 +59,7 @@ func (c *CI) DispatchWorkflow(ctx context.Context, p domain.Principal, name doma
 	if !p.AllowsRef(ref) {
 		return domain.CIRun{}, fmt.Errorf("%w: this token may not write %s", domain.ErrForbidden, ref)
 	}
-	content, err := c.readWorkflowAt(ctx, name, commit, wfPath)
+	content, err := c.readWorkflowAt(ctx, repo.ID, commit, wfPath)
 	if err != nil {
 		return domain.CIRun{}, err
 	}
@@ -160,7 +160,7 @@ type pinnedRef struct {
 // full name; the default branch when empty. A tag is resolved to its commit and
 // its own object together; a tag that moves between the two reads is refused,
 // so the commit and the object always belong to one state of the ref.
-func (c *CI) dispatchRef(ctx context.Context, name domain.RepoName, id domain.RepoID, given string) (pinnedRef, error) {
+func (c *CI) dispatchRef(ctx context.Context, id domain.RepoID, given string) (pinnedRef, error) {
 	given = strings.TrimSpace(given)
 	if given == "" {
 		def, exists, err := c.cfg.Repos.DefaultBranch(ctx, id)
@@ -176,7 +176,7 @@ func (c *CI) dispatchRef(ctx context.Context, name domain.RepoName, id domain.Re
 	if err != nil {
 		return pinnedRef{}, err
 	}
-	res, err := c.cfg.Reader.ResolveRevision(ctx, name, rev)
+	res, err := c.cfg.Reader.ResolveRevision(ctx, id, rev)
 	if err != nil {
 		return pinnedRef{}, err
 	}
@@ -187,7 +187,7 @@ func (c *CI) dispatchRef(ctx context.Context, name domain.RepoName, id domain.Re
 	case !strings.HasPrefix(res.Ref, "refs/tags/"):
 		return pinnedRef{}, fmt.Errorf("%w: %q is not a branch or a tag", domain.ErrInvalid, given)
 	}
-	refs, err := c.cfg.Reader.ListRefs(ctx, name)
+	refs, err := c.cfg.Reader.ListRefs(ctx, id)
 	if err != nil {
 		return pinnedRef{}, err
 	}
@@ -206,7 +206,7 @@ func (c *CI) dispatchRef(ctx context.Context, name domain.RepoName, id domain.Re
 
 // readWorkflowAt reads a workflow file at a commit, bounded; a missing file is
 // domain.ErrNotFound.
-func (c *CI) readWorkflowAt(ctx context.Context, repo domain.RepoName, commit domain.ObjectID, wfPath string) ([]byte, error) {
+func (c *CI) readWorkflowAt(ctx context.Context, repo domain.RepoID, commit domain.ObjectID, wfPath string) ([]byte, error) {
 	tp, err := domain.ParseTreePath(wfPath)
 	if err != nil {
 		return nil, err

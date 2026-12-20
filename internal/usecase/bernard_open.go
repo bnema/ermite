@@ -336,14 +336,14 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, id domain
 	if err != nil {
 		return ports.DepsRunParams{}, fmt.Errorf("read %s: %w", target, err)
 	}
-	goVersion, err := b.goVersionOf(ctx, name, tip, runnerUps)
+	goVersion, err := b.goVersionOf(ctx, id, tip, runnerUps)
 	if err != nil {
 		return ports.DepsRunParams{}, err
 	}
 	if cfg.Runs == nil {
 		return ports.DepsRunParams{}, fmt.Errorf("%w: dependency jobs are not available", domain.ErrPreconditionFailed)
 	}
-	nodeVersion, err := b.prepareDepsDetails(ctx, name, tip, runnerUps, details)
+	nodeVersion, err := b.prepareDepsDetails(ctx, id, tip, runnerUps, details)
 	if err != nil {
 		return ports.DepsRunParams{}, err
 	}
@@ -354,7 +354,7 @@ func (b *Bernard) runParams(ctx context.Context, name domain.RepoName, id domain
 }
 
 // prepareDepsDetails fills ecosystem-specific runner inputs and returns the Node version.
-func (b *Bernard) prepareDepsDetails(ctx context.Context, name domain.RepoName, tip domain.ObjectID, runnerUps []domain.DepUpdate, details []domain.CIDepsUpdate) (string, error) {
+func (b *Bernard) prepareDepsDetails(ctx context.Context, repo domain.RepoID, tip domain.ObjectID, runnerUps []domain.DepUpdate, details []domain.CIDepsUpdate) (string, error) {
 	nodeVersion := ""
 	for _, eco := range b.cfg.Ecosystems {
 		preparer, ok := eco.(ports.DepsJobPreparer)
@@ -370,7 +370,7 @@ func (b *Bernard) prepareDepsDetails(ctx context.Context, name domain.RepoName, 
 		if len(own) == 0 {
 			continue
 		}
-		files, _, err := b.readInputs(ctx, name, domain.RevisionOf(tip), eco.Inputs(own, nil), nil)
+		files, _, err := b.readInputs(ctx, repo, domain.RevisionOf(tip), eco.Inputs(own, nil), nil)
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errDepsOversize) {
 			return "", fmt.Errorf("%w: read the %s files: %v", domain.ErrPreconditionFailed, eco.Name(), err)
 		}
@@ -472,7 +472,7 @@ func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domai
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
-	changes, err := b.bumpChanges(ctx, name, tip, batch.Updates)
+	changes, err := b.bumpChanges(ctx, id, tip, batch.Updates)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -517,7 +517,7 @@ func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domai
 
 // bumpChanges is the draft content of ups at tip: the manifest bump of the
 // runner-side updates and the server-side updates applied in full.
-func (b *Bernard) bumpChanges(ctx context.Context, name domain.RepoName, tip domain.ObjectID, ups []domain.DepUpdate) (map[domain.TreePath][]byte, error) {
+func (b *Bernard) bumpChanges(ctx context.Context, repo domain.RepoID, tip domain.ObjectID, ups []domain.DepUpdate) (map[domain.TreePath][]byte, error) {
 	rev := domain.RevisionOf(tip)
 	var serverUps []domain.DepUpdate
 	changes := map[domain.TreePath][]byte{}
@@ -535,28 +535,12 @@ func (b *Bernard) bumpChanges(ctx context.Context, name domain.RepoName, tip dom
 			serverUps = append(serverUps, own...)
 			continue
 		}
-		files, partial, err := b.readInputs(ctx, name, rev, eco.Inputs(own, nil), nil)
-		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errDepsOversize) {
-			return nil, fmt.Errorf("%w: read the %s files: %v", domain.ErrPreconditionFailed, eco.Name(), err)
-		}
-		if err != nil {
+		if err := b.bumpEcosystem(ctx, repo, rev, eco, own, changes); err != nil {
 			return nil, err
-		}
-		for tp := range partial {
-			delete(files, tp) // a header is no file to edit
-		}
-		after, err := eco.Bump(files, own)
-		if err != nil {
-			return nil, fmt.Errorf("bump the %s manifests: %w", eco.Name(), err)
-		}
-		for tp, content := range after {
-			if old, ok := files[tp]; !ok || !bytes.Equal(old, content) {
-				changes[tp] = content
-			}
 		}
 	}
 	if len(serverUps) > 0 {
-		more, err := b.changes(ctx, name, tip, serverUps)
+		more, err := b.changes(ctx, repo, tip, serverUps)
 		if err != nil {
 			return nil, err
 		}
@@ -570,10 +554,35 @@ func (b *Bernard) bumpChanges(ctx context.Context, name domain.RepoName, tip dom
 	return changes, nil
 }
 
+// bumpEcosystem adds to changes the manifest bump of own, the runner-side
+// updates of eco, at rev.
+func (b *Bernard) bumpEcosystem(ctx context.Context, repo domain.RepoID, rev domain.Revision, eco ports.DepsEcosystem, own []domain.DepUpdate, changes map[domain.TreePath][]byte) error {
+	files, partial, err := b.readInputs(ctx, repo, rev, eco.Inputs(own, nil), nil)
+	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, errDepsOversize) {
+		return fmt.Errorf("%w: read the %s files: %v", domain.ErrPreconditionFailed, eco.Name(), err)
+	}
+	if err != nil {
+		return err
+	}
+	for tp := range partial {
+		delete(files, tp) // a header is no file to edit
+	}
+	after, err := eco.Bump(files, own)
+	if err != nil {
+		return fmt.Errorf("bump the %s manifests: %w", eco.Name(), err)
+	}
+	for tp, content := range after {
+		if old, ok := files[tp]; !ok || !bytes.Equal(old, content) {
+			changes[tp] = content
+		}
+	}
+	return nil
+}
+
 // goVersionOf returns the highest Go version the go.mod files of the updates'
 // module directories ask for; the root go.mod does not count unless an update
 // is in the root.
-func (b *Bernard) goVersionOf(ctx context.Context, name domain.RepoName, tip domain.ObjectID, ups []domain.DepUpdate) (string, error) {
+func (b *Bernard) goVersionOf(ctx context.Context, repo domain.RepoID, tip domain.ObjectID, ups []domain.DepUpdate) (string, error) {
 	var dirs []string
 	for _, u := range ups {
 		if u.Ecosystem != domain.EcosystemGoMod {
@@ -589,7 +598,7 @@ func (b *Bernard) goVersionOf(ctx context.Context, name domain.RepoName, tip dom
 		if err != nil {
 			return "", fmt.Errorf("%w: %v", domain.ErrPreconditionFailed, err)
 		}
-		content, ok, err := b.readManifest(ctx, name, domain.RevisionOf(tip), tp)
+		content, ok, err := b.readManifest(ctx, repo, domain.RevisionOf(tip), tp)
 		if err != nil {
 			return "", err
 		}
@@ -657,7 +666,7 @@ func (b *Bernard) apply(ctx context.Context, name domain.RepoName, id domain.Rep
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("read %s: %w", target, err)
 	}
-	changes, err := b.changes(ctx, name, tip, batch.Updates)
+	changes, err := b.changes(ctx, id, tip, batch.Updates)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -1043,7 +1052,7 @@ func (b *Bernard) settleAllPending(ctx context.Context) {
 
 // changes reads the files the updates touch at the tip, applies the updates
 // with their ecosystem and validates the result.
-func (b *Bernard) changes(ctx context.Context, name domain.RepoName, tip domain.ObjectID, ups []domain.DepUpdate) (map[domain.TreePath][]byte, error) {
+func (b *Bernard) changes(ctx context.Context, repo domain.RepoID, tip domain.ObjectID, ups []domain.DepUpdate) (map[domain.TreePath][]byte, error) {
 	rev := domain.RevisionOf(tip)
 	byEco := map[domain.DepsEcosystem][]domain.DepUpdate{}
 	var order []domain.DepsEcosystem
@@ -1066,7 +1075,7 @@ func (b *Bernard) changes(ctx context.Context, name domain.RepoName, tip domain.
 			if _, ok := before[tp]; ok {
 				continue
 			}
-			content, ok, err := b.readManifest(ctx, name, rev, tp)
+			content, ok, err := b.readManifest(ctx, repo, rev, tp)
 			if err != nil {
 				return nil, err
 			}

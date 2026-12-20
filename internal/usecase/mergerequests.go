@@ -678,7 +678,7 @@ func (m *MergeRequests) Get(ctx context.Context, p domain.Principal, name domain
 		if d.Commits, d.CommitsTruncated, err = m.git.ListRange(ctx, name, exclude, head, MaxMergeRequestCommits); err != nil {
 			return ports.MergeRequestDetail{}, err
 		}
-		verifyCommits(ctx, m.verifier, name, d.Commits)
+		verifyCommits(ctx, m.verifier, repo.ID, d.Commits)
 		if !d.LastReadID.IsZero() {
 			for i, c := range d.Commits {
 				if c.ID == d.LastReadID {
@@ -1699,7 +1699,8 @@ func (m *MergeRequests) replyRoot(ctx context.Context, repoID domain.RepoID, num
 // Compare lists at most ports.MaxCompareCommits source commits absent from target. Unlike bounded
 // history intersection, ancestry remains accurate even for deep histories.
 func (m *MergeRequests) Compare(ctx context.Context, p domain.Principal, repo domain.RepoName, target, source domain.ObjectID) (ports.CompareResult, error) {
-	if _, err := m.readable(ctx, p, repo); err != nil {
+	r, err := m.readable(ctx, p, repo)
+	if err != nil {
 		return ports.CompareResult{}, err
 	}
 	if target == source {
@@ -1713,7 +1714,7 @@ func (m *MergeRequests) Compare(ctx context.Context, p domain.Principal, repo do
 	if err != nil {
 		return ports.CompareResult{}, err
 	}
-	verifyCommits(ctx, m.verifier, repo, commits)
+	verifyCommits(ctx, m.verifier, r.ID, commits)
 	return ports.CompareResult{Ahead: commits, Behind: !ancestor, Exact: !more}, nil
 }
 

@@ -337,7 +337,7 @@ func (c *CI) loadSchedules(ctx context.Context, repo domain.RepoName, id domain.
 	// state, which is read when a schedule fires (fireSchedule). A load that
 	// raced with a disable or an enable would otherwise keep the wrong set of
 	// workflows for as long as the tip does not move.
-	files, err := c.listWorkflowFiles(ctx, repo, tip)
+	files, err := c.listWorkflowFiles(ctx, id, tip)
 	if err != nil {
 		return nil, err
 	}
