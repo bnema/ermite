@@ -79,12 +79,13 @@ func TestMoveNamedDir(t *testing.T) {
 	t.Run("old entry not a directory: an error for the operator", func(t *testing.T) {
 		for _, tc := range []struct {
 			name string
+			kind string
 			make func(t *testing.T, old string)
 		}{
-			{name: "file", make: func(t *testing.T, old string) {
+			{name: "file", kind: "is a file, not a directory", make: func(t *testing.T, old string) {
 				require.NoError(t, os.WriteFile(old, []byte("x"), 0o600))
 			}},
-			{name: "symlink to a repository", make: func(t *testing.T, old string) {
+			{name: "symlink to a repository", kind: "is a symlink, not a directory", make: func(t *testing.T, old string) {
 				target := filepath.Join(t.TempDir(), "elsewhere.git")
 				require.NoError(t, os.MkdirAll(target, 0o700))
 				require.NoError(t, os.Symlink(target, old))
@@ -98,7 +99,7 @@ func TestMoveNamedDir(t *testing.T) {
 				require.Error(t, err)
 				assert.False(t, moved)
 				assert.ErrorContains(t, err, old)
-				assert.ErrorContains(t, err, "not a directory")
+				assert.ErrorContains(t, err, old+" "+tc.kind)
 				assert.ErrorContains(t, err, "by hand")
 				_, err = os.Lstat(old)
 				require.NoError(t, err, "left in place")

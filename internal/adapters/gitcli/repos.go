@@ -213,7 +213,7 @@ func (g *Git) MoveNamedDir(ctx context.Context, name domain.RepoName, repo domai
 		return false, fmt.Errorf("move repository directory %s: %w", src, srcErr)
 	}
 	if srcErr == nil && !srcInfo.IsDir() {
-		return false, fmt.Errorf("move repository directory of %s: %s is not a directory (%s); replace it by hand with the bare repository, or remove it", name, src, srcInfo.Mode().Type())
+		return false, fmt.Errorf("move repository directory of %s: %s is %s, not a directory; replace it by hand with the bare repository, or remove it", name, src, entryKind(srcInfo.Mode()))
 	}
 	_, dstErr := os.Lstat(dst)
 	if dstErr != nil && !errors.Is(dstErr, fs.ErrNotExist) {
@@ -237,6 +237,24 @@ func (g *Git) MoveNamedDir(ctx context.Context, name domain.RepoName, repo domai
 	log := zerowrap.FromCtx(ctx)
 	log.Debug().Str("repo", name.String()).Str("repo_id", string(repo)).Str("from", filepath.Base(src)).Str("to", filepath.Base(dst)).Msg("repository directory renamed")
 	return true, nil
+}
+
+// entryKind names the type of a directory entry that is not a directory, for
+// a message to the operator.
+func entryKind(m fs.FileMode) string {
+	switch {
+	case m.IsRegular():
+		return "a file"
+	case m&fs.ModeSymlink != 0:
+		return "a symlink"
+	case m&fs.ModeNamedPipe != 0:
+		return "a named pipe"
+	case m&fs.ModeSocket != 0:
+		return "a socket"
+	case m&fs.ModeDevice != 0:
+		return "a device"
+	}
+	return "an entry of mode " + m.Type().String()
 }
 
 // stagedPath returns the directory of a staged repository, rejecting
