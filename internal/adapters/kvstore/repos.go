@@ -177,21 +177,14 @@ func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 	key := repoKey(repo.Name)
 	idKey := repoIDKey(scopeOf(repo.ID))
 	for range repoMutationTries {
-		snap := s.db.Snapshot(ctx)
-		var b kv.Batch
-		b.RequireAbsent(key)
-		b.RequireAbsent(idKey)
-		reclaimFormerName(ctx, snap, &b, repo.Name, nil, repo.ID)
-		b.Put(key, val)
-		b.Put(idKey, []byte(repo.Name.String()))
-		_, err := s.db.Apply(ctx, &b)
+		err := s.createOnce(ctx, s.db.Snapshot(ctx), repo, val)
 		if err == nil {
 			return nil
 		}
 		if !errors.Is(err, kv.ErrConflict) {
 			return fmt.Errorf("create repository %q: %w", repo.Name, err)
 		}
-		snap = s.db.Snapshot(ctx)
+		snap := s.db.Snapshot(ctx)
 		_, named := snap.Get(ctx, key)
 		_, used := snap.Get(ctx, idKey)
 		switch {
@@ -203,6 +196,22 @@ func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 		// A rename record or a reverse index moved: read them again.
 	}
 	return fmt.Errorf("create repository %q: %w", repo.Name, domain.ErrConflict)
+}
+
+// createOnce is one attempt of Create, its record encoded as val, with the
+// rename record of its name read from snap: kv.ErrConflict means a write
+// committed since snap.
+func (s *Store) createOnce(ctx context.Context, snap *kv.Snapshot, repo domain.Repo, val []byte) error {
+	key := repoKey(repo.Name)
+	idKey := repoIDKey(scopeOf(repo.ID))
+	var b kv.Batch
+	b.RequireAbsent(key)
+	b.RequireAbsent(idKey)
+	reclaimFormerName(ctx, snap, &b, repo.Name, nil, repo.ID)
+	b.Put(key, val)
+	b.Put(idKey, []byte(repo.Name.String()))
+	_, err := s.db.Apply(ctx, &b)
+	return err
 }
 
 // Get returns the repository or domain.ErrNotFound.

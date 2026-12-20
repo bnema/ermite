@@ -278,3 +278,154 @@ func TestLookupFormerNameIgnoresALiveName(t *testing.T) {
 	requireNoFormerName(t, s, n)
 	requireNoFormerName(t, s, mustRepoName(t, "never"))
 }
+
+// newRepo creates a private repository named name and returns its ID.
+func newRepo(t *testing.T, s *Store, name string) domain.RepoID {
+	t.Helper()
+	id := domain.NewRepoID()
+	require.NoError(t, s.Create(context.Background(), domain.Repo{ID: id, Name: mustRepoName(t, name), Visibility: domain.VisibilityPrivate}))
+	return id
+}
+
+func rename(t *testing.T, s *Store, id domain.RepoID, name string) {
+	t.Helper()
+	_, err := s.Rename(context.Background(), id, mustRepoName(t, name))
+	require.NoError(t, err)
+}
+
+// A Create that reclaims a former name, built on a snapshot that a later
+// write has moved, conflicts and writes nothing: the rename record of the
+// name and the reverse index of the repository it points to are read in that
+// snapshot.
+func TestReclaimOnAStaleSnapshotConflicts(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name  string
+		write func(t *testing.T, s *Store, x domain.RepoID)
+	}{
+		// The other repository records one more former name: its reverse index
+		// moves, the record of "a" does not.
+		{"the other repository renames", func(t *testing.T, s *Store, x domain.RepoID) {
+			rename(t, s, x, "c")
+		}},
+		// The record of "a" changes in place: only its version tells.
+		{"the rename record changes", func(t *testing.T, s *Store, _ domain.RepoID) {
+			var b kv.Batch
+			b.Put(formerNameKey("a"), []byte(domain.NewRepoID()))
+			_, err := s.db.Apply(ctx, &b)
+			require.NoError(t, err)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := openInternal(t)
+			x := newRepo(t, s, "a")
+			rename(t, s, x, "b")
+			snap := s.db.Snapshot(ctx)
+			tc.write(t, s, x)
+			before := formerNamesOf(t, s, x)
+			repo := domain.Repo{ID: domain.NewRepoID(), Name: mustRepoName(t, "a"), Visibility: domain.VisibilityPrivate}
+			val, err := encodeRepo(repo)
+			require.NoError(t, err)
+			require.ErrorIs(t, s.createOnce(ctx, snap, repo, val), kv.ErrConflict)
+			_, err = s.Get(ctx, repo.Name)
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			assert.Equal(t, before, formerNamesOf(t, s, x), "the reverse index is not rewritten")
+			_, ok := s.db.Get(ctx, formerNameKey("a"))
+			assert.True(t, ok, "the rename record is kept")
+		})
+	}
+}
+
+// A Rename built on a snapshot, after which another repository reclaimed a
+// name of its history, conflicts on the reverse index: applied, it would list
+// the reclaimed name again.
+func TestRenameAfterAReclaimOfItsHistoryConflicts(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	x := newRepo(t, s, "a")
+	rename(t, s, x, "b")
+	snap := s.db.Snapshot(ctx)
+	newRepo(t, s, "a")
+	require.Empty(t, formerNamesOf(t, s, x))
+
+	_, err := s.renameOnce(ctx, snap, x, mustRepoName(t, "c"))
+	require.ErrorIs(t, err, kv.ErrConflict)
+	assert.Empty(t, formerNamesOf(t, s, x))
+	got, err := s.GetByID(ctx, x)
+	require.NoError(t, err)
+	assert.Equal(t, "b", got.Name.String())
+}
+
+// The removal that Delete stages for the rename records, built on a snapshot
+// that a later write has moved, conflicts and removes nothing: a rename that
+// records one more former name (it would leave that record behind), or a
+// Create that reclaims one of the names (the record it would remove is
+// another repository's name now). In Delete the fence keeps renames out; the
+// guard does not rely on it.
+func TestFormerNamesDeleteOnAStaleSnapshotConflicts(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		renames []string // the names of x after "a", before the snapshot
+		write   func(t *testing.T, s *Store, x domain.RepoID)
+	}{
+		{"a rename records a former name", []string{"b"}, func(t *testing.T, s *Store, x domain.RepoID) { rename(t, s, x, "c") }},
+		{"a create reclaims a former name", []string{"b", "c"}, func(t *testing.T, s *Store, _ domain.RepoID) { newRepo(t, s, "a") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := openInternal(t)
+			x := newRepo(t, s, "a")
+			for _, n := range tc.renames {
+				rename(t, s, x, n)
+			}
+			snap := s.db.Snapshot(ctx)
+			tc.write(t, s, x)
+			before := renameKeys(t, s)
+			require.NotEmpty(t, before)
+
+			var b kv.Batch
+			sc := scopeOf(x)
+			stageFormerNamesDelete(ctx, snap, &b, sc)
+			b.Delete(formerNamesKey(sc))
+			_, err := s.db.Apply(ctx, &b)
+			require.ErrorIs(t, err, kv.ErrConflict)
+			assert.Equal(t, before, renameKeys(t, s), "no rename record is removed")
+			_, ok := s.db.Get(ctx, formerNamesKey(sc))
+			assert.True(t, ok, "the reverse index is kept")
+		})
+	}
+}
+
+// Delete, and a rename past the cap, remove only the rename records that
+// still point to the repository: a stale entry of its reverse index whose
+// record now points to another repository leaves that record alone.
+func TestDroppedFormerNamesSpareAnotherRepository(t *testing.T) {
+	ctx := context.Background()
+	stale := func(t *testing.T, s *Store, name string, owner domain.RepoID) {
+		t.Helper()
+		var b kv.Batch
+		b.Put(formerNameKey(name), []byte(owner))
+		_, err := s.db.Apply(ctx, &b)
+		require.NoError(t, err)
+	}
+	t.Run("cap eviction", func(t *testing.T) {
+		s := openInternal(t)
+		x, y := newRepo(t, s, "n00"), newRepo(t, s, "other")
+		for i := 1; i <= maxFormerNames; i++ {
+			rename(t, s, x, fmt.Sprintf("n%02d", i))
+		}
+		require.Len(t, formerNamesOf(t, s, x), maxFormerNames)
+		stale(t, s, "n00", y)
+		rename(t, s, x, "last")
+		assert.NotContains(t, formerNamesOf(t, s, x), "n00", "the oldest name is evicted")
+		assert.Equal(t, y, renameKeys(t, s)["n00"], "the record of another repository is kept")
+	})
+	t.Run("delete", func(t *testing.T) {
+		s := openInternal(t)
+		x, y := newRepo(t, s, "a"), newRepo(t, s, "other")
+		rename(t, s, x, "b")
+		stale(t, s, "a", y)
+		require.NoError(t, s.Delete(ctx, mustRepoName(t, "b"), x))
+		assert.Equal(t, map[string]domain.RepoID{"a": y}, renameKeys(t, s))
+	})
+}
