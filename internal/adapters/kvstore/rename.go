@@ -209,8 +209,9 @@ func (s *Store) renameOnce(ctx context.Context, snap *kv.Snapshot, id domain.Rep
 
 // LookupFormerName returns the ID of the repository that name is a former
 // name of, read in one snapshot. It is domain.ErrNotFound when name has no
-// rename record, names a repository now, or its repository is gone or being
-// deleted.
+// rename record, names a repository now, its repository is gone or being
+// deleted, or the name is not in that repository's reverse index: a record
+// left behind (by an older build) resolves to nothing.
 func (s *Store) LookupFormerName(ctx context.Context, name domain.RepoName) (domain.RepoID, error) {
 	snap := s.db.Snapshot(ctx)
 	item, ok := snap.Get(ctx, formerNameKey(name.String()))
@@ -221,8 +222,12 @@ func (s *Store) LookupFormerName(ctx context.Context, name domain.RepoName) (dom
 		return "", domain.ErrNotFound
 	}
 	id := domain.RepoID(item.Value)
-	if _, _, _, err := repoRecordOf(ctx, snap, id); err != nil {
+	sc, _, _, err := repoRecordOf(ctx, snap, id)
+	if err != nil {
 		return "", err
+	}
+	if !slices.Contains(readFormerNames(ctx, snap, sc).names, name.String()) {
+		return "", domain.ErrNotFound
 	}
 	return id, nil
 }

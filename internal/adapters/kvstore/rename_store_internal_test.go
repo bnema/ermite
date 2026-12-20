@@ -429,3 +429,18 @@ func TestDroppedFormerNamesSpareAnotherRepository(t *testing.T) {
 		assert.Equal(t, map[string]domain.RepoID{"a": y}, renameKeys(t, s))
 	})
 }
+
+// A rename record whose name is not in the reverse index of the repository it
+// points to (left behind by an older build) resolves to nothing.
+func TestLookupFormerNameIgnoresARecordOutsideTheHistory(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	x := newRepo(t, s, "a")
+	rename(t, s, x, "b")
+	var b kv.Batch
+	b.Put(formerNameKey("stale"), []byte(x))
+	_, err := s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+	requireNoFormerName(t, s, mustRepoName(t, "stale"))
+	requireFormerName(t, s, mustRepoName(t, "a"), x)
+}

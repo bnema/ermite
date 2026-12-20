@@ -124,8 +124,9 @@ A rename rewrites only these keys, in one batch. A live name never has a
 `rename/` key: a repository that takes a former name, by creation or rename,
 removes that key and its entry in `renamedfrom/`. Delete removes the
 repository's `rename/` keys and its `renamedfrom/` key. These keys need no
-schema change: older builds do not read them, and a `rename/` key that names a
-live name or a missing repository resolves to nothing.
+schema change: older builds do not read them. Older builds also leave them
+behind, so a `rename/` key resolves to nothing unless its name is free and in
+the `renamedfrom/` list of a live repository.
 
 ## Repository directories by ID (schema 20)
 
