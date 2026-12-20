@@ -57,7 +57,7 @@ func TestWebInboxEndToEnd(t *testing.T) {
 	assert.Contains(t, runs.body, `data-inbox href="/-/inbox"`)
 
 	stream := ownerStream(t, r.harness, token, "activity")
-	r.forge.Bus.Publish(r.ctx, domain.RunUpdated{Run: draft.Run, At: time.Now(), Visibility: domain.VisibilityPublic, CreatedAt: time.Now()})
+	r.forge.Bus.Publish(r.ctx, domain.RunUpdated{Run: draft.Run, At: time.Now(), RepoID: proj.ID, Visibility: domain.VisibilityPublic, CreatedAt: time.Now()})
 	queued := fragmentWith(t, stream, `id="activity-runs"`)
 	assert.Contains(t, queued, "Inbox build")
 	assert.Contains(t, queued, `id="owner-nav"`, "a queued run can change the counts")
@@ -65,7 +65,7 @@ func TestWebInboxEndToEnd(t *testing.T) {
 	draft.Run.Status, draft.Run.Conclusion = domain.CICompleted, domain.CISuccess
 	_, err = r.forge.store.CI().Apply(r.ctx, ports.CIWrite{RepoID: proj.ID, Runs: []domain.CIRun{draft.Run}})
 	require.NoError(t, err)
-	r.forge.Bus.Publish(r.ctx, domain.RunUpdated{Run: draft.Run, At: time.Now(), Visibility: domain.VisibilityPublic, CreatedAt: time.Now()})
+	r.forge.Bus.Publish(r.ctx, domain.RunUpdated{Run: draft.Run, At: time.Now(), RepoID: proj.ID, Visibility: domain.VisibilityPublic, CreatedAt: time.Now()})
 	completed := fragmentWith(t, stream, "no runs in progress.")
 	assert.NotContains(t, completed, "Inbox build")
 
