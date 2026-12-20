@@ -198,6 +198,25 @@ func TestUpdateRenames(t *testing.T) {
 		assert.Equal(t, []string{"unarchive", "rename", "repo.updated", "repo.renamed"}, order)
 	})
 
+	t.Run("a rename with a visibility change carries the visibility before it", func(t *testing.T) {
+		t.Parallel()
+		f := renameFixture(t, true)
+		private := repo
+		private.Visibility = domain.VisibilityPrivate
+		public := renamed // the store answers the rename with the stored visibility
+		f.meta.EXPECT().Get(ctx, old).Return(private, nil).Once()
+		f.meta.EXPECT().Get(ctx, newName).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		expectRepoMutation(t, f.meta, private, mock.Anything)
+		f.meta.EXPECT().Rename(ctx, repo.ID, newName).Return(public, nil).Once()
+		f.bus.EXPECT().Publish(ctx, mock.AnythingOfType("domain.RepoUpdated")).Return().Once()
+		f.bus.EXPECT().Publish(ctx, domain.RepoRenamed{
+			RepoID: repo.ID, OldName: old, Repo: newName, At: now,
+			Visibility: domain.VisibilityPublic, Previous: domain.VisibilityPrivate, CreatedAt: repo.CreatedAt,
+		}).Return().Once()
+		_, err := f.repos.Update(ctx, admin, old, ports.UpdateRepoParams{NewName: &newName, Visibility: ptr(domain.VisibilityPublic)})
+		require.NoError(t, err)
+	})
+
 	t.Run("an invalid name is refused", func(t *testing.T) {
 		t.Parallel()
 		f := renameFixture(t, true)
