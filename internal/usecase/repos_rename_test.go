@@ -17,14 +17,15 @@ import (
 	"bnema.dev/ermite/internal/usecase"
 )
 
-// renameFixture is newFixture with the CI secrets bound to repository IDs
-// (bound) or not.
-func renameFixture(t *testing.T, bound bool) *fixture {
+// renameFixture is newFixture with the startup passes a rename needs
+// completed (ready) or not.
+func renameFixture(t *testing.T, ready bool) *fixture {
 	t.Helper()
 	f := newFixture(t)
-	secrets := mocks.NewSecretsBinding(t)
-	secrets.EXPECT().SecretsBoundToID(mock.Anything).Return(bound, nil).Maybe()
-	f.repos.WithSecretsBinding(secrets)
+	readiness := mocks.NewRenameReadiness(t)
+	readiness.EXPECT().SecretsBoundToID(mock.Anything).Return(ready, nil).Maybe()
+	readiness.EXPECT().JournalIDsFilled(mock.Anything).Return(ready, nil).Maybe()
+	f.repos.WithRenameReadiness(readiness)
 	return f
 }
 
@@ -118,13 +119,32 @@ func TestUpdateRenames(t *testing.T) {
 	t.Run("a failed read of the secrets marker refuses the rename", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
-		secrets := mocks.NewSecretsBinding(t)
+		readiness := mocks.NewRenameReadiness(t)
 		boom := errors.New("boom")
-		secrets.EXPECT().SecretsBoundToID(ctx).Return(false, boom).Once()
-		f.repos.WithSecretsBinding(secrets)
+		readiness.EXPECT().SecretsBoundToID(ctx).Return(false, boom).Once()
+		f.repos.WithRenameReadiness(readiness)
 		f.meta.EXPECT().Get(ctx, old).Return(repo, nil).Once()
 		_, err := f.repos.Update(ctx, admin, old, ports.UpdateRepoParams{NewName: &newName})
 		assert.ErrorIs(t, err, boom)
+	})
+
+	t.Run("journal entries not yet filled with repository IDs refuse the rename", func(t *testing.T) {
+		t.Parallel()
+		boom := errors.New("boom")
+		for _, tc := range []struct {
+			filled bool
+			err    error
+			want   error
+		}{{false, nil, domain.ErrPreconditionFailed}, {false, boom, boom}} {
+			f := newFixture(t)
+			readiness := mocks.NewRenameReadiness(t)
+			readiness.EXPECT().SecretsBoundToID(ctx).Return(true, nil).Once()
+			readiness.EXPECT().JournalIDsFilled(ctx).Return(tc.filled, tc.err).Once()
+			f.repos.WithRenameReadiness(readiness)
+			f.meta.EXPECT().Get(ctx, old).Return(repo, nil).Once()
+			_, err := f.repos.Update(ctx, admin, old, ports.UpdateRepoParams{NewName: &newName})
+			assert.ErrorIs(t, err, tc.want)
+		}
 	})
 
 	t.Run("an archived repository is not renamed", func(t *testing.T) {
@@ -228,9 +248,9 @@ func TestUpdateRenames(t *testing.T) {
 	})
 }
 
-// The secrets binding is optional: a Repos built without it refuses every
+// The rename readiness is optional: a Repos built without it refuses every
 // rename, never panics.
-func TestReposWithoutSecretsBindingRefusesRenames(t *testing.T) {
+func TestReposWithoutRenameReadinessRefusesRenames(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	meta := mocks.NewRepoMetaStore(t)

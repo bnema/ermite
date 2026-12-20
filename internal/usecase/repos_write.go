@@ -231,9 +231,9 @@ func (r *Repos) validateUpdate(ctx context.Context, p domain.Principal, before d
 // limit (domain.ErrForbidden; adminAccess refused branch prefixes already),
 // and, for another name than the current one (which changes nothing), a
 // repository that is not archived after the request (domain.ErrArchived; one
-// archived before is refused by Update unless the request unarchives it), CI
-// secrets bound to the repository IDs (domain.ErrPreconditionFailed: a secret sealed with the old name would
-// no longer open) and a name no other repository has (domain.ErrAlreadyExists).
+// archived before is refused by Update unless the request unarchives it), the
+// startup passes a rename needs completed (domain.ErrPreconditionFailed, see
+// checkRenameReady) and a name no other repository has (domain.ErrAlreadyExists).
 // The store checks the name again when it renames.
 func (r *Repos) validateRename(ctx context.Context, p domain.Principal, before domain.Repo, params ports.UpdateRepoParams) error {
 	newName := *params.NewName
@@ -249,21 +249,40 @@ func (r *Repos) validateRename(ctx context.Context, p domain.Principal, before d
 	if params.Archived != nil && *params.Archived {
 		return fmt.Errorf("%w: an archived repository cannot be renamed", domain.ErrArchived)
 	}
-	bound := false
-	if r.secrets != nil {
-		var err error
-		if bound, err = r.secrets.SecretsBoundToID(ctx); err != nil {
-			return fmt.Errorf("check that the CI secrets are bound to repository IDs: %w", err)
-		}
-	}
-	if !bound {
-		return fmt.Errorf("%w: repositories cannot be renamed until the CI secrets are bound to repository IDs (configure the secrets key and restart)", domain.ErrPreconditionFailed)
+	if err := r.checkRenameReady(ctx); err != nil {
+		return err
 	}
 	switch other, err := r.meta.Get(ctx, newName); {
 	case err == nil && other.ID != before.ID:
 		return fmt.Errorf("repository %q: %w", newName, domain.ErrAlreadyExists)
 	case err != nil && !errors.Is(err, domain.ErrNotFound):
 		return fmt.Errorf("check the name %q: %w", newName, err)
+	}
+	return nil
+}
+
+// checkRenameReady refuses a rename (domain.ErrPreconditionFailed) until the
+// one-time startup passes completed: the CI secrets bound to the repository
+// IDs, else a secret sealed with the old name would no longer open, and the
+// journal entries filled with them, else an older entry written under the
+// old name would go to the repository that takes it.
+func (r *Repos) checkRenameReady(ctx context.Context) error {
+	if r.renameReady == nil {
+		return fmt.Errorf("%w: repositories cannot be renamed here", domain.ErrPreconditionFailed)
+	}
+	bound, err := r.renameReady.SecretsBoundToID(ctx)
+	if err != nil {
+		return fmt.Errorf("check that the CI secrets are bound to repository IDs: %w", err)
+	}
+	if !bound {
+		return fmt.Errorf("%w: repositories cannot be renamed until the CI secrets are bound to repository IDs (configure the secrets key and restart)", domain.ErrPreconditionFailed)
+	}
+	filled, err := r.renameReady.JournalIDsFilled(ctx)
+	if err != nil {
+		return fmt.Errorf("check that the journal entries carry repository IDs: %w", err)
+	}
+	if !filled {
+		return fmt.Errorf("%w: repositories cannot be renamed until the journal entries carry repository IDs (restart to complete it)", domain.ErrPreconditionFailed)
 	}
 	return nil
 }

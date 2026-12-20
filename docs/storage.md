@@ -220,6 +220,24 @@ creation time are dropped, so a recreated repository never inherits the traffic
 of the old one. There is no schema bump; a build without these keys ignores
 them.
 
+## Activity journal (`journal/`)
+
+Each journal entry is a protobuf record under
+`journal/<time><sequence>/<repository name>`, kept 30 days. The key holds the
+name the repository had when the entry was written; the record also holds the
+repository ID, and the inbox matches an entry to its repository by that ID
+only, so a rename keeps a repository's entries and a repository that takes a
+former name gets none of them.
+
+Entries written by older builds have no ID. On startup, before serving, a
+one-time pass gives each of them the ID of the repository that has its name,
+when that repository was created at or before the entry; the others keep no
+ID and match no repository. The pass rewrites entries in batches of 1,000,
+skips those that already have an ID, resumes after interruption and writes
+`meta/journal-ids` last to mark itself complete. Renames are refused until both
+`meta/journal-ids` and `meta/secrets-by-id` exist. There is no schema bump; a
+build without the ID ignores it.
+
 ## Schema 12: dependency batches
 
 Bernard records under `dpend/<scope>` now store application state in `batches`:

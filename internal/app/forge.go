@@ -269,8 +269,11 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	if err != nil {
 		return nil, err
 	}
+	if err := fillJournalRepoIDs(ctx, store.Journal(), store); err != nil {
+		return nil, fmt.Errorf("bind journal entries to repository IDs: %w", err)
+	}
 	f.Bus = eventbus.New()
-	f.Repos = usecase.NewRepos(store, git, f.Bus, clock).WithSecretsBinding(store.Settings())
+	f.Repos = usecase.NewRepos(store, git, f.Bus, clock).WithRenameReadiness(store)
 	if err := moveRepoDirs(ctx, store, f.Repos); err != nil {
 		return nil, err
 	}
