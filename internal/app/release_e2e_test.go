@@ -148,7 +148,7 @@ func TestArtifactLegacyProductionWiring(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("legacy bytes"), 0600))
 	require.NoError(t, h.forge.Blobs.Delete(h.ctx, a.BlobKey()))
 	a.Store = domain.CIArtifactStoreLegacy
-	used, version, err := store.ArtifactUsage(h.ctx, a.Repo)
+	used, version, err := store.ArtifactUsage(h.ctx, a.RepoID)
 	require.NoError(t, err)
 	require.NoError(t, store.ApplyArtifacts(h.ctx, ports.CIArtifactWrite{Repo: a.Repo, RepoID: a.RepoID, Used: used, UsageVersion: version, Put: []domain.CIArtifact{a}}))
 	_, body, err := up.download(a.ID, 0)

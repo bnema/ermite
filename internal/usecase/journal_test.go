@@ -57,9 +57,9 @@ func TestJournalOnPushRecordsTagsAndTheDefaultBranch(t *testing.T) {
 	r.git.EXPECT().HeadBranch(mock.Anything, repo).Return("main", nil).Once()
 	r.commits.EXPECT().ListRange(mock.Anything, repo, oid("1"), oid("2"), domain.MaxJournalCommits).
 		Return([]domain.Commit{{ID: oid("2"), Summary: "fix the build"}, {ID: oid("3")}}, false, nil).Once()
-	r.bus.EXPECT().Publish(mock.Anything, domain.JournalUpdated{Repo: repo, At: r.at}).Once()
+	r.bus.EXPECT().Publish(mock.Anything, domain.JournalUpdated{Repo: repo, RepoID: testRepoID(repo.String()), At: r.at}).Once()
 
-	r.j.OnPush(ctx, "owner", repo, []domain.RefUpdate{
+	r.j.OnPush(ctx, "owner", repo, testRepoID(repo.String()), []domain.RefUpdate{
 		{Old: hexOID("1"), New: hexOID("2"), Ref: "refs/heads/main"},
 		{Old: hexOID("4"), New: hexOID("5"), Ref: "refs/heads/feature"}, // not the default branch
 		{Old: domain.ZeroOID, New: hexOID("6"), Ref: "refs/tags/v1.0.0"},
@@ -82,7 +82,7 @@ func TestJournalOnPushIgnoresOtherBranches(t *testing.T) {
 	r := newJournalRig(t) // the bus is never told
 	repo := name(t, "proj")
 	r.git.EXPECT().HeadBranch(mock.Anything, repo).Return("main", nil).Once()
-	r.j.OnPush(context.Background(), "owner", repo, []domain.RefUpdate{
+	r.j.OnPush(context.Background(), "owner", repo, testRepoID(repo.String()), []domain.RefUpdate{
 		{Old: hexOID("1"), New: hexOID("2"), Ref: "refs/heads/feature"},
 		{Old: hexOID("1"), New: domain.ZeroOID, Ref: "refs/heads/main"}, // a deleted branch brings nothing
 	})
@@ -98,14 +98,14 @@ func TestJournalOnPushCountsANewDefaultBranchAndSkipsARewind(t *testing.T) {
 	many := make([]domain.Commit, domain.MaxJournalCommits)
 	r.commits.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, oid("2"), domain.MaxJournalCommits).Return(many, true, nil).Once()
 	r.bus.EXPECT().Publish(mock.Anything, mock.AnythingOfType("domain.JournalUpdated")).Once()
-	r.j.OnPush(ctx, "bot", repo, []domain.RefUpdate{{Old: domain.ZeroOID, New: hexOID("2"), Ref: "refs/heads/main"}})
+	r.j.OnPush(ctx, "bot", repo, testRepoID(repo.String()), []domain.RefUpdate{{Old: domain.ZeroOID, New: hexOID("2"), Ref: "refs/heads/main"}})
 	require.Len(t, r.got, 1)
 	assert.Equal(t, domain.MaxJournalCommits, r.got[0].Commits)
 	assert.True(t, r.got[0].More, "a new branch counts its history, bounded")
 
 	r.got = nil
 	r.commits.EXPECT().ListRange(mock.Anything, repo, oid("3"), oid("4"), domain.MaxJournalCommits).Return(nil, false, nil).Once()
-	r.j.OnPush(ctx, "bot", repo, []domain.RefUpdate{{Old: hexOID("3"), New: hexOID("4"), Ref: "refs/heads/main"}})
+	r.j.OnPush(ctx, "bot", repo, testRepoID(repo.String()), []domain.RefUpdate{{Old: hexOID("3"), New: hexOID("4"), Ref: "refs/heads/main"}})
 	assert.Empty(t, r.got, "a force-push back brings no commit")
 }
 

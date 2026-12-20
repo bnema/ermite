@@ -110,7 +110,7 @@ func TestDeleteLeavesAReplacementBeforeTheFirstAttempt(t *testing.T) {
 	assert.Equal(t, cur.id(), got.ID)
 	assert.False(t, repoFenced(ctx, s.db, cur), "the replacement is not fenced")
 	require.NoError(t, s.Delete(ctx, mustRepoName(t, "missing"), old))
-	_, ok, err := s.Languages().Get(ctx, n)
+	_, ok, err := s.Languages().Get(ctx, scopeOfRepo(t, s, n).id())
 	require.NoError(t, err)
 	assert.True(t, ok, "the data of the replacement is kept")
 
@@ -142,7 +142,7 @@ func TestDeleteLeavesAReplacementBetweenRetries(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, cur.id(), got.ID)
 	assert.False(t, repoFenced(ctx, s.db, cur))
-	_, ok, err := s.Languages().Get(ctx, n)
+	_, ok, err := s.Languages().Get(ctx, scopeOfRepo(t, s, n).id())
 	require.NoError(t, err)
 	assert.True(t, ok)
 }

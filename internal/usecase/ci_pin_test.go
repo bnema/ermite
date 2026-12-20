@@ -149,7 +149,11 @@ func (r *pinRig) replace() {
 // runs returns the runs under the name, with the repository each is stored in.
 func (r *pinRig) runs() map[int64]domain.RepoID {
 	r.t.Helper()
-	ids, err := r.store.CI().RunIDs(r.ctx, r.repo)
+	cur := r.now // the repository under the name: the replacement once swapped
+	if cur == "" {
+		cur = r.old
+	}
+	ids, err := r.store.CI().RunIDs(r.ctx, cur)
 	require.NoError(r.t, err)
 	out := map[int64]domain.RepoID{}
 	for _, id := range ids {
@@ -281,7 +285,7 @@ func TestRunCreationIsPinnedForDispatch(t *testing.T) {
 // while its head commit is read, it starts nothing.
 func TestRunCreationIsPinnedForSchedule(t *testing.T) {
 	pinCases(t, swapRange, func(t *testing.T, r *pinRig) error {
-		return r.ci.ScheduleRepoForTest(r.ctx, r.repo, now)
+		return r.ci.ScheduleRepoForTest(r.ctx, domain.Repo{ID: r.old, Name: r.repo}, now)
 	})
 }
 
@@ -299,7 +303,7 @@ func TestRunCreationIsPinnedForWorkflowRun(t *testing.T) {
 		})
 		require.NoError(t, err)
 		r.ignored = map[int64]bool{d.Run.ID: true} // the triggering run is not the trigger's
-		return r.ci.HandleRunEventForTest(r.ctx, d.Run, "completed")
+		return r.ci.HandleRunEventForTest(r.ctx, r.old, d.Run, "completed")
 	})
 }
 

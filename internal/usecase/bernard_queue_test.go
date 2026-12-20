@@ -27,14 +27,15 @@ type memDeps struct {
 	recs            map[domain.RepoName]domain.RepoDeps
 }
 
-func (m *memDeps) Get(_ context.Context, repo domain.RepoName) (domain.RepoDeps, error) {
+func (m *memDeps) Get(_ context.Context, id domain.RepoID) (domain.RepoDeps, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	d, ok := m.recs[repo]
-	if !ok {
-		return domain.RepoDeps{Repo: repo}, nil
+	for _, d := range m.recs {
+		if d.RepoID == id {
+			return cloneDeps(d), nil
+		}
 	}
-	return cloneDeps(d), nil
+	return domain.RepoDeps{RepoID: id}, nil
 }
 
 func (m *memDeps) List(context.Context) ([]domain.RepoDeps, error) {
@@ -58,11 +59,11 @@ func cmpStr(a, b string) int {
 	return 0
 }
 
-func (m *memDeps) MutateForRepo(_ context.Context, repo domain.RepoName, _ domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
+func (m *memDeps) MutateForRepo(_ context.Context, repo domain.RepoName, id domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cp := cloneDeps(m.recs[repo])
-	cp.Repo = repo
+	cp.Repo, cp.RepoID = repo, id
 	if _, err := fn(&cp); err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -226,14 +227,14 @@ func TestBernardCloseWhileQueued(t *testing.T) {
 		a := q.drafted("a", true, 1)
 		other := name(t, "z") // holds the only slot, so the batch stays put
 		q.store.recs[other] = domain.RepoDeps{Repo: other, Batches: []domain.DepBatch{{State: domain.DepsApplying, RunID: 50}}}
-		q.b.MetaForTest().(*mocks.RepoMetaStore).EXPECT().Get(mock.Anything, a).Return(domain.Repo{Name: a, ID: testRepoID("a")}, nil)
+		q.b.MetaForTest().(*mocks.RepoMetaStore).EXPECT().GetByID(mock.Anything, testRepoID("a")).Return(domain.Repo{Name: a, ID: testRepoID("a")}, nil).Maybe()
 		q.b.Start()
 		t.Cleanup(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			q.b.Close(ctx)
 		})
-		q.events <- domain.MergeRequestClosed{MergeRequest: domain.MergeRequest{Repo: a, Number: 3}}
+		q.events <- domain.MergeRequestClosed{RepoID: testRepoID("a"), MergeRequest: domain.MergeRequest{Repo: a, Number: 3}}
 		require.Eventually(t, func() bool { return q.store.state(a) == domain.DepsIdle }, 5*time.Second, 5*time.Millisecond)
 		_, err := q.store.MutateForRepo(t.Context(), other, "", func(d *domain.RepoDeps) (bool, error) { d.Base().State = domain.DepsIdle; return true, nil })
 		require.NoError(t, err)
@@ -244,7 +245,7 @@ func TestBernardCloseWhileQueued(t *testing.T) {
 		q := newQueueRig(t, 1)
 		a := q.drafted("a", true, 1)
 		q.store.recs[a].Batches[0].State = domain.DepsQueued
-		q.b.MetaForTest().(*mocks.RepoMetaStore).EXPECT().Get(mock.Anything, a).Return(domain.Repo{Name: a}, nil)
+		q.b.MetaForTest().(*mocks.RepoMetaStore).EXPECT().Get(mock.Anything, a).Return(domain.Repo{Name: a, ID: testRepoID("a")}, nil)
 		_, err := q.b.Ignore(t.Context(), domain.Owner(), a, "", []domain.DepRef{queueUp.DepRef})
 		require.NoError(t, err)
 		assert.Equal(t, domain.DepsIdle, q.store.state(a))

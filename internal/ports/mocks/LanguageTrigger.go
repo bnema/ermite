@@ -48,8 +48,8 @@ func (_m *LanguageTrigger) EXPECT() *LanguageTrigger_Expecter {
 }
 
 // OnRepoChanged provides a mock function for the type LanguageTrigger
-func (_mock *LanguageTrigger) OnRepoChanged(ctx context.Context, repo domain.RepoName) {
-	_mock.Called(ctx, repo)
+func (_mock *LanguageTrigger) OnRepoChanged(ctx context.Context, id domain.RepoID) {
+	_mock.Called(ctx, id)
 	return
 }
 
@@ -60,20 +60,20 @@ type LanguageTrigger_OnRepoChanged_Call struct {
 
 // OnRepoChanged is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *LanguageTrigger_Expecter) OnRepoChanged(ctx any, repo any) *LanguageTrigger_OnRepoChanged_Call {
-	return &LanguageTrigger_OnRepoChanged_Call{Call: _e.mock.On("OnRepoChanged", ctx, repo)}
+//   - id domain.RepoID
+func (_e *LanguageTrigger_Expecter) OnRepoChanged(ctx any, id any) *LanguageTrigger_OnRepoChanged_Call {
+	return &LanguageTrigger_OnRepoChanged_Call{Call: _e.mock.On("OnRepoChanged", ctx, id)}
 }
 
-func (_c *LanguageTrigger_OnRepoChanged_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *LanguageTrigger_OnRepoChanged_Call {
+func (_c *LanguageTrigger_OnRepoChanged_Call) Run(run func(ctx context.Context, id domain.RepoID)) *LanguageTrigger_OnRepoChanged_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -88,7 +88,7 @@ func (_c *LanguageTrigger_OnRepoChanged_Call) Return() *LanguageTrigger_OnRepoCh
 	return _c
 }
 
-func (_c *LanguageTrigger_OnRepoChanged_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName)) *LanguageTrigger_OnRepoChanged_Call {
+func (_c *LanguageTrigger_OnRepoChanged_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID)) *LanguageTrigger_OnRepoChanged_Call {
 	_c.Run(run)
 	return _c
 }

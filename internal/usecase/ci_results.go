@@ -73,10 +73,11 @@ func (c *CI) UploadSummary(ctx context.Context, secret, jobID string, step int32
 // of one job when jobID is set, ordered by job, step and production order.
 // Each job gives those of the attempt in which it executed.
 func (c *CI) ListAnnotations(ctx context.Context, p domain.Principal, name domain.RepoName, runID int64, attempt int32, jobID string) (ports.AnnotationList, error) {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return ports.AnnotationList{}, err
 	}
-	run, err := c.runOf(ctx, name, runID)
+	run, err := c.runOf(ctx, repo.ID, runID)
 	if err != nil {
 		return ports.AnnotationList{}, err
 	}
@@ -117,10 +118,11 @@ func (c *CI) ListAnnotations(ctx context.Context, p domain.Principal, name domai
 // latest): the first 20 steps that have one, by step number. With maxBytes
 // above 0, no more than that many bytes of Markdown are read.
 func (c *CI) GetStepSummaries(ctx context.Context, p domain.Principal, name domain.RepoName, jobID string, attempt int32, maxBytes int64) (ports.SummaryList, error) {
-	if _, err := c.readableRepo(ctx, p, name); err != nil {
+	repo, err := c.readableRepo(ctx, p, name)
+	if err != nil {
 		return ports.SummaryList{}, err
 	}
-	_, j, err := c.jobOf(ctx, name, jobID, attempt)
+	_, j, err := c.jobOf(ctx, repo.ID, jobID, attempt)
 	if err != nil {
 		return ports.SummaryList{}, err
 	}

@@ -568,8 +568,8 @@ func (_c *CIStore_GetJob_Call) RunAndReturn(run func(ctx context.Context, runID 
 }
 
 // GetRun provides a mock function for the type CIStore
-func (_mock *CIStore) GetRun(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error) {
-	ret := _mock.Called(ctx, repo, id)
+func (_mock *CIStore) GetRun(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error) {
+	ret := _mock.Called(ctx, repoID, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetRun")
@@ -577,16 +577,16 @@ func (_mock *CIStore) GetRun(ctx context.Context, repo domain.RepoName, id int64
 
 	var r0 domain.CIRun
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) (domain.CIRun, error)); ok {
-		return returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) (domain.CIRun, error)); ok {
+		return returnFunc(ctx, repoID, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) domain.CIRun); ok {
-		r0 = returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) domain.CIRun); ok {
+		r0 = returnFunc(ctx, repoID, id)
 	} else {
 		r0 = ret.Get(0).(domain.CIRun)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
-		r1 = returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
+		r1 = returnFunc(ctx, repoID, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -600,21 +600,21 @@ type CIStore_GetRun_Call struct {
 
 // GetRun is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - id int64
-func (_e *CIStore_Expecter) GetRun(ctx any, repo any, id any) *CIStore_GetRun_Call {
-	return &CIStore_GetRun_Call{Call: _e.mock.On("GetRun", ctx, repo, id)}
+func (_e *CIStore_Expecter) GetRun(ctx any, repoID any, id any) *CIStore_GetRun_Call {
+	return &CIStore_GetRun_Call{Call: _e.mock.On("GetRun", ctx, repoID, id)}
 }
 
-func (_c *CIStore_GetRun_Call) Run(run func(ctx context.Context, repo domain.RepoName, id int64)) *CIStore_GetRun_Call {
+func (_c *CIStore_GetRun_Call) Run(run func(ctx context.Context, repoID domain.RepoID, id int64)) *CIStore_GetRun_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -634,7 +634,7 @@ func (_c *CIStore_GetRun_Call) Return(cIRun domain.CIRun, err error) *CIStore_Ge
 	return _c
 }
 
-func (_c *CIStore_GetRun_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error)) *CIStore_GetRun_Call {
+func (_c *CIStore_GetRun_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error)) *CIStore_GetRun_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -914,8 +914,8 @@ func (_c *CIStore_ListActiveJobs_Call) RunAndReturn(run func(ctx context.Context
 }
 
 // ListChecks provides a mock function for the type CIStore
-func (_mock *CIStore) ListChecks(ctx context.Context, repo domain.RepoName, sha string, limit int) ([]domain.CICheck, bool, error) {
-	ret := _mock.Called(ctx, repo, sha, limit)
+func (_mock *CIStore) ListChecks(ctx context.Context, id domain.RepoID, sha string, limit int) ([]domain.CICheck, bool, error) {
+	ret := _mock.Called(ctx, id, sha, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListChecks")
@@ -924,23 +924,23 @@ func (_mock *CIStore) ListChecks(ctx context.Context, repo domain.RepoName, sha 
 	var r0 []domain.CICheck
 	var r1 bool
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, int) ([]domain.CICheck, bool, error)); ok {
-		return returnFunc(ctx, repo, sha, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string, int) ([]domain.CICheck, bool, error)); ok {
+		return returnFunc(ctx, id, sha, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string, int) []domain.CICheck); ok {
-		r0 = returnFunc(ctx, repo, sha, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string, int) []domain.CICheck); ok {
+		r0 = returnFunc(ctx, id, sha, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.CICheck)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string, int) bool); ok {
-		r1 = returnFunc(ctx, repo, sha, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, string, int) bool); ok {
+		r1 = returnFunc(ctx, id, sha, limit)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoName, string, int) error); ok {
-		r2 = returnFunc(ctx, repo, sha, limit)
+	if returnFunc, ok := ret.Get(2).(func(context.Context, domain.RepoID, string, int) error); ok {
+		r2 = returnFunc(ctx, id, sha, limit)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -954,22 +954,22 @@ type CIStore_ListChecks_Call struct {
 
 // ListChecks is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - sha string
 //   - limit int
-func (_e *CIStore_Expecter) ListChecks(ctx any, repo any, sha any, limit any) *CIStore_ListChecks_Call {
-	return &CIStore_ListChecks_Call{Call: _e.mock.On("ListChecks", ctx, repo, sha, limit)}
+func (_e *CIStore_Expecter) ListChecks(ctx any, id any, sha any, limit any) *CIStore_ListChecks_Call {
+	return &CIStore_ListChecks_Call{Call: _e.mock.On("ListChecks", ctx, id, sha, limit)}
 }
 
-func (_c *CIStore_ListChecks_Call) Run(run func(ctx context.Context, repo domain.RepoName, sha string, limit int)) *CIStore_ListChecks_Call {
+func (_c *CIStore_ListChecks_Call) Run(run func(ctx context.Context, id domain.RepoID, sha string, limit int)) *CIStore_ListChecks_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -994,7 +994,7 @@ func (_c *CIStore_ListChecks_Call) Return(checks []domain.CICheck, more bool, er
 	return _c
 }
 
-func (_c *CIStore_ListChecks_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, sha string, limit int) ([]domain.CICheck, bool, error)) *CIStore_ListChecks_Call {
+func (_c *CIStore_ListChecks_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, sha string, limit int) ([]domain.CICheck, bool, error)) *CIStore_ListChecks_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1328,8 +1328,8 @@ func (_c *CIStore_ListRunners_Call) RunAndReturn(run func(ctx context.Context) (
 }
 
 // ListRuns provides a mock function for the type CIStore
-func (_mock *CIStore) ListRuns(ctx context.Context, repo domain.RepoName, before int64, limit int) ([]domain.CIRun, error) {
-	ret := _mock.Called(ctx, repo, before, limit)
+func (_mock *CIStore) ListRuns(ctx context.Context, id domain.RepoID, before int64, limit int) ([]domain.CIRun, error) {
+	ret := _mock.Called(ctx, id, before, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListRuns")
@@ -1337,18 +1337,18 @@ func (_mock *CIStore) ListRuns(ctx context.Context, repo domain.RepoName, before
 
 	var r0 []domain.CIRun
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, int) ([]domain.CIRun, error)); ok {
-		return returnFunc(ctx, repo, before, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64, int) ([]domain.CIRun, error)); ok {
+		return returnFunc(ctx, id, before, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64, int) []domain.CIRun); ok {
-		r0 = returnFunc(ctx, repo, before, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64, int) []domain.CIRun); ok {
+		r0 = returnFunc(ctx, id, before, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.CIRun)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64, int) error); ok {
-		r1 = returnFunc(ctx, repo, before, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64, int) error); ok {
+		r1 = returnFunc(ctx, id, before, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -1362,22 +1362,22 @@ type CIStore_ListRuns_Call struct {
 
 // ListRuns is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - before int64
 //   - limit int
-func (_e *CIStore_Expecter) ListRuns(ctx any, repo any, before any, limit any) *CIStore_ListRuns_Call {
-	return &CIStore_ListRuns_Call{Call: _e.mock.On("ListRuns", ctx, repo, before, limit)}
+func (_e *CIStore_Expecter) ListRuns(ctx any, id any, before any, limit any) *CIStore_ListRuns_Call {
+	return &CIStore_ListRuns_Call{Call: _e.mock.On("ListRuns", ctx, id, before, limit)}
 }
 
-func (_c *CIStore_ListRuns_Call) Run(run func(ctx context.Context, repo domain.RepoName, before int64, limit int)) *CIStore_ListRuns_Call {
+func (_c *CIStore_ListRuns_Call) Run(run func(ctx context.Context, id domain.RepoID, before int64, limit int)) *CIStore_ListRuns_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -1402,7 +1402,7 @@ func (_c *CIStore_ListRuns_Call) Return(cIRuns []domain.CIRun, err error) *CISto
 	return _c
 }
 
-func (_c *CIStore_ListRuns_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, before int64, limit int) ([]domain.CIRun, error)) *CIStore_ListRuns_Call {
+func (_c *CIStore_ListRuns_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, before int64, limit int) ([]domain.CIRun, error)) *CIStore_ListRuns_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1474,8 +1474,8 @@ func (_c *CIStore_RemoveRunner_Call) RunAndReturn(run func(ctx context.Context, 
 }
 
 // RunIDs provides a mock function for the type CIStore
-func (_mock *CIStore) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error) {
-	ret := _mock.Called(ctx, repo)
+func (_mock *CIStore) RunIDs(ctx context.Context, id domain.RepoID) ([]int64, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RunIDs")
@@ -1483,18 +1483,18 @@ func (_mock *CIStore) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64
 
 	var r0 []int64
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) ([]int64, error)); ok {
-		return returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) ([]int64, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) []int64); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) []int64); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]int64)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -1508,20 +1508,20 @@ type CIStore_RunIDs_Call struct {
 
 // RunIDs is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *CIStore_Expecter) RunIDs(ctx any, repo any) *CIStore_RunIDs_Call {
-	return &CIStore_RunIDs_Call{Call: _e.mock.On("RunIDs", ctx, repo)}
+//   - id domain.RepoID
+func (_e *CIStore_Expecter) RunIDs(ctx any, id any) *CIStore_RunIDs_Call {
+	return &CIStore_RunIDs_Call{Call: _e.mock.On("RunIDs", ctx, id)}
 }
 
-func (_c *CIStore_RunIDs_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *CIStore_RunIDs_Call {
+func (_c *CIStore_RunIDs_Call) Run(run func(ctx context.Context, id domain.RepoID)) *CIStore_RunIDs_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -1536,7 +1536,7 @@ func (_c *CIStore_RunIDs_Call) Return(int64s []int64, err error) *CIStore_RunIDs
 	return _c
 }
 
-func (_c *CIStore_RunIDs_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) ([]int64, error)) *CIStore_RunIDs_Call {
+func (_c *CIStore_RunIDs_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) ([]int64, error)) *CIStore_RunIDs_Call {
 	_c.Call.Return(run)
 	return _c
 }

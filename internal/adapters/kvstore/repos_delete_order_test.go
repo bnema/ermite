@@ -98,7 +98,7 @@ func TestDeleteRemovesForeignReaderTokens(t *testing.T) {
 			assert.False(t, ok, "cut=%v: %q survives", cutAfterRecord, k)
 		}
 		ci := s.CI()
-		_, err := ci.GetRun(ctx, mustRepoName(t, rekeyForeign), fr.runID)
+		_, err := ci.GetRun(ctx, scopeOfRepo(t, s, mustRepoName(t, rekeyForeign)).id(), fr.runID)
 		assert.NoError(t, err, "the foreign run stays")
 		_, err = ci.GetJob(ctx, fr.runID, 1, fr.jobID)
 		assert.NoError(t, err, "the foreign job stays")
@@ -126,7 +126,7 @@ func TestSweepAfterAnInterruptedChunkLeavesNoCheck(t *testing.T) {
 		return draft
 	})
 	require.NoError(t, err)
-	run, err := ci.GetRun(ctx, repo, d.Run.ID)
+	run, err := ci.GetRun(ctx, ci.RepoIDForTest(t, repo), d.Run.ID)
 	require.NoError(t, err)
 	run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, rekeyCreated
 	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, repo), Runs: []domain.CIRun{run}})

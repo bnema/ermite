@@ -49,19 +49,19 @@ type Mirrors struct {
 	cfg      MirrorsConfig
 	configMu sync.RWMutex // configuration changes; held for reads only around store reads and writes, never during a push
 	mu       sync.Mutex
-	gens     map[domain.RepoName]mirrorGen
-	flights  map[domain.RepoName]*mirrorFlight
+	gens     map[domain.RepoID]mirrorGen     // by repository ID: a repository created again under a name starts clean
+	flights  map[domain.RepoID]*mirrorFlight // by repository ID
 	flightWG sync.WaitGroup // one per flight, for tests that wait for the queue to drain
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 	start    sync.Once
 	closed   bool
-	jobs     chan domain.RepoName
+	jobs     chan domain.RepoID
 
 	scheduleMu sync.Mutex
 	lastMinute time.Time
-	deferred   map[domain.RepoName]struct{} // due, but the queue was full
+	deferred   map[domain.RepoID]struct{} // due, but the queue was full
 
 	keyMu      sync.Mutex
 	key        ed25519.PrivateKey
@@ -88,10 +88,10 @@ func NewMirrors(cfg MirrorsConfig) *Mirrors {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Mirrors{
 		cfg: cfg, ctx: ctx, cancel: cancel,
-		gens:       make(map[domain.RepoName]mirrorGen),
-		flights:    make(map[domain.RepoName]*mirrorFlight),
-		deferred:   make(map[domain.RepoName]struct{}),
-		jobs:       make(chan domain.RepoName, cfg.QueueSize),
+		gens:       make(map[domain.RepoID]mirrorGen),
+		flights:    make(map[domain.RepoID]*mirrorFlight),
+		deferred:   make(map[domain.RepoID]struct{}),
+		jobs:       make(chan domain.RepoID, cfg.QueueSize),
 		lastMinute: cfg.Clock.Now().UTC().Truncate(time.Minute),
 	}
 }

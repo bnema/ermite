@@ -638,7 +638,7 @@ func TestPushCheckRefusesARepositoryReplacedAfterOpen(t *testing.T) {
 	const ref = "refs/heads/main"
 	updates := []domain.RefUpdate{{Ref: ref, Old: domain.ZeroOID, New: oidA}}
 	require.ErrorIs(t, f.pushes.Check(ctx, domain.Root(), e.repo, id, updates, ports.PushObjects{}), domain.ErrNotFound)
-	_, err = e.store.CI().GetRefTip(ctx, e.repo, ref)
+	_, err = e.store.CI().GetRefTip(ctx, replacement.ID, ref)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -727,10 +727,10 @@ func TestPushCheckOfAReplacedRepositoryLeavesEveryTip(t *testing.T) {
 	}
 	require.ErrorIs(t, f.pushes.Check(ctx, domain.Root(), e.repo, old.ID, updates, ports.PushObjects{}), domain.ErrNotFound)
 	for _, want := range before {
-		got, err := e.store.CI().GetRefTip(ctx, e.repo, want.Ref)
+		got, err := e.store.CI().GetRefTip(ctx, newID, want.Ref)
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
 	}
-	_, err = e.store.CI().GetRefTip(ctx, e.repo, "refs/heads/feat")
+	_, err = e.store.CI().GetRefTip(ctx, newID, "refs/heads/feat")
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }

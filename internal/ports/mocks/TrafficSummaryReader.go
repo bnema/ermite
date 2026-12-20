@@ -48,8 +48,8 @@ func (_m *TrafficSummaryReader) EXPECT() *TrafficSummaryReader_Expecter {
 }
 
 // RepoSummary provides a mock function for the type TrafficSummaryReader
-func (_mock *TrafficSummaryReader) RepoSummary(context1 context.Context, repoName domain.RepoName) (domain.TrafficCounts, error) {
-	ret := _mock.Called(context1, repoName)
+func (_mock *TrafficSummaryReader) RepoSummary(context1 context.Context, repoID domain.RepoID) (domain.TrafficCounts, error) {
+	ret := _mock.Called(context1, repoID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RepoSummary")
@@ -57,16 +57,16 @@ func (_mock *TrafficSummaryReader) RepoSummary(context1 context.Context, repoNam
 
 	var r0 domain.TrafficCounts
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (domain.TrafficCounts, error)); ok {
-		return returnFunc(context1, repoName)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (domain.TrafficCounts, error)); ok {
+		return returnFunc(context1, repoID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) domain.TrafficCounts); ok {
-		r0 = returnFunc(context1, repoName)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) domain.TrafficCounts); ok {
+		r0 = returnFunc(context1, repoID)
 	} else {
 		r0 = ret.Get(0).(domain.TrafficCounts)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(context1, repoName)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(context1, repoID)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -80,20 +80,20 @@ type TrafficSummaryReader_RepoSummary_Call struct {
 
 // RepoSummary is a helper method to define mock.On call
 //   - context1 context.Context
-//   - repoName domain.RepoName
-func (_e *TrafficSummaryReader_Expecter) RepoSummary(context1 any, repoName any) *TrafficSummaryReader_RepoSummary_Call {
-	return &TrafficSummaryReader_RepoSummary_Call{Call: _e.mock.On("RepoSummary", context1, repoName)}
+//   - repoID domain.RepoID
+func (_e *TrafficSummaryReader_Expecter) RepoSummary(context1 any, repoID any) *TrafficSummaryReader_RepoSummary_Call {
+	return &TrafficSummaryReader_RepoSummary_Call{Call: _e.mock.On("RepoSummary", context1, repoID)}
 }
 
-func (_c *TrafficSummaryReader_RepoSummary_Call) Run(run func(context1 context.Context, repoName domain.RepoName)) *TrafficSummaryReader_RepoSummary_Call {
+func (_c *TrafficSummaryReader_RepoSummary_Call) Run(run func(context1 context.Context, repoID domain.RepoID)) *TrafficSummaryReader_RepoSummary_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -108,7 +108,7 @@ func (_c *TrafficSummaryReader_RepoSummary_Call) Return(trafficCounts domain.Tra
 	return _c
 }
 
-func (_c *TrafficSummaryReader_RepoSummary_Call) RunAndReturn(run func(context1 context.Context, repoName domain.RepoName) (domain.TrafficCounts, error)) *TrafficSummaryReader_RepoSummary_Call {
+func (_c *TrafficSummaryReader_RepoSummary_Call) RunAndReturn(run func(context1 context.Context, repoID domain.RepoID) (domain.TrafficCounts, error)) *TrafficSummaryReader_RepoSummary_Call {
 	_c.Call.Return(run)
 	return _c
 }

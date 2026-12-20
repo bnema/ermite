@@ -292,7 +292,8 @@ func (s *CISettings) CreateEnvironment(ctx context.Context, p domain.Principal, 
 
 // ListEnvironments lists the environments of a repository, ordered by name.
 func (s *CISettings) ListEnvironments(ctx context.Context, p domain.Principal, repo domain.RepoName, size int, token string) (ports.EnvironmentPage, error) {
-	if _, err := s.repoAccess(ctx, p, repo); err != nil {
+	id, err := s.repoAccess(ctx, p, repo)
+	if err != nil {
 		return ports.EnvironmentPage{}, err
 	}
 	n, err := pageSize(size)
@@ -303,7 +304,7 @@ func (s *CISettings) ListEnvironments(ctx context.Context, p domain.Principal, r
 	if err != nil {
 		return ports.EnvironmentPage{}, err
 	}
-	all, err := s.store.ListEnvironments(ctx, repo)
+	all, err := s.store.ListEnvironments(ctx, id)
 	if err != nil {
 		return ports.EnvironmentPage{}, err
 	}

@@ -27,10 +27,11 @@ func (c *CI) holder() ports.CIHold {
 	return c.hold
 }
 
-// held reports whether the head of a branch is held.
-func (c *CI) held(ctx context.Context, repo domain.RepoName, branch string, sha domain.ObjectID) bool {
+// held reports whether the head of a branch of the repository of ID id, named
+// repo, is held.
+func (c *CI) held(ctx context.Context, repo domain.RepoName, id domain.RepoID, branch string, sha domain.ObjectID) bool {
 	h := c.holder()
-	if h == nil || branch == "" || sha.IsZero() || !h.Held(ctx, repo, branch, sha) {
+	if h == nil || branch == "" || sha.IsZero() || !h.Held(ctx, id, branch, sha) {
 		return false
 	}
 	ctxLog(ctx).Debug().Str("repo", repo.String()).Str("branch", branch).Str("sha", sha.String()).Msg("ci: the head is held: its runs wait for the release")
@@ -38,13 +39,13 @@ func (c *CI) held(ctx context.Context, repo domain.RepoName, branch string, sha 
 }
 
 // heldRef reports whether a pushed branch is set to a held head.
-func (c *CI) heldRef(ctx context.Context, repo domain.RepoName, u domain.RefUpdate) bool {
+func (c *CI) heldRef(ctx context.Context, repo domain.RepoName, id domain.RepoID, u domain.RefUpdate) bool {
 	branch, ok := strings.CutPrefix(u.Ref, "refs/heads/")
 	if !ok {
 		return false
 	}
 	sha, err := domain.ParseObjectID(u.New)
-	return err == nil && c.held(ctx, repo, branch, sha)
+	return err == nil && c.held(ctx, repo, id, branch, sha)
 }
 
 // heldPull reports whether the runs of a merge request activity wait for the
@@ -55,7 +56,7 @@ func (c *CI) heldPull(ctx context.Context, e pullEvent, mr domain.MergeRequest, 
 	}
 	switch e.action {
 	case domain.PullOpened, domain.PullSynchronize, domain.PullReopened:
-		return c.held(ctx, e.repo, mr.Source, st.head)
+		return c.held(ctx, e.repo, e.repoID, mr.Source, st.head)
 	}
 	return false
 }
@@ -83,7 +84,7 @@ func (c *CI) ReleaseHold(ctx context.Context, repo domain.RepoName, id domain.Re
 		old = cs[0].Parents[0].String()
 	}
 	updates := []domain.RefUpdate{{Ref: "refs/heads/" + branch, Old: old, New: sha.String()}}
-	actor, pusher, trusted := c.scheduleActor(ctx, repo, branch, sha)
+	actor, pusher, trusted := c.scheduleActor(ctx, repo, id, branch, sha)
 	done := c.pushLifecycle(ctx, repo, id, 2)
 	defer done()
 	defer c.onBranchesMoved(ctx, repo, id, updates, actor, pusher, trusted, true, true)

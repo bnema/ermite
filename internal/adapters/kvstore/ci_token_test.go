@@ -123,7 +123,7 @@ func TestCIActionResolutionsAreKeptPerAttemptAndSwept(t *testing.T) {
 	tok := repoToken("t1", "ermitegh_x", jobRefT{RunID: d.Run.ID, JobID: d.Jobs[0].ID}, n, false)
 	_, err = ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), RepoTokens: []domain.CIRepoToken{tok}})
 	require.NoError(t, err)
-	run, _ := ci.GetRun(ctx, n, d.Run.ID)
+	run, _ := ci.GetRun(ctx, ci.RepoIDForTest(t, n), d.Run.ID)
 	run.Status, run.Conclusion, run.CompletedAt = domain.CICompleted, domain.CISuccess, created
 	job, _ := ci.GetJob(ctx, run.ID, 1, d.Jobs[0].ID)
 	job.Phase, job.Conclusion = domain.CIPhaseEnded, domain.CISuccess
@@ -311,7 +311,7 @@ func TestCIRepoTokenFlushSurvivesAConcurrentRepoMutate(t *testing.T) {
 	v, err := ci.Apply(ctx, ports.CIWrite{RepoID: ci.RepoIDForTest(t, n), Runs: []domain.CIRun{run}, RepoTokens: []domain.CIRepoToken{mixed}})
 	require.NoError(t, err)
 	restore()
-	stored, err := ci.GetRun(ctx, n, run.ID)
+	stored, err := ci.GetRun(ctx, ci.RepoIDForTest(t, n), run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, domain.CIInProgress, stored.Status)
 	assert.Equal(t, v, stored.Version)
@@ -414,7 +414,7 @@ func TestCIApplyGivesUpWhenTheRepositoryKeepsMoving(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrConflict)
 	restore()
 	assert.Equal(t, kvstore.ApplyTriesForTest, calls, "every attempt staged, none more")
-	stored, err := ci.GetRun(ctx, n, run.ID)
+	stored, err := ci.GetRun(ctx, ci.RepoIDForTest(t, n), run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, d.Run.Status, stored.Status)
 	assert.Equal(t, d.Run.Version, stored.Version)

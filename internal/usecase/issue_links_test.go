@@ -282,7 +282,7 @@ func TestAutoMergeClosesLinkedIssue(t *testing.T) {
 	checks := mocks.NewCIChecksReader(t)
 	r.mrs.SetChecks(checks)
 	enableAuto(t, r, mr)
-	checks.EXPECT().CommitChecks(mock.Anything, r.repo, r.head().String()).Return([]domain.CICheck{{Status: domain.CICompleted, Conclusion: domain.CISuccess}}, nil).Twice()
+	checks.EXPECT().CommitChecks(mock.Anything, r.repoID(t), r.head().String()).Return([]domain.CICheck{{Status: domain.CICompleted, Conclusion: domain.CISuccess}}, nil).Twice()
 	a := autoEvaluator(r, checks, nil, nil)
 	defer a.Close(r.ctx)
 	require.True(t, a.Evaluate(r.repoID(t)))

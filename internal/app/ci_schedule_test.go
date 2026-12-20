@@ -149,13 +149,13 @@ func TestScheduleReadsAgainAfterAPushToTheDefaultBranch(t *testing.T) {
 	}
 	tick("2026-03-04 10:05:00")
 	require.Len(t, c.scheduled(), 1)
-	assert.Equal(t, 1, ci.CachedSchedules(c.name("proj")), "the schedules are cached")
+	assert.Equal(t, 1, ci.CachedSchedules(c.id("proj")), "the schedules are cached")
 
 	// 10:07 matches no */5 entry; the new file fires every minute.
 	c.push("main", scheduleWorkflow("* * * * *"), "")
 	tick("2026-03-04 10:06:00")
 	require.Len(t, c.scheduled(), 2, "the pushed workflow is the one scheduled")
-	assert.Equal(t, 1, ci.CachedSchedules(c.name("proj")))
+	assert.Equal(t, 1, ci.CachedSchedules(c.id("proj")))
 
 	// A push to another branch changes nothing; a push that removes the schedule
 	// ends it.
@@ -169,7 +169,7 @@ func TestScheduleReadsAgainAfterAPushToTheDefaultBranch(t *testing.T) {
 	tick("2026-03-04 10:08:00")
 	c.waitFor("the push run of the new file", func() bool { return len(c.runs()) == 4 })
 	assert.Len(t, scheduleRuns(c.runs()), 3, "no schedule left on the default branch")
-	assert.Equal(t, 0, ci.CachedSchedules(c.name("proj")))
+	assert.Equal(t, 0, ci.CachedSchedules(c.id("proj")))
 }
 
 func TestScheduleIsRemovedWithTheRepository(t *testing.T) {
@@ -179,24 +179,30 @@ func TestScheduleIsRemovedWithTheRepository(t *testing.T) {
 	clk.set("2026-03-04 10:01:00")
 	ci.ScheduleNow(c.ctx)
 	require.Len(t, c.scheduled(), 1)
-	require.Equal(t, 1, ci.CachedSchedules(c.name("proj")))
+	old := c.id("proj")
+	require.Equal(t, 1, ci.CachedSchedules(old))
 
 	_, err := c.root.repo.DeleteRepo(c.ctx, &pb.DeleteRepoRequest{Repo: "proj"})
 	require.NoError(t, err)
-	assert.Equal(t, -1, ci.CachedSchedules(c.name("proj")), "the cached schedules go with the repository")
+	assert.Equal(t, -1, ci.CachedSchedules(old), "the cached schedules go with the repository")
 
 	for _, at := range []string{"2026-03-04 10:02:00", "2026-03-04 10:03:00"} {
 		clk.set(at)
 		ci.ScheduleNow(c.ctx)
 	}
-	assert.Equal(t, -1, ci.CachedSchedules(c.name("proj")), "never scheduled again")
+	assert.Equal(t, -1, ci.CachedSchedules(old), "never scheduled again")
 
-	// The same name created again starts empty: no schedule until it has a workflow.
+	// The same name created again starts empty: no schedule until it has a
+	// workflow, and the cache of the old ID is not its own.
 	_, err = c.forge.Repos.Create(c.ctx, domain.Root(), createRepoParams(c.name("proj")))
 	require.NoError(t, err)
 	clk.set("2026-03-04 10:04:00")
 	ci.ScheduleNow(c.ctx)
 	assert.Empty(t, c.scheduled())
+	now := c.id("proj")
+	require.NotEqual(t, old, now)
+	assert.Equal(t, -1, ci.CachedSchedules(old))
+	assert.LessOrEqual(t, ci.CachedSchedules(now), 0, "the replacement shares no cache with the old repository")
 }
 
 // More repositories than one tick can handle, and a new minute at every tick:

@@ -80,18 +80,16 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 
 	// The runner path: the run source names the repository, the run is read
 	// under it (CI.loadRun).
-	runIDs, err := ci.RunIDs(ctx, renamed)
+	runIDs, err := ci.RunIDs(ctx, scopeOfRepo(t, s, renamed).id())
 	require.NoError(t, err)
 	require.Len(t, runIDs, 1)
 	runID := runIDs[0]
 	src, err := ci.GetRunSource(ctx, runID)
 	require.NoError(t, err)
 	assert.Equal(t, renamed, src.Repo)
-	run, err := ci.GetRun(ctx, src.Repo, runID)
+	run, err := ci.GetRun(ctx, src.RepoID, runID)
 	require.NoError(t, err)
-	assert.Equal(t, renamed, run.Repo)
-	_, err = ci.GetRun(ctx, proj, runID)
-	require.ErrorIs(t, err, domain.ErrNotFound, "the old name names nothing")
+	assert.Equal(t, renamed, run.Repo, "the run is named by the current name")
 
 	open, err := ci.ListOpenRuns(ctx)
 	require.NoError(t, err)
@@ -131,7 +129,7 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 	assert.Equal(t, 2, seen, "one ready job, one active job")
 
 	// The artifacts, through their id index.
-	listed, err := arts.RunArtifacts(ctx, renamed, runID)
+	listed, err := arts.RunArtifacts(ctx, src.RepoID, runID)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	got, err := arts.GetArtifact(ctx, listed[0].ID)
@@ -140,17 +138,17 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 	assert.Equal(t, renamed, got.Repo, "an artifact names the current repository")
 
 	// The release assets.
-	releases, err := rels.ListReleases(ctx, renamed)
+	releases, err := rels.ListReleases(ctx, scopeOfRepo(t, s, renamed).id())
 	require.NoError(t, err)
 	require.Len(t, releases, 1)
-	assets, err := rels.ListAssets(ctx, renamed, releases[0].ID)
+	assets, err := rels.ListAssets(ctx, scopeOfRepo(t, s, renamed).id(), releases[0].ID)
 	require.NoError(t, err)
 	require.Len(t, assets, 1)
 	assert.Equal(t, renamed, assets[0].Repo)
 	asset, err := rels.GetAsset(ctx, assets[0].ID)
 	require.NoError(t, err)
 	assert.Equal(t, renamed, asset.Repo)
-	byName, err := rels.GetAssetByName(ctx, renamed, releases[0].ID, asset.Name)
+	byName, err := rels.GetAssetByName(ctx, scopeOfRepo(t, s, renamed).id(), releases[0].ID, asset.Name)
 	require.NoError(t, err)
 	assert.Equal(t, renamed, byName.Repo)
 	all, err := rels.AllAssets(ctx)
@@ -173,7 +171,7 @@ func TestGlobalRecordsSurviveARename(t *testing.T) {
 	}
 
 	// The other repository is untouched.
-	ids2, err := ci.RunIDs(ctx, proj2)
+	ids2, err := ci.RunIDs(ctx, scopeOfRepo(t, s, proj2).id())
 	require.NoError(t, err)
 	require.Len(t, ids2, 1)
 	src2, err := ci.GetRunSource(ctx, ids2[0])
@@ -255,18 +253,19 @@ func TestScopedRecordsSurviveARename(t *testing.T) {
 func assertRenamedCI(t *testing.T, s *Store, name domain.RepoName) {
 	t.Helper()
 	ctx := context.Background()
-	runs, err := s.CI().ListRuns(ctx, name, 0, 10)
+	id := scopeOfRepo(t, s, name).id()
+	runs, err := s.CI().ListRuns(ctx, id, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, runs, 1)
 	run := runs[0]
 	assert.Equal(t, name, run.Repo)
-	checks, _, err := s.CI().ListChecks(ctx, name, run.CheckSha(), 10)
+	checks, _, err := s.CI().ListChecks(ctx, id, run.CheckSha(), 10)
 	require.NoError(t, err)
 	require.NotEmpty(t, checks)
 	for _, check := range checks {
 		assert.Equal(t, name, check.Repo)
 	}
-	listed, err := s.Artifacts().RunArtifacts(ctx, name, run.ID)
+	listed, err := s.Artifacts().RunArtifacts(ctx, id, run.ID)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, name, listed[0].Repo)
@@ -279,17 +278,17 @@ func assertRenamedReleases(t *testing.T, s *Store, name domain.RepoName) {
 	t.Helper()
 	ctx := context.Background()
 	rels := s.Releases()
-	listed, err := rels.ListReleases(ctx, name)
+	listed, err := rels.ListReleases(ctx, scopeOfRepo(t, s, name).id())
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, name, listed[0].Repo)
-	byID, err := rels.GetRelease(ctx, name, listed[0].ID)
+	byID, err := rels.GetRelease(ctx, scopeOfRepo(t, s, name).id(), listed[0].ID)
 	require.NoError(t, err)
 	assert.Equal(t, name, byID.Repo)
-	byTag, err := rels.GetReleaseByTag(ctx, name, listed[0].Tag)
+	byTag, err := rels.GetReleaseByTag(ctx, scopeOfRepo(t, s, name).id(), listed[0].Tag)
 	require.NoError(t, err)
 	assert.Equal(t, name, byTag.Repo)
-	latest, err := rels.GetLatestRelease(ctx, name)
+	latest, err := rels.GetLatestRelease(ctx, scopeOfRepo(t, s, name).id())
 	require.NoError(t, err)
 	assert.Equal(t, name, latest.Repo)
 }
@@ -297,18 +296,18 @@ func assertRenamedReleases(t *testing.T, s *Store, name domain.RepoName) {
 func assertRenamedSettingsAndData(t *testing.T, s *Store, name domain.RepoName) {
 	t.Helper()
 	ctx := context.Background()
-	envs, err := s.Settings().ListEnvironments(ctx, name)
+	envs, err := s.Settings().ListEnvironments(ctx, scopeOfRepo(t, s, name).id())
 	require.NoError(t, err)
 	require.Len(t, envs, 1)
 	assert.Equal(t, name, envs[0].Repo)
 	existing, err := s.Settings().CreateEnvironment(ctx, name, scopeOfRepo(t, s, name).id(), envs[0].Name, rekeyCreated.AddDate(0, 0, 1))
 	require.NoError(t, err)
 	assert.Equal(t, envs[0], existing)
-	langs, found, err := s.Languages().Get(ctx, name)
+	langs, found, err := s.Languages().Get(ctx, scopeOfRepo(t, s, name).id())
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, name, langs.Repo)
-	deps, err := s.Deps().Get(ctx, name)
+	deps, err := s.Deps().Get(ctx, scopeOfRepo(t, s, name).id())
 	require.NoError(t, err)
 	assert.Equal(t, name, deps.Repo)
 	listed, err := s.Deps().List(ctx)
@@ -329,13 +328,13 @@ func TestCancelRunAfterRename(t *testing.T) {
 		Store: s.CI(), Meta: s, Logs: cilogs.New(t.TempDir()), Bus: eventbus.New(), Clock: clock, Owner: "owner",
 	})
 	t.Cleanup(func() { ci.Close(ctx) })
-	ids, err := s.CI().RunIDs(ctx, renamed)
+	ids, err := s.CI().RunIDs(ctx, scopeOfRepo(t, s, renamed).id())
 	require.NoError(t, err)
 	require.Len(t, ids, 1)
 	run, err := ci.CancelRun(ctx, domain.Root(), renamed, ids[0])
 	require.NoError(t, err)
 	assert.Equal(t, renamed, run.Repo)
-	persisted, err := s.CI().GetRun(ctx, renamed, run.ID)
+	persisted, err := s.CI().GetRun(ctx, scopeOfRepo(t, s, renamed).id(), run.ID)
 	require.NoError(t, err)
 	assert.True(t, persisted.CancelRequested)
 }

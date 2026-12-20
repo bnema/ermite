@@ -138,9 +138,9 @@ func (c *CI) later(what string, fn func(ctx context.Context) error) {
 // entry and has not completed). Run ids are never reused, so a missing run or
 // job is gone for good. A read that fails says alive: nothing is dropped on a
 // doubt.
-func (c *CI) entryAlive(ctx context.Context, repo domain.RepoName, e domain.CIConcurrencyEntry) bool {
+func (c *CI) entryAlive(ctx context.Context, repoID domain.RepoID, e domain.CIConcurrencyEntry) bool {
 	if e.JobID == "" {
-		run, err := c.cfg.Store.GetRun(ctx, repo, e.RunID)
+		run, err := c.cfg.Store.GetRun(ctx, repoID, e.RunID)
 		if err != nil {
 			return !errors.Is(err, domain.ErrNotFound)
 		}
@@ -151,7 +151,7 @@ func (c *CI) entryAlive(ctx context.Context, repo domain.RepoName, e domain.CICo
 	case errors.Is(err, domain.ErrNotFound):
 		// A matrix leg that took its group is written with the flush that
 		// follows: without its record yet, it lives as long as its run's attempt.
-		return c.entryAlive(ctx, repo, domain.CIConcurrencyEntry{RunID: e.RunID, Attempt: e.Attempt})
+		return c.entryAlive(ctx, repoID, domain.CIConcurrencyEntry{RunID: e.RunID, Attempt: e.Attempt})
 	case err != nil:
 		return true
 	}
@@ -189,15 +189,15 @@ func firstNonEmpty(a, b string) string {
 // its mark; and an entry marked as pending or holding that the record does not
 // name any more is marked replaced (it should not happen, the batch writes both,
 // and it is cancelled if it does).
-func (c *CI) prune(ctx context.Context, repo domain.RepoName, group string, st *domain.CIConcurrencyGroupState) (more bool) {
+func (c *CI) prune(ctx context.Context, repoID domain.RepoID, group string, st *domain.CIConcurrencyGroupState) (more bool) {
 	rec := &st.Record
-	if rec.Running != nil && !c.entryAlive(ctx, repo, *rec.Running) {
+	if rec.Running != nil && !c.entryAlive(ctx, repoID, *rec.Running) {
 		delete(st.Marks, rec.Running.Key())
 		rec.Running = nil
 	}
 	alive := rec.Pending[:0:0]
 	for _, p := range rec.Pending {
-		if c.entryAlive(ctx, repo, p) {
+		if c.entryAlive(ctx, repoID, p) {
 			alive = append(alive, p)
 		} else {
 			delete(st.Marks, p.Key())
@@ -227,7 +227,7 @@ func (c *CI) prune(ctx context.Context, repo domain.RepoName, group string, st *
 		m := st.Marks[k]
 		var prune, replace bool
 		switch {
-		case !c.entryAlive(ctx, repo, m.Entry):
+		case !c.entryAlive(ctx, repoID, m.Entry):
 			prune = true
 		case !m.State.Owed() && !rec.Names(m.Entry):
 			replace = true
@@ -272,7 +272,7 @@ func (c *CI) updateGroupMore(ctx context.Context, repo domain.RepoName, repoID d
 			e := *r
 			was = &e
 		}
-		more = c.prune(ctx, repo, group, st)
+		more = c.prune(ctx, repoID, group, st)
 		if err := fn(st); err != nil {
 			return err
 		}
@@ -352,16 +352,16 @@ func (c *CI) cancelLater(group string, e domain.CIConcurrencyEntry, why domain.C
 // where it stands: its own record does not say want yet (a promotion whose
 // planning failed or was lost, or a crash between the write of the group and the
 // write of the entry). An entry that is gone or over is the pruning's business.
-func (c *CI) entryNeeds(ctx context.Context, repo domain.RepoName, group string, e domain.CIConcurrencyEntry, want domain.CIConcurrencyState) bool {
+func (c *CI) entryNeeds(ctx context.Context, repoID domain.RepoID, group string, e domain.CIConcurrencyEntry, want domain.CIConcurrencyState) bool {
 	if e.JobID == "" {
-		run, err := c.cfg.Store.GetRun(ctx, repo, e.RunID)
+		run, err := c.cfg.Store.GetRun(ctx, repoID, e.RunID)
 		return err == nil && run.Status != domain.CICompleted && run.Attempt == e.Attempt && run.Concurrency.State != want
 	}
 	j, err := c.cfg.Store.GetJob(ctx, e.RunID, e.Attempt, e.JobID)
 	if errors.Is(err, domain.ErrNotFound) {
 		// A leg the group names whose record is not written: the run has to be
 		// planned, which expands its matrix, while its attempt is open.
-		run, err := c.cfg.Store.GetRun(ctx, repo, e.RunID)
+		run, err := c.cfg.Store.GetRun(ctx, repoID, e.RunID)
 		return err == nil && run.Status != domain.CICompleted && run.Attempt == e.Attempt
 	}
 	if err != nil || j.Ended() || j.Phase != domain.CIPhaseWaiting {
@@ -420,12 +420,12 @@ func (c *CI) ReconcileConcurrency(ctx context.Context) {
 			if r.Canceling {
 				c.cancelLater(st.Marks[r.Key()].Group, *r, domain.CIConcurrencyReplaced)
 			}
-			if c.entryNeeds(ctx, g.Repo, g.Group, *r, domain.CIConcurrencyHolding) {
+			if c.entryNeeds(ctx, g.RepoID, g.Group, *r, domain.CIConcurrencyHolding) {
 				c.wake(g.Repo, g.RepoID, g.Group, *r)
 			}
 		}
 		for _, p := range st.Record.Pending {
-			if c.entryNeeds(ctx, g.Repo, g.Group, p, domain.CIConcurrencyPending) {
+			if c.entryNeeds(ctx, g.RepoID, g.Group, p, domain.CIConcurrencyPending) {
 				c.wake(g.Repo, g.RepoID, g.Group, p)
 			}
 		}
@@ -672,7 +672,7 @@ func (rs *runState) evalRunConcurrency(ctx context.Context, wf *workflow.Workflo
 		if conc.Group == "" {
 			return conc, nil
 		}
-		repo, err := rs.c.cfg.Meta.Get(ctx, rs.run.Repo)
+		repo, err := rs.c.cfg.Meta.GetByID(ctx, rs.repoID())
 		if err != nil {
 			return domain.CIConcurrency{}, err
 		}

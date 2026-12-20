@@ -49,16 +49,16 @@ func (_m *DepsRunner) EXPECT() *DepsRunner_Expecter {
 }
 
 // CancelDepsRun provides a mock function for the type DepsRunner
-func (_mock *DepsRunner) CancelDepsRun(ctx context.Context, repo domain.RepoName, runID int64) error {
-	ret := _mock.Called(ctx, repo, runID)
+func (_mock *DepsRunner) CancelDepsRun(ctx context.Context, repoID domain.RepoID, runID int64) error {
+	ret := _mock.Called(ctx, repoID, runID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CancelDepsRun")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) error); ok {
-		r0 = returnFunc(ctx, repo, runID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) error); ok {
+		r0 = returnFunc(ctx, repoID, runID)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -72,21 +72,21 @@ type DepsRunner_CancelDepsRun_Call struct {
 
 // CancelDepsRun is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - runID int64
-func (_e *DepsRunner_Expecter) CancelDepsRun(ctx any, repo any, runID any) *DepsRunner_CancelDepsRun_Call {
-	return &DepsRunner_CancelDepsRun_Call{Call: _e.mock.On("CancelDepsRun", ctx, repo, runID)}
+func (_e *DepsRunner_Expecter) CancelDepsRun(ctx any, repoID any, runID any) *DepsRunner_CancelDepsRun_Call {
+	return &DepsRunner_CancelDepsRun_Call{Call: _e.mock.On("CancelDepsRun", ctx, repoID, runID)}
 }
 
-func (_c *DepsRunner_CancelDepsRun_Call) Run(run func(ctx context.Context, repo domain.RepoName, runID int64)) *DepsRunner_CancelDepsRun_Call {
+func (_c *DepsRunner_CancelDepsRun_Call) Run(run func(ctx context.Context, repoID domain.RepoID, runID int64)) *DepsRunner_CancelDepsRun_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -106,14 +106,14 @@ func (_c *DepsRunner_CancelDepsRun_Call) Return(err error) *DepsRunner_CancelDep
 	return _c
 }
 
-func (_c *DepsRunner_CancelDepsRun_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, runID int64) error) *DepsRunner_CancelDepsRun_Call {
+func (_c *DepsRunner_CancelDepsRun_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, runID int64) error) *DepsRunner_CancelDepsRun_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetDepsRun provides a mock function for the type DepsRunner
-func (_mock *DepsRunner) GetDepsRun(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error) {
-	ret := _mock.Called(ctx, repo, id)
+func (_mock *DepsRunner) GetDepsRun(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error) {
+	ret := _mock.Called(ctx, repoID, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetDepsRun")
@@ -121,16 +121,16 @@ func (_mock *DepsRunner) GetDepsRun(ctx context.Context, repo domain.RepoName, i
 
 	var r0 domain.CIRun
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) (domain.CIRun, error)); ok {
-		return returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) (domain.CIRun, error)); ok {
+		return returnFunc(ctx, repoID, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int64) domain.CIRun); ok {
-		r0 = returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int64) domain.CIRun); ok {
+		r0 = returnFunc(ctx, repoID, id)
 	} else {
 		r0 = ret.Get(0).(domain.CIRun)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int64) error); ok {
-		r1 = returnFunc(ctx, repo, id)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int64) error); ok {
+		r1 = returnFunc(ctx, repoID, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -144,21 +144,21 @@ type DepsRunner_GetDepsRun_Call struct {
 
 // GetDepsRun is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - repoID domain.RepoID
 //   - id int64
-func (_e *DepsRunner_Expecter) GetDepsRun(ctx any, repo any, id any) *DepsRunner_GetDepsRun_Call {
-	return &DepsRunner_GetDepsRun_Call{Call: _e.mock.On("GetDepsRun", ctx, repo, id)}
+func (_e *DepsRunner_Expecter) GetDepsRun(ctx any, repoID any, id any) *DepsRunner_GetDepsRun_Call {
+	return &DepsRunner_GetDepsRun_Call{Call: _e.mock.On("GetDepsRun", ctx, repoID, id)}
 }
 
-func (_c *DepsRunner_GetDepsRun_Call) Run(run func(ctx context.Context, repo domain.RepoName, id int64)) *DepsRunner_GetDepsRun_Call {
+func (_c *DepsRunner_GetDepsRun_Call) Run(run func(ctx context.Context, repoID domain.RepoID, id int64)) *DepsRunner_GetDepsRun_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int64
 		if args[2] != nil {
@@ -178,7 +178,7 @@ func (_c *DepsRunner_GetDepsRun_Call) Return(cIRun domain.CIRun, err error) *Dep
 	return _c
 }
 
-func (_c *DepsRunner_GetDepsRun_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error)) *DepsRunner_GetDepsRun_Call {
+func (_c *DepsRunner_GetDepsRun_Call) RunAndReturn(run func(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error)) *DepsRunner_GetDepsRun_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -230,8 +230,8 @@ func (m *MergeRequests) SetChecks(checks ports.CIChecksReader) { m.checks = chec
 func (s *AutoMerge) Evaluate(repo domain.RepoID) bool { return s.evaluate(repo) }
 
 // QueuePush exposes the normal trigger queue for activity accounting tests.
-func (c *CI) QueuePush(ctx context.Context, repo domain.RepoName) {
-	c.enqueue(ctx, repo, "", []domain.RefUpdate{{Ref: "refs/heads/main"}}, "owner", domain.PusherOf(domain.Root()), true)
+func (c *CI) QueuePush(ctx context.Context, repo domain.RepoName, id domain.RepoID) {
+	c.enqueue(ctx, repo, id, []domain.RefUpdate{{Ref: "refs/heads/main"}}, "owner", domain.PusherOf(domain.Root()), true)
 }
 
 // PlanQueuedPush handles the next queued trigger without starting workers.
@@ -252,7 +252,7 @@ func (c *CI) QueuePull(repo domain.RepoName, id domain.RepoID, number int64) {
 // FinishQueuedPull completes one test activity without planning workflows.
 func (c *CI) FinishQueuedPull() {
 	e := <-c.pull.events
-	c.finishPull(pullKey{repo: e.repo, number: e.number})
+	c.finishPull(e.key())
 	c.kickAutoMerge(c.ctx, e.repoID)
 }
 
@@ -295,7 +295,7 @@ func (c *CI) StartPullRunsForTest(ctx context.Context, mr domain.MergeRequest, a
 // pull_request runs for a clean merge at its head; it returns the action.
 func (c *CI) StartQueuedPullRuns(ctx context.Context, mr domain.MergeRequest) (string, error) {
 	e := <-c.pull.events
-	defer c.finishPull(pullKey{repo: e.repo, number: e.number})
+	defer c.finishPull(e.key())
 	return e.action, c.startPullRuns(ctx, e, mr, pullState{head: e.head, merge: e.head, clean: true}, false)
 }
 
@@ -308,12 +308,12 @@ func (e *Events) AnonymousWatchClients() int {
 
 // ScheduleRepoForTest starts the scheduled workflows of repo due at minute, as
 // a pass of the scheduler does.
-func (c *CI) ScheduleRepoForTest(ctx context.Context, repo domain.RepoName, minute time.Time) error {
+func (c *CI) ScheduleRepoForTest(ctx context.Context, repo domain.Repo, minute time.Time) error {
 	return c.scheduleRepo(ctx, repo, minute)
 }
 
 // HandleRunEventForTest handles the workflow_run event of run, as the run
 // event worker does.
-func (c *CI) HandleRunEventForTest(ctx context.Context, run domain.CIRun, action string) error {
-	return c.handleRunEvent(ctx, runEvent{run: run, action: action, log: zerowrap.FromCtx(ctx)})
+func (c *CI) HandleRunEventForTest(ctx context.Context, id domain.RepoID, run domain.CIRun, action string) error {
+	return c.handleRunEvent(ctx, runEvent{repoID: id, run: run, action: action, log: zerowrap.FromCtx(ctx)})
 }

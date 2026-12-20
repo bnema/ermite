@@ -140,8 +140,9 @@ func TestTrafficReads(t *testing.T) {
 	require.NoError(t, err)
 	b, err := domain.ParseRepoName("b")
 	require.NoError(t, err)
-	for _, repo := range []domain.RepoName{a, b} {
-		require.NoError(t, db.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: clock.t.Add(-90 * 24 * time.Hour), Visibility: domain.VisibilityPrivate}))
+	aID := domain.NewRepoID()
+	for _, r := range []domain.Repo{{ID: aID, Name: a}, {ID: domain.NewRepoID(), Name: b}} {
+		require.NoError(t, db.Create(ctx, domain.Repo{ID: r.ID, Name: r.Name, CreatedAt: clock.t.Add(-90 * 24 * time.Hour), Visibility: domain.VisibilityPrivate}))
 	}
 	hits := []domain.TrafficHit{
 		{Repo: a, Kind: domain.TrafficView, At: clock.t, ReferrerDomain: "example.test"},
@@ -153,7 +154,7 @@ func TestTrafficReads(t *testing.T) {
 	}
 	require.NoError(t, db.Traffic().Record(ctx, hits))
 	for _, window := range []time.Duration{24 * time.Hour, 30 * 24 * time.Hour} {
-		report, err := tr.RepoTraffic(ctx, a, window)
+		report, err := tr.RepoTraffic(ctx, aID, window)
 		require.NoError(t, err)
 		size, views := 30, uint64(2)
 		if window == 24*time.Hour {
@@ -168,17 +169,17 @@ func TestTrafficReads(t *testing.T) {
 			require.True(t, report.Points[i-1].Start.Before(report.Points[i].Start))
 		}
 	}
-	_, err = tr.RepoTraffic(ctx, a, time.Hour)
+	_, err = tr.RepoTraffic(ctx, aID, time.Hour)
 	require.ErrorIs(t, err, domain.ErrInvalid)
-	daily, err := tr.RepoDaily(ctx, a, 4)
+	daily, err := tr.RepoDaily(ctx, aID, 4)
 	require.NoError(t, err)
 	require.Equal(t, []uint64{0, 1, 0, 2}, daily)
-	counts, err := tr.RepoSummary(ctx, a)
+	counts, err := tr.RepoSummary(ctx, aID)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), counts.Views)
 	require.Equal(t, uint64(1), counts.Clones)
 	require.Equal(t, uint64(1), counts.Bots)
-	hourly, err := tr.RepoHourly(ctx, a)
+	hourly, err := tr.RepoHourly(ctx, aID)
 	require.NoError(t, err)
 	require.Len(t, hourly, 24)
 	require.Equal(t, clock.t.Truncate(time.Hour).Add(-23*time.Hour), hourly[0].Start)
@@ -196,7 +197,7 @@ func TestTrafficReads(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), forge.Totals.Views)
 	require.Equal(t, uint64(3), forge.Totals.Clones)
-	_, err = tr.RepoDaily(ctx, a, 91)
+	_, err = tr.RepoDaily(ctx, aID, 91)
 	require.ErrorIs(t, err, domain.ErrInvalid)
 	_, err = tr.Forge(ctx, 0)
 	require.ErrorIs(t, err, domain.ErrInvalid)
@@ -211,7 +212,8 @@ func TestTrafficForgeReferrerRanking(t *testing.T) {
 	tr := usecase.NewTraffic(usecase.TrafficConfig{Store: db.Traffic(), Clock: clock})
 	repo, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
-	require.NoError(t, db.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: clock.t, Visibility: domain.VisibilityPrivate}))
+	id := domain.NewRepoID()
+	require.NoError(t, db.Create(ctx, domain.Repo{ID: id, Name: repo, CreatedAt: clock.t, Visibility: domain.VisibilityPrivate}))
 	var hits []domain.TrafficHit
 	for i := range 25 {
 		hits = append(hits, domain.TrafficHit{Repo: repo, Kind: domain.TrafficView, At: clock.t, ReferrerDomain: fmt.Sprintf("site%02d.test", i)})
@@ -223,7 +225,7 @@ func TestTrafficForgeReferrerRanking(t *testing.T) {
 	require.Len(t, result.Referrers, 20)
 	require.Equal(t, ports.TrafficReferrer{Domain: "site24.test", Count: 2}, result.Referrers[0])
 	require.Equal(t, "site00.test", result.Referrers[1].Domain)
-	report, err := tr.RepoTraffic(ctx, repo, 24*time.Hour)
+	report, err := tr.RepoTraffic(ctx, id, 24*time.Hour)
 	require.NoError(t, err)
 	require.Len(t, report.Referrers, 10)
 	require.Equal(t, result.Referrers[:10], report.Referrers)
@@ -238,15 +240,19 @@ func TestTrafficHitDoesNotReachRecreatedRepository(t *testing.T) {
 	tr := usecase.NewTraffic(usecase.TrafficConfig{Store: db.Traffic(), Clock: clock})
 	repo, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
-	require.NoError(t, db.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: clock.t.Add(-time.Hour), Visibility: domain.VisibilityPrivate}))
+	oldID, newID := domain.NewRepoID(), domain.NewRepoID()
+	require.NoError(t, db.Create(ctx, domain.Repo{ID: oldID, Name: repo, CreatedAt: clock.t.Add(-time.Hour), Visibility: domain.VisibilityPrivate}))
 	tr.Hit(repo, domain.TrafficView, netip.MustParseAddr("192.0.2.1"), "Mozilla", "https://old.example/")
 	require.NoError(t, deleteNamed(ctx, db, repo))
-	require.NoError(t, db.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: clock.t.Add(time.Minute), Visibility: domain.VisibilityPublic}))
+	require.NoError(t, db.Create(ctx, domain.Repo{ID: newID, Name: repo, CreatedAt: clock.t.Add(time.Minute), Visibility: domain.VisibilityPublic}))
 	tr.Close(ctx)
-	report, err := tr.RepoTraffic(ctx, repo, 24*time.Hour)
+	report, err := tr.RepoTraffic(ctx, newID, 24*time.Hour)
 	require.NoError(t, err)
 	require.Zero(t, report.Totals.Views)
 	require.Empty(t, report.Referrers)
+	report, err = tr.RepoTraffic(ctx, oldID, 24*time.Hour)
+	require.NoError(t, err)
+	require.Zero(t, report.Totals.Views, "the deleted ID reads nothing")
 }
 
 func TestTrafficVisitorNetworkIdentity(t *testing.T) {
@@ -284,10 +290,11 @@ func TestTrafficVisitorNetworkIdentity(t *testing.T) {
 			db, err := kvstore.Open(ctx, t.TempDir())
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, db.Close(ctx)) })
-			require.NoError(t, db.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: repo, CreatedAt: clock.t.Add(-time.Hour), Visibility: domain.VisibilityPrivate}))
+			id := domain.NewRepoID()
+			require.NoError(t, db.Create(ctx, domain.Repo{ID: id, Name: repo, CreatedAt: clock.t.Add(-time.Hour), Visibility: domain.VisibilityPrivate}))
 			require.NoError(t, db.Traffic().Record(ctx, hits))
 			reader := usecase.NewTraffic(usecase.TrafficConfig{Store: db.Traffic(), Clock: clock})
-			counts, err := reader.RepoSummary(ctx, repo)
+			counts, err := reader.RepoSummary(ctx, id)
 			require.NoError(t, err)
 			require.Equal(t, uint64(2), counts.Views)
 			require.Equal(t, tc.uniques, counts.ViewUniques)

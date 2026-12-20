@@ -27,8 +27,8 @@ func (m *Mirrors) Start() {
 					select {
 					case <-m.ctx.Done():
 						return
-					case repo := <-m.jobs:
-						m.run(repo)
+					case id := <-m.jobs:
+						m.run(id)
 					}
 				}
 			}()
@@ -63,14 +63,19 @@ func (m *Mirrors) Close(ctx context.Context) {
 	}
 }
 
-// OnPush marks the repository dirty without I/O or waiting for a worker.
-func (m *Mirrors) OnPush(_ context.Context, repo domain.RepoName, _ []domain.RefUpdate) {
+// OnPush marks the repository of ID id dirty without I/O or waiting for a
+// worker. A repository created again under a name has another ID: the marks
+// of the one deleted never make it look clean or dirty.
+func (m *Mirrors) OnPush(_ context.Context, id domain.RepoID, _ []domain.RefUpdate) {
+	if id == "" {
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.closed {
-		g := m.gens[repo]
+		g := m.gens[id]
 		g.dirty++
-		m.gens[repo] = g
+		m.gens[id] = g
 	}
 }
 
@@ -95,22 +100,22 @@ func (m *Mirrors) ScheduleNow(ctx context.Context) {
 	if newMinute {
 		m.lastMinute = minute
 	}
-	live := make(map[domain.RepoName]bool, len(repos))
+	live := make(map[domain.RepoID]bool, len(repos))
 	for _, r := range repos {
 		if ctx.Err() != nil {
 			return
 		}
-		live[r.Name] = true
-		_, wasDeferred := m.deferred[r.Name]
+		live[r.ID] = true
+		_, wasDeferred := m.deferred[r.ID]
 		if !newMinute && !wasDeferred {
 			continue
 		}
-		delete(m.deferred, r.Name)
-		t, err := m.target(ctx, r.Name)
+		delete(m.deferred, r.ID)
+		t, err := m.target(ctx, r)
 		if err != nil || !t.Enabled {
 			continue
 		}
-		s, err := m.status(ctx, r.Name)
+		s, err := m.status(ctx, r)
 		if err != nil || s.State == domain.MirrorPaused {
 			continue
 		}
@@ -126,28 +131,28 @@ func (m *Mirrors) ScheduleNow(ctx context.Context) {
 			continue
 		}
 		m.mu.Lock()
-		g := m.gens[r.Name]
+		g := m.gens[r.ID]
 		m.mu.Unlock()
 		if s.State == domain.MirrorOK && g.cleanKnown && g.clean == g.dirty {
-			snapshot, e := m.cfg.Store.GetSnapshot(ctx, r.Name)
+			snapshot, e := m.cfg.Store.GetSnapshot(ctx, r.ID)
 			if e == nil && snapshot.URL == t.URL && snapshot.AllBranches == t.AllBranches {
 				continue
 			}
 		}
-		if _, _, err := m.enqueue(r.Name, mirrorReq{}); errors.Is(err, domain.ErrResourceExhausted) {
-			m.deferred[r.Name] = struct{}{}
+		if _, _, err := m.enqueue(r.ID, mirrorReq{}); errors.Is(err, domain.ErrResourceExhausted) {
+			m.deferred[r.ID] = struct{}{}
 			log.Warn().Str("repo", r.Name.String()).Msg("mirror queue full: sync deferred")
 		}
 	}
-	for repo := range m.deferred {
-		if !live[repo] {
-			delete(m.deferred, repo)
+	for id := range m.deferred {
+		if !live[id] {
+			delete(m.deferred, id)
 		}
 	}
 	m.mu.Lock()
-	for repo := range m.gens {
-		if !live[repo] {
-			delete(m.gens, repo)
+	for id := range m.gens {
+		if !live[id] {
+			delete(m.gens, id)
 		}
 	}
 	m.mu.Unlock()

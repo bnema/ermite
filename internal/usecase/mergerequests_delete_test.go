@@ -255,7 +255,7 @@ func TestMergeKeepsTheSourceAndItsRecordWhenAPushMovesItMeanwhile(t *testing.T) 
 	mrs.Wait(r.ctx)
 
 	assert.Equal(t, moved, r.branchHead("feat"), "the branch is kept")
-	tip, err := r.store.CI().GetRefTip(r.ctx, r.repo, "refs/heads/feat")
+	tip, err := r.store.CI().GetRefTip(r.ctx, r.repoID(t), "refs/heads/feat")
 	require.NoError(t, err, "the record of the new push is kept")
 	assert.Equal(t, moved.String(), tip.Sha)
 }
@@ -276,7 +276,7 @@ func TestMergeRemovesTheSourceRecordAfterDeletingIt(t *testing.T) {
 	mrs.Wait(r.ctx)
 	_, err = r.git.BranchHead(r.ctx, r.repo, "feat")
 	require.ErrorIs(t, err, domain.ErrNotFound)
-	_, err = r.store.CI().GetRefTip(r.ctx, r.repo, "refs/heads/feat")
+	_, err = r.store.CI().GetRefTip(r.ctx, r.repoID(t), "refs/heads/feat")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 

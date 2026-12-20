@@ -225,8 +225,8 @@ func TestMirrorsCronDueAndDirtySkip(t *testing.T) {
 	f.drain(t)
 	require.Equal(t, 1, f.refReads())
 	// Merges and default branch changes both end in OnPush: an idempotent dirty mark.
-	f.m.OnPush(context.Background(), f.repo, []domain.RefUpdate{{Ref: "refs/heads/main"}})
-	f.m.OnPush(context.Background(), f.repo, []domain.RefUpdate{{Ref: "HEAD"}})
+	f.m.OnPush(context.Background(), testRepoID(f.repo.String()), []domain.RefUpdate{{Ref: "refs/heads/main"}})
+	f.m.OnPush(context.Background(), testRepoID(f.repo.String()), []domain.RefUpdate{{Ref: "HEAD"}})
 	f.m.ScheduleNow(context.Background()) // same minute: nothing runs, although dirty
 	f.drain(t)
 	require.Equal(t, 1, f.refReads())

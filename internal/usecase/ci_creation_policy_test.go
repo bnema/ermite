@@ -31,7 +31,7 @@ func TestCreateRunWorkflowPolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			state := mocks.NewCIWorkflowStore(t)
 			store := mocks.NewCIStore(t)
-			state.EXPECT().DisabledWorkflows(context.Background(), repo).Return(tc.off, tc.stateErr).Once()
+			state.EXPECT().DisabledWorkflows(context.Background(), domain.RepoID("rid")).Return(tc.off, tc.stateErr).Once()
 			c := &CI{cfg: CIConfig{Store: store, WorkflowState: state}}
 			build := func(id, number int64) ports.CIRunDraft { return ports.CIRunDraft{} }
 			if tc.want == nil {

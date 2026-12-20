@@ -280,7 +280,7 @@ type CI struct {
 	pending     notifier // woken when a job may be ready or a runner was removed
 	flows       *wfCache
 
-	pushes           map[domain.RepoName]int
+	pushes           map[domain.RepoID]int // push activities per repository (by ID)
 	pulls            map[pullKey]int
 	autoMerge        ports.AutoMergeTrigger
 	mu               sync.Mutex
@@ -338,7 +338,7 @@ func NewCI(ctx context.Context, cfg CIConfig) *CI {
 	cfg = cfg.withDefaults()
 	run, stop := context.WithCancel(context.WithoutCancel(ctx))
 	return &CI{
-		pushes: map[domain.RepoName]int{}, uploadSlots: make(chan struct{}, ciArtifactUploadSlots), pulls: map[pullKey]int{}, autoMerge: cfg.AutoMerge,
+		pushes: map[domain.RepoID]int{}, uploadSlots: make(chan struct{}, ciArtifactUploadSlots), pulls: map[pullKey]int{}, autoMerge: cfg.AutoMerge,
 		cfg: cfg, boot: cfg.Clock.Now(), queue: make(chan ciTrigger, cfg.TriggerQueue), runEvents: make(chan runEvent, cfg.TriggerQueue), sched: newScheduler(cfg.Clock.Now()), pull: newPullQueue(cfg.TriggerQueue, cfg.PullRefreshes, cfg.PullAttempts),
 		ctx: run, stop: stop, flows: newWfCache(64), remoteSlots: make(chan struct{}, cfg.RemoteConcurrency), remoteCache: newRefsCache(),
 		heartbeats: map[string]time.Time{}, seen: map[string]time.Time{}, polls: map[string]pollRecord{}, runnerPolls: map[string]*runnerPollActivity{},
@@ -495,7 +495,7 @@ func (c *CI) loadRun(ctx context.Context, runID int64, attempt int32) (*runState
 	if err != nil {
 		return nil, err
 	}
-	run, err := c.cfg.Store.GetRun(ctx, src.Repo, runID)
+	run, err := c.cfg.Store.GetRun(ctx, src.RepoID, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -596,7 +596,7 @@ func (rs *runState) flush(ctx context.Context) error {
 	rs.annotations, rs.clear = nil, nil
 	defer rs.notifyDepsEnded(ctx, changedJobs)
 
-	repo, err := c.cfg.Meta.Get(ctx, rs.run.Repo)
+	repo, err := c.cfg.Meta.GetByID(ctx, rs.repoID())
 	if err != nil {
 		for _, i := range changedJobs {
 			c.jobs.notify(jobRef(rs.jobs[i]))
@@ -616,7 +616,7 @@ func (rs *runState) flush(ctx context.Context) error {
 		c.cfg.Bus.Publish(ctx, domain.RunUpdated{Run: rs.run, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	}
 	if completing {
-		c.onRunEvent(ctx, rs.run, runCompleted) // it skips a dependency run
+		c.onRunEvent(ctx, repo.ID, rs.run, runCompleted) // it skips a dependency run
 		c.kickAutoMerge(ctx, repo.ID)
 	}
 	return nil
@@ -834,21 +834,21 @@ func (c *CI) kickAutoMerge(ctx context.Context, id domain.RepoID) {
 	}
 }
 
-// Settled reports whether all push planning and pull activities have finished.
-// Workflow-run events, schedules and dispatches are intentionally not counted.
-// Repo-wide pushes conservatively delay requests even when an unrelated
-// branch is updated.
-func (c *CI) Settled(_ context.Context, repo domain.RepoName, number int64) bool {
+// Settled reports whether all push planning and pull activities of the
+// repository of ID id have finished. Workflow-run events, schedules and
+// dispatches are intentionally not counted. Repo-wide pushes conservatively
+// delay requests even when an unrelated branch is updated.
+func (c *CI) Settled(_ context.Context, id domain.RepoID, number int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.pushes[repo] == 0 && c.pulls[pullKey{repo: repo, number: number}] == 0
+	return c.pushes[id] == 0 && c.pulls[pullKey{id: id, number: number}] == 0
 }
 
-func (c *CI) finishPush(repo domain.RepoName) {
+func (c *CI) finishPush(id domain.RepoID) {
 	c.mu.Lock()
-	c.pushes[repo]--
-	if c.pushes[repo] == 0 {
-		delete(c.pushes, repo)
+	c.pushes[id]--
+	if c.pushes[id] == 0 {
+		delete(c.pushes, id)
 	}
 	c.mu.Unlock()
 }

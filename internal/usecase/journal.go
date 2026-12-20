@@ -91,14 +91,14 @@ func (j *Journal) pruneIfDue(ctx context.Context, now time.Time) {
 
 // OnPush records the tags a push created or deleted and what it brought to
 // the default branch. Other branches are not recorded.
-func (j *Journal) OnPush(ctx context.Context, actor string, repo domain.RepoName, updates []domain.RefUpdate) {
+func (j *Journal) OnPush(ctx context.Context, actor string, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate) {
 	log := zerowrap.FromCtx(ctx)
 	now := j.clock.Now().UTC()
 	branch, read := "", false
 	wrote := false
 	defer func() {
 		if wrote {
-			j.bus.Publish(ctx, domain.JournalUpdated{Repo: repo, At: now})
+			j.bus.Publish(ctx, domain.JournalUpdated{Repo: repo, RepoID: id, At: now})
 		}
 	}()
 	for _, u := range updates {

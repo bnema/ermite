@@ -61,7 +61,7 @@ const (
 func ciJob(t *testing.T, phase domain.CIJobPhase, secret string) domain.CIJob {
 	t.Helper()
 	return domain.CIJob{
-		ID: jobIDOne, RunID: 7, Attempt: 1, RunAttempt: 1, Repo: name(t, "proj"), Key: "build", Name: "build",
+		ID: jobIDOne, RunID: 7, Attempt: 1, RunAttempt: 1, Repo: name(t, "proj"), RepoID: testRepoID("proj"), Key: "build", Name: "build",
 		Phase: phase, TokenHash: domain.HashTokenSecret(secret), RunnerID: "r1", RunnerName: "alpha", Planned: true,
 	}
 }
@@ -108,8 +108,8 @@ func TestStaleAssignmentIsUnauthenticatedUnderTheLock(t *testing.T) {
 		u := newCIUnit(t, nil)
 		j := ciJob(t, domain.CIPhaseRunning, jobSecret)
 		u.expectToken(jobSecret, j)
-		u.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: j.Repo}, nil)
-		u.store.EXPECT().GetRun(mock.Anything, j.Repo, j.RunID).Return(domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1}, nil)
+		u.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: j.Repo, RepoID: j.RepoID}, nil)
+		u.store.EXPECT().GetRun(mock.Anything, j.RepoID, j.RunID).Return(domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1}, nil)
 		u.store.EXPECT().ListJobs(mock.Anything, j.RunID, int32(1)).Return([]domain.CIJob{replaced(j)}, nil)
 		_, err := u.ci.CompleteJob(context.Background(), jobSecret, ports.CompleteJobParams{JobID: j.ID, Conclusion: domain.CISuccess})
 		assert.ErrorIs(t, err, domain.ErrUnauthenticated)
@@ -142,8 +142,8 @@ func TestLogLimitOnAVanishedJobIsNotFound(t *testing.T) {
 	u.logs.EXPECT().Count(mock.Anything, mock.Anything).Return(0, nil)
 	u.logs.EXPECT().Append(mock.Anything, mock.Anything, int64(0), mock.Anything, int64(domain.CIMaxLogBytes)).Return(0, 0, ports.ErrCILogLimit)
 	// stopForLogLimit loads the run, and the job is no longer in it.
-	u.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: j.Repo}, nil)
-	u.store.EXPECT().GetRun(mock.Anything, j.Repo, j.RunID).Return(domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1}, nil)
+	u.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: j.Repo, RepoID: j.RepoID}, nil)
+	u.store.EXPECT().GetRun(mock.Anything, j.RepoID, j.RunID).Return(domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1}, nil)
 	u.store.EXPECT().ListJobs(mock.Anything, j.RunID, int32(1)).Return(nil, nil)
 
 	_, err := u.ci.AppendLog(context.Background(), jobSecret, jobIDOne, 1, 0, []domain.CILogLine{{Time: now, Text: "x"}})
@@ -155,8 +155,8 @@ func TestLogLimitOnAVanishedJobIsNotFound(t *testing.T) {
 
 // expectRunJob makes GetJobLog find the job of the repository (a public one).
 func (u *ciUnit) expectLogJob(j domain.CIJob) {
-	u.meta.EXPECT().Get(mock.Anything, j.Repo).Return(domain.Repo{Name: j.Repo, Visibility: domain.VisibilityPublic}, nil)
-	u.store.EXPECT().GetRun(mock.Anything, j.Repo, j.RunID).Return(domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1}, nil)
+	u.meta.EXPECT().Get(mock.Anything, j.Repo).Return(domain.Repo{Name: j.Repo, ID: j.RepoID, Visibility: domain.VisibilityPublic}, nil)
+	u.store.EXPECT().GetRun(mock.Anything, j.RepoID, j.RunID).Return(domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1}, nil)
 	u.store.EXPECT().GetJob(mock.Anything, j.RunID, j.RunAttempt, j.ID).Return(j, nil)
 }
 
@@ -279,7 +279,7 @@ func TestGetJobLogRevalidatesABusyStream(t *testing.T) {
 func TestCommitChecksRefusesATruncatedList(t *testing.T) {
 	t.Parallel()
 	u := newCIUnit(t, nil)
-	repo := name(t, "proj")
+	repo := domain.NewRepoID()
 	u.store.EXPECT().ListChecks(mock.Anything, repo, "abc", usecase.MaxCIChecks).Return(make([]domain.CICheck, usecase.MaxCIChecks), true, nil).Once()
 	_, err := u.ci.CommitChecks(context.Background(), repo, "abc")
 	assert.ErrorIs(t, err, domain.ErrResourceExhausted)
@@ -391,8 +391,8 @@ func TestLogLimitEndsTheJob(t *testing.T) {
 	u.logs.EXPECT().Append(mock.Anything, mock.Anything, int64(10), mock.Anything, int64(domain.CIMaxLogBytes)).Return(0, 0, ports.ErrCILogLimit)
 
 	// stopForLogLimit: the run is loaded, the last line is forced in, the job ends.
-	u.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: j.Repo, WorkflowYAML: "on: push\njobs:\n  build:\n    runs-on: x\n    steps:\n      - run: echo\n"}, nil)
-	u.store.EXPECT().GetRun(mock.Anything, j.Repo, j.RunID).Return(domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1, WorkflowPath: "w.yml"}, nil)
+	u.store.EXPECT().GetRunSource(mock.Anything, j.RunID).Return(domain.CIRunSource{RunID: j.RunID, Repo: j.Repo, RepoID: j.RepoID, WorkflowYAML: "on: push\njobs:\n  build:\n    runs-on: x\n    steps:\n      - run: echo\n"}, nil)
+	u.store.EXPECT().GetRun(mock.Anything, j.RepoID, j.RunID).Return(domain.CIRun{Repo: j.Repo, ID: j.RunID, Attempt: 1, WorkflowPath: "w.yml"}, nil)
 	u.store.EXPECT().ListJobs(mock.Anything, j.RunID, int32(1)).Return([]domain.CIJob{j}, nil)
 	var forced []domain.CILogLine
 	u.logs.EXPECT().AppendForced(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
@@ -403,7 +403,7 @@ func TestLogLimitEndsTheJob(t *testing.T) {
 	var written ports.CIWrite
 	u.store.EXPECT().Apply(mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, w ports.CIWrite) (uint64, error) { written = w; return 5, nil })
-	u.meta.EXPECT().Get(mock.Anything, j.Repo).Return(domain.Repo{Name: j.Repo, Visibility: domain.VisibilityPrivate}, nil)
+	u.meta.EXPECT().GetByID(mock.Anything, j.RepoID).Return(domain.Repo{Name: j.Repo, ID: j.RepoID, Visibility: domain.VisibilityPrivate}, nil)
 	u.logs.EXPECT().Count(mock.Anything, mock.Anything).Return(11, nil).Maybe()
 	u.bus.EXPECT().Publish(mock.Anything, mock.Anything).Return().Maybe()
 
@@ -435,13 +435,13 @@ func TestListChecksRunEvents(t *testing.T) {
 			u := newCIUnit(t, nil)
 			repo := name(t, "proj")
 			sha := "0123456789012345678901234567890123456789"
-			u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, Visibility: domain.VisibilityPublic}, nil)
-			u.store.EXPECT().ListChecks(mock.Anything, repo, sha, usecase.MaxCIChecks).Return([]domain.CICheck{
+			u.meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, ID: testRepoID(repo.String()), Visibility: domain.VisibilityPublic}, nil)
+			u.store.EXPECT().ListChecks(mock.Anything, testRepoID(repo.String()), sha, usecase.MaxCIChecks).Return([]domain.CICheck{
 				{RunID: 7, Status: domain.CICompleted}, {RunID: 8, Status: domain.CICompleted}, {RunID: 7, Status: domain.CICompleted},
 			}, false, nil).Once()
-			u.store.EXPECT().GetRun(mock.Anything, repo, int64(7)).Return(domain.CIRun{Event: "push"}, tc.err).Once()
+			u.store.EXPECT().GetRun(mock.Anything, testRepoID(repo.String()), int64(7)).Return(domain.CIRun{Event: "push"}, tc.err).Once()
 			if tc.err == nil || errors.Is(tc.err, domain.ErrNotFound) {
-				u.store.EXPECT().GetRun(mock.Anything, repo, int64(8)).Return(domain.CIRun{Event: "pull_request"}, nil).Once()
+				u.store.EXPECT().GetRun(mock.Anything, testRepoID(repo.String()), int64(8)).Return(domain.CIRun{Event: "pull_request"}, nil).Once()
 			}
 			res, err := u.ci.ListChecks(context.Background(), domain.Anonymous(), repo, sha)
 			if tc.err != nil && !errors.Is(tc.err, domain.ErrNotFound) {

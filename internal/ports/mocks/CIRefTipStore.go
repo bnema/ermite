@@ -123,8 +123,8 @@ func (_c *CIRefTipStore_DeleteRefTipIf_Call) RunAndReturn(run func(ctx context.C
 }
 
 // GetRefTip provides a mock function for the type CIRefTipStore
-func (_mock *CIRefTipStore) GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (domain.CIRefTip, error) {
-	ret := _mock.Called(ctx, repo, ref)
+func (_mock *CIRefTipStore) GetRefTip(ctx context.Context, id domain.RepoID, ref string) (domain.CIRefTip, error) {
+	ret := _mock.Called(ctx, id, ref)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetRefTip")
@@ -132,16 +132,16 @@ func (_mock *CIRefTipStore) GetRefTip(ctx context.Context, repo domain.RepoName,
 
 	var r0 domain.CIRefTip
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) (domain.CIRefTip, error)); ok {
-		return returnFunc(ctx, repo, ref)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) (domain.CIRefTip, error)); ok {
+		return returnFunc(ctx, id, ref)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, string) domain.CIRefTip); ok {
-		r0 = returnFunc(ctx, repo, ref)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, string) domain.CIRefTip); ok {
+		r0 = returnFunc(ctx, id, ref)
 	} else {
 		r0 = ret.Get(0).(domain.CIRefTip)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, string) error); ok {
-		r1 = returnFunc(ctx, repo, ref)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, string) error); ok {
+		r1 = returnFunc(ctx, id, ref)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -155,21 +155,21 @@ type CIRefTipStore_GetRefTip_Call struct {
 
 // GetRefTip is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - ref string
-func (_e *CIRefTipStore_Expecter) GetRefTip(ctx any, repo any, ref any) *CIRefTipStore_GetRefTip_Call {
-	return &CIRefTipStore_GetRefTip_Call{Call: _e.mock.On("GetRefTip", ctx, repo, ref)}
+func (_e *CIRefTipStore_Expecter) GetRefTip(ctx any, id any, ref any) *CIRefTipStore_GetRefTip_Call {
+	return &CIRefTipStore_GetRefTip_Call{Call: _e.mock.On("GetRefTip", ctx, id, ref)}
 }
 
-func (_c *CIRefTipStore_GetRefTip_Call) Run(run func(ctx context.Context, repo domain.RepoName, ref string)) *CIRefTipStore_GetRefTip_Call {
+func (_c *CIRefTipStore_GetRefTip_Call) Run(run func(ctx context.Context, id domain.RepoID, ref string)) *CIRefTipStore_GetRefTip_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -189,7 +189,7 @@ func (_c *CIRefTipStore_GetRefTip_Call) Return(cIRefTip domain.CIRefTip, err err
 	return _c
 }
 
-func (_c *CIRefTipStore_GetRefTip_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, ref string) (domain.CIRefTip, error)) *CIRefTipStore_GetRefTip_Call {
+func (_c *CIRefTipStore_GetRefTip_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, ref string) (domain.CIRefTip, error)) *CIRefTipStore_GetRefTip_Call {
 	_c.Call.Return(run)
 	return _c
 }

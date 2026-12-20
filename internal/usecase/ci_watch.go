@@ -307,15 +307,17 @@ func (c *CI) removeOrphans(ctx context.Context, what, dirs string, list func(con
 
 // RunIDs lists the runs of a repository, for the cleanup that follows its
 // deletion.
-func (c *CI) RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error) {
-	return c.cfg.Store.RunIDs(ctx, repo)
+func (c *CI) RunIDs(ctx context.Context, id domain.RepoID) ([]int64, error) {
+	return c.cfg.Store.RunIDs(ctx, id)
 }
 
-// ForgetRepo drops what CI holds in memory for a repository that was deleted:
-// its cached schedules, so that it is never scheduled again (D12).
-func (c *CI) ForgetRepo(repo domain.RepoName) {
-	c.sched.drop(repo)
-	c.sched.forgetDirty(repo)
+// ForgetRepo drops what CI holds in memory for the repository of ID id that
+// was deleted: its cached schedules, so that it is never scheduled again
+// (D12), and its artifact reservations.
+func (c *CI) ForgetRepo(id domain.RepoID) {
+	c.sched.drop(id)
+	c.sched.forgetDirty(id)
+	c.reservations.forget(id)
 }
 
 // RemoveLogs deletes the logs, the summaries and the artifact files of runs of

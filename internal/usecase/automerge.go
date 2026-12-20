@@ -289,10 +289,10 @@ func (s *AutoMerge) evaluateMR(ctx context.Context, repo domain.Repo, mr domain.
 		}
 		return err
 	}
-	if s.cfg.Activity != nil && !s.cfg.Activity.Settled(ctx, mr.Repo, mr.Number) {
+	if s.cfg.Activity != nil && !s.cfg.Activity.Settled(ctx, repo.ID, mr.Number) {
 		return nil
 	}
-	checks, err := s.cfg.Checks.CommitChecks(ctx, mr.Repo, head.String())
+	checks, err := s.cfg.Checks.CommitChecks(ctx, repo.ID, head.String())
 	if err != nil {
 		return err
 	}

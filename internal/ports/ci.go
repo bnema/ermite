@@ -15,7 +15,9 @@ import (
 // CIHold identifies held heads: CI does not start push or pull_request runs
 // for a held head.
 type CIHold interface {
-	Held(ctx context.Context, repo domain.RepoName, branch string, sha domain.ObjectID) bool
+	// Held reports whether the head sha of branch in the repository of ID id
+	// is held.
+	Held(ctx context.Context, id domain.RepoID, branch string, sha domain.ObjectID) bool
 }
 
 // CIReadyJobLister lists jobs waiting for a runner. CIStore implements it.
@@ -122,8 +124,9 @@ type CIRefTipStore interface {
 	// ErrRefTipsTooLarge; it is never split. A repository that does not exist
 	// or no longer has the ID id is domain.ErrNotFound.
 	WriteRefTips(ctx context.Context, repo domain.RepoName, id domain.RepoID, tips []domain.CIRefTip, deleted []string) error
-	// GetRefTip returns the record of a ref, or domain.ErrNotFound.
-	GetRefTip(ctx context.Context, repo domain.RepoName, ref string) (domain.CIRefTip, error)
+	// GetRefTip returns the record of a ref of the repository of ID id, or
+	// domain.ErrNotFound (also for an ID no repository has).
+	GetRefTip(ctx context.Context, id domain.RepoID, ref string) (domain.CIRefTip, error)
 	// DeleteRefTipIf removes the record of a ref only when it still names
 	// sha; a missing or different one is left alone and is not an error.
 	DeleteRefTipIf(ctx context.Context, repo domain.RepoName, id domain.RepoID, ref, sha string) error
@@ -145,8 +148,9 @@ type CIWorkflowStore interface {
 	// EnableWorkflow removes the record; a path that is not disabled is not an
 	// error.
 	EnableWorkflow(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, path string) error
-	// DisabledWorkflows returns the disabled paths of the repository, sorted.
-	DisabledWorkflows(ctx context.Context, repo domain.RepoName) ([]string, error)
+	// DisabledWorkflows returns the disabled paths of the repository of ID id,
+	// sorted; domain.ErrNotFound for an ID no repository has.
+	DisabledWorkflows(ctx context.Context, id domain.RepoID) ([]string, error)
 }
 
 // CIStore keeps CI runs, jobs and checks. The store derives its own indexes
@@ -167,19 +171,23 @@ type CIStore interface {
 	// Apply writes the records in one batch and returns the version they all
 	// have afterwards. The batch is pinned to w.RepoID (see CIWrite).
 	Apply(ctx context.Context, w CIWrite) (version uint64, err error)
-	// GetRun returns the run, or domain.ErrNotFound.
-	GetRun(ctx context.Context, repo domain.RepoName, id int64) (domain.CIRun, error)
+	// GetRun returns the run of the repository of ID repoID, named by the
+	// current name of the repository, or domain.ErrNotFound (also for an ID no
+	// repository has, or one being deleted).
+	GetRun(ctx context.Context, repoID domain.RepoID, id int64) (domain.CIRun, error)
 	// GetActionResolution returns the resolution kept for the key in the run
 	// attempt, or domain.ErrNotFound.
 	GetActionResolution(ctx context.Context, runID int64, runAttempt int32, key string) (domain.CIActionResolution, error)
 	// GetRunSource returns what the run was planned from, or
 	// domain.ErrNotFound. It is how a run is found from its id alone.
 	GetRunSource(ctx context.Context, runID int64) (domain.CIRunSource, error)
-	// ListRuns returns the runs of the repository with an id below before (0
-	// for no bound), newest first, at most limit.
-	ListRuns(ctx context.Context, repo domain.RepoName, before int64, limit int) ([]domain.CIRun, error)
-	// RunIDs returns the ids of the runs of the repository.
-	RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error)
+	// ListRuns returns the runs of the repository of ID id with an id below
+	// before (0 for no bound), newest first, at most limit; domain.ErrNotFound
+	// for an ID no repository has.
+	ListRuns(ctx context.Context, id domain.RepoID, before int64, limit int) ([]domain.CIRun, error)
+	// RunIDs returns the ids of the runs of the repository of ID id;
+	// domain.ErrNotFound for an ID no repository has.
+	RunIDs(ctx context.Context, id domain.RepoID) ([]int64, error)
 	// ListOpenRuns returns the runs that have not completed.
 	ListOpenRuns(ctx context.Context) ([]domain.CIRun, error)
 	// JobAnnotations returns the annotations of one execution of a job
@@ -200,9 +208,10 @@ type CIStore interface {
 	ListReadyJobs(ctx context.Context, limit int) ([]domain.CIJob, error)
 	// ListActiveJobs returns the jobs given to a runner and not over.
 	ListActiveJobs(ctx context.Context) ([]domain.CIJob, error)
-	// ListChecks returns the checks of a commit, at most limit; more is true
-	// when there are more.
-	ListChecks(ctx context.Context, repo domain.RepoName, sha string, limit int) (checks []domain.CICheck, more bool, err error)
+	// ListChecks returns the checks of a commit of the repository of ID id, at
+	// most limit; more is true when there are more. An ID no repository has is
+	// domain.ErrNotFound.
+	ListChecks(ctx context.Context, id domain.RepoID, sha string, limit int) (checks []domain.CICheck, more bool, err error)
 	// UpdateConcurrency reads a concurrency group of a repository (compared
 	// with domain.ConcurrencyKey) with the marks of its entries, calls fn on a
 	// copy and stores what fn leaves in it, in one batch: the record, the marks
@@ -254,20 +263,23 @@ type CIStore interface {
 // repository before its records go, and the removal of their logs and
 // summaries after. *usecase.CI implements it.
 type CIRunCleaner interface {
-	RunIDs(ctx context.Context, repo domain.RepoName) ([]int64, error)
+	// RunIDs lists the runs of the repository of ID id; domain.ErrNotFound
+	// for an ID no repository has.
+	RunIDs(ctx context.Context, id domain.RepoID) ([]int64, error)
 	RemoveLogs(ctx context.Context, runIDs []int64) error
-	// ForgetRepo drops what CI keeps in memory for the deleted repository (its
-	// cached schedules).
-	ForgetRepo(repo domain.RepoName)
+	// ForgetRepo drops what CI keeps in memory for the deleted repository of
+	// ID id (its cached schedules).
+	ForgetRepo(id domain.RepoID)
 }
 
 // CIChecksReader is the read side of the checks, for the merge rule and the
 // pages that show them. *usecase.CI implements it.
 type CIChecksReader interface {
-	// CommitChecks returns the checks of a commit, without access control (the
-	// caller has checked it). More than 1,000 is domain.ErrResourceExhausted,
-	// not a part of them: a rule must not decide on some of the checks.
-	CommitChecks(ctx context.Context, repo domain.RepoName, sha string) ([]domain.CICheck, error)
+	// CommitChecks returns the checks of a commit of the repository of ID id,
+	// without access control (the caller has checked it). More than 1,000 is
+	// domain.ErrResourceExhausted, not a part of them: a rule must not decide
+	// on some of the checks. An ID no repository has is domain.ErrNotFound.
+	CommitChecks(ctx context.Context, id domain.RepoID, sha string) ([]domain.CICheck, error)
 }
 
 // CILogRef names one execution of a job: its log, its summaries and its
@@ -962,8 +974,9 @@ type CISettingsStore interface {
 	// (compared without regard to case) unchanged. A repository that does not
 	// match repoID is domain.ErrNotFound.
 	CreateEnvironment(ctx context.Context, repo domain.RepoName, repoID domain.RepoID, name string, at time.Time) (domain.Environment, error)
-	// ListEnvironments lists the environments of a repository ordered by name.
-	ListEnvironments(ctx context.Context, repo domain.RepoName) ([]domain.Environment, error)
+	// ListEnvironments lists the environments of the repository of ID id
+	// ordered by name; domain.ErrNotFound for an ID no repository has.
+	ListEnvironments(ctx context.Context, id domain.RepoID) ([]domain.Environment, error)
 	// DeleteEnvironment deletes the environment with its secrets and
 	// variables when the current repository ID matches the authorized one, or
 	// returns domain.ErrNotFound.
@@ -1009,7 +1022,7 @@ type CIJobSettings interface {
 // CIActivity tells whether CI still has queued work that may create runs for a
 // head. *usecase.CI implements it.
 type CIActivity interface {
-	// Settled reports that no push trigger of the repository and no pull event
-	// of the merge request is queued or being planned.
-	Settled(ctx context.Context, repo domain.RepoName, number int64) bool
+	// Settled reports that no push trigger of the repository of ID id and no
+	// pull event of its merge request is queued or being planned.
+	Settled(ctx context.Context, id domain.RepoID, number int64) bool
 }

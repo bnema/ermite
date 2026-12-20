@@ -11,10 +11,11 @@ import (
 // maxPullFileLists bounds the file lists the files endpoint keeps.
 const maxPullFileLists = 16
 
-// pullFilesKey names a diff by the commits it is between: it never changes, so
-// a cached list is never stale.
+// pullFilesKey names a diff by the ID of its repository and the commits it is
+// between: it never changes, so a cached list is never stale, and a repository
+// created again under the name of a deleted one never reads its lists.
 type pullFilesKey struct {
-	repo       domain.RepoName
+	id         domain.RepoID
 	base, head domain.ObjectID
 }
 

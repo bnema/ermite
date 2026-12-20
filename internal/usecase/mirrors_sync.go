@@ -44,11 +44,12 @@ const DefaultMirrorSyncWait = 8 * time.Second
 // push outlasts the wait bound the result is Queued: the sync goes on in the background and
 // its outcome is in the mirror status.
 func (m *Mirrors) Sync(ctx context.Context, p domain.Principal, repo domain.RepoName, force bool) (ports.MirrorSyncResult, error) {
-	if _, err := m.admin(ctx, p, repo); err != nil {
+	r, err := m.admin(ctx, p, repo)
+	if err != nil {
 		return ports.MirrorSyncResult{}, err
 	}
 	m.Start()
-	f, queued, err := m.enqueue(repo, mirrorReq{force: force, manual: true})
+	f, queued, err := m.enqueue(r.ID, mirrorReq{force: force, manual: true})
 	if err != nil {
 		return ports.MirrorSyncResult{}, err
 	}
@@ -111,13 +112,13 @@ func (m *Mirrors) SyncAll(ctx context.Context, p domain.Principal, force bool) (
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		t, err := m.target(ctx, r.Name)
+		t, err := m.target(ctx, r)
 		if err == nil && !t.Enabled {
 			continue
 		}
 		e := entry{res: ports.MirrorSyncResult{Repo: r.Name, Err: err}}
 		if err == nil {
-			f, queued, qerr := m.enqueue(r.Name, mirrorReq{force: force, manual: true})
+			f, queued, qerr := m.enqueue(r.ID, mirrorReq{force: force, manual: true})
 			switch {
 			case qerr != nil:
 				e.res.Err = qerr
@@ -159,13 +160,16 @@ func (m *Mirrors) Wait(ctx context.Context) {
 	}
 }
 
-func (m *Mirrors) enqueue(repo domain.RepoName, req mirrorReq) (*mirrorFlight, bool, error) {
+// enqueue queues a sync of the repository of ID id, or merges req into its
+// flight. Flights are by ID: a repository created again under the name of one
+// syncing gets a flight of its own.
+func (m *Mirrors) enqueue(id domain.RepoID, req mirrorReq) (*mirrorFlight, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return nil, false, context.Canceled
 	}
-	if f := m.flights[repo]; f != nil {
+	if f := m.flights[id]; f != nil {
 		next := req
 		if f.next != nil {
 			next = f.next.merge(req)
@@ -175,8 +179,8 @@ func (m *Mirrors) enqueue(repo domain.RepoName, req mirrorReq) (*mirrorFlight, b
 	}
 	f := &mirrorFlight{cur: req, done: make(chan struct{})}
 	select {
-	case m.jobs <- repo:
-		m.flights[repo] = f
+	case m.jobs <- id:
+		m.flights[id] = f
 		m.flightWG.Add(1)
 		return f, false, nil
 	default:
@@ -184,12 +188,12 @@ func (m *Mirrors) enqueue(repo domain.RepoName, req mirrorReq) (*mirrorFlight, b
 	}
 }
 
-func (m *Mirrors) run(repo domain.RepoName) {
+func (m *Mirrors) run(id domain.RepoID) {
 	m.mu.Lock()
-	f := m.flights[repo]
+	f := m.flights[id]
 	m.mu.Unlock()
 	for {
-		result, err := m.attempt(m.ctx, repo, f.cur)
+		result, err := m.attempt(m.ctx, id, f.cur)
 		m.mu.Lock()
 		if !f.completed {
 			f.result, f.err = result, err
@@ -197,7 +201,7 @@ func (m *Mirrors) run(repo domain.RepoName) {
 			close(f.done)
 		}
 		if f.next == nil || m.closed {
-			delete(m.flights, repo)
+			delete(m.flights, id)
 			m.flightWG.Done()
 			m.mu.Unlock()
 			return
@@ -216,20 +220,22 @@ type mirrorPlan struct {
 	generation uint64
 }
 
-// plan reads the target and status and applies the skip and throttle rules. When done is set
-// the attempt ends with result and err.
-func (m *Mirrors) plan(ctx context.Context, repo domain.RepoName, req mirrorReq) (pl mirrorPlan, result ports.MirrorSyncResult, done bool, err error) {
+// plan reads the repository of ID id, its target and status and applies the skip and throttle
+// rules. When done is set the attempt ends with result and err. A repository deleted since the
+// sync was queued is domain.ErrNotFound, even when another one took its name.
+func (m *Mirrors) plan(ctx context.Context, id domain.RepoID, req mirrorReq) (pl mirrorPlan, result ports.MirrorSyncResult, done bool, err error) {
 	m.configMu.RLock()
 	defer m.configMu.RUnlock()
-	meta, err := m.cfg.Meta.Get(ctx, repo)
+	meta, err := m.cfg.Meta.GetByID(ctx, id)
 	if err != nil {
 		return pl, result, true, err
 	}
-	t, err := m.target(ctx, repo)
+	repo := meta.Name
+	t, err := m.target(ctx, meta)
 	if err != nil {
 		return pl, result, true, err
 	}
-	prev, err := m.status(ctx, repo)
+	prev, err := m.status(ctx, meta)
 	if err != nil {
 		return pl, result, true, err
 	}
@@ -248,18 +254,19 @@ func (m *Mirrors) plan(ctx context.Context, repo domain.RepoName, req mirrorReq)
 		return pl, ports.MirrorSyncResult{Status: prev}, true, fmt.Errorf("%w: last sync %s ago; wait %s or use --force", domain.ErrResourceExhausted, now.Sub(prev.LastAttemptAt).Round(time.Second), domain.MirrorManualInterval)
 	}
 	m.mu.Lock()
-	generation := m.gens[repo].dirty
+	generation := m.gens[id].dirty
 	m.mu.Unlock()
 	return mirrorPlan{meta: meta, target: t, prev: prev, start: now, generation: generation}, result, false, nil
 }
 
 // attempt runs one sync. The configuration lock is held to read and to record, never while
 // pushing: a slow remote must not block configuration changes.
-func (m *Mirrors) attempt(ctx context.Context, repo domain.RepoName, req mirrorReq) (ports.MirrorSyncResult, error) {
-	pl, result, done, err := m.plan(ctx, repo, req)
+func (m *Mirrors) attempt(ctx context.Context, id domain.RepoID, req mirrorReq) (ports.MirrorSyncResult, error) {
+	pl, result, done, err := m.plan(ctx, id, req)
 	if done || err != nil {
 		return result, err
 	}
+	repo := pl.meta.Name // the Git directory is still named by the repository name
 	t := pl.target
 	// A missing sealer or an unreadable key fails the attempt before any repository I/O.
 	key, runErr := m.privateKey(ctx)
@@ -277,7 +284,7 @@ func (m *Mirrors) attempt(ctx context.Context, repo domain.RepoName, req mirrorR
 	}
 	noOp := false
 	if runErr == nil && !req.force {
-		snapshot, e := m.cfg.Store.GetSnapshot(ctx, repo)
+		snapshot, e := m.cfg.Store.GetSnapshot(ctx, pl.meta.ID)
 		if e != nil && !errors.Is(e, domain.ErrNotFound) {
 			return ports.MirrorSyncResult{}, e
 		}
@@ -301,21 +308,22 @@ func (m *Mirrors) attempt(ctx context.Context, repo domain.RepoName, req mirrorR
 		failure = &domain.MirrorError{Class: domain.MirrorClassInternal, Detail: "local mirror operation failed"}
 		runErr = failure
 	}
-	return m.record(ctx, repo, pl, selected, noOp, failure, runErr)
+	return m.record(ctx, pl, selected, noOp, failure, runErr)
 }
 
 // record stores the outcome, unless the effective target changed during the push: the result
 // then describes a target that no longer applies and is discarded. The comparison includes the
 // cron on purpose, like resetIfChanged: a schedule change during a push costs one extra push.
-func (m *Mirrors) record(ctx context.Context, repo domain.RepoName, pl mirrorPlan, selected []domain.MirrorRef, noOp bool, failure *domain.MirrorError, runErr error) (ports.MirrorSyncResult, error) {
+func (m *Mirrors) record(ctx context.Context, pl mirrorPlan, selected []domain.MirrorRef, noOp bool, failure *domain.MirrorError, runErr error) (ports.MirrorSyncResult, error) {
 	m.configMu.RLock()
 	defer m.configMu.RUnlock()
-	t, err := m.target(ctx, repo)
+	repo := pl.meta.Name
+	t, err := m.target(ctx, pl.meta)
 	if err != nil {
 		return ports.MirrorSyncResult{}, err
 	}
 	if !sameMirrorTarget(pl.target, t) {
-		s, err := m.status(ctx, repo)
+		s, err := m.status(ctx, pl.meta)
 		return ports.MirrorSyncResult{Status: s}, err
 	}
 	// The push may be slow: completion, retry and success times come from the
@@ -333,9 +341,9 @@ func (m *Mirrors) record(ctx context.Context, repo domain.RepoName, pl mirrorPla
 	}
 	if failure == nil {
 		m.mu.Lock()
-		g := m.gens[repo]
+		g := m.gens[pl.meta.ID]
 		g.clean, g.cleanKnown = pl.generation, true
-		m.gens[repo] = g
+		m.gens[pl.meta.ID] = g
 		m.mu.Unlock()
 	}
 	if m.cfg.Bus != nil {

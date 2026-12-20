@@ -46,7 +46,7 @@ func TestCITriggerRules(t *testing.T) {
 	// the entire push to be planned, including pushes that create no run.
 	settle := func() {
 		c.waitFor("push planning is complete", func() bool {
-			return c.forge.CI.Settled(c.ctx, c.h(c.repo), 0)
+			return c.forge.CI.Settled(c.ctx, c.id(c.repo), 0)
 		})
 	}
 

@@ -50,8 +50,8 @@ func (_m *TrafficReportReader) EXPECT() *TrafficReportReader_Expecter {
 }
 
 // RepoTraffic provides a mock function for the type TrafficReportReader
-func (_mock *TrafficReportReader) RepoTraffic(ctx context.Context, repo domain.RepoName, window time.Duration) (ports.TrafficReport, error) {
-	ret := _mock.Called(ctx, repo, window)
+func (_mock *TrafficReportReader) RepoTraffic(ctx context.Context, id domain.RepoID, window time.Duration) (ports.TrafficReport, error) {
+	ret := _mock.Called(ctx, id, window)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RepoTraffic")
@@ -59,16 +59,16 @@ func (_mock *TrafficReportReader) RepoTraffic(ctx context.Context, repo domain.R
 
 	var r0 ports.TrafficReport
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, time.Duration) (ports.TrafficReport, error)); ok {
-		return returnFunc(ctx, repo, window)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, time.Duration) (ports.TrafficReport, error)); ok {
+		return returnFunc(ctx, id, window)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, time.Duration) ports.TrafficReport); ok {
-		r0 = returnFunc(ctx, repo, window)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, time.Duration) ports.TrafficReport); ok {
+		r0 = returnFunc(ctx, id, window)
 	} else {
 		r0 = ret.Get(0).(ports.TrafficReport)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, time.Duration) error); ok {
-		r1 = returnFunc(ctx, repo, window)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, time.Duration) error); ok {
+		r1 = returnFunc(ctx, id, window)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -82,21 +82,21 @@ type TrafficReportReader_RepoTraffic_Call struct {
 
 // RepoTraffic is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - window time.Duration
-func (_e *TrafficReportReader_Expecter) RepoTraffic(ctx any, repo any, window any) *TrafficReportReader_RepoTraffic_Call {
-	return &TrafficReportReader_RepoTraffic_Call{Call: _e.mock.On("RepoTraffic", ctx, repo, window)}
+func (_e *TrafficReportReader_Expecter) RepoTraffic(ctx any, id any, window any) *TrafficReportReader_RepoTraffic_Call {
+	return &TrafficReportReader_RepoTraffic_Call{Call: _e.mock.On("RepoTraffic", ctx, id, window)}
 }
 
-func (_c *TrafficReportReader_RepoTraffic_Call) Run(run func(ctx context.Context, repo domain.RepoName, window time.Duration)) *TrafficReportReader_RepoTraffic_Call {
+func (_c *TrafficReportReader_RepoTraffic_Call) Run(run func(ctx context.Context, id domain.RepoID, window time.Duration)) *TrafficReportReader_RepoTraffic_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 time.Duration
 		if args[2] != nil {
@@ -116,7 +116,7 @@ func (_c *TrafficReportReader_RepoTraffic_Call) Return(trafficReport ports.Traff
 	return _c
 }
 
-func (_c *TrafficReportReader_RepoTraffic_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, window time.Duration) (ports.TrafficReport, error)) *TrafficReportReader_RepoTraffic_Call {
+func (_c *TrafficReportReader_RepoTraffic_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, window time.Duration) (ports.TrafficReport, error)) *TrafficReportReader_RepoTraffic_Call {
 	_c.Call.Return(run)
 	return _c
 }

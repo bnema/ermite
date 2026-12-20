@@ -58,7 +58,7 @@ func TestBernardBatchFailureAndMRCloseAreIsolated(t *testing.T) {
 				require.Equal(t, "failed major", rec.Batches[1].Error)
 				require.Equal(t, int64(11), rec.Batches[1].RunID)
 			} else {
-				store.EXPECT().Get(mock.Anything, repo).Return(rec, nil).Once()
+				store.EXPECT().Get(mock.Anything, rec.RepoID).Return(rec, nil).Once()
 				b.onMRDone(domain.MergeRequest{Repo: repo, Number: 3}, false, rec.RepoID)
 				require.Equal(t, int64(0), rec.Batches[1].MR)
 				require.Equal(t, domain.DepsIdle, rec.Batches[1].State)
@@ -81,14 +81,14 @@ func TestBernardBatchSelectors(t *testing.T) {
 func TestBernardReconcilesEveryBatch(t *testing.T) {
 	repo, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
-	rec := domain.RepoDeps{Repo: repo, Batches: []domain.DepBatch{{MR: 2, State: domain.DepsApplying, RunID: 10}, {Key: "major", MR: 3, State: domain.DepsApplying, RunID: 11}}}
+	rec := domain.RepoDeps{Repo: repo, RepoID: "id-proj", Batches: []domain.DepBatch{{MR: 2, State: domain.DepsApplying, RunID: 10}, {Key: "major", MR: 3, State: domain.DepsApplying, RunID: 11}}}
 	store := mocks.NewDepsStore(t)
 	mrs := mocks.NewMergeRequestStore(t)
 	runs := mocks.NewDepsRunner(t)
 	store.EXPECT().List(mock.Anything).Return([]domain.RepoDeps{rec}, nil).Twice()
 	for _, batch := range rec.Batches {
 		mrs.EXPECT().Get(mock.Anything, repo, batch.MR).Return(domain.MergeRequest{Repo: repo, Number: batch.MR, State: domain.MRStateOpen}, nil).Once()
-		runs.EXPECT().GetDepsRun(mock.Anything, repo, batch.RunID).Return(domain.CIRun{ID: batch.RunID, Status: domain.CIInProgress}, nil).Once()
+		runs.EXPECT().GetDepsRun(mock.Anything, rec.RepoID, batch.RunID).Return(domain.CIRun{ID: batch.RunID, Status: domain.CIInProgress}, nil).Once()
 	}
 	b := Bernard{ctx: t.Context(), cfg: BernardConfig{Store: store, MRStore: mrs, Runs: runs}}
 	b.reconcileMergeRequests()
@@ -107,7 +107,7 @@ func TestBernardDropsEmptyMajorOnMRDone(t *testing.T) {
 			clock := mocks.NewClock(t)
 			clock.EXPECT().Now().Return(time.Time{}).Maybe()
 			bus.EXPECT().Publish(mock.Anything, mock.Anything).Once()
-			store.EXPECT().Get(mock.Anything, repo).Return(rec, nil).Once()
+			store.EXPECT().Get(mock.Anything, rec.RepoID).Return(rec, nil).Once()
 			store.EXPECT().MutateForRepo(mock.Anything, repo, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoName, _ domain.RepoID, fn func(*domain.RepoDeps) (bool, error)) (domain.RepoDeps, error) {
 				_, err := fn(&rec)
 				return rec, err
@@ -115,8 +115,8 @@ func TestBernardDropsEmptyMajorOnMRDone(t *testing.T) {
 			// The merged path schedules a check; an archived repo makes it read-only.
 			meta := mocks.NewRepoMetaStore(t)
 			if merged {
-				meta.EXPECT().Get(mock.Anything, repo).Return(domain.Repo{Name: repo, Archived: true}, nil).Once()
-				store.EXPECT().Get(mock.Anything, repo).Return(domain.RepoDeps{Repo: repo}, nil).Once()
+				meta.EXPECT().GetByID(mock.Anything, rec.RepoID).Return(domain.Repo{Name: repo, ID: rec.RepoID, Archived: true}, nil).Once()
+				store.EXPECT().Get(mock.Anything, rec.RepoID).Return(domain.RepoDeps{Repo: repo, RepoID: rec.RepoID}, nil).Once()
 			}
 			b := Bernard{ctx: t.Context(), cfg: BernardConfig{Store: store, Bus: bus, Clock: clock, Meta: meta, Registry: func() ports.DepsRegistry { return nil }}}
 			b.onMRDone(domain.MergeRequest{Repo: repo, Number: 3}, merged, rec.RepoID)

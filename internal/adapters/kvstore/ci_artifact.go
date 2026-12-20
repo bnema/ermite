@@ -165,12 +165,11 @@ func (c *CIArtifacts) NextArtifactID(ctx context.Context) (int64, error) {
 	return 0, fmt.Errorf("take an artifact id: %w", domain.ErrConflict)
 }
 
-// ArtifactUsage reads artifactuse/<scope>; a repository that does not exist
-// has used nothing.
-func (c *CIArtifacts) ArtifactUsage(ctx context.Context, repo domain.RepoName) (int64, uint64, error) {
+// ArtifactUsage reads artifactuse/<scope> of the repository of ID id.
+func (c *CIArtifacts) ArtifactUsage(ctx context.Context, id domain.RepoID) (int64, uint64, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := liveScopeOf(ctx, snap, id)
+	if err != nil {
 		return 0, 0, err
 	}
 	item, ok := snap.Get(ctx, artifactUseKey(sc))
@@ -234,10 +233,10 @@ func decodeArtifactIndex(val []byte) (repoScope, int64, error) {
 }
 
 // RunArtifacts lists artifact/<scope>/<run>/, which is in id order.
-func (c *CIArtifacts) RunArtifacts(ctx context.Context, repo domain.RepoName, runID int64) ([]domain.CIArtifact, error) {
+func (c *CIArtifacts) RunArtifacts(ctx context.Context, id domain.RepoID, runID int64) ([]domain.CIArtifact, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, repo, err := liveScopeOf(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	return c.list(ctx, snap, artifactRunPrefix(sc, runID), repo, sc.id())

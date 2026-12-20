@@ -67,7 +67,7 @@ func (c *CI) OnPush(ctx context.Context, repo domain.RepoName, id domain.RepoID,
 
 	// Whoever pushed, the workflow files of the default branch may have changed.
 	// (Who pushed was recorded before the refs moved: Pushes.Check.)
-	c.markSchedulesDirty(repo, updates)
+	c.markSchedulesDirty(repo, id, updates)
 	// The merge requests follow the push whoever made it (their refs); only a
 	// push that is not a job's starts pull_request runs.
 	defer c.onBranchesMoved(ctx, repo, id, updates, domain.AuthorName(pusher), domain.PusherOf(pusher), domain.TrustedActor(pusher), !pusher.ViaJobToken(), false)
@@ -90,7 +90,7 @@ func (c *CI) OnMerge(ctx context.Context, repo domain.RepoName, id domain.RepoID
 	done := c.pushLifecycle(ctx, repo, id, 2)
 	defer done()
 
-	c.markSchedulesDirty(repo, updates)
+	c.markSchedulesDirty(repo, id, updates)
 	// The merge moved a target branch: the test merges of the other requests
 	// into it are computed again (a merge starts no synchronize run), after the
 	// push workflows are queued.
@@ -108,17 +108,17 @@ func (c *CI) enqueue(ctx context.Context, repo domain.RepoName, id domain.RepoID
 	c.enqueuePush(ctx, repo, id, updates, actor, pusher, trusted, c.pushLifecycle(ctx, repo, id, 1), false)
 }
 
-// pushLifecycle holds one repository activity count until all parts finish,
-// then wakes the auto-merge of the repository of ID id.
+// pushLifecycle holds one activity count of the repository of ID id, named
+// repo, until all parts finish.
 func (c *CI) pushLifecycle(ctx context.Context, repo domain.RepoName, id domain.RepoID, parts int32) func() {
 	c.mu.Lock()
-	c.pushes[repo]++
+	c.pushes[id]++
 	c.mu.Unlock()
 	var remaining atomic.Int32
 	remaining.Store(parts)
 	return func() {
 		if remaining.Add(-1) == 0 {
-			c.finishPush(repo)
+			c.finishPush(id)
 			c.kickAutoMerge(ctx, id)
 		}
 	}
@@ -295,7 +295,7 @@ func (c *CI) handleRef(ctx context.Context, t ciTrigger, u domain.RefUpdate, tag
 	// three, and no create event when it creates more than three.
 	push := !isTag || tagCount <= workflow.MaxTagsPerPush
 	create := u.IsCreate() && (!isTag || tagsCreated <= workflow.MaxTagsPerPush)
-	if (push || create) && !t.release && c.heldRef(ctx, t.repo, u) {
+	if (push || create) && !t.release && c.heldRef(ctx, t.repo, t.repoID, u) {
 		push, create = false, false // held head: ReleaseHold or a later push starts them
 	}
 	if !push && !create {
@@ -309,7 +309,7 @@ func (c *CI) handleRef(ctx context.Context, t ciTrigger, u domain.RefUpdate, tag
 	if err != nil {
 		return err
 	}
-	files, err := c.workflowFiles(ctx, t.repo, facts.commit)
+	files, err := c.workflowFiles(ctx, t.repo, t.repoID, facts.commit)
 	if err != nil || len(files) == 0 {
 		return err
 	}
@@ -351,16 +351,16 @@ func (c *CI) handleRef(ctx context.Context, t ciTrigger, u domain.RefUpdate, tag
 	return errors.Join(errs...)
 }
 
-// triggerRepo reads the repository of a trigger: ok is false when it was
-// deleted meanwhile, or replaced by another repository under its name (a
-// trigger of the one it replaced plans nothing).
+// triggerRepo reads the repository of a trigger by its ID: ok is false when it
+// was deleted meanwhile (one created again under its name has another ID), or
+// renamed (the Git work of the trigger goes by the name it saw).
 func (c *CI) triggerRepo(ctx context.Context, t ciTrigger) (domain.Repo, bool) {
-	repo, err := c.cfg.Meta.Get(ctx, t.repo)
+	repo, err := c.cfg.Meta.GetByID(ctx, t.repoID)
 	if err != nil {
 		return domain.Repo{}, false
 	}
-	if repo.ID != t.repoID {
-		ctxLog(ctx).Info().Str("repo", t.repo.String()).Msg("ci trigger of a repository replaced under its name: no run")
+	if repo.Name != t.repo {
+		ctxLog(ctx).Info().Str("repo", t.repo.String()).Msg("ci trigger of a repository renamed since: no run")
 		return domain.Repo{}, false
 	}
 	return repo, true
@@ -489,12 +489,12 @@ type workflowFile struct {
 // workflowFiles reads .github/workflows/*.yml|*.yaml at the commit, without the
 // workflows the repository disabled: every event that starts a run reads its
 // workflows here, so a disabled one starts none (ci_workflows.go).
-func (c *CI) workflowFiles(ctx context.Context, repo domain.RepoName, commit domain.ObjectID) ([]workflowFile, error) {
+func (c *CI) workflowFiles(ctx context.Context, repo domain.RepoName, id domain.RepoID, commit domain.ObjectID) ([]workflowFile, error) {
 	files, err := c.listWorkflowFiles(ctx, repo, commit)
 	if err != nil || len(files) == 0 {
 		return files, err
 	}
-	off, err := c.disabledPaths(ctx, repo)
+	off, err := c.disabledPaths(ctx, id)
 	if err != nil || len(off) == 0 {
 		return files, err
 	}
@@ -592,8 +592,8 @@ func (c *CI) startInvalid(ctx context.Context, repo domain.Repo, t ciTrigger, f 
 		return err
 	}
 	c.publishRun(ctx, repo, draft.Run)
-	c.onRunEvent(ctx, draft.Run, runRequested)
-	c.onRunEvent(ctx, draft.Run, runCompleted)
+	c.onRunEvent(ctx, repo.ID, draft.Run, runRequested)
+	c.onRunEvent(ctx, repo.ID, draft.Run, runCompleted)
 	log := logRun(ctx, draft.Run)
 	log.Info().Str("workflow", wfPath).Msg("ci run failed: invalid workflow file")
 	return nil
@@ -673,7 +673,7 @@ func (c *CI) launchRun(ctx context.Context, repo domain.Repo, t ciTrigger, f pus
 	for _, j := range draft.Jobs {
 		c.cfg.Bus.Publish(ctx, domain.JobUpdated{Job: j, At: now, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt})
 	}
-	c.onRunEvent(ctx, draft.Run, runRequested)
+	c.onRunEvent(ctx, repo.ID, draft.Run, runRequested)
 	log := logRun(ctx, draft.Run)
 	log.Info().Str("workflow", wfPath).Str("ref", f.update.Ref).Str("event", draft.Run.Event).Int("jobs", len(draft.Jobs)).Msg("ci run created")
 	return draft.Run, c.advanceRun(ctx, draft.Run.ID)

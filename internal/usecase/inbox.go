@@ -421,6 +421,7 @@ type repoLook struct {
 
 // repoSeen is what a call needs of a repository.
 type repoSeen struct {
+	id                         domain.RepoID
 	exists, issuesOn, archived bool
 }
 
@@ -432,7 +433,7 @@ func newRepoLook(meta ports.RepoMetaStore) *repoLook {
 // again.
 func (l *repoLook) seed(all []domain.Repo) {
 	for _, repo := range all {
-		l.repos[repo.Name] = repoSeen{exists: true, issuesOn: repo.Settings.IssuesEnabled(), archived: repo.Archived}
+		l.repos[repo.Name] = repoSeen{id: repo.ID, exists: true, issuesOn: repo.Settings.IssuesEnabled(), archived: repo.Archived}
 	}
 }
 
@@ -449,7 +450,7 @@ func (l *repoLook) get(ctx context.Context, name domain.RepoName) (repoSeen, err
 	case err != nil:
 		return r, fmt.Errorf("read repository %q: %w", name, err)
 	default:
-		r = repoSeen{exists: true, issuesOn: repo.Settings.IssuesEnabled(), archived: repo.Archived}
+		r = repoSeen{id: repo.ID, exists: true, issuesOn: repo.Settings.IssuesEnabled(), archived: repo.Archived}
 	}
 	l.repos[name] = r
 	return r, nil
@@ -589,7 +590,7 @@ func (in *Inbox) visibleDeps(ctx context.Context, look *repoLook, withRun func(d
 			}
 			item := ports.InboxDeps{Rec: d, Batch: batch, QueuePos: domain.DepsQueuePosition(order, d.Repo, batch.Key)}
 			if batch.RunID != 0 && in.ci != nil && withRun(batch) {
-				run, err := in.ci.GetRun(ctx, d.Repo, batch.RunID)
+				run, err := in.ci.GetRun(ctx, d.RepoID, batch.RunID)
 				switch {
 				case err == nil:
 					item.Run = &run
@@ -750,6 +751,7 @@ func (in *Inbox) ownerAttention(ctx context.Context) (ports.OwnerAttention, erro
 // Without CI every such request is ready; truncated checks are not.
 func (in *Inbox) readyMRs(ctx context.Context, look *repoLook, mrs []domain.MergeRequest) ([]ports.AttentionItem, error) {
 	var candidates []domain.MergeRequest
+	ids := map[domain.RepoName]domain.RepoID{}
 	for _, m := range mrs {
 		if m.IsDraft() {
 			continue
@@ -760,6 +762,7 @@ func (in *Inbox) readyMRs(ctx context.Context, look *repoLook, mrs []domain.Merg
 		}
 		if !r.archived {
 			candidates = append(candidates, m)
+			ids[m.Repo] = r.id
 		}
 	}
 	if err := in.withHeads(ctx, candidates); err != nil {
@@ -776,7 +779,10 @@ func (in *Inbox) readyMRs(ctx context.Context, look *repoLook, mrs []domain.Merg
 			item.Since = m.CreatedAt
 		}
 		if in.ci != nil {
-			checks, more, err := in.ci.ListChecks(ctx, m.Repo, m.HeadID.String(), MaxCIChecks)
+			checks, more, err := in.ci.ListChecks(ctx, ids[m.Repo], m.HeadID.String(), MaxCIChecks)
+			if errors.Is(err, domain.ErrNotFound) {
+				checks, more, err = nil, false, nil // the repository is gone: no check
+			}
 			if err != nil {
 				return nil, fmt.Errorf("list the checks of %q in %q: %w", m.HeadID, m.Repo, err)
 			}

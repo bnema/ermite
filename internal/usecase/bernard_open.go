@@ -26,16 +26,19 @@ const (
 	maxDepsError = 2 << 10
 )
 
-// repoLock takes the lock of a repository and returns its release.
-func (b *Bernard) repoLock(name domain.RepoName) func() {
+// repoLock takes the lock of the repository of ID id and returns its release:
+// a repository created again under the name of a deleted one has its own.
+// Entries are never removed (Bernard has no repository-deletion hook): one
+// small mutex per repository ever seen by this process, an accepted bound.
+func (b *Bernard) repoLock(id domain.RepoID) func() {
 	b.lockMu.Lock()
 	if b.locks == nil {
-		b.locks = map[domain.RepoName]*sync.Mutex{}
+		b.locks = map[domain.RepoID]*sync.Mutex{}
 	}
-	mu := b.locks[name]
+	mu := b.locks[id]
 	if mu == nil {
 		mu = &sync.Mutex{}
-		b.locks[name] = mu
+		b.locks[id] = mu
 	}
 	b.lockMu.Unlock()
 	mu.Lock()
@@ -66,8 +69,8 @@ func (b *Bernard) Open(ctx context.Context, p domain.Principal, repoName domain.
 	if repo.Archived {
 		return domain.RepoDeps{}, domain.ErrArchived
 	}
-	defer b.repoLock(repoName)()
-	d, err := b.cfg.Store.Get(ctx, repoName)
+	defer b.repoLock(repo.ID)()
+	d, err := b.cfg.Store.Get(ctx, repo.ID)
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("read the dependency record: %w", err)
 	}
@@ -108,7 +111,7 @@ func (b *Bernard) Open(ctx context.Context, p domain.Principal, repoName domain.
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("queue the dependency updates: %w", err)
 	}
-	b.changed(ctx, repoName)
+	b.changed(ctx, repoName, repo.ID)
 	b.wakeQueue()
 	return rec, nil
 }
@@ -139,7 +142,7 @@ func (b *Bernard) markAdopted(ctx context.Context, name domain.RepoName, id doma
 	if batch, _, ok := rec.Batch(key); ok {
 		b.noteAdopted(ctx, name, id, batch)
 	}
-	b.changed(ctx, name)
+	b.changed(ctx, name, id)
 	return rec, nil
 }
 
@@ -170,10 +173,10 @@ func (b *Bernard) noteAdopted(ctx context.Context, name domain.RepoName, id doma
 // branch stays held whatever the batch became since (CI plans late: a failed
 // or replaced draft never starts its runs). Only draft heads are held: a final
 // commit never is, whatever the state of the record when CI plans it. An
-// adopted branch holds nothing. It reads the record without the repository lock: CI asks
-// while Bernard publishes.
-func (b *Bernard) Held(ctx context.Context, repo domain.RepoName, branch string, sha domain.ObjectID) bool {
-	d, err := b.cfg.Store.Get(ctx, repo)
+// adopted branch holds nothing. It reads the record of the repository of ID
+// id without the repository lock: CI asks while Bernard publishes.
+func (b *Bernard) Held(ctx context.Context, id domain.RepoID, branch string, sha domain.ObjectID) bool {
+	d, err := b.cfg.Store.Get(ctx, id)
 	if err != nil {
 		return false
 	}
@@ -192,8 +195,8 @@ var _ ports.CIHold = (*Bernard)(nil)
 
 // onPush marks adopted the batches whose branch a human push moved away from
 // the head Bernard wrote. Bernard's own writes publish no PushEvent. An event
-// about a repository deleted since (one of the same name created after it) is
-// dropped: it must not act on the replacement.
+// about a repository deleted since (one created again under its name
+// included) is dropped: it must not act on the replacement.
 func (b *Bernard) onPush(e domain.PushEvent) {
 	ctx := b.ctx
 	defer logPanic(zerowrap.FromCtx(ctx), "bernard: push event panicked")
@@ -207,11 +210,12 @@ func (b *Bernard) onPush(e domain.PushEvent) {
 	if len(branches) == 0 {
 		return
 	}
-	defer b.repoLock(e.Repo)()
-	if !b.pushCurrent(ctx, e) {
+	repo, ok := b.eventRepo(ctx, e.Repo, e.RepoID)
+	if !ok {
 		return
 	}
-	d, err := b.cfg.Store.Get(ctx, e.Repo)
+	defer b.repoLock(repo.ID)()
+	d, err := b.cfg.Store.Get(ctx, repo.ID)
 	if err != nil {
 		ctxLog(ctx).Error().Err(err).Str("repo", e.Repo.String()).Msg("bernard: read the record")
 		return
@@ -237,18 +241,14 @@ func (b *Bernard) onPush(e domain.PushEvent) {
 	}
 }
 
-// pushCurrent reports whether the push event is about the repository that has
-// its name now: one created after the event is a replacement.
-func (b *Bernard) pushCurrent(ctx context.Context, e domain.PushEvent) bool {
-	_, ok := b.eventRepo(ctx, e.Repo, e.CreatedAt)
-	return ok
-}
-
-// eventRepo returns the repository named name when an event about the
-// repository created at created is about it: ok is false when it is gone,
-// cannot be read, or was created after (a replacement), as in Events.
-func (b *Bernard) eventRepo(ctx context.Context, name domain.RepoName, created time.Time) (domain.Repo, bool) {
-	repo, err := lookupRepo(ctx, b.cfg.Meta, name)
+// eventRepo returns the repository of ID id an event named name is about: ok
+// is false when it is gone (one created again under its name has another ID)
+// or cannot be read.
+func (b *Bernard) eventRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) (domain.Repo, bool) {
+	if id == "" {
+		return domain.Repo{}, false
+	}
+	repo, err := b.cfg.Meta.GetByID(ctx, id)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		return domain.Repo{}, false
@@ -256,7 +256,7 @@ func (b *Bernard) eventRepo(ctx context.Context, name domain.RepoName, created t
 		ctxLog(ctx).Error().Err(err).Str("repo", name.String()).Msg("bernard: read the repository of an event")
 		return domain.Repo{}, false
 	}
-	return repo, !repo.CreatedAt.After(created)
+	return repo, true
 }
 
 // errRecordMoved marks a transition refused because the record changed since
@@ -449,12 +449,12 @@ func (b *Bernard) startRunWith(ctx context.Context, name domain.RepoName, id dom
 		return true, nil
 	})
 	if err != nil {
-		if cerr := cfg.Runs.CancelDepsRun(context.WithoutCancel(ctx), name, run.ID); cerr != nil {
+		if cerr := cfg.Runs.CancelDepsRun(context.WithoutCancel(ctx), id, run.ID); cerr != nil {
 			ctxLog(ctx).Error().Err(cerr).Str("repo", name.String()).Int64("run_id", run.ID).Msg("bernard: cancel a run no record holds")
 		}
 		return domain.RepoDeps{}, fmt.Errorf("record the dependency run: %w", err)
 	}
-	b.changed(ctx, name)
+	b.changed(ctx, name, id)
 	return rec, nil
 }
 
@@ -511,7 +511,7 @@ func (b *Bernard) writeDraft(ctx context.Context, name domain.RepoName, id domai
 	if err != nil {
 		return domain.RepoDeps{}, fmt.Errorf("record the draft merge request: %w", err)
 	}
-	b.changed(ctx, name)
+	b.changed(ctx, name, id)
 	return rec, nil
 }
 
@@ -637,7 +637,7 @@ func (b *Bernard) fail(ctx context.Context, name domain.RepoName, id domain.Repo
 	if batch, _, ok := rec.Batch(key); ok {
 		b.refreshDraft(context.WithoutCancel(ctx), name, id, batch)
 	}
-	b.changed(ctx, name)
+	b.changed(ctx, name, id)
 }
 
 // apply builds the commit of the updates on the tip of the default branch,
@@ -726,7 +726,7 @@ func (b *Bernard) publish(ctx context.Context, name domain.RepoName, id domain.R
 	}
 	// After the final mutation, so the view that MergeRequestOpened woke sees
 	// the record Idle with its merge request.
-	b.changed(ctx, name)
+	b.changed(ctx, name, id)
 	if !moved && cfg.Hold != nil {
 		// The draft head is the final one: the runs it held start now.
 		if err := cfg.Hold.ReleaseHold(ctx, name, id, batch.BranchName(), head, draft.Created); err != nil {
@@ -978,8 +978,8 @@ func (b *Bernard) botTip(ctx context.Context, name domain.RepoName, tip domain.O
 // the head it moved from it is dropped, anywhere else a human moved the
 // branch and the batch is adopted (idle as for markAdopted). It returns the
 // record. The caller holds the repository lock.
-func (b *Bernard) settlePending(ctx context.Context, name domain.RepoName, key domain.DepBatchKey, tip *domain.ObjectID, idle bool) (domain.RepoDeps, error) {
-	d, err := b.cfg.Store.Get(ctx, name)
+func (b *Bernard) settlePending(ctx context.Context, id domain.RepoID, key domain.DepBatchKey, tip *domain.ObjectID, idle bool) (domain.RepoDeps, error) {
+	d, err := b.cfg.Store.Get(ctx, id)
 	if err != nil {
 		return domain.RepoDeps{}, err
 	}
@@ -1032,7 +1032,7 @@ func (b *Bernard) settleAllPending(ctx context.Context) {
 				continue
 			}
 			func() {
-				defer b.repoLock(r.Repo)()
+				defer b.repoLock(r.RepoID)()
 				if _, err := b.settlePendingRecord(ctx, r, batch.Key, nil, true); err != nil {
 					ctxLog(ctx).Error().Err(err).Str("repo", r.Repo.String()).Msg("bernard: settle the pending head")
 				}
@@ -1151,7 +1151,10 @@ func (b *Bernard) ensureMR(ctx context.Context, name domain.RepoName, id domain.
 // checkBranchRepo checks, without writing, that the record of name is still
 // that of the repository id.
 func (b *Bernard) checkBranchRepo(ctx context.Context, name domain.RepoName, id domain.RepoID) error {
-	rec, err := b.cfg.Store.Get(ctx, name)
+	rec, err := b.cfg.Store.Get(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return fmt.Errorf("%w: %s: %w", errRecordMoved, name, err)
+	}
 	if err != nil {
 		return fmt.Errorf("read the dependency record: %w", err)
 	}
@@ -1249,9 +1252,9 @@ func (b *Bernard) watchMergeRequests(sub <-chan domain.Event) {
 			case domain.EventGap:
 				b.reconcileMergeRequests()
 			case domain.MergeRequestClosed:
-				b.onMREvent(e.MergeRequest, false, e.CreatedAt)
+				b.onMREvent(e.MergeRequest, false, e.RepoID)
 			case domain.MergeRequestMerged:
-				b.onMREvent(e.MergeRequest, true, e.CreatedAt)
+				b.onMREvent(e.MergeRequest, true, e.RepoID)
 			case domain.PushEvent:
 				b.onPush(e)
 			case domain.RunUpdated, domain.JobUpdated:
@@ -1298,11 +1301,11 @@ func (b *Bernard) reconcileMergeRequests() {
 }
 
 // onMREvent handles the event of the end of a merge request of the repository
-// created at created. An event about a repository deleted since (one of the
-// same name created after it) is dropped: its number may be that of a merge
-// request of the replacement.
-func (b *Bernard) onMREvent(mr domain.MergeRequest, merged bool, created time.Time) {
-	repo, ok := b.eventRepo(b.ctx, mr.Repo, created)
+// of ID id. An event about a repository deleted since (one created again under
+// its name included) is dropped: its number may be that of a merge request of
+// the replacement.
+func (b *Bernard) onMREvent(mr domain.MergeRequest, merged bool, id domain.RepoID) {
+	repo, ok := b.eventRepo(b.ctx, mr.Repo, id)
 	if !ok {
 		return
 	}
@@ -1316,8 +1319,8 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool, id domain.RepoID
 	ctx := b.ctx
 	log := ctxLog(ctx)
 	defer logPanic(zerowrap.FromCtx(ctx), "bernard: merge request event panicked")
-	defer b.repoLock(mr.Repo)()
-	d, err := b.cfg.Store.Get(ctx, mr.Repo)
+	defer b.repoLock(id)()
+	d, err := b.cfg.Store.Get(ctx, id)
 	if err != nil {
 		log.Error().Err(err).Str("repo", mr.Repo.String()).Msg("bernard: read the record")
 		return
@@ -1345,7 +1348,7 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool, id domain.RepoID
 		// owner just refused: it is cancelled, and its end finds the record
 		// moved on.
 		if batch.State == domain.DepsApplying && batch.RunID != 0 && b.cfg.Runs != nil {
-			if err := b.cfg.Runs.CancelDepsRun(ctx, mr.Repo, batch.RunID); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			if err := b.cfg.Runs.CancelDepsRun(ctx, id, batch.RunID); err != nil && !errors.Is(err, domain.ErrNotFound) {
 				log.Error().Err(err).Str("repo", mr.Repo.String()).Int64("run_id", batch.RunID).Msg("bernard: cancel the dependency run of the closed merge request")
 			}
 		}
@@ -1359,14 +1362,14 @@ func (b *Bernard) onMRDone(mr domain.MergeRequest, merged bool, id domain.RepoID
 		}
 		return
 	}
-	b.changed(ctx, mr.Repo)
+	b.changed(ctx, mr.Repo, id)
 	if merged {
 		b.wg.Add(1)
 		go func() {
 			defer b.wg.Done()
 			cctx, cancel := context.WithTimeout(b.ctx, depsBackgroundCheckTimeout)
 			defer cancel()
-			if _, err := b.check(cctx, b.cfg.Registry(), mr.Repo); cctx.Err() == nil {
+			if _, err := b.checkID(cctx, b.cfg.Registry(), id); cctx.Err() == nil {
 				logBackgroundCheck(ctx, mr.Repo, err, "bernard: check after a merge")
 			}
 		}()

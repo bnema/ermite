@@ -651,8 +651,9 @@ type JournalRecorder interface {
 	Record(ctx context.Context, e domain.JournalEntry)
 	// OnPush records what an accepted push did: each tag created or deleted,
 	// and the commits it brought to the default branch. Other refs are not
-	// recorded. actor is who pushed, "" when unknown.
-	OnPush(ctx context.Context, actor string, repo domain.RepoName, updates []domain.RefUpdate)
+	// recorded. actor is who pushed, "" when unknown; id is the ID of the
+	// repository pushed, named repo.
+	OnPush(ctx context.Context, actor string, repo domain.RepoName, id domain.RepoID, updates []domain.RefUpdate)
 }
 
 // IssueLinkTrigger updates derived links without failing the primary operation.
@@ -668,14 +669,16 @@ type IssueLinkTrigger interface {
 // LanguageTrigger queues the language count of a repository. It only marks
 // the repository and returns. *usecase.Languages implements it.
 type LanguageTrigger interface {
-	OnRepoChanged(ctx context.Context, repo domain.RepoName)
+	OnRepoChanged(ctx context.Context, id domain.RepoID)
 }
 
 // LanguageStore keeps the language count of each repository. The count is
 // derived data: it can always be computed again.
 type LanguageStore interface {
-	// Get returns the record; ok is false when there is none.
-	Get(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error)
+	// Get returns the record of the repository of ID id, named by its
+	// current name; ok is false when there is none or no repository has
+	// that ID.
+	Get(ctx context.Context, id domain.RepoID) (domain.RepoLanguages, bool, error)
 	// Put stores rec for the repository of ID id named rec.Repo.
 	// domain.ErrNotFound: the name names no repository of that ID (gone,
 	// being deleted, or created again).
@@ -702,6 +705,8 @@ type TreeFileLister interface {
 // Record discards hits for missing repositories and hits whose At (admission
 // time) is before the repository's CreatedAt, so traffic of a deleted
 // repository never lands on a new one of the same name; it rejects invalid hits.
+// Hits name their repository (the edges that admit them may know the name
+// only); the reads take the repository ID.
 // A large batch may be stored in several atomic parts; an error can leave
 // earlier hits recorded, but never one bucket of a hit without the other.
 // Daily and Hourly return oldest-first buckets. Summaries returns rows ordered
@@ -712,8 +717,8 @@ type TreeFileLister interface {
 // counts its visitor again.
 type TrafficStore interface {
 	Record(ctx context.Context, batch []domain.TrafficHit) error
-	Daily(ctx context.Context, repo domain.RepoName, from, to time.Time) ([]domain.TrafficBucket, error)
-	Hourly(ctx context.Context, repo domain.RepoName, from, to time.Time) ([]domain.TrafficBucket, error)
+	Daily(ctx context.Context, id domain.RepoID, from, to time.Time) ([]domain.TrafficBucket, error)
+	Hourly(ctx context.Context, id domain.RepoID, from, to time.Time) ([]domain.TrafficBucket, error)
 	Summaries(ctx context.Context, from, to time.Time) ([]domain.TrafficSummary, error)
 	// HourlySummaries sums hourly counts; referrers are absent.
 	HourlySummaries(ctx context.Context, from, to time.Time) ([]domain.TrafficSummary, error)

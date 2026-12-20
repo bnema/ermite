@@ -566,7 +566,7 @@ func TestHomeVisitors(t *testing.T) {
 				if mode == "failed" {
 					trafficErr = errors.New("traffic unavailable")
 				}
-				f.EXPECT().RepoDaily(mock.Anything, pushedRepo(t, "proj").Name, ports.ActivityDays).Return(daily, trafficErr).Once()
+				f.EXPECT().RepoDaily(mock.Anything, pushedRepo(t, "proj").ID, ports.ActivityDays).Return(daily, trafficErr).Once()
 				cfg.Traffic = f
 			}
 			srv := newTestServer(t, cfg)

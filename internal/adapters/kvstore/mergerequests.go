@@ -92,23 +92,18 @@ func indexKey(prefix string, sc repoScope, branch string, n int64) []byte {
 	return []byte(indexBranchPrefix(prefix, sc, branch) + fmt.Sprintf(numberFormat, n))
 }
 
-// scopeByID is the scope of the repository of ID id, with its current name
-// read from the reverse index (nameOfScope) of snap: the per-repository reads
-// take the ID and look no name up, and the records they return carry the name
-// the repository has now, never one stored with them. It is
-// domain.ErrNotFound when no repository has that ID (unknown, deleted, or
-// replaced under its name) or when it is being deleted (fenced).
-func scopeByID(ctx context.Context, snap *kv.Snapshot, id domain.RepoID) (repoScope, domain.RepoName, error) {
-	if !validRepoID(id) {
-		return "", domain.RepoName{}, domain.ErrNotFound
-	}
-	sc := scopeOf(id)
-	if repoFenced(ctx, snap, sc) {
-		return "", domain.RepoName{}, domain.ErrNotFound
-	}
-	name, err := nameOfScope(ctx, snap, sc)
+// scopeByID is liveScope for the per-repository reads by ID: the scope of
+// the repository of ID id and its current name, so that the records they
+// return carry the name the repository has now, never one stored with them.
+// It is domain.ErrNotFound when no repository has that ID (unknown, deleted,
+// being deleted, or replaced under its name).
+func scopeByID(ctx context.Context, r kvReader, id domain.RepoID) (repoScope, domain.RepoName, error) {
+	sc, name, found, err := liveScope(ctx, r, id)
 	if err != nil {
 		return "", domain.RepoName{}, err
+	}
+	if !found {
+		return "", domain.RepoName{}, domain.ErrNotFound
 	}
 	return sc, name, nil
 }

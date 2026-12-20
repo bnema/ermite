@@ -306,7 +306,7 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		errs = append(errs, err)
 	}
 	if u.langs != nil {
-		u.langs.OnRepoChanged(ctx, name) // marks only: the worker skips a head that did not move
+		u.langs.OnRepoChanged(ctx, id) // marks only: the worker skips a head that did not move
 	}
 	if u.fresh != nil {
 		u.fresh.Refresh(ctx, name)
@@ -327,14 +327,14 @@ func (u *Pushes) Record(ctx context.Context, p domain.Principal, name domain.Rep
 		u.releases.OnRefsMoved(ctx, name, repo.ID, updates) // the repository pushed (id)
 	}
 	if u.journal != nil {
-		u.journal.OnPush(ctx, domain.AuthorName(p), name, updates)
+		u.journal.OnPush(ctx, domain.AuthorName(p), name, id, updates)
 	}
 	u.bus.Publish(ctx, domain.PushEvent{
 		Repo: name, Updates: append([]domain.RefUpdate(nil), updates...), At: now,
 		RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt,
 	})
 	if u.mirror != nil {
-		u.mirror.OnPush(ctx, name, updates) // marks only: never blocks
+		u.mirror.OnPush(ctx, id, updates) // marks only: never blocks
 	}
 	u.maint.Schedule(ctx, name)
 	log.Info().

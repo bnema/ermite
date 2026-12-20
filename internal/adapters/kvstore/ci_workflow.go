@@ -86,11 +86,12 @@ func (c *CI) EnableWorkflow(ctx context.Context, repo domain.RepoName, repoID do
 	return fmt.Errorf("delete disabled workflow: %w", domain.ErrConflict)
 }
 
-// DisabledWorkflows returns the disabled paths of the repository, sorted.
-func (c *CI) DisabledWorkflows(ctx context.Context, repo domain.RepoName) ([]string, error) {
+// DisabledWorkflows returns the disabled paths of the repository of ID id,
+// sorted.
+func (c *CI) DisabledWorkflows(ctx context.Context, id domain.RepoID) ([]string, error) {
 	snap := c.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
-	if !found {
+	sc, _, err := liveScopeOf(ctx, snap, id)
+	if err != nil {
 		return nil, err
 	}
 	prefix := workflowOffPrefixOf(sc)
