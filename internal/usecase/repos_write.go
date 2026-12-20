@@ -73,6 +73,8 @@ func (r *Repos) View(ctx context.Context, repo domain.Repo) (ports.RepoView, err
 // repository's ID before its name moves. When HEAD or the rename fails after
 // the metadata was stored, RepoUpdated is still published for the stored
 // metadata and the error is returned; a rename that fails leaves the old name.
+// A HEAD failure after the metadata was stored prevents the rename: the error
+// is returned and the repository keeps its name.
 // RepoUpdated, when something besides the name changed, comes before
 // RepoRenamed.
 func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.RepoName, params ports.UpdateRepoParams) (domain.Repo, error) {
