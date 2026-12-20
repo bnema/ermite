@@ -97,7 +97,6 @@ func TestCreateConcurrentSameNameRealAdapters(t *testing.T) {
 	assert.Empty(t, staging)
 }
 
-// unusable skips the test, or fails it in CI so that CI cannot pass vacuously.
 // storeDirOf is the gitcli.Config.RepoDirOf of the integration tests, the one
 // the application wires: the metadata gives the name of the ID, gitcli.RepoDir
 // the directory.
@@ -111,6 +110,7 @@ func storeDirOf(meta ports.RepoMetaStore, data string) func(context.Context, dom
 	}
 }
 
+// unusable skips the test, or fails it in CI so that CI cannot pass vacuously.
 func unusable(t *testing.T, format string, args ...any) {
 	t.Helper()
 	if os.Getenv("CI") != "" {

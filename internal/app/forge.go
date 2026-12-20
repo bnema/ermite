@@ -720,7 +720,6 @@ func artifacts(ci *usecase.CIConfig, cfg config.Config, store *kvstore.Store) {
 	ci.ArtifactLimits = ports.ArtifactLimits{Retention: cfg.CIArtifactRetention, Quota: cfg.CIArtifactQuota, MaxSize: cfg.CIArtifactMax}
 }
 
-// blobStore selects and probes the content backend before any engine starts.
 // repoDirResolver returns the directory of the repository of an ID for the Git
 // adapters: the metadata gives its current name, gitcli.RepoDir the path. An
 // unknown ID is domain.ErrNotFound.
@@ -738,6 +737,7 @@ func repoDirResolver(meta ports.RepoMetaStore, dataDir string) func(context.Cont
 	}
 }
 
+// blobStore selects and probes the content backend before any engine starts.
 func blobStore(ctx context.Context, cfg config.Config) (ports.BlobStore, error) {
 	var blobs ports.BlobStore
 	backend, location := "disk", blobdisk.Dir(cfg.DataDir)
