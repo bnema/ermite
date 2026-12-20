@@ -106,6 +106,27 @@ server's data before upgrading; rollback requires restoring that backup.
 
 The sections below name per-repository keys with `<scope>`.
 
+## Repository names
+
+A repository's name is an index to its ID:
+
+- `repo/<name>`: the repository record, which holds its name and ID.
+- `repoid/<scope>`: the current name of the repository. It reserves the ID.
+- `repodel/<scope>`: the deletion fence. While it exists, the repository
+  takes no write and no rename.
+- `rename/<former name>`: the ID of the repository that had the name before a
+  rename. After A→B→C, `rename/A` and `rename/B` hold the same ID.
+- `renamedfrom/<scope>`: the former names that point to the repository, oldest
+  first, one per line. A repository keeps its 32 most recent former names. A
+  rename past that drops the oldest name and its `rename/` key.
+
+A rename rewrites only these keys, in one batch. A live name never has a
+`rename/` key: a repository that takes a former name, by creation or rename,
+removes that key and its entry in `renamedfrom/`. Delete removes the
+repository's `rename/` keys and its `renamedfrom/` key. These keys need no
+schema change: older builds do not read them, and a `rename/` key that names a
+live name or a missing repository resolves to nothing.
+
 ## Repository directories by ID (schema 20)
 
 Each bare repository lives in `$ERMITE_DATA_DIR/repos/@<repository ID>.git`, and
