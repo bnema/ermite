@@ -143,8 +143,8 @@ func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, scopes *repoScope
 			t.RepoID = w.RepoID
 		}
 		if _, err := scopes.scope(ctx, t.RepoID); err != nil {
-			if errors.Is(err, domain.ErrNotFound) && t.RepoID != w.RepoID {
-				return domain.ErrConflict // the token's repository is gone, or replaced
+			if errors.Is(err, domain.ErrNotFound) && t.RepoID != w.RepoID && replacedUnder(ctx, c.db, t.Repo, t.RepoID) {
+				return domain.ErrConflict // the token's repository was replaced under its name
 			}
 			return err
 		}
