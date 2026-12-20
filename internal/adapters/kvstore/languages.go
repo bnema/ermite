@@ -33,14 +33,15 @@ const languagesPrefix = "lang/"
 
 func languagesKey(sc repoScope) []byte { return sc.key(languagesPrefix) }
 
-// Get returns the record of repo; ok is false when there is none, or no
-// repository has the name.
-func (l *Languages) Get(ctx context.Context, repo domain.RepoName) (domain.RepoLanguages, bool, error) {
+// Get returns the record of the repository of ID id, named by its current
+// name; ok is false when there is none, or no repository has that ID (unknown,
+// deleted, or being deleted).
+func (l *Languages) Get(ctx context.Context, id domain.RepoID) (domain.RepoLanguages, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.RepoLanguages{}, false, err
 	}
 	snap := l.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, name, found, err := liveScope(ctx, snap, id)
 	if err != nil || !found {
 		return domain.RepoLanguages{}, false, err
 	}
@@ -48,7 +49,7 @@ func (l *Languages) Get(ctx context.Context, repo domain.RepoName) (domain.RepoL
 	if !ok {
 		return domain.RepoLanguages{}, false, nil
 	}
-	rec, err := decodeRepoLanguages(item.Value, repo)
+	rec, err := decodeRepoLanguages(item.Value, name)
 	if err != nil {
 		return domain.RepoLanguages{}, false, err
 	}

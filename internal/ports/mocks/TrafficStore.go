@@ -49,8 +49,8 @@ func (_m *TrafficStore) EXPECT() *TrafficStore_Expecter {
 }
 
 // Daily provides a mock function for the type TrafficStore
-func (_mock *TrafficStore) Daily(ctx context.Context, repo domain.RepoName, from time.Time, to time.Time) ([]domain.TrafficBucket, error) {
-	ret := _mock.Called(ctx, repo, from, to)
+func (_mock *TrafficStore) Daily(ctx context.Context, id domain.RepoID, from time.Time, to time.Time) ([]domain.TrafficBucket, error) {
+	ret := _mock.Called(ctx, id, from, to)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Daily")
@@ -58,18 +58,18 @@ func (_mock *TrafficStore) Daily(ctx context.Context, repo domain.RepoName, from
 
 	var r0 []domain.TrafficBucket
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, time.Time, time.Time) ([]domain.TrafficBucket, error)); ok {
-		return returnFunc(ctx, repo, from, to)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, time.Time, time.Time) ([]domain.TrafficBucket, error)); ok {
+		return returnFunc(ctx, id, from, to)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, time.Time, time.Time) []domain.TrafficBucket); ok {
-		r0 = returnFunc(ctx, repo, from, to)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, time.Time, time.Time) []domain.TrafficBucket); ok {
+		r0 = returnFunc(ctx, id, from, to)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.TrafficBucket)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, time.Time, time.Time) error); ok {
-		r1 = returnFunc(ctx, repo, from, to)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, time.Time, time.Time) error); ok {
+		r1 = returnFunc(ctx, id, from, to)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -83,22 +83,22 @@ type TrafficStore_Daily_Call struct {
 
 // Daily is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - from time.Time
 //   - to time.Time
-func (_e *TrafficStore_Expecter) Daily(ctx any, repo any, from any, to any) *TrafficStore_Daily_Call {
-	return &TrafficStore_Daily_Call{Call: _e.mock.On("Daily", ctx, repo, from, to)}
+func (_e *TrafficStore_Expecter) Daily(ctx any, id any, from any, to any) *TrafficStore_Daily_Call {
+	return &TrafficStore_Daily_Call{Call: _e.mock.On("Daily", ctx, id, from, to)}
 }
 
-func (_c *TrafficStore_Daily_Call) Run(run func(ctx context.Context, repo domain.RepoName, from time.Time, to time.Time)) *TrafficStore_Daily_Call {
+func (_c *TrafficStore_Daily_Call) Run(run func(ctx context.Context, id domain.RepoID, from time.Time, to time.Time)) *TrafficStore_Daily_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 time.Time
 		if args[2] != nil {
@@ -123,14 +123,14 @@ func (_c *TrafficStore_Daily_Call) Return(trafficBuckets []domain.TrafficBucket,
 	return _c
 }
 
-func (_c *TrafficStore_Daily_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, from time.Time, to time.Time) ([]domain.TrafficBucket, error)) *TrafficStore_Daily_Call {
+func (_c *TrafficStore_Daily_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, from time.Time, to time.Time) ([]domain.TrafficBucket, error)) *TrafficStore_Daily_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Hourly provides a mock function for the type TrafficStore
-func (_mock *TrafficStore) Hourly(ctx context.Context, repo domain.RepoName, from time.Time, to time.Time) ([]domain.TrafficBucket, error) {
-	ret := _mock.Called(ctx, repo, from, to)
+func (_mock *TrafficStore) Hourly(ctx context.Context, id domain.RepoID, from time.Time, to time.Time) ([]domain.TrafficBucket, error) {
+	ret := _mock.Called(ctx, id, from, to)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Hourly")
@@ -138,18 +138,18 @@ func (_mock *TrafficStore) Hourly(ctx context.Context, repo domain.RepoName, fro
 
 	var r0 []domain.TrafficBucket
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, time.Time, time.Time) ([]domain.TrafficBucket, error)); ok {
-		return returnFunc(ctx, repo, from, to)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, time.Time, time.Time) ([]domain.TrafficBucket, error)); ok {
+		return returnFunc(ctx, id, from, to)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, time.Time, time.Time) []domain.TrafficBucket); ok {
-		r0 = returnFunc(ctx, repo, from, to)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, time.Time, time.Time) []domain.TrafficBucket); ok {
+		r0 = returnFunc(ctx, id, from, to)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.TrafficBucket)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, time.Time, time.Time) error); ok {
-		r1 = returnFunc(ctx, repo, from, to)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, time.Time, time.Time) error); ok {
+		r1 = returnFunc(ctx, id, from, to)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -163,22 +163,22 @@ type TrafficStore_Hourly_Call struct {
 
 // Hourly is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - from time.Time
 //   - to time.Time
-func (_e *TrafficStore_Expecter) Hourly(ctx any, repo any, from any, to any) *TrafficStore_Hourly_Call {
-	return &TrafficStore_Hourly_Call{Call: _e.mock.On("Hourly", ctx, repo, from, to)}
+func (_e *TrafficStore_Expecter) Hourly(ctx any, id any, from any, to any) *TrafficStore_Hourly_Call {
+	return &TrafficStore_Hourly_Call{Call: _e.mock.On("Hourly", ctx, id, from, to)}
 }
 
-func (_c *TrafficStore_Hourly_Call) Run(run func(ctx context.Context, repo domain.RepoName, from time.Time, to time.Time)) *TrafficStore_Hourly_Call {
+func (_c *TrafficStore_Hourly_Call) Run(run func(ctx context.Context, id domain.RepoID, from time.Time, to time.Time)) *TrafficStore_Hourly_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 time.Time
 		if args[2] != nil {
@@ -203,7 +203,7 @@ func (_c *TrafficStore_Hourly_Call) Return(trafficBuckets []domain.TrafficBucket
 	return _c
 }
 
-func (_c *TrafficStore_Hourly_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, from time.Time, to time.Time) ([]domain.TrafficBucket, error)) *TrafficStore_Hourly_Call {
+func (_c *TrafficStore_Hourly_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, from time.Time, to time.Time) ([]domain.TrafficBucket, error)) *TrafficStore_Hourly_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -44,26 +44,24 @@ func (s *Store) readMirrorGlobal(ctx context.Context, key string, pb proto.Messa
 	return decodeMirror(item, pb)
 }
 
-// readMirrorRepo reads the record <prefix><scope> of the repository from one
-// snapshot. A repository that does not exist has no record:
-// domain.ErrNotFound; a zero name is domain.ErrInvalidName.
-func (s *Store) readMirrorRepo(ctx context.Context, prefix string, repo domain.RepoName, pb proto.Message) error {
-	if repo.IsZero() {
-		return fmt.Errorf("%w: empty name", domain.ErrInvalidName)
-	}
+// readMirrorRepo reads the record <prefix><scope> of the repository of ID id
+// from one snapshot and returns the current name of that repository. An ID no
+// repository has (unknown, deleted, or being deleted), or no record, is
+// domain.ErrNotFound.
+func (s *Store) readMirrorRepo(ctx context.Context, prefix string, id domain.RepoID, pb proto.Message) (domain.RepoName, error) {
 	snap := s.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, name, found, err := liveScope(ctx, snap, id)
 	if err != nil {
-		return err
+		return domain.RepoName{}, err
 	}
 	if !found {
-		return domain.ErrNotFound
+		return domain.RepoName{}, domain.ErrNotFound
 	}
 	item, ok := snap.Get(ctx, sc.key(prefix))
 	if !ok {
-		return domain.ErrNotFound
+		return name, domain.ErrNotFound
 	}
-	return decodeMirror(item, pb)
+	return name, decodeMirror(item, pb)
 }
 
 func decodeMirror(item kv.Item, pb proto.Message) error {
@@ -145,9 +143,12 @@ func (s *Store) PutGlobal(ctx context.Context, g domain.MirrorGlobalConfig) erro
 func decodeMirrorRepo(repo domain.RepoName, pb *storagepb.MirrorRepo) domain.MirrorRepoConfig {
 	return domain.MirrorRepoConfig{Repo: repo, URL: pb.Url, Cron: pb.Cron, AllBranches: pb.AllBranches, Excluded: pb.Excluded, UpdatedAt: decodeTime(pb.UpdatedAt)}
 }
-func (s *Store) GetRepoConfig(ctx context.Context, repo domain.RepoName) (domain.MirrorRepoConfig, error) {
+
+// GetRepoConfig returns the config of the repository of ID id, named by its
+// current name.
+func (s *Store) GetRepoConfig(ctx context.Context, id domain.RepoID) (domain.MirrorRepoConfig, error) {
 	var pb storagepb.MirrorRepo
-	err := s.readMirrorRepo(ctx, mirrorRepoPrefix, repo, &pb)
+	repo, err := s.readMirrorRepo(ctx, mirrorRepoPrefix, id, &pb)
 	return decodeMirrorRepo(repo, &pb), err
 }
 func (s *Store) PutRepoConfig(ctx context.Context, repo domain.RepoName, id domain.RepoID, c domain.MirrorRepoConfig) error {
@@ -218,9 +219,12 @@ func (s *Store) ListRepoConfigs(ctx context.Context) ([]domain.MirrorRepoConfig,
 func decodeMirrorStatus(repo domain.RepoName, pb *storagepb.MirrorState) domain.MirrorStatus {
 	return domain.MirrorStatus{Repo: repo, State: domain.MirrorState(pb.State), Class: domain.MirrorFailureClass(pb.Class), Reason: pb.Reason, Detail: pb.Detail, ConsecutiveFailures: int(pb.ConsecutiveFailures), LastAttemptAt: decodeTime(pb.LastAttemptAt), LastSuccessAt: decodeTime(pb.LastSuccessAt), NextRetryAt: decodeTime(pb.NextRetryAt), PausedAt: decodeTime(pb.PausedAt), UpdatedAt: decodeTime(pb.UpdatedAt)}
 }
-func (s *Store) GetStatus(ctx context.Context, repo domain.RepoName) (domain.MirrorStatus, error) {
+
+// GetStatus returns the status of the repository of ID id, named by its
+// current name.
+func (s *Store) GetStatus(ctx context.Context, id domain.RepoID) (domain.MirrorStatus, error) {
 	var pb storagepb.MirrorState
-	err := s.readMirrorRepo(ctx, mirrorStatePrefix, repo, &pb)
+	repo, err := s.readMirrorRepo(ctx, mirrorStatePrefix, id, &pb)
 	return decodeMirrorStatus(repo, &pb), err
 }
 func (s *Store) PutStatus(ctx context.Context, repo domain.RepoName, id domain.RepoID, c domain.MirrorStatus) error {
@@ -248,9 +252,11 @@ func (s *Store) ListStatus(ctx context.Context) ([]domain.MirrorStatus, error) {
 	slices.SortFunc(out, func(a, b domain.MirrorStatus) int { return strings.Compare(a.Repo.String(), b.Repo.String()) })
 	return out, nil
 }
-func (s *Store) GetSnapshot(ctx context.Context, repo domain.RepoName) (domain.MirrorSnapshot, error) {
+
+// GetSnapshot returns the snapshot of the repository of ID id.
+func (s *Store) GetSnapshot(ctx context.Context, id domain.RepoID) (domain.MirrorSnapshot, error) {
 	var pb storagepb.MirrorSnapshot
-	err := s.readMirrorRepo(ctx, mirrorSnapshotPrefix, repo, &pb)
+	_, err := s.readMirrorRepo(ctx, mirrorSnapshotPrefix, id, &pb)
 	out := domain.MirrorSnapshot{URL: pb.Url, AllBranches: pb.AllBranches, At: decodeTime(pb.At)}
 	for _, ref := range pb.Refs {
 		id, parseErr := domain.ParseObjectID(ref.Id)

@@ -68,7 +68,7 @@ func (s *Server) summary(ctx context.Context, r *http.Request) (templ.Component,
 	}
 
 	p.License = s.repositoryLicense(ctx, d.repo.Name, d.head.CommitID.String())
-	p.Facts = append(s.facts(d, now), s.summaryTraffic(ctx, d.repo.Name)...)
+	p.Facts = append(s.facts(d, now), s.summaryTraffic(ctx, d.repo.Repo)...)
 	p.Latest = s.latest(ctx, d)
 	p.Release = s.summaryRelease(ctx, d.repo.Name, now)
 	p.Actions = s.recentActions(ctx, d.repo.Name, now)
@@ -121,15 +121,15 @@ func (s *Server) facts(d *repoData, now time.Time) []Fact {
 
 // summaryTraffic adds optional traffic facts after the repository access check.
 // An unavailable reader must not prevent repository browsing.
-func (s *Server) summaryTraffic(ctx context.Context, repo domain.RepoName) []Fact {
+func (s *Server) summaryTraffic(ctx context.Context, repo domain.Repo) []Fact {
 	traffic, ok := s.cfg.Traffic.(TrafficSummaryReader)
 	if !ok {
 		return nil
 	}
-	counts, err := traffic.RepoSummary(ctx, repo)
+	counts, err := traffic.RepoSummary(ctx, repo.ID)
 	if err != nil {
 		log := zerowrap.FromCtx(ctx)
-		log.Warn().Err(err).Str("repo", repo.String()).Msg("read the traffic of the summary rail")
+		log.Warn().Err(err).Str("repo", repo.Name.String()).Msg("read the traffic of the summary rail")
 		return nil
 	}
 	return []Fact{

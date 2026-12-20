@@ -123,7 +123,7 @@ func (r *Releases) updateReleases(ctx context.Context, meta domain.Repo, fn func
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		used, v, err := r.store.ReleaseUsage(ctx, repo)
+		used, v, err := r.store.ReleaseUsage(ctx, meta.ID)
 		if err != nil {
 			return err
 		}
@@ -133,7 +133,7 @@ func (r *Releases) updateReleases(ctx context.Context, meta domain.Repo, fn func
 		}
 		if len(w.PutReleases) > 0 || len(w.DeleteReleases) > 0 {
 			w.SetLatest = true
-			all, err := r.store.ListReleases(ctx, repo)
+			all, err := r.store.ListReleases(ctx, meta.ID)
 			if err != nil {
 				return err
 			}
@@ -267,11 +267,13 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 	rel.TargetCommitish = oid.String()
 	return nil
 }
+// pin makes rel the only release of the repository of the write (w.RepoID)
+// marked latest.
 func (r *Releases) pin(ctx context.Context, w *ports.ReleaseWrite, rel domain.Release) error {
 	if !rel.MakeLatest {
 		return nil
 	}
-	all, err := r.store.ListReleases(ctx, rel.Repo)
+	all, err := r.store.ListReleases(ctx, w.RepoID)
 	if err != nil {
 		return err
 	}
@@ -331,7 +333,7 @@ func (r *Releases) CreateRelease(ctx context.Context, p domain.Principal, name d
 	if rel.Notes, err = domain.ParseReleaseNotes(params.Notes); err != nil {
 		return rel, err
 	}
-	if _, err = r.store.GetReleaseByTag(ctx, name, rel.Tag); err == nil {
+	if _, err = r.store.GetReleaseByTag(ctx, repo.ID, rel.Tag); err == nil {
 		return rel, r.stillAuthorized(ctx, name, repo.ID, domain.ErrAlreadyExists)
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return rel, err
@@ -362,14 +364,21 @@ func (r *Releases) CreateRelease(ctx context.Context, p domain.Principal, name d
 	if !rel.Draft {
 		r.emit(ctx, repo, rel, "published")
 	}
-	return r.store.GetRelease(ctx, name, rel.ID)
+	return r.store.GetRelease(ctx, repo.ID, rel.ID)
 }
 
 // GetRelease resolves a visible release by exactly one selector.
 func (r *Releases) GetRelease(ctx context.Context, p domain.Principal, name domain.RepoName, ref ports.ReleaseRef) (domain.Release, error) {
+	_, rel, err := r.visibleRelease(ctx, p, name, ref)
+	return rel, err
+}
+
+// visibleRelease is GetRelease that also returns the repository it read: the
+// reads that follow go by its ID.
+func (r *Releases) visibleRelease(ctx context.Context, p domain.Principal, name domain.RepoName, ref ports.ReleaseRef) (domain.Repo, domain.Release, error) {
 	repo, err := r.readable(ctx, p, name)
 	if err != nil {
-		return domain.Release{}, err
+		return domain.Repo{}, domain.Release{}, err
 	}
 	n := 0
 	if ref.ID != 0 {
@@ -382,21 +391,21 @@ func (r *Releases) GetRelease(ctx context.Context, p domain.Principal, name doma
 		n++
 	}
 	if n != 1 {
-		return domain.Release{}, domain.ErrInvalid
+		return repo, domain.Release{}, domain.ErrInvalid
 	}
 	var rel domain.Release
 	switch {
 	case ref.ID != 0:
-		rel, err = r.store.GetRelease(ctx, name, ref.ID)
+		rel, err = r.store.GetRelease(ctx, repo.ID, ref.ID)
 	case ref.Tag != "":
-		rel, err = r.store.GetReleaseByTag(ctx, name, ref.Tag)
+		rel, err = r.store.GetReleaseByTag(ctx, repo.ID, ref.Tag)
 	default:
-		rel, err = r.store.GetLatestRelease(ctx, name)
+		rel, err = r.store.GetLatestRelease(ctx, repo.ID)
 	}
 	if err == nil && rel.Draft && !releaseWriter(p, repo) {
 		err = domain.ErrNotFound
 	}
-	return rel, err
+	return repo, rel, err
 }
 
 // ListReleases lists visible releases newest first, with an ID cursor.
@@ -420,7 +429,7 @@ func (r *Releases) ListReleases(ctx context.Context, p domain.Principal, name do
 			return out, domain.ErrInvalidPageToken
 		}
 	}
-	all, err := r.store.ListReleases(ctx, name)
+	all, err := r.store.ListReleases(ctx, repo.ID)
 	if err != nil {
 		return out, err
 	}
@@ -470,7 +479,7 @@ func (r *Releases) UpdateRelease(ctx context.Context, p domain.Principal, name d
 	kind := "updated"
 	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		var err error
-		rel, err = r.store.GetRelease(ctx, name, id)
+		rel, err = r.store.GetRelease(ctx, repo.ID, id)
 		if err != nil {
 			return err
 		}
@@ -540,7 +549,7 @@ func (r *Releases) UpdateRelease(ctx context.Context, p domain.Principal, name d
 		return domain.Release{}, err
 	}
 	r.emit(ctx, repo, rel, kind)
-	return r.store.GetRelease(ctx, name, id)
+	return r.store.GetRelease(ctx, repo.ID, id)
 }
 
 // DeleteRelease removes metadata first, then its contents.
@@ -556,11 +565,11 @@ func (r *Releases) DeleteRelease(ctx context.Context, p domain.Principal, name d
 	var assets []domain.ReleaseAsset
 	err = r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 		var err error
-		rel, err = r.store.GetRelease(ctx, name, id)
+		rel, err = r.store.GetRelease(ctx, repo.ID, id)
 		if err != nil {
 			return err
 		}
-		assets, err = r.store.ListAssets(ctx, name, id)
+		assets, err = r.store.ListAssets(ctx, repo.ID, id)
 		if err != nil {
 			return err
 		}
@@ -605,7 +614,7 @@ func (r *Releases) OnRefsMoved(ctx context.Context, name domain.RepoName, id dom
 		err := r.updateReleases(ctx, repo, func(w *ports.ReleaseWrite) error {
 			changed = false
 			var err error
-			rel, err = r.store.GetReleaseByTag(ctx, name, strings.TrimPrefix(u.Ref, "refs/tags/"))
+			rel, err = r.store.GetReleaseByTag(ctx, repo.ID, strings.TrimPrefix(u.Ref, "refs/tags/"))
 			if err != nil {
 				return err
 			}

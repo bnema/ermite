@@ -28,8 +28,9 @@ func TestFixture(t *testing.T) {
 	a, _ := domain.ParseRepoName("alpha")
 	b, _ := domain.ParseRepoName("beta")
 	now := time.Now().UTC()
+	ids := map[domain.RepoName]domain.RepoID{a: domain.NewRepoID(), b: domain.NewRepoID()}
 	for _, name := range []domain.RepoName{a, b} {
-		if err := s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: name, CreatedAt: now, Visibility: domain.VisibilityPrivate}); err != nil {
+		if err := s.Create(ctx, domain.Repo{ID: ids[name], Name: name, CreatedAt: now, Visibility: domain.VisibilityPrivate}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,7 +49,7 @@ func TestFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	daily, err := s.Traffic().Daily(ctx, a, now.Add(-91*24*time.Hour), now.Add(time.Hour))
+	daily, err := s.Traffic().Daily(ctx, ids[a], now.Add(-91*24*time.Hour), now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestFixture(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	daily, err = s.Traffic().Daily(ctx, a, now.Add(-91*24*time.Hour), now.Add(time.Hour))
+	daily, err = s.Traffic().Daily(ctx, ids[a], now.Add(-91*24*time.Hour), now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestFixture(t *testing.T) {
 	if views == 0 || uniques >= views || clones == 0 || clones >= views || bots == 0 {
 		t.Fatalf("bad totals: %d %d %d %d", views, uniques, clones, bots)
 	}
-	hourly, err := s.Traffic().Hourly(ctx, a, now.Add(-24*time.Hour), now.Add(time.Hour))
+	hourly, err := s.Traffic().Hourly(ctx, ids[a], now.Add(-24*time.Hour), now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestFixture(t *testing.T) {
 	if populated < 12 {
 		t.Fatalf("only %d populated hours", populated)
 	}
-	other, err := s.Traffic().Daily(ctx, b, now.Add(-91*24*time.Hour), now.Add(time.Hour))
+	other, err := s.Traffic().Daily(ctx, ids[b], now.Add(-91*24*time.Hour), now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

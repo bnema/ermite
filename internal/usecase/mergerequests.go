@@ -1364,10 +1364,10 @@ func (m *MergeRequests) afterMerge(ctx context.Context, p domain.Principal, repo
 		Repo: name, At: at, RepoID: repo.ID, Visibility: repo.Visibility, CreatedAt: repo.CreatedAt, Updates: updates,
 	})
 	if m.mirror != nil {
-		m.mirror.OnPush(ctx, name, updates) // marks dirty only; never blocks
+		m.mirror.OnPush(ctx, repo.ID, updates) // marks dirty only; never blocks
 	}
 	if m.langs != nil {
-		m.langs.OnRepoChanged(ctx, name) // marks only; never blocks
+		m.langs.OnRepoChanged(ctx, repo.ID) // marks only; never blocks
 	}
 	if m.pulls != nil {
 		m.pulls.OnPullRequest(ctx, name, repo.ID, ports.PullRequestEvent{Number: mr.Number, Action: domain.PullClosed, Target: mr.Target, Head: mr.HeadID, Base: mr.BaseID, Merged: true}, p)

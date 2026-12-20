@@ -45,8 +45,12 @@ func newLangRig(t *testing.T, repos ...domain.Repo) *langRig {
 }
 
 func (r *langRig) repo(n domain.RepoName) {
-	r.meta.EXPECT().Get(mock.Anything, n).Return(domain.Repo{ID: testRepoID(n.String()), Name: n, CreatedAt: now}, nil).Maybe()
+	id := testRepoID(n.String())
+	r.meta.EXPECT().GetByID(mock.Anything, id).Return(domain.Repo{ID: id, Name: n, CreatedAt: now}, nil).Maybe()
 }
+
+// rid is the ID langRig.repo gives the repository named n.
+func rid(n domain.RepoName) domain.RepoID { return testRepoID(n.String()) }
 
 func wait(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
@@ -76,7 +80,7 @@ func TestLanguagesCountsAndStores(t *testing.T) {
 	n := name(t, "tools")
 	r.repo(n)
 	r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(headA, nil)
-	r.store.EXPECT().Get(mock.Anything, n).Return(domain.RepoLanguages{}, false, nil)
+	r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
 	r.files.EXPECT().ListFileSizes(mock.Anything, n, headA.CommitID, domain.MaxLanguageFiles).Return(goFiles, nil)
 	done := make(chan struct{})
 	r.store.EXPECT().Put(mock.Anything, testRepoID(n.String()), mock.Anything).Run(func(_ context.Context, _ domain.RepoID, rec domain.RepoLanguages) {
@@ -88,7 +92,7 @@ func TestLanguagesCountsAndStores(t *testing.T) {
 		close(done)
 	}).Return(nil).Once()
 	r.l.Start()
-	r.l.OnRepoChanged(context.Background(), n)
+	r.l.OnRepoChanged(context.Background(), rid(n))
 	wait(t, done, "put")
 }
 
@@ -98,14 +102,14 @@ func TestLanguagesSkipsAnUnchangedHeadButNotAnOldVersion(t *testing.T) {
 	r.repo(n)
 	r.repo(m)
 	r.reader.EXPECT().ResolveRevision(mock.Anything, mock.Anything, domain.Revision{}).Return(headA, nil)
-	r.store.EXPECT().Get(mock.Anything, n).Return(domain.RepoLanguages{Repo: n, Commit: headA.CommitID, Version: domain.LanguagesVersion, RepoCreatedAt: now}, true, nil).Once()
-	r.store.EXPECT().Get(mock.Anything, m).Return(domain.RepoLanguages{Repo: m, Commit: headA.CommitID, Version: domain.LanguagesVersion - 1, RepoCreatedAt: now}, true, nil).Once()
+	r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{Repo: n, Commit: headA.CommitID, Version: domain.LanguagesVersion, RepoCreatedAt: now}, true, nil).Once()
+	r.store.EXPECT().Get(mock.Anything, rid(m)).Return(domain.RepoLanguages{Repo: m, Commit: headA.CommitID, Version: domain.LanguagesVersion - 1, RepoCreatedAt: now}, true, nil).Once()
 	r.files.EXPECT().ListFileSizes(mock.Anything, m, headA.CommitID, mock.Anything).Return(goFiles, nil).Once() // n: no call
 	done := make(chan struct{})
 	r.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Run(func(context.Context, domain.RepoID, domain.RepoLanguages) { close(done) }).Return(nil).Once()
 	r.l.Start()
-	r.l.OnRepoChanged(context.Background(), n)
-	r.l.OnRepoChanged(context.Background(), m)
+	r.l.OnRepoChanged(context.Background(), rid(n))
+	r.l.OnRepoChanged(context.Background(), rid(m))
 	wait(t, done, "put of the old version")
 }
 
@@ -117,7 +121,7 @@ func TestLanguagesEmptyRepositoryDeletesTheRecord(t *testing.T) {
 	done := make(chan struct{})
 	r.store.EXPECT().Delete(mock.Anything, n, testRepoID(n.String())).Run(func(context.Context, domain.RepoName, domain.RepoID) { close(done) }).Return(nil).Once()
 	r.l.Start()
-	r.l.OnRepoChanged(context.Background(), n)
+	r.l.OnRepoChanged(context.Background(), rid(n))
 	wait(t, done, "delete")
 }
 
@@ -133,7 +137,7 @@ func TestLanguagesDropsAStaleResultAndComputesAgain(t *testing.T) {
 		}
 		return headB, nil
 	})
-	r.store.EXPECT().Get(mock.Anything, n).Return(domain.RepoLanguages{}, false, nil)
+	r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
 	r.files.EXPECT().ListFileSizes(mock.Anything, n, mock.Anything, mock.Anything).Return(goFiles, nil)
 	done := make(chan struct{})
 	r.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoID, rec domain.RepoLanguages) {
@@ -141,7 +145,7 @@ func TestLanguagesDropsAStaleResultAndComputesAgain(t *testing.T) {
 		close(done)
 	}).Return(nil).Once()
 	r.l.Start()
-	r.l.OnRepoChanged(context.Background(), n)
+	r.l.OnRepoChanged(context.Background(), rid(n))
 	wait(t, done, "put of the fresh count")
 }
 
@@ -151,7 +155,7 @@ func TestLanguagesTriggerDuringARunRunsExactlyOnceMore(t *testing.T) {
 		n := name(t, "tools")
 		r.repo(n)
 		r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(headA, nil)
-		r.store.EXPECT().Get(mock.Anything, n).Return(domain.RepoLanguages{}, false, nil)
+		r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
 		entered, release := make(chan struct{}, 4), make(chan struct{})
 		var runs atomic.Int32
 		r.files.EXPECT().ListFileSizes(mock.Anything, n, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ domain.RepoName, _ domain.ObjectID, _ int) (domain.FileSizes, error) {
@@ -167,10 +171,10 @@ func TestLanguagesTriggerDuringARunRunsExactlyOnceMore(t *testing.T) {
 		puts := make(chan struct{}, 4)
 		r.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Run(func(context.Context, domain.RepoID, domain.RepoLanguages) { puts <- struct{}{} }).Return(nil)
 		r.l.Start()
-		r.l.OnRepoChanged(context.Background(), n)
+		r.l.OnRepoChanged(context.Background(), rid(n))
 		wait(t, entered, "first run")
 		for range 5 { // coalesced into one more run
-			r.l.OnRepoChanged(context.Background(), n)
+			r.l.OnRepoChanged(context.Background(), rid(n))
 		}
 		release <- struct{}{}
 		wait(t, puts, "first put")
@@ -205,13 +209,13 @@ func TestLanguagesFinalHeadCheck(t *testing.T) {
 					}
 					return domain.ResolvedRevision{}, tc.err
 				})
-				r.store.EXPECT().Get(mock.Anything, n).Return(domain.RepoLanguages{}, false, nil)
+				r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
 				r.files.EXPECT().ListFileSizes(mock.Anything, n, mock.Anything, mock.Anything).Return(goFiles, nil).Once() // no requeue
 				if tc.deletes {
 					r.store.EXPECT().Delete(mock.Anything, n, testRepoID(n.String())).Return(nil).Once()
 				}
 				r.l.Start()
-				r.l.OnRepoChanged(context.Background(), n)
+				r.l.OnRepoChanged(context.Background(), rid(n))
 				synctest.Wait()
 				assert.EqualValues(t, 2, resolves.Load(), "no hot requeue")
 				r.l.Close(context.Background())
@@ -233,14 +237,14 @@ func TestLanguagesPanicIsRecoveredAndTheNextRepositoryIsServed(t *testing.T) {
 	r.store.EXPECT().Put(mock.Anything, mock.Anything, mock.MatchedBy(func(rec domain.RepoLanguages) bool { return rec.Repo == good })).
 		Run(func(context.Context, domain.RepoID, domain.RepoLanguages) { close(done) }).Return(nil).Once()
 	r.l.Start()
-	r.l.OnRepoChanged(context.Background(), bad)
-	r.l.OnRepoChanged(context.Background(), good)
+	r.l.OnRepoChanged(context.Background(), rid(bad))
+	r.l.OnRepoChanged(context.Background(), rid(good))
 	wait(t, done, "put of the second repository")
 }
 
 func TestLanguagesBackfillCountsEveryRepositoryAndHotGoesFirst(t *testing.T) {
 	a, b, hot := name(t, "aaa"), name(t, "bbb"), name(t, "hot")
-	r := newLangRig(t, domain.Repo{Name: a, CreatedAt: now}, domain.Repo{Name: b, CreatedAt: now})
+	r := newLangRig(t, domain.Repo{ID: rid(a), Name: a, CreatedAt: now}, domain.Repo{ID: rid(b), Name: b, CreatedAt: now})
 	r.repo(a)
 	r.repo(b)
 	r.repo(hot)
@@ -250,7 +254,7 @@ func TestLanguagesBackfillCountsEveryRepositoryAndHotGoesFirst(t *testing.T) {
 	order := make(chan domain.RepoName, 3)
 	r.store.EXPECT().Put(mock.Anything, mock.Anything, mock.Anything).Run(func(_ context.Context, _ domain.RepoID, rec domain.RepoLanguages) { order <- rec.Repo }).Return(nil)
 	// Mark before Start: the hot repository is queued ahead of the backfill.
-	r.l.OnRepoChanged(context.Background(), hot)
+	r.l.OnRepoChanged(context.Background(), rid(hot))
 	r.l.Start()
 	got := map[domain.RepoName]bool{}
 	first := <-order
@@ -272,7 +276,7 @@ func TestLanguagesCloseCancelsABlockedJob(t *testing.T) {
 	n := name(t, "tools")
 	r.repo(n)
 	r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(headA, nil)
-	r.store.EXPECT().Get(mock.Anything, n).Return(domain.RepoLanguages{}, false, nil)
+	r.store.EXPECT().Get(mock.Anything, rid(n)).Return(domain.RepoLanguages{}, false, nil)
 	entered := make(chan struct{})
 	r.files.EXPECT().ListFileSizes(mock.Anything, n, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ domain.RepoName, _ domain.ObjectID, _ int) (domain.FileSizes, error) {
 		close(entered)
@@ -280,7 +284,7 @@ func TestLanguagesCloseCancelsABlockedJob(t *testing.T) {
 		return domain.FileSizes{}, ctx.Err()
 	})
 	r.l.Start()
-	r.l.OnRepoChanged(context.Background(), n)
+	r.l.OnRepoChanged(context.Background(), rid(n))
 	wait(t, entered, "job start")
 	closed := make(chan struct{})
 	go func() { r.l.Close(context.Background()); close(closed) }()
@@ -295,7 +299,7 @@ func TestLanguagesPushRecordNotifies(t *testing.T) {
 	f.git.On("DefaultBranch", mock.Anything, n).Return("main", true, nil)
 	f.bus.On("Publish", mock.Anything, mock.Anything).Return()
 	f.sched.On("Schedule", mock.Anything, n).Return()
-	trigger.EXPECT().OnRepoChanged(mock.Anything, n).Return().Once()
+	trigger.EXPECT().OnRepoChanged(mock.Anything, testRepoID("tools")).Return().Once()
 	require.NoError(t, f.pushes.WithLanguages(trigger).Record(context.Background(), domain.Root(), n, testRepoID("tools"), []domain.RefUpdate{}))
 }
 
@@ -304,7 +308,7 @@ func TestLanguagesMergeNotifies(t *testing.T) {
 	r.seed()
 	trigger := mocks.NewLanguageTrigger(t)
 	notified := make(chan struct{}, 1)
-	trigger.EXPECT().OnRepoChanged(mock.Anything, r.repo).Run(func(context.Context, domain.RepoName) { notified <- struct{}{} }).Return().Once()
+	trigger.EXPECT().OnRepoChanged(mock.Anything, r.repoID(t)).Run(func(context.Context, domain.RepoID) { notified <- struct{}{} }).Return().Once()
 	r.mrs.WithLanguages(trigger)
 	head := r.feature("f0")
 	mr := r.open("f0")
@@ -319,7 +323,7 @@ func TestLanguagesDefaultBranchChangeNotifies(t *testing.T) {
 	ctx := context.Background()
 	n := name(t, "tools")
 	trigger := mocks.NewLanguageTrigger(t)
-	trigger.EXPECT().OnRepoChanged(mock.Anything, n).Return().Once()
+	trigger.EXPECT().OnRepoChanged(mock.Anything, testRepoID("tools")).Return().Once()
 	f.repos.WithLanguages(trigger, nil)
 	f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPrivate}, nil)
 	f.git.EXPECT().HasBranch(ctx, n, "dev").Return(true, nil)
@@ -338,15 +342,43 @@ func TestReposViewLanguages(t *testing.T) {
 	store := mocks.NewLanguageStore(t)
 	f.repos.WithLanguages(nil, store)
 	f.git.EXPECT().HeadBranch(ctx, n).Return("main", nil)
-	store.EXPECT().Get(ctx, n).Return(rec, true, nil)
-	v, err := f.repos.View(ctx, domain.Repo{Name: n, CreatedAt: now})
+	id := testRepoID("tools")
+	store.EXPECT().Get(ctx, id).Return(rec, true, nil)
+	v, err := f.repos.View(ctx, domain.Repo{ID: id, Name: n, CreatedAt: now})
 	require.NoError(t, err)
 	assert.Equal(t, rec.Shares(), v.Languages)
 	assert.InDelta(t, 75, v.Languages[0].Percent, 1e-9)
 	assert.True(t, v.LanguagesTruncated)
 
-	// A record of a repository created again under the name is not served.
-	v, err = f.repos.View(ctx, domain.Repo{Name: n, CreatedAt: now.Add(time.Hour)})
+	// A repository created again under the name has another ID: it reads its
+	// own record, never the old one.
+	other := testRepoID("tools-again")
+	store.EXPECT().Get(ctx, other).Return(domain.RepoLanguages{}, false, nil)
+	v, err = f.repos.View(ctx, domain.Repo{ID: other, Name: n, CreatedAt: now.Add(time.Hour)})
 	require.NoError(t, err)
 	assert.Nil(t, v.Languages)
+}
+
+// The worker is keyed by repository ID: a mark for a repository deleted and
+// created again under its name finds no repository for the old ID and counts
+// nothing (the replacement is neither read nor written), while the mark of
+// the replacement counts the replacement under its own ID.
+func TestLanguagesOldIDNeverCountsTheReplacement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newLangRig(t)
+		n := name(t, "tools")
+		old, cur := testRepoID("tools-old"), testRepoID("tools-new")
+		r.meta.EXPECT().GetByID(mock.Anything, old).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		r.meta.EXPECT().GetByID(mock.Anything, cur).Return(domain.Repo{ID: cur, Name: n, CreatedAt: now}, nil).Once()
+		r.reader.EXPECT().ResolveRevision(mock.Anything, n, domain.Revision{}).Return(headA, nil)
+		r.store.EXPECT().Get(mock.Anything, cur).Return(domain.RepoLanguages{}, false, nil).Once()
+		r.files.EXPECT().ListFileSizes(mock.Anything, n, headA.CommitID, domain.MaxLanguageFiles).Return(goFiles, nil).Once()
+		r.store.EXPECT().Put(mock.Anything, cur, mock.Anything).Return(nil).Once()
+		r.l.Start()
+		r.l.OnRepoChanged(context.Background(), old)
+		r.l.OnRepoChanged(context.Background(), cur)
+		r.l.OnRepoChanged(context.Background(), "") // no repository: ignored
+		synctest.Wait()
+		r.l.Close(context.Background())
+	})
 }

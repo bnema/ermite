@@ -25,7 +25,7 @@ func TestMirrorsPushRecordNotification(t *testing.T) {
 	f.git.On("DefaultBranch", mock.Anything, n).Return("main", true, nil)
 	f.bus.On("Publish", mock.Anything, mock.Anything).Return()
 	f.sched.On("Schedule", mock.Anything, n).Return()
-	trigger.EXPECT().OnPush(mock.Anything, n, updates).Return().Once() // synchronous: verified when Record returns
+	trigger.EXPECT().OnPush(mock.Anything, testRepoID("tools"), updates).Return().Once() // synchronous: verified when Record returns
 	require.NoError(t, f.pushes.WithMirror(trigger).Record(context.Background(), domain.Root(), n, testRepoID("tools"), updates))
 }
 
@@ -34,7 +34,7 @@ func TestMirrorsMergeNotifiesMirror(t *testing.T) {
 	r.seed()
 	trigger := mocks.NewMirrorTrigger(t)
 	notified := make(chan []domain.RefUpdate, 1)
-	trigger.EXPECT().OnPush(mock.Anything, r.repo, mock.Anything).Run(func(_ context.Context, _ domain.RepoName, u []domain.RefUpdate) { notified <- u }).Return().Once()
+	trigger.EXPECT().OnPush(mock.Anything, r.repoID(t), mock.Anything).Run(func(_ context.Context, _ domain.RepoID, u []domain.RefUpdate) { notified <- u }).Return().Once()
 	r.mrs.WithMirror(trigger)
 	head := r.feature("f0")
 	mr := r.open("f0")
@@ -55,7 +55,7 @@ func TestMirrorsDefaultBranchChangeNotifiesMirror(t *testing.T) {
 	n := name(t, "tools")
 	repo := domain.Repo{ID: testRepoID("tools"), Name: n, Visibility: domain.VisibilityPrivate}
 	trigger := mocks.NewMirrorTrigger(t)
-	trigger.EXPECT().OnPush(mock.Anything, n, mock.Anything).Return().Once()
+	trigger.EXPECT().OnPush(mock.Anything, repo.ID, mock.Anything).Return().Once()
 	f.repos.WithMirror(trigger)
 	f.meta.EXPECT().Get(ctx, n).Return(repo, nil)
 	f.git.EXPECT().HasBranch(ctx, n, "dev").Return(true, nil)
@@ -74,7 +74,7 @@ func TestMirrorsExternalMutationMakesNextDueTickSync(t *testing.T) {
 	f.m.ScheduleNow(context.Background())
 	f.drain(t)
 	require.Equal(t, 1, f.refReads(), "due and clean: skipped")
-	f.m.OnPush(context.Background(), f.repo, []domain.RefUpdate{{Ref: "refs/heads/main"}})
+	f.m.OnPush(context.Background(), testRepoID(f.repo.String()), []domain.RefUpdate{{Ref: "refs/heads/main"}})
 	f.advance(5 * time.Minute)
 	f.m.ScheduleNow(context.Background())
 	f.drain(t)

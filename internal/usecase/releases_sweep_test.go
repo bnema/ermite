@@ -40,7 +40,7 @@ func TestReleaseSweepPendingAndOrphans(t *testing.T) {
 	old.MultipartID = mp.ID()
 	fresh.State = domain.ReleaseAssetUploading
 	fresh.UpdatedAt = time.Now().Add(25 * time.Hour)
-	used, v, err := r.store.Releases().ReleaseUsage(r.ctx, r.repo)
+	used, v, err := r.store.Releases().ReleaseUsage(r.ctx, r.repoID)
 	require.NoError(t, err)
 	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, ports.ReleaseWrite{Repo: r.repo, RepoID: r.repoID, Used: used, UsageVersion: v, PutAssets: []domain.ReleaseAsset{old, fresh}}))
 	_, err = r.blobs.Put(r.ctx, "release/99999999999999999999", bytes.NewReader([]byte("orphan")), 6)
@@ -122,7 +122,7 @@ func TestReleaseSweepGraceAndFailureIsolation(t *testing.T) {
 	rel := r.create(t, "v1", false)
 	a := r.upload(t, rel, "pending", nil)
 	a.State = domain.ReleaseAssetUploading
-	used, v, err := r.store.Releases().ReleaseUsage(r.ctx, r.repo)
+	used, v, err := r.store.Releases().ReleaseUsage(r.ctx, r.repoID)
 	require.NoError(t, err)
 	require.NoError(t, r.store.Releases().ApplyReleases(r.ctx, ports.ReleaseWrite{Repo: r.repo, RepoID: r.repoID, Used: used, UsageVersion: v, PutAssets: []domain.ReleaseAsset{a}}))
 	b := mocks.NewBlobStore(t)

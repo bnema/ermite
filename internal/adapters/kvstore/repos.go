@@ -83,6 +83,40 @@ func (n *scopeNames) of(ctx context.Context, id domain.RepoID) (domain.RepoName,
 	return name, err
 }
 
+// liveScope returns the scope of the repository of ID id and its current
+// name, read from r like GetByID: found is false, with a nil error, when no
+// repository has that ID (unknown, deleted, being deleted, or a reservation
+// whose name holds another repository). It is how the readers by ID name
+// their records: never by a name stored in a value.
+func liveScope(ctx context.Context, r kvReader, id domain.RepoID) (sc repoScope, name domain.RepoName, found bool, err error) {
+	if !validRepoID(id) {
+		return "", domain.RepoName{}, false, nil
+	}
+	sc = scopeOf(id)
+	if repoFenced(ctx, r, sc) {
+		return "", domain.RepoName{}, false, nil
+	}
+	name, err = nameOfScope(ctx, r, sc)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", domain.RepoName{}, false, nil
+	}
+	if err != nil {
+		return "", domain.RepoName{}, false, err
+	}
+	item, ok := r.Get(ctx, repoKey(name))
+	if !ok {
+		return "", domain.RepoName{}, false, nil
+	}
+	_, cur, err := decodeRepoNameID(item.Value)
+	if err != nil {
+		return "", domain.RepoName{}, false, err
+	}
+	if cur != id {
+		return "", domain.RepoName{}, false, nil
+	}
+	return sc, name, true, nil
+}
+
 // repoFencePrefix holds the deletion fence of a repository, repodel/<scope>.
 // Delete writes it before it deletes the keys of the repository in chunks, and
 // removes it with the repo/<name> record. Every write that names the

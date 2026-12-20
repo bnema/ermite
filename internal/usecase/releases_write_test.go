@@ -18,7 +18,7 @@ func TestAssetOnlyWriteDoesNotListReleases(t *testing.T) {
 	store := mocks.NewReleaseStore(t)
 	asset := domain.ReleaseAsset{ID: 1, Repo: repo}
 	meta := domain.Repo{ID: "id-assets", Name: repo}
-	store.EXPECT().ReleaseUsage(ctx, repo).Return(int64(0), uint64(2), nil).Once()
+	store.EXPECT().ReleaseUsage(ctx, meta.ID).Return(int64(0), uint64(2), nil).Once()
 	store.EXPECT().ApplyReleases(ctx, ports.ReleaseWrite{Repo: repo, RepoID: meta.ID, UsageVersion: 2, PutAssets: []domain.ReleaseAsset{asset}}).Return(nil).Once()
 	svc := &Releases{store: store}
 	require.NoError(t, svc.updateReleases(ctx, meta, func(w *ports.ReleaseWrite) error {

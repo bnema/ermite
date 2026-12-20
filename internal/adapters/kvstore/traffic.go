@@ -418,19 +418,21 @@ func (w *trafficWrite) finish() error {
 	return nil
 }
 
-// Daily returns stored daily buckets with start in [from, to), oldest first.
-func (t *Traffic) Daily(ctx context.Context, repo domain.RepoName, from, to time.Time) ([]domain.TrafficBucket, error) {
-	return t.buckets(ctx, repo, trafficDaily, from, to)
+// Daily returns the stored daily buckets of the repository of ID id with
+// start in [from, to), oldest first; none for an ID no repository has.
+func (t *Traffic) Daily(ctx context.Context, id domain.RepoID, from, to time.Time) ([]domain.TrafficBucket, error) {
+	return t.buckets(ctx, id, trafficDaily, from, to)
 }
 
-// Hourly returns stored hourly buckets with start in [from, to), oldest first.
-func (t *Traffic) Hourly(ctx context.Context, repo domain.RepoName, from, to time.Time) ([]domain.TrafficBucket, error) {
-	return t.buckets(ctx, repo, trafficHourly, from, to)
+// Hourly returns the stored hourly buckets of the repository of ID id with
+// start in [from, to), oldest first; none for an ID no repository has.
+func (t *Traffic) Hourly(ctx context.Context, id domain.RepoID, from, to time.Time) ([]domain.TrafficBucket, error) {
+	return t.buckets(ctx, id, trafficHourly, from, to)
 }
 
-func (t *Traffic) buckets(ctx context.Context, repo domain.RepoName, width string, from, to time.Time) ([]domain.TrafficBucket, error) {
+func (t *Traffic) buckets(ctx context.Context, id domain.RepoID, width string, from, to time.Time) ([]domain.TrafficBucket, error) {
 	snap := t.db.Snapshot(ctx)
-	sc, found, err := lookupScope(ctx, snap, repo)
+	sc, _, found, err := liveScope(ctx, snap, id)
 	if err != nil || !found {
 		return nil, err
 	}

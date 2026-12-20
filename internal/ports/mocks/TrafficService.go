@@ -181,8 +181,8 @@ func (_c *TrafficService_Hit_Call) RunAndReturn(run func(repoName domain.RepoNam
 }
 
 // RepoDaily provides a mock function for the type TrafficService
-func (_mock *TrafficService) RepoDaily(context1 context.Context, repoName domain.RepoName, n int) ([]uint64, error) {
-	ret := _mock.Called(context1, repoName, n)
+func (_mock *TrafficService) RepoDaily(context1 context.Context, repoID domain.RepoID, n int) ([]uint64, error) {
+	ret := _mock.Called(context1, repoID, n)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RepoDaily")
@@ -190,18 +190,18 @@ func (_mock *TrafficService) RepoDaily(context1 context.Context, repoName domain
 
 	var r0 []uint64
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int) ([]uint64, error)); ok {
-		return returnFunc(context1, repoName, n)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int) ([]uint64, error)); ok {
+		return returnFunc(context1, repoID, n)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, int) []uint64); ok {
-		r0 = returnFunc(context1, repoName, n)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, int) []uint64); ok {
+		r0 = returnFunc(context1, repoID, n)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]uint64)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, int) error); ok {
-		r1 = returnFunc(context1, repoName, n)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, int) error); ok {
+		r1 = returnFunc(context1, repoID, n)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -215,21 +215,21 @@ type TrafficService_RepoDaily_Call struct {
 
 // RepoDaily is a helper method to define mock.On call
 //   - context1 context.Context
-//   - repoName domain.RepoName
+//   - repoID domain.RepoID
 //   - n int
-func (_e *TrafficService_Expecter) RepoDaily(context1 any, repoName any, n any) *TrafficService_RepoDaily_Call {
-	return &TrafficService_RepoDaily_Call{Call: _e.mock.On("RepoDaily", context1, repoName, n)}
+func (_e *TrafficService_Expecter) RepoDaily(context1 any, repoID any, n any) *TrafficService_RepoDaily_Call {
+	return &TrafficService_RepoDaily_Call{Call: _e.mock.On("RepoDaily", context1, repoID, n)}
 }
 
-func (_c *TrafficService_RepoDaily_Call) Run(run func(context1 context.Context, repoName domain.RepoName, n int)) *TrafficService_RepoDaily_Call {
+func (_c *TrafficService_RepoDaily_Call) Run(run func(context1 context.Context, repoID domain.RepoID, n int)) *TrafficService_RepoDaily_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 int
 		if args[2] != nil {
@@ -249,14 +249,14 @@ func (_c *TrafficService_RepoDaily_Call) Return(uint64s []uint64, err error) *Tr
 	return _c
 }
 
-func (_c *TrafficService_RepoDaily_Call) RunAndReturn(run func(context1 context.Context, repoName domain.RepoName, n int) ([]uint64, error)) *TrafficService_RepoDaily_Call {
+func (_c *TrafficService_RepoDaily_Call) RunAndReturn(run func(context1 context.Context, repoID domain.RepoID, n int) ([]uint64, error)) *TrafficService_RepoDaily_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // RepoHourly provides a mock function for the type TrafficService
-func (_mock *TrafficService) RepoHourly(ctx context.Context, repo domain.RepoName) ([]domain.TrafficBucket, error) {
-	ret := _mock.Called(ctx, repo)
+func (_mock *TrafficService) RepoHourly(ctx context.Context, id domain.RepoID) ([]domain.TrafficBucket, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RepoHourly")
@@ -264,18 +264,18 @@ func (_mock *TrafficService) RepoHourly(ctx context.Context, repo domain.RepoNam
 
 	var r0 []domain.TrafficBucket
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) ([]domain.TrafficBucket, error)); ok {
-		return returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) ([]domain.TrafficBucket, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) []domain.TrafficBucket); ok {
-		r0 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) []domain.TrafficBucket); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.TrafficBucket)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(ctx, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -289,20 +289,20 @@ type TrafficService_RepoHourly_Call struct {
 
 // RepoHourly is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
-func (_e *TrafficService_Expecter) RepoHourly(ctx any, repo any) *TrafficService_RepoHourly_Call {
-	return &TrafficService_RepoHourly_Call{Call: _e.mock.On("RepoHourly", ctx, repo)}
+//   - id domain.RepoID
+func (_e *TrafficService_Expecter) RepoHourly(ctx any, id any) *TrafficService_RepoHourly_Call {
+	return &TrafficService_RepoHourly_Call{Call: _e.mock.On("RepoHourly", ctx, id)}
 }
 
-func (_c *TrafficService_RepoHourly_Call) Run(run func(ctx context.Context, repo domain.RepoName)) *TrafficService_RepoHourly_Call {
+func (_c *TrafficService_RepoHourly_Call) Run(run func(ctx context.Context, id domain.RepoID)) *TrafficService_RepoHourly_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -317,14 +317,14 @@ func (_c *TrafficService_RepoHourly_Call) Return(trafficBuckets []domain.Traffic
 	return _c
 }
 
-func (_c *TrafficService_RepoHourly_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName) ([]domain.TrafficBucket, error)) *TrafficService_RepoHourly_Call {
+func (_c *TrafficService_RepoHourly_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) ([]domain.TrafficBucket, error)) *TrafficService_RepoHourly_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // RepoSummary provides a mock function for the type TrafficService
-func (_mock *TrafficService) RepoSummary(context1 context.Context, repoName domain.RepoName) (domain.TrafficCounts, error) {
-	ret := _mock.Called(context1, repoName)
+func (_mock *TrafficService) RepoSummary(context1 context.Context, repoID domain.RepoID) (domain.TrafficCounts, error) {
+	ret := _mock.Called(context1, repoID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RepoSummary")
@@ -332,16 +332,16 @@ func (_mock *TrafficService) RepoSummary(context1 context.Context, repoName doma
 
 	var r0 domain.TrafficCounts
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) (domain.TrafficCounts, error)); ok {
-		return returnFunc(context1, repoName)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) (domain.TrafficCounts, error)); ok {
+		return returnFunc(context1, repoID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName) domain.TrafficCounts); ok {
-		r0 = returnFunc(context1, repoName)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) domain.TrafficCounts); ok {
+		r0 = returnFunc(context1, repoID)
 	} else {
 		r0 = ret.Get(0).(domain.TrafficCounts)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName) error); ok {
-		r1 = returnFunc(context1, repoName)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID) error); ok {
+		r1 = returnFunc(context1, repoID)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -355,20 +355,20 @@ type TrafficService_RepoSummary_Call struct {
 
 // RepoSummary is a helper method to define mock.On call
 //   - context1 context.Context
-//   - repoName domain.RepoName
-func (_e *TrafficService_Expecter) RepoSummary(context1 any, repoName any) *TrafficService_RepoSummary_Call {
-	return &TrafficService_RepoSummary_Call{Call: _e.mock.On("RepoSummary", context1, repoName)}
+//   - repoID domain.RepoID
+func (_e *TrafficService_Expecter) RepoSummary(context1 any, repoID any) *TrafficService_RepoSummary_Call {
+	return &TrafficService_RepoSummary_Call{Call: _e.mock.On("RepoSummary", context1, repoID)}
 }
 
-func (_c *TrafficService_RepoSummary_Call) Run(run func(context1 context.Context, repoName domain.RepoName)) *TrafficService_RepoSummary_Call {
+func (_c *TrafficService_RepoSummary_Call) Run(run func(context1 context.Context, repoID domain.RepoID)) *TrafficService_RepoSummary_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		run(
 			arg0,
@@ -383,14 +383,14 @@ func (_c *TrafficService_RepoSummary_Call) Return(trafficCounts domain.TrafficCo
 	return _c
 }
 
-func (_c *TrafficService_RepoSummary_Call) RunAndReturn(run func(context1 context.Context, repoName domain.RepoName) (domain.TrafficCounts, error)) *TrafficService_RepoSummary_Call {
+func (_c *TrafficService_RepoSummary_Call) RunAndReturn(run func(context1 context.Context, repoID domain.RepoID) (domain.TrafficCounts, error)) *TrafficService_RepoSummary_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // RepoTraffic provides a mock function for the type TrafficService
-func (_mock *TrafficService) RepoTraffic(ctx context.Context, repo domain.RepoName, window time.Duration) (ports.TrafficReport, error) {
-	ret := _mock.Called(ctx, repo, window)
+func (_mock *TrafficService) RepoTraffic(ctx context.Context, id domain.RepoID, window time.Duration) (ports.TrafficReport, error) {
+	ret := _mock.Called(ctx, id, window)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RepoTraffic")
@@ -398,16 +398,16 @@ func (_mock *TrafficService) RepoTraffic(ctx context.Context, repo domain.RepoNa
 
 	var r0 ports.TrafficReport
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, time.Duration) (ports.TrafficReport, error)); ok {
-		return returnFunc(ctx, repo, window)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, time.Duration) (ports.TrafficReport, error)); ok {
+		return returnFunc(ctx, id, window)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoName, time.Duration) ports.TrafficReport); ok {
-		r0 = returnFunc(ctx, repo, window)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, time.Duration) ports.TrafficReport); ok {
+		r0 = returnFunc(ctx, id, window)
 	} else {
 		r0 = ret.Get(0).(ports.TrafficReport)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoName, time.Duration) error); ok {
-		r1 = returnFunc(ctx, repo, window)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, time.Duration) error); ok {
+		r1 = returnFunc(ctx, id, window)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -421,21 +421,21 @@ type TrafficService_RepoTraffic_Call struct {
 
 // RepoTraffic is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repo domain.RepoName
+//   - id domain.RepoID
 //   - window time.Duration
-func (_e *TrafficService_Expecter) RepoTraffic(ctx any, repo any, window any) *TrafficService_RepoTraffic_Call {
-	return &TrafficService_RepoTraffic_Call{Call: _e.mock.On("RepoTraffic", ctx, repo, window)}
+func (_e *TrafficService_Expecter) RepoTraffic(ctx any, id any, window any) *TrafficService_RepoTraffic_Call {
+	return &TrafficService_RepoTraffic_Call{Call: _e.mock.On("RepoTraffic", ctx, id, window)}
 }
 
-func (_c *TrafficService_RepoTraffic_Call) Run(run func(ctx context.Context, repo domain.RepoName, window time.Duration)) *TrafficService_RepoTraffic_Call {
+func (_c *TrafficService_RepoTraffic_Call) Run(run func(ctx context.Context, id domain.RepoID, window time.Duration)) *TrafficService_RepoTraffic_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 domain.RepoName
+		var arg1 domain.RepoID
 		if args[1] != nil {
-			arg1 = args[1].(domain.RepoName)
+			arg1 = args[1].(domain.RepoID)
 		}
 		var arg2 time.Duration
 		if args[2] != nil {
@@ -455,7 +455,7 @@ func (_c *TrafficService_RepoTraffic_Call) Return(trafficReport ports.TrafficRep
 	return _c
 }
 
-func (_c *TrafficService_RepoTraffic_Call) RunAndReturn(run func(ctx context.Context, repo domain.RepoName, window time.Duration) (ports.TrafficReport, error)) *TrafficService_RepoTraffic_Call {
+func (_c *TrafficService_RepoTraffic_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, window time.Duration) (ports.TrafficReport, error)) *TrafficService_RepoTraffic_Call {
 	_c.Call.Return(run)
 	return _c
 }

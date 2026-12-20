@@ -25,7 +25,8 @@ func (s *repoService) GetRepoTraffic(ctx context.Context, req *pb.GetRepoTraffic
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}
-	if _, err := s.repos.Get(ctx, caller(ctx), name); err != nil {
+	repo, err := s.repos.Get(ctx, caller(ctx), name)
+	if err != nil {
 		return nil, connectError(ctx, err)
 	}
 	if s.traffic == nil {
@@ -39,7 +40,7 @@ func (s *repoService) GetRepoTraffic(ctx context.Context, req *pb.GetRepoTraffic
 	default:
 		return nil, connectError(ctx, domain.ErrInvalid)
 	}
-	report, err := s.traffic.RepoTraffic(ctx, name, window)
+	report, err := s.traffic.RepoTraffic(ctx, repo.ID, window)
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}

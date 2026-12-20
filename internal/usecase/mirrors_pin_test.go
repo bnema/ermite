@@ -6,6 +6,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -81,17 +82,38 @@ func TestMirrorsSyncDoesNotRecordOnARepositoryReplacedDuringThePush(t *testing.T
 	assert.Equal(t, before, f.statusOf(f.repo))
 }
 
-// A sync of a disabled mirror, whose repository is replaced after the job read
-// it, does not disable the replacement's mirror.
+// A sync whose repository is replaced after the job read it does not touch
+// the replacement's mirror: the job reads the config and status of the ID it
+// was queued for (GetByID), which no repository has any more, so it finds no
+// config, reports the mirror disabled and writes no status (no PutStatus).
 func TestMirrorsDisabledSyncDoesNotWriteAReplacement(t *testing.T) {
 	f := newMirrorFixture(t)
 	f.setGlobal(domain.MirrorGlobalConfig{})
 	before := f.statusOf(f.repo)
 	require.NotEqual(t, domain.MirrorDisabled, before.State)
 	f.replaceAfterRead(2) // the authorization of Sync, then the read of its job
-	_, err := f.m.Sync(context.Background(), domain.Root(), f.repo, true)
-	require.ErrorIs(t, err, domain.ErrNotFound)
+	res, err := f.m.Sync(context.Background(), domain.Root(), f.repo, true)
+	require.NoError(t, err)
+	assert.Equal(t, domain.MirrorDisabled, res.Status.State)
 	assert.Equal(t, before, f.statusOf(f.repo))
+	assert.Zero(t, f.statusWrites())
+}
+
+// The sync state in memory is keyed by repository ID: a repository deleted
+// and created again under the name of one whose last sync was clean is not
+// taken for clean.
+func TestMirrorsStateIsKeyedByRepositoryID(t *testing.T) {
+	f := newMirrorFixture(t)
+	pushes := f.pushes(t, nil)
+	_, err := f.m.Sync(context.Background(), domain.Root(), f.repo, true)
+	require.NoError(t, err)
+	require.Equal(t, 1, *pushes)
+
+	f.replaceRepo(f.repo) // same name, new ID: no generation, no snapshot
+	f.advance(5 * time.Minute)
+	f.m.ScheduleNow(context.Background())
+	f.drain(t)
+	assert.Equal(t, 2, f.refReads(), "the replacement is not taken for clean: it syncs")
 }
 
 // A global policy change resets the status of each repository it listed;

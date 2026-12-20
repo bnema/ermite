@@ -20,7 +20,7 @@ func TestVisitorsCache(t *testing.T) {
 	t.Parallel()
 	name, err := domain.ParseRepoName("proj")
 	require.NoError(t, err)
-	repo := ports.RepoView{Name: name, CreatedAt: fixedNow.Add(-time.Hour)}
+	repo := ports.RepoView{ID: domain.NewRepoID(), Name: name, CreatedAt: fixedNow.Add(-time.Hour)}
 	daily := make([]uint64, ports.ActivityDays)
 	daily[89] = 12
 
@@ -28,7 +28,7 @@ func TestVisitorsCache(t *testing.T) {
 		t.Parallel()
 		var c visitorsCache
 		f := mocks.NewTrafficService(t)
-		f.EXPECT().RepoDaily(mock.Anything, repo.Name, ports.ActivityDays).Return(daily, nil).Times(2)
+		f.EXPECT().RepoDaily(mock.Anything, repo.ID, ports.ActivityDays).Return(daily, nil).Times(2)
 		got, err := c.get(t.Context(), f, repo, fixedNow)
 		require.NoError(t, err)
 		assert.Equal(t, daily, got)
@@ -44,22 +44,38 @@ func TestVisitorsCache(t *testing.T) {
 		t.Parallel()
 		var c visitorsCache
 		f := mocks.NewTrafficService(t)
-		f.EXPECT().RepoDaily(mock.Anything, repo.Name, ports.ActivityDays).Return(daily, nil).Once()
+		f.EXPECT().RepoDaily(mock.Anything, repo.ID, ports.ActivityDays).Return(daily, nil).Once()
 		_, err := c.get(t.Context(), f, repo, fixedNow)
 		require.NoError(t, err)
 		recreated := repo
+		recreated.ID = domain.NewRepoID()
 		recreated.CreatedAt = fixedNow
-		f.EXPECT().RepoDaily(mock.Anything, repo.Name, ports.ActivityDays).Return([]uint64{7}, nil).Once()
+		f.EXPECT().RepoDaily(mock.Anything, recreated.ID, ports.ActivityDays).Return([]uint64{7}, nil).Once()
 		got, err := c.get(t.Context(), f, recreated, fixedNow.Add(time.Second))
 		require.NoError(t, err)
 		assert.Equal(t, []uint64{7}, got)
+	})
+
+	t.Run("renamed repository", func(t *testing.T) {
+		t.Parallel()
+		var c visitorsCache
+		f := mocks.NewTrafficService(t)
+		f.EXPECT().RepoDaily(mock.Anything, repo.ID, ports.ActivityDays).Return(daily, nil).Once()
+		_, err := c.get(t.Context(), f, repo, fixedNow)
+		require.NoError(t, err)
+		renamed := repo
+		renamed.Name, err = domain.ParseRepoName("proj-renamed")
+		require.NoError(t, err)
+		got, err := c.get(t.Context(), f, renamed, fixedNow.Add(time.Second))
+		require.NoError(t, err)
+		assert.Equal(t, daily, got)
 	})
 
 	t.Run("new day", func(t *testing.T) {
 		t.Parallel()
 		var c visitorsCache
 		f := mocks.NewTrafficService(t)
-		f.EXPECT().RepoDaily(mock.Anything, repo.Name, ports.ActivityDays).Return(daily, nil).Times(2)
+		f.EXPECT().RepoDaily(mock.Anything, repo.ID, ports.ActivityDays).Return(daily, nil).Times(2)
 		late := time.Date(2026, 10, 12, 23, 59, 50, 0, time.UTC)
 		_, err := c.get(t.Context(), f, repo, late)
 		require.NoError(t, err)
@@ -71,10 +87,10 @@ func TestVisitorsCache(t *testing.T) {
 		t.Parallel()
 		var c visitorsCache
 		f := mocks.NewTrafficService(t)
-		f.EXPECT().RepoDaily(mock.Anything, repo.Name, ports.ActivityDays).Return(nil, errors.New("traffic unavailable")).Once()
+		f.EXPECT().RepoDaily(mock.Anything, repo.ID, ports.ActivityDays).Return(nil, errors.New("traffic unavailable")).Once()
 		_, err := c.get(t.Context(), f, repo, fixedNow)
 		require.Error(t, err)
-		f.EXPECT().RepoDaily(mock.Anything, repo.Name, ports.ActivityDays).Return(daily, nil).Once()
+		f.EXPECT().RepoDaily(mock.Anything, repo.ID, ports.ActivityDays).Return(daily, nil).Once()
 		got, err := c.get(t.Context(), f, repo, fixedNow.Add(time.Second))
 		require.NoError(t, err)
 		assert.Equal(t, daily, got)
@@ -90,7 +106,7 @@ func TestHomeVisitorsCached(t *testing.T) {
 	browse.EXPECT().RepoStats(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(ports.RepoStats{Activity: make([]int, ports.ActivityDays)}, nil)
 	now := fixedNow
 	f := mocks.NewTrafficService(t)
-	f.EXPECT().RepoDaily(mock.Anything, pushedRepo(t, "proj").Name, ports.ActivityDays).Return(make([]uint64, ports.ActivityDays), nil).Times(2)
+	f.EXPECT().RepoDaily(mock.Anything, pushedRepo(t, "proj").ID, ports.ActivityDays).Return(make([]uint64, ports.ActivityDays), nil).Times(2)
 	srv := newTestServer(t, Config{Repos: reposServing(t, pushedRepo(t, "proj")), Browse: browse, Traffic: f, Now: func() time.Time { return now }})
 	for range 3 {
 		renderRow(t, srv.homeRowOf(t.Context(), pushedRepo(t, "proj"), fixedNow, false))

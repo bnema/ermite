@@ -11,9 +11,10 @@ import (
 	"bnema.dev/ermite/internal/ports"
 )
 
-// RepoTraffic reads 24 hourly or 30 daily UTC buckets, including the current bucket.
-// Referrers always cover the current UTC day and preceding 29 days.
-func (t *Traffic) RepoTraffic(ctx context.Context, repo domain.RepoName, window time.Duration) (ports.TrafficReport, error) {
+// RepoTraffic reads 24 hourly or 30 daily UTC buckets of the repository of ID
+// repo, including the current bucket. Referrers always cover the current UTC
+// day and preceding 29 days.
+func (t *Traffic) RepoTraffic(ctx context.Context, repo domain.RepoID, window time.Duration) (ports.TrafficReport, error) {
 	if window != 24*time.Hour && window != 30*24*time.Hour {
 		return ports.TrafficReport{}, domain.ErrInvalid
 	}
