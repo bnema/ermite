@@ -27,6 +27,8 @@ func formerNameKey(name string) []byte { return []byte(formerNamePrefix + name) 
 // formerNamesPrefix holds the reverse index of the rename records,
 // renamedfrom/<scope>: the former names of the repository whose record points
 // to it, oldest first, one per line. Delete removes those records through it.
+// The text format is intentional: a repository name cannot hold "\n" (see
+// domain.ParseRepoName), so the names split back unambiguously.
 // It keeps at most maxFormerNames names: a rename past the cap drops the
 // oldest name and its record.
 const formerNamesPrefix = "renamedfrom/"

@@ -177,6 +177,9 @@ func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 	key := repoKey(repo.Name)
 	idKey := repoIDKey(scopeOf(repo.ID))
 	for range repoMutationTries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		err := s.createOnce(ctx, s.db.Snapshot(ctx), repo, val)
 		if err == nil {
 			return nil

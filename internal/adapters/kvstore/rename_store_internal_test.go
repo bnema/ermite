@@ -444,3 +444,19 @@ func TestLookupFormerNameIgnoresARecordOutsideTheHistory(t *testing.T) {
 	requireNoFormerName(t, s, mustRepoName(t, "stale"))
 	requireFormerName(t, s, mustRepoName(t, "a"), x)
 }
+
+// Create and Rename stop on a cancelled context and write nothing.
+func TestCreateAndRenameStopOnACancelledContext(t *testing.T) {
+	s := openInternal(t)
+	x := newRepo(t, s, "a")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: mustRepoName(t, "b"), Visibility: domain.VisibilityPrivate})
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = s.Rename(ctx, x, mustRepoName(t, "c"))
+	require.ErrorIs(t, err, context.Canceled)
+	for _, n := range []string{"b", "c"} {
+		_, err = s.Get(context.Background(), mustRepoName(t, n))
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	}
+}
