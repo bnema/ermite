@@ -1018,7 +1018,7 @@ func testUserErrorsLeaveTheIDOut(t *testing.T, mk Maker) {
 	h := NewHistory(t, data)
 	missing := IDOf("nope")
 	// Not an ID, but holds one: a %v of the parse error would show it.
-	invalid := domain.RepoID("../repos/@" + IDOf("x"))
+	invalid := "../repos/@" + IDOf("x")
 
 	calls := map[string]struct {
 		id   domain.RepoID
