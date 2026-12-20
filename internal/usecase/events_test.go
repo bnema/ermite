@@ -1333,3 +1333,71 @@ func TestWatchRepoTopicFollowsTheRepositoryNotTheName(t *testing.T) {
 		}
 	})
 }
+
+// The deletion of the repository of a repository topic is delivered, then
+// ends the watch with domain.ErrNotFound, whatever its other topics. A home
+// watch carries on.
+func TestWatchRepoTopicEndsWhenTheRepositoryIsDeleted(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		p      domain.Principal
+		topics []string
+	}{
+		{"repository topic", domain.Root(), []string{"repo:gone"}},
+		{"repository and owner topics", domain.Owner(), []string{"repo:gone", "owner"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				r := newEventRig(t, 0)
+				gone := r.repo("gone", domain.VisibilityPrivate)
+				open := r.repo("open", domain.VisibilityPublic)
+				w := r.watch(ctx, tc.p, ports.WatchParams{Topics: tc.topics})
+				home := r.watch(ctx, domain.Root(), ports.WatchParams{})
+				synctest.Wait()
+				require.Equal(t, 2, r.events.Watchers())
+
+				r.feed <- domain.RepoDeleted{Repo: gone, RepoID: eventRepoID(gone), Visibility: domain.VisibilityPrivate, At: now, CreatedAt: now}
+				synctest.Wait()
+				// The watch has ended: read its event first, then how it ended.
+				require.Len(t, w.got, 1, "the deletion, then nothing")
+				del, ok := (<-w.got).Event.(domain.RepoDeleted)
+				require.True(t, ok, "the deletion is delivered")
+				assert.Equal(t, eventRepoID(gone), del.RepoID)
+				select {
+				case err := <-w.done:
+					require.ErrorIs(t, err, domain.ErrNotFound)
+				default:
+					t.Fatal("the watch did not end")
+				}
+				assert.Equal(t, 1, r.events.Watchers(), "its slot is released")
+
+				_, ok = home.next(t).Event.(domain.RepoDeleted)
+				require.True(t, ok)
+				home.quiet(t, r, open)
+			})
+		})
+	}
+
+	t.Run("the deletion of another repository does not end it", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := newEventRig(t, 0)
+			kept := r.repo("kept", domain.VisibilityPublic)
+			other := r.repo("other", domain.VisibilityPublic)
+			w := r.watch(ctx, domain.Owner(), ports.WatchParams{Topics: []string{"repo:kept", "owner"}})
+			synctest.Wait()
+			require.Equal(t, 1, r.events.Watchers())
+
+			r.feed <- domain.RepoDeleted{Repo: other, RepoID: eventRepoID(other), Visibility: domain.VisibilityPublic, At: now, CreatedAt: now}
+			_, ok := w.next(t).Event.(domain.RepoDeleted)
+			require.True(t, ok, "the owner topic gets it")
+			w.quiet(t, r, kept)
+		})
+	})
+}

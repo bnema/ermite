@@ -380,6 +380,11 @@ func (e *Events) parseTopics(ctx context.Context, p domain.Principal, topics []s
 
 // Watch calls send for the events the principal may see until ctx ends, the
 // buffer closes (both return nil) or send fails (its error is returned).
+// When a repository of a repository topic is deleted, the watch sends the
+// deletion, then ends with domain.ErrNotFound, whatever its other topics. A
+// topic follows the repository the name had when the watch started: a watch
+// resumed after the repository was created again follows the new one, and is
+// not told of the deletion of the old one.
 //
 // A principal with a stored token is checked again for every event, and every
 // few seconds when idle: when the token expired or was revoked the watch ends
@@ -563,11 +568,7 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 		// The feeder lost events: tell every watcher.
 		return send(ports.WatchEvent{Gap: true})
 	case domain.RepoDeleted:
-		// The repository is gone: use the visibility it had.
-		if !w.wantsEvent(ev.RepoID, ev) || !canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID) {
-			return nil
-		}
-		return send(out)
+		return deliverDeleted(w, ev, out, send)
 	case domain.IssueSubmitted:
 		return e.deliverOwnerOnly(ctx, w, ev.RepoID, ev.Repo, out, send)
 	case domain.IssuePendingRemoved:
@@ -654,6 +655,23 @@ func (e *Events) deliver(ctx context.Context, w *watch, be bufferedEvent, send f
 		return e.deliverRepo(ctx, w, ev.RepoID, ev.Job.Repo, false, be, out, send)
 	}
 	return nil // an event this version does not stream
+}
+
+// deliverDeleted sends the deletion of a repository, judged by the visibility
+// it had. The deletion of a repository the watch follows by its topic then
+// ends the whole watch, whatever its other topics, with domain.ErrNotFound:
+// the repository is gone, and a watch of it opened now would get the same
+// answer.
+func deliverDeleted(w *watch, ev domain.RepoDeleted, out ports.WatchEvent, send func(ports.WatchEvent) error) error {
+	if w.wantsEvent(ev.RepoID, ev) && canReadAs(w.p, ev.Repo, ev.Visibility, ev.RepoID) {
+		if err := send(out); err != nil {
+			return err
+		}
+	}
+	if w.follows(ev.RepoID) {
+		return fmt.Errorf("%w: repository %q was deleted", domain.ErrNotFound, ev.Repo)
+	}
+	return nil
 }
 
 // deliverOwnerOnly sends an owner-topic event: never home, never a repository

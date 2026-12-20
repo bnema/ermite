@@ -267,7 +267,7 @@ The web Dependencies page (`/-/deps`) shows one dependency row per batch, with a
 
 ## Events
 
-`watch [repo] [--json]` runs until interrupted, reconnects and resumes after the last event. `--json` prints NDJSON with `id`, `time`, `type` and the fields below.
+`watch [repo] [--json]` runs until interrupted, reconnects and resumes after the last event. `watch <repo>` ends with "not found" after the repository is deleted. `--json` prints NDJSON with `id`, `time`, `type` and the fields below.
 
 | Type | Fields |
 |---|---|
