@@ -23,7 +23,7 @@ func (g *Git) TestMerge(ctx context.Context, repo domain.RepoID, base, head doma
 	if err != nil {
 		return domain.ObjectID{}, false, err
 	}
-	if _, err := g.mergeBase(ctx, dir, string(repo), base, head); errors.Is(err, domain.ErrNotFound) {
+	if _, err := g.mergeBase(ctx, dir, base, head); errors.Is(err, domain.ErrNotFound) {
 		return domain.ObjectID{}, false, nil
 	} else if err != nil {
 		return domain.ObjectID{}, false, err
@@ -33,7 +33,7 @@ func (g *Git) TestMerge(ctx context.Context, repo domain.RepoID, base, head doma
 	case exitCode(err) == 1:
 		return domain.ObjectID{}, false, nil
 	case err != nil:
-		return domain.ObjectID{}, false, fmt.Errorf("test merge %s into %s in %q: %w", head, base, repo, err)
+		return domain.ObjectID{}, false, fmt.Errorf("test merge %s into %s: %w", head, base, err)
 	}
 	line, _, _ := strings.Cut(out, "\n")
 	tree, err := parseID(line)
@@ -49,7 +49,7 @@ func (g *Git) TestMerge(ctx context.Context, repo domain.RepoID, base, head doma
 //hexcheck:ignore suspicious-business-logic-in-adapter checks the ref name with the domain rule before handing it to git
 func (g *Git) SetPullRef(ctx context.Context, repo domain.RepoID, ref string, id domain.ObjectID) error {
 	if !domain.IsPullRef(ref) {
-		return fmt.Errorf("pull ref %q of %q: %w", ref, repo, domain.ErrInvalid)
+		return fmt.Errorf("pull ref %q: %w", ref, domain.ErrInvalid)
 	}
 	dir, err := g.repoDir(repo)
 	if err != nil {
@@ -62,7 +62,7 @@ func (g *Git) SetPullRef(ctx context.Context, repo domain.RepoID, ref string, id
 		args = append(args, ref, id.String())
 	}
 	if _, err := g.run(ctx, args...); err != nil {
-		return fmt.Errorf("update pull ref %q of %q: %w", ref, repo, err)
+		return fmt.Errorf("update pull ref %q: %w", ref, err)
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ func (g *Git) SetPullRef(ctx context.Context, repo domain.RepoID, ref string, id
 //hexcheck:ignore suspicious-business-logic-in-adapter checks the ref name with the domain rule before handing it to git
 func (g *Git) PullRef(ctx context.Context, repo domain.RepoID, ref string) (domain.ObjectID, error) {
 	if !domain.IsPullRef(ref) {
-		return domain.ObjectID{}, fmt.Errorf("pull ref %q of %q: %w", ref, repo, domain.ErrNotFound)
+		return domain.ObjectID{}, fmt.Errorf("pull ref %q: %w", ref, domain.ErrNotFound)
 	}
 	dir, err := g.repoDir(repo)
 	if err != nil {
@@ -80,10 +80,10 @@ func (g *Git) PullRef(ctx context.Context, repo domain.RepoID, ref string) (doma
 	}
 	out, err := g.run(ctx, readArgs(dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")...)
 	if exitCode(err) == 1 {
-		return domain.ObjectID{}, fmt.Errorf("pull ref %q of %q: %w", ref, repo, domain.ErrNotFound)
+		return domain.ObjectID{}, fmt.Errorf("pull ref %q: %w", ref, domain.ErrNotFound)
 	}
 	if err != nil {
-		return domain.ObjectID{}, fmt.Errorf("read pull ref %q of %q: %w", ref, repo, err)
+		return domain.ObjectID{}, fmt.Errorf("read pull ref %q: %w", ref, err)
 	}
 	return parseID(out)
 }

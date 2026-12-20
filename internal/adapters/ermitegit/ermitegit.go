@@ -245,7 +245,7 @@ func serve[T any](ctx context.Context, a *Adapter, repo domain.RepoID, fn func(*
 	}
 	dir, err := a.dirOf(repo)
 	if err != nil {
-		return zero, fmt.Errorf("%w: %v", domain.ErrNotFound, err)
+		return zero, fmt.Errorf("%w: invalid repository ID", domain.ErrNotFound)
 	}
 	h, err := a.cache.get(ctx, repo, dir)
 	if err != nil {
@@ -313,7 +313,7 @@ func (a *Adapter) ResolveRevision(ctx context.Context, repo domain.RepoID, rev d
 	return serve(ctx, a, repo, func(r *git.Repo) (domain.ResolvedRevision, error) {
 		res, err := resolveRevision(r, rev)
 		if err != nil {
-			return domain.ResolvedRevision{}, fmt.Errorf("resolve %q in %q: %w", rev, repo, err)
+			return domain.ResolvedRevision{}, fmt.Errorf("resolve %q: %w", rev, err)
 		}
 		return res.domain()
 	}, cli)
@@ -336,7 +336,7 @@ func (a *Adapter) ResolveRefPath(ctx context.Context, repo domain.RepoID, path s
 			return res.domain()
 		})
 		if err != nil {
-			return domain.RefPath{}, fmt.Errorf("resolve path %q in %q: %w", path, repo, err)
+			return domain.RefPath{}, fmt.Errorf("resolve path %q: %w", path, err)
 		}
 		return out, nil
 	}, cli)
@@ -351,7 +351,7 @@ func (a *Adapter) ListPaths(ctx context.Context, repo domain.RepoID, rev domain.
 	return serve(ctx, a, repo, func(r *git.Repo) (domain.PathList, error) {
 		list, err := listPaths(ctx, r, rev, maxPaths, maxBytes)
 		if err != nil {
-			return domain.PathList{}, fmt.Errorf("paths of %q: %w", repo, err)
+			return domain.PathList{}, fmt.Errorf("paths: %w", err)
 		}
 		return list, nil
 	}, cli)
@@ -366,7 +366,7 @@ func (a *Adapter) GetTree(ctx context.Context, repo domain.RepoID, rev domain.Re
 	return serve(ctx, a, repo, func(r *git.Repo) (domain.Tree, error) {
 		tree, err := getTree(ctx, r, rev, path, includeLastCommit)
 		if err != nil {
-			return domain.Tree{}, fmt.Errorf("tree %q of %q: %w", path, repo, err)
+			return domain.Tree{}, fmt.Errorf("tree %q: %w", path, err)
 		}
 		return tree, nil
 	}, cli)
@@ -389,7 +389,7 @@ func (a *Adapter) OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.R
 	res, err := serve(ctx, a, repo, func(r *git.Repo) (result, error) {
 		info, rc, err := openBlob(ctx, r, rev, path)
 		if err != nil {
-			return result{}, fmt.Errorf("blob %q of %q: %w", path, repo, err)
+			return result{}, fmt.Errorf("blob %q: %w", path, err)
 		}
 		return result{info, rc}, nil
 	}, cli)
@@ -414,7 +414,7 @@ func (a *Adapter) ListCommits(ctx context.Context, repo domain.RepoID, q ports.C
 	return serve(ctx, a, repo, func(r *git.Repo) (ports.CommitPage, error) {
 		page, err := listCommits(ctx, r, q)
 		if err != nil {
-			return ports.CommitPage{}, fmt.Errorf("history of %q: %w", repo, err)
+			return ports.CommitPage{}, fmt.Errorf("history: %w", err)
 		}
 		return page, nil
 	}, cli)
@@ -457,7 +457,7 @@ func (a *Adapter) TagDistance(ctx context.Context, repo domain.RepoID, head doma
 	res, err := serve(ctx, a, repo, func(r *git.Repo) (tagDistanceResult, error) {
 		d, ok, err := tagDistance(ctx, r, head, limit)
 		if err != nil {
-			return tagDistanceResult{}, fmt.Errorf("tag distance in %q: %w", repo, err)
+			return tagDistanceResult{}, fmt.Errorf("tag distance: %w", err)
 		}
 		return tagDistanceResult{d, ok}, nil
 	}, cli)

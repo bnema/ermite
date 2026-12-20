@@ -52,7 +52,7 @@ func (g *Git) ChangedPaths(ctx context.Context, repo domain.RepoID, base, head d
 		}
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("changed paths %s..%s in %q: %w", from, head, repo, err)
+		return nil, false, fmt.Errorf("changed paths %s..%s: %w", from, head, err)
 	}
 	return paths, truncated, nil
 }
@@ -74,5 +74,5 @@ func (g *Git) CommitsOffBranches(ctx context.Context, repo domain.RepoID, head d
 	if err != nil {
 		return nil, false, err
 	}
-	return g.logCommits(ctx, dir, string(repo), head, limit, []string{"--not", "--branches", "--not"}, nil)
+	return g.logCommits(ctx, dir, head, limit, []string{"--not", "--branches", "--not"}, nil)
 }

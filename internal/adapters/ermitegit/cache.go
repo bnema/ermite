@@ -228,7 +228,7 @@ func (c *cache) get(ctx context.Context, id domain.RepoID, dir string) (*handle,
 	if op.err != nil {
 		c.forgetEntry(e) // the next read tries again
 		h.release()
-		return nil, fmt.Errorf("open repository %s: %w", id, mapOpenErr(op.err))
+		return nil, openErr(id, op.err)
 	}
 	if op.repo == nil {
 		return h, nil // unsupported
@@ -292,13 +292,15 @@ func (c *cache) open(ctx context.Context, e *entry) {
 	e.opened.Store(op)
 }
 
-// mapOpenErr maps the failure of git.Open: a directory that is not a
-// repository is a missing repository.
-func mapOpenErr(err error) error {
+// openErr maps the failure of git.Open: a directory that is not a repository
+// is a missing repository, domain.ErrNotFound, whose text reaches the user and
+// so names neither the ID nor the directory. Any other failure is internal
+// and keeps both for the operator.
+func openErr(id domain.RepoID, err error) error {
 	if errors.Is(err, git.ErrNotFound) {
-		return fmt.Errorf("%w: %w", domain.ErrNotFound, err)
+		return fmt.Errorf("open repository: %w", domain.ErrNotFound)
 	}
-	return err
+	return fmt.Errorf("open repository %s: %w", id, err)
 }
 
 // markUnsupported turns a repository that stopped being readable (a replace

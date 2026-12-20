@@ -328,11 +328,12 @@ func dirID(entry string) (domain.RepoID, bool) {
 func (g *Git) OnTrash(fn func(id domain.RepoID)) { g.onTrash.Store(&fn) }
 
 // pathOf returns the directory of repo (RepoDir), whether or not it exists.
-// An invalid ID names no repository: it is domain.ErrNotFound.
+// An invalid ID names no repository: it is domain.ErrNotFound, whose text
+// leaves the ID out (it reaches the user).
 func (g *Git) pathOf(repo domain.RepoID) (string, error) {
 	dir, err := RepoDir(g.dataDir, repo)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", domain.ErrNotFound, err)
+		return "", fmt.Errorf("%w: invalid repository ID", domain.ErrNotFound)
 	}
 	return dir, nil
 }
@@ -371,7 +372,7 @@ func (g *Git) DefaultBranch(ctx context.Context, repo domain.RepoID) (string, bo
 	}
 	ref, err := readHead(dir)
 	if err != nil {
-		return "", false, fmt.Errorf("read HEAD of %s: %w", repo, err)
+		return "", false, fmt.Errorf("read HEAD: %w", err)
 	}
 	branch, ok := strings.CutPrefix(ref, headsRefPrefix)
 	if !ok {
@@ -379,7 +380,7 @@ func (g *Git) DefaultBranch(ctx context.Context, repo domain.RepoID) (string, bo
 	}
 	out, err := g.run(ctx, "-C", dir, "for-each-ref", "--count=1", "--format=%(refname)", ref)
 	if err != nil {
-		return "", false, fmt.Errorf("look up %s in %s: %w", ref, repo, err)
+		return "", false, fmt.Errorf("look up %s: %w", ref, err)
 	}
 	return branch, strings.TrimSpace(out) == ref, nil
 }
@@ -405,7 +406,7 @@ func (g *Git) HasBranch(ctx context.Context, repo domain.RepoID, branch string) 
 	}
 	out, err := g.run(ctx, "-C", dir, "for-each-ref", "--format=%(refname)", ref)
 	if err != nil {
-		return false, fmt.Errorf("look up %s in %s: %w", ref, repo, err)
+		return false, fmt.Errorf("look up %s: %w", ref, err)
 	}
 	return strings.TrimSpace(out) == ref, nil
 }
@@ -419,7 +420,7 @@ func (g *Git) HeadBranch(ctx context.Context, repo domain.RepoID) (string, error
 	}
 	ref, err := readHead(dir)
 	if err != nil {
-		return "", fmt.Errorf("read HEAD of %s: %w", repo, err)
+		return "", fmt.Errorf("read HEAD: %w", err)
 	}
 	return strings.TrimPrefix(ref, headsRefPrefix), nil
 }
@@ -437,7 +438,7 @@ func (g *Git) SetDefaultBranch(ctx context.Context, repo domain.RepoID, branch s
 		return fmt.Errorf("invalid branch name %q: %w", branch, err)
 	}
 	if _, err := g.run(ctx, "-C", dir, "symbolic-ref", "HEAD", headsRefPrefix+branch); err != nil {
-		return fmt.Errorf("set HEAD of %s: %w", repo, err)
+		return fmt.Errorf("set HEAD: %w", err)
 	}
 	return nil
 }

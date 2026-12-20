@@ -43,11 +43,11 @@ func (g *Git) GetCommit(ctx context.Context, repo domain.RepoID, rev domain.Revi
 		return err
 	})
 	if err != nil {
-		return domain.CommitDetail{}, fmt.Errorf("commit %q of %q: %w", rev, repo, err)
+		return domain.CommitDetail{}, fmt.Errorf("commit %q: %w", rev, err)
 	}
 	commit, err := g.lastCommit(ctx, dir, res.CommitID, "")
 	if err != nil {
-		return domain.CommitDetail{}, fmt.Errorf("commit %q of %q: %w", rev, repo, err)
+		return domain.CommitDetail{}, fmt.Errorf("commit %q: %w", rev, err)
 	}
 	base := emptyTreeID
 	if len(commit.Parents) > 0 {
@@ -56,7 +56,7 @@ func (g *Git) GetCommit(ctx context.Context, repo domain.RepoID, rev domain.Revi
 	detail := domain.CommitDetail{Commit: commit}
 	detail.Stats, detail.Diff, err = g.diffTrees(ctx, dir, base, commit.ID.String(), limits)
 	if err != nil {
-		return domain.CommitDetail{}, fmt.Errorf("diff of %s in %q: %w", commit.ID, repo, err)
+		return domain.CommitDetail{}, fmt.Errorf("diff of %s: %w", commit.ID, err)
 	}
 	return detail, nil
 }

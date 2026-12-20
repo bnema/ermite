@@ -29,12 +29,12 @@ func (g *Git) CreateTag(ctx context.Context, repo domain.RepoID, tag string, tar
 		// Distinguish a concurrent creator from an unrelated Git failure. ResolveRevision
 		// peels tags, so use show-ref to also recognize tags pointing at non-commits.
 		if _, existsErr := g.run(ctx, "--git-dir="+dir, "show-ref", "--verify", "--", ref); existsErr == nil {
-			return fmt.Errorf("tag %q in %q: %w", tag, repo, domain.ErrAlreadyExists)
+			return fmt.Errorf("tag %q: %w", tag, domain.ErrAlreadyExists)
 		}
 		if errors.Is(err, context.Canceled) {
 			return err
 		}
-		return fmt.Errorf("create tag %q in %q: %w", tag, repo, err)
+		return fmt.Errorf("create tag %q: %w", tag, err)
 	}
 	log := zerowrap.FromCtx(ctx)
 	log.Info().Str("repo_id", string(repo)).Str("tag", tag).Msg("release tag created")

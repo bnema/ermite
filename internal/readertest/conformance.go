@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +55,7 @@ func Conformance(t *testing.T, mk Maker) {
 		{"ListPaths", testListPaths},
 		{"CountCommitsAndLatestTag", testCountCommitsAndLatestTag},
 		{"TagDistance", testTagDistance},
+		{"UserErrorsLeaveTheIDOut", testUserErrorsLeaveTheIDOut},
 	} {
 		t.Run(tc.name, func(t *testing.T) { tc.fn(t, mk) })
 	}
@@ -1006,3 +1008,74 @@ func testGetTreeRefusesAGitlinkToATree(t *testing.T, mk Maker) {
 	_, err = g.GetTree(ctx, f.ID, Rev(t, commit), TreePath(t, "sub"), false)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "a gitlink is no directory, whatever it names")
 }
+
+// testUserErrorsLeaveTheIDOut: the text of an error that wraps a domain error
+// reaches the user (the API sends it), who knows the repository by its name:
+// it names neither the ID nor the directory of the repository.
+func testUserErrorsLeaveTheIDOut(t *testing.T, mk Maker) {
+	ctx := context.Background()
+	g, data := mk(t)
+	h := NewHistory(t, data)
+	missing := IDOf("nope")
+
+	calls := map[string]func() error{
+		"blob of a missing path": func() error {
+			_, _, err := g.OpenBlob(ctx, h.ID, domain.Revision{}, TreePath(t, "nowhere.txt"))
+			return err
+		},
+		"blob of a directory": func() error {
+			_, _, err := g.OpenBlob(ctx, h.ID, domain.Revision{}, TreePath(t, "d"))
+			return err
+		},
+		"tree of a missing path": func() error {
+			_, err := g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "nowhere"), false)
+			return err
+		},
+		"tree of a file": func() error {
+			_, err := g.GetTree(ctx, h.ID, domain.Revision{}, TreePath(t, "b.txt"), false)
+			return err
+		},
+		"missing revision": func() error {
+			_, err := g.ResolveRevision(ctx, h.ID, Rev(t, "nope"))
+			return err
+		},
+		"history of a missing revision": func() error {
+			_, err := g.ListCommits(ctx, h.ID, ports.CommitQuery{Revision: Rev(t, "nope"), Limit: 10})
+			return err
+		},
+		"paths of a missing revision": func() error {
+			_, err := g.ListPaths(ctx, h.ID, Rev(t, "nope"), 10, 1<<10)
+			return err
+		},
+		"commit of a missing revision": func() error {
+			_, err := g.GetCommit(ctx, h.ID, Rev(t, "nope"), domain.DefaultDiffLimits())
+			return err
+		},
+		"missing repository": func() error {
+			_, err := g.ListRefs(ctx, missing)
+			return err
+		},
+		"invalid repository ID": func() error {
+			_, err := g.ResolveRevision(ctx, domain.RepoID("Not An ID"), domain.Revision{})
+			return err
+		},
+	}
+	for name, call := range calls {
+		err := call()
+		require.Error(t, err, name)
+		assert.True(t, errors.Is(err, domain.ErrNotFound) || domain.IsInvalid(err), "%s: a domain error: %v", name, err)
+		AssertNoRepoID(t, err, name)
+	}
+}
+
+// AssertNoRepoID fails when the text of err holds a repository ID: 32
+// lowercase hex digits, alone or in a directory name @<id>.git.
+func AssertNoRepoID(t testing.TB, err error, msgAndArgs ...any) {
+	t.Helper()
+	require.Error(t, err)
+	assert.NotRegexp(t, repoIDPattern, err.Error(), msgAndArgs...)
+}
+
+// repoIDPattern matches a repository ID: 32 hex digits that are not part of a
+// longer hex run (a 40-digit commit ID is not one).
+var repoIDPattern = regexp.MustCompile(`(^|[^0-9a-f])[0-9a-f]{32}([^0-9a-f]|$)`)

@@ -36,7 +36,7 @@ func (g *Git) OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.Revis
 		return domain.BlobInfo{}, nil, err
 	}
 	if p.IsRoot() {
-		return domain.BlobInfo{}, nil, fmt.Errorf("blob of %q: %w", repo, domain.ErrNotFile)
+		return domain.BlobInfo{}, nil, fmt.Errorf("blob: %w", domain.ErrNotFile)
 	}
 	var (
 		h    catInfo
@@ -62,10 +62,10 @@ func (g *Git) OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.Revis
 		return err
 	})
 	if err != nil {
-		return domain.BlobInfo{}, nil, fmt.Errorf("blob %q of %q: %w", p, repo, err)
+		return domain.BlobInfo{}, nil, fmt.Errorf("blob %q: %w", p, err)
 	}
 	if h.Type != "blob" {
-		return domain.BlobInfo{}, nil, fmt.Errorf("blob %q of %q: %w", p, repo, domain.ErrNotFile)
+		return domain.BlobInfo{}, nil, fmt.Errorf("blob %q: %w", p, domain.ErrNotFile)
 	}
 	id, err := domain.ParseObjectID(h.ID)
 	if err != nil {
@@ -80,12 +80,12 @@ func (g *Git) OpenBlob(ctx context.Context, repo domain.RepoID, rev domain.Revis
 
 	s, err := g.startBlobStream(ctx, dir, id, h.Size)
 	if err != nil {
-		return domain.BlobInfo{}, nil, fmt.Errorf("blob %q of %q: %w", p, repo, err)
+		return domain.BlobInfo{}, nil, fmt.Errorf("blob %q: %w", p, err)
 	}
 	head, err := s.r.Peek(min(int(h.Size), domain.BinarySniffLen))
 	if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
 		_ = s.Close()
-		return domain.BlobInfo{}, nil, fmt.Errorf("blob %q of %q: %w", p, repo, ctxOr(ctx, err))
+		return domain.BlobInfo{}, nil, fmt.Errorf("blob %q: %w", p, ctxOr(ctx, err))
 	}
 	info.SniffContent(head)
 	return info, s, nil
