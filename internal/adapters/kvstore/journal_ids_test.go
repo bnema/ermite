@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/ermite/internal/adapters/kvstore"
 	"bnema.dev/ermite/internal/domain"
 )
 
@@ -77,9 +78,10 @@ func TestJournalFillRepoIDs(t *testing.T) {
 	}
 }
 
-// FillRepoIDs writes in chunks, each durable: a pass stopped midway keeps
+// FillRepoIDs writes in batches, each durable: a pass stopped midway keeps
 // what it wrote, and the next one fills the rest.
 func TestJournalFillRepoIDsResumes(t *testing.T) {
+	t.Cleanup(kvstore.SetUpgradeLimitsForTest(64<<10, 16<<10)) // about 250 entries a batch
 	s := openStore(t, t.TempDir())
 	j := s.Journal()
 	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -99,7 +101,7 @@ func TestJournalFillRepoIDsResumes(t *testing.T) {
 		return id
 	})
 	require.ErrorIs(t, err, context.Canceled)
-	assert.GreaterOrEqual(t, first, 1000)
+	assert.Positive(t, first)
 	assert.Less(t, first, total)
 
 	rest, err := j.FillRepoIDs(context.Background(), func(domain.RepoName, time.Time) domain.RepoID { return id })

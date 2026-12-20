@@ -9,6 +9,7 @@ import (
 	"time"
 
 	kv "bnema.dev/ermite-kv"
+	"bnema.dev/zerowrap"
 	"google.golang.org/protobuf/proto"
 
 	storagepb "bnema.dev/ermite/gen/ermite/storage"
@@ -19,9 +20,6 @@ import (
 // journalIDsKey marks that every journal entry written before the entries
 // recorded their repository ID went through FillRepoIDs.
 const journalIDsKey = "meta/journal-ids"
-
-// journalFillChunk bounds the entries one batch of FillRepoIDs rewrites.
-const journalFillChunk = 1000
 
 var (
 	_ ports.JournalIDFillStore = (*Journal)(nil)
@@ -57,59 +55,101 @@ func (j *Journal) MarkJournalIDsFilled(ctx context.Context) error {
 	return nil
 }
 
-// FillRepoIDs reads the journal from one snapshot and rewrites, journalFillChunk
-// per batch, each entry without a repository ID that resolve gives one to.
-// Each rewrite requires the entry at the version read: an entry pruned
-// meanwhile is not written back (the batch conflicts and the pass fails, to
-// be run again). Only the ID changes; the other fields, unknown ones
-// included, are kept as stored.
+// FillRepoIDs rewrites each entry without a repository ID that resolve
+// gives one to, in batches of at most rekeyChunkBudget encoded bytes, each
+// requiring its entries at the versions read: an entry pruned meanwhile is
+// not written back (the batch conflicts and the pass fails, to be run
+// again). Only the ID changes; the other fields, unknown ones included, are
+// kept as stored.
 func (j *Journal) FillRepoIDs(ctx context.Context, resolve func(name domain.RepoName, at time.Time) domain.RepoID) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, fmt.Errorf("fill journal repository IDs: %w", err)
 	}
-	done := 0
-	var b kv.Batch
-	flush := func() error {
-		if b.Len() == 0 {
-			return nil
+	n, err := j.fillOnce(ctx, resolve)
+	if errors.Is(err, kv.ErrConflict) {
+		err = domain.ErrConflict
+	}
+	if err != nil {
+		return n, fmt.Errorf("fill journal repository IDs: %w", err)
+	}
+	return n, nil
+}
+
+// journalFill is the pending batch of one pass of FillRepoIDs and its
+// encoded size.
+type journalFill struct {
+	db   *kv.DB
+	b    kv.Batch
+	size int
+	done int
+}
+
+// add stages the rewrite of key, read at version, with val, committing the
+// pending batch first when the rewrite would take it over the budget: a
+// rewrite larger than the budget goes alone in its batch.
+func (f *journalFill) add(ctx context.Context, key []byte, version uint64, val []byte) error {
+	n := putSize(len(key), len(val)) + len(key) // the put, and the precondition's key
+	if f.b.Len() > 0 && f.size+n > rekeyChunkBudget() {
+		if err := f.flush(ctx); err != nil {
+			return err
 		}
-		n := b.Len() / 2 // a precondition and a put per entry
-		if _, err := j.db.Apply(ctx, &b); err != nil {
-			if errors.Is(err, kv.ErrConflict) {
-				err = domain.ErrConflict
-			}
-			return fmt.Errorf("fill journal repository IDs: %w", err)
-		}
-		done += n
-		b.Reset()
+	}
+	f.b.RequireVersion(key, version)
+	f.b.Put(key, val)
+	f.size += n
+	return nil
+}
+
+func (f *journalFill) flush(ctx context.Context) error {
+	if f.b.Len() == 0 {
 		return nil
 	}
+	n := f.b.Len() / 2 // a precondition and a put per entry
+	if _, err := f.db.Apply(ctx, &f.b); err != nil {
+		return err
+	}
+	f.done += n
+	f.b.Reset()
+	f.size = 0
+	return nil
+}
+
+// fillOnce is one pass of FillRepoIDs over one snapshot. An entry that,
+// filled, would not fit a batch of the store on its own is left without an
+// ID and logged: it could never be written, and it must not keep the server
+// from starting; it then matches no repository, like an entry whose
+// repository is unknown. Since encodeJournalEntry bounds the text of an
+// entry, only an entry written before that bound can be that large.
+func (j *Journal) fillOnce(ctx context.Context, resolve func(domain.RepoName, time.Time) domain.RepoID) (int, error) {
+	f := journalFill{db: j.db}
+	limit := rekeyBatchLimit() - rekeyBatchHeader
 	read := 0
 	for key, item := range j.db.Snapshot(ctx).Prefix(ctx, []byte(journalPrefix)) {
 		if read++; read%journalCheckEvery == 0 {
 			if err := ctx.Err(); err != nil {
-				return done, fmt.Errorf("fill journal repository IDs: %w", err)
+				return f.done, err
 			}
 		}
 		val, ok, err := filledJournalEntry(item.Value, resolve)
 		if err != nil {
-			return done, fmt.Errorf("fill journal repository IDs: decode %s: %w", key, err)
+			return f.done, fmt.Errorf("decode %s: %w", key, err)
 		}
 		if !ok {
 			continue
 		}
-		b.RequireVersion(key, item.Version)
-		b.Put(key, val)
-		if b.Len()/2 == journalFillChunk {
-			if err := flush(); err != nil {
-				return done, err
-			}
+		if putSize(len(key), len(val)) > limit {
+			log := zerowrap.FromCtx(ctx)
+			log.Warn().Str("key", string(key)).Int("bytes", len(val)).Msg("journal entry too large to rewrite: left without a repository ID")
+			continue
+		}
+		if err := f.add(ctx, key, item.Version, val); err != nil {
+			return f.done, err
 		}
 	}
-	if err := flush(); err != nil {
-		return done, err
+	if err := f.flush(ctx); err != nil {
+		return f.done, err
 	}
-	return done, errors.Join(ctx.Err(), j.db.Err())
+	return f.done, errors.Join(ctx.Err(), j.db.Err())
 }
 
 // filledJournalEntry is the stored entry val with the ID resolve gives it,

@@ -10,6 +10,10 @@ const JournalRetention = 30 * 24 * time.Hour
 // MaxJournalCommits bounds the commits a push entry counts.
 const MaxJournalCommits = 100
 
+// MaxJournalTextBytes bounds, in bytes, each text of a stored journal entry
+// (title, summary, ref, actor): the store cuts it at a character boundary.
+const MaxJournalTextBytes = 1 << 10
+
 // MaxTagDistance bounds the commits counted since the last tag.
 const MaxTagDistance = 500
 

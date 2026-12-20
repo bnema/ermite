@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	kv "bnema.dev/ermite-kv"
 	"google.golang.org/protobuf/proto"
@@ -262,9 +263,9 @@ func (j *Journal) Prune(ctx context.Context, before time.Time) (int, error) {
 func encodeJournalEntry(e domain.JournalEntry) ([]byte, error) {
 	pb := &storagepb.JournalEntry{
 		At: encodeTime(e.At), Repo: e.Repo.String(), Kind: string(e.Kind),
-		Actor: domain.ValidGitText(e.Actor), Number: e.Number, Title: domain.ValidGitText(e.Title),
-		Ref: domain.ValidGitText(e.Ref), Commits: int32(min(e.Commits, domain.MaxJournalCommits)), More: e.More,
-		Summary: domain.ValidGitText(e.Summary), RepoId: string(e.RepoID),
+		Actor: journalText(e.Actor), Number: e.Number, Title: journalText(e.Title),
+		Ref: journalText(e.Ref), Commits: int32(min(e.Commits, domain.MaxJournalCommits)), More: e.More,
+		Summary: journalText(e.Summary), RepoId: string(e.RepoID),
 	}
 	if !e.Commit.IsZero() {
 		pb.Commit = e.Commit.String()
@@ -274,6 +275,20 @@ func encodeJournalEntry(e domain.JournalEntry) ([]byte, error) {
 		return nil, fmt.Errorf("encode journal entry: %w", err)
 	}
 	return val, nil
+}
+
+// journalText is s as valid UTF-8, cut to domain.MaxJournalTextBytes at a
+// character boundary: an entry stays small whatever a commit subject holds.
+func journalText(s string) string {
+	s = domain.ValidGitText(s)
+	if len(s) <= domain.MaxJournalTextBytes {
+		return s
+	}
+	n := domain.MaxJournalTextBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // decodeJournalKey decodes the entry stored under key, its ID taken from the
