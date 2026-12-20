@@ -25,11 +25,11 @@ const (
 // its ID: a repository deleted and created again under the same name is
 // another repository, whose commit ids must not hit the old answers.
 type historyKey struct {
-	repo    domain.RepoID
-	rev     string // full commit id
-	path    string
-	kind    historyKind
-	limit   int
+	repo  domain.RepoID
+	rev   string // full commit id
+	path  string
+	kind  historyKind
+	limit int
 }
 
 type historyKind uint8

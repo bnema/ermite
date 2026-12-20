@@ -267,6 +267,7 @@ func (r *Releases) bind(ctx context.Context, p domain.Principal, id domain.RepoI
 	rel.TargetCommitish = oid.String()
 	return nil
 }
+
 // pin makes rel the only release of the repository of the write (w.RepoID)
 // marked latest.
 func (r *Releases) pin(ctx context.Context, w *ports.ReleaseWrite, rel domain.Release) error {

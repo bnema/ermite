@@ -37,7 +37,8 @@ func TestPullEventFollowsRetarget(t *testing.T) {
 			store := mocks.NewMergeRequestStore(t)
 			git := mocks.NewMergeGit(t)
 			pull := mocks.NewPullGit(t)
-			store.EXPECT().Get(mock.Anything, repo, mr.Number).Return(mr, nil)
+			const id = domain.RepoID("rid")
+			store.EXPECT().Get(mock.Anything, id, mr.Number).Return(mr, nil)
 			git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(newBase, nil).Once()
 			pull.EXPECT().PullRef(mock.Anything, repo, domain.PullMergeRef(mr.Number)).Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 			// The test merge is of the new target's tip; a conflict ends the event here.
@@ -45,7 +46,7 @@ func TestPullEventFollowsRetarget(t *testing.T) {
 			git.EXPECT().BranchHead(mock.Anything, repo, "sub").Return(domain.ObjectID{}, domain.ErrNotFound).Once()
 			c := &CI{cfg: CIConfig{MRs: store, Git: git, Pull: pull}}
 			c.pull = newPullQueue(1, 1, 1)
-			e := pullEvent{repo: repo, number: mr.Number, action: action, targetBranch: "feat", head: head, base: oldBase, trusted: true}
+			e := pullEvent{repo: repo, repoID: id, number: mr.Number, action: action, targetBranch: "feat", head: head, base: oldBase, trusted: true}
 			require.NoError(t, c.handlePullEvent(t.Context(), e))
 		})
 	}

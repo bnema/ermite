@@ -292,12 +292,13 @@ func TestMergeWhenChildrenCannotBePlanned(t *testing.T) {
 			open := domain.MergeRequest{Repo: repo.Name, Number: 1, State: domain.MRStateOpen, Source: "feat", Target: "main"}
 
 			meta.EXPECT().Get(mock.Anything, repo.Name).Return(repo, nil)
-			store.EXPECT().Get(mock.Anything, repo.Name, int64(1)).Return(open, nil)
+			meta.EXPECT().GetByID(mock.Anything, repo.ID).Return(repo, nil)
+			store.EXPECT().Get(mock.Anything, repo.ID, int64(1)).Return(open, nil)
 			git.EXPECT().BranchHead(mock.Anything, repo.Name, "feat").Return(head, nil)
 			git.EXPECT().BranchHead(mock.Anything, repo.Name, "main").Return(tip, nil)
 			git.EXPECT().IsAncestor(mock.Anything, repo.Name, tip, head).Return(true, nil)
 			git.EXPECT().IsAncestor(mock.Anything, repo.Name, head, tip).Return(false, nil)
-			store.EXPECT().ListOpen(mock.Anything, repo.Name).Return(nil, boom).Once()
+			store.EXPECT().ListOpen(mock.Anything, repo.ID).Return(nil, boom).Once()
 
 			params := ports.MergeParams{HeadID: head, DeleteSource: tc.deleteSource}
 			if tc.deleteSource {

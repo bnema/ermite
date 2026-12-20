@@ -333,7 +333,7 @@ func TestMergeabilityNoWriteForClosedRequest(t *testing.T) {
 	r.git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(tip, nil)
 	r.git.EXPECT().IsAncestor(mock.Anything, repo, tip, head).Return(true, nil)
 	r.store.EXPECT().PutMergeability(mock.Anything, domain.RepoID("proj-id"), mock.Anything).Return(domain.ErrNotFound).Once() // closed meanwhile
-	r.svc.ReconcileForTest(mergeID)                                                                                               // no event, no further write
+	r.svc.ReconcileForTest(mergeID)                                                                                            // no event, no further write
 }
 
 func TestMergeabilityBoundsConflictPathsAndBehind(t *testing.T) {

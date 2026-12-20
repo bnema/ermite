@@ -128,15 +128,21 @@ func (rr *runnerRig) fakeForge() {
 			}
 		}
 	}).Maybe()
-	rr.mrst.EXPECT().OpenBySource(mock.Anything, rr.repo, mock.Anything, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID, []string, int) ([]int64, bool, error) {
+	rr.mrst.EXPECT().OpenBySource(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID, _ []string, _ int) ([]int64, bool, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()
+		if id != rr.rec.RepoID { // the store reads the scope of id
+			return nil, false, domain.ErrNotFound
+		}
 		rr.step("OpenBySource")
 		return nil, false, nil
 	}).Maybe()
-	rr.mrst.EXPECT().Get(mock.Anything, rr.repo, mock.Anything).RunAndReturn(func(_ context.Context, _ domain.RepoID, n int64) (domain.MergeRequest, error) {
+	rr.mrst.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, id domain.RepoID, n int64) (domain.MergeRequest, error) {
 		rr.mu.Lock()
 		defer rr.mu.Unlock()
+		if id != rr.rec.RepoID { // the store reads the scope of id
+			return domain.MergeRequest{}, domain.ErrNotFound
+		}
 		rr.step("MRGet")
 		mr, ok := rr.mrs[n]
 		if !ok {

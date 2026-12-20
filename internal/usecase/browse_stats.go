@@ -25,9 +25,9 @@ const (
 // of a name), its last push or merge (which every ref change, tags included,
 // moves) and the head counted from.
 type statsKey struct {
-	repo    domain.RepoID
-	pushed  int64
-	head    domain.ObjectID
+	repo   domain.RepoID
+	pushed int64
+	head   domain.ObjectID
 }
 
 type statsEntry struct {

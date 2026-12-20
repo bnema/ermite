@@ -31,7 +31,7 @@ func newMergeUnit(t *testing.T) *mergeUnit {
 		store: mocks.NewMergeRequestStore(t),
 		repos: mocks.NewGitRepos(t),
 		git:   mocks.NewMergeGit(t),
-		repo:  domain.Repo{Name: name(t, "proj"), Visibility: domain.VisibilityPrivate},
+		repo:  domain.Repo{ID: "proj-id", Name: name(t, "proj"), Visibility: domain.VisibilityPrivate},
 	}
 	u.repo.Settings = domain.DefaultRepoSettings()
 	clock := mocks.NewClock(t)
@@ -45,7 +45,8 @@ func newMergeUnit(t *testing.T) *mergeUnit {
 		CI: m.trig, Checks: m.checks,
 	})
 	u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-	u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(domain.MergeRequest{
+	u.meta.EXPECT().GetByID(mock.Anything, u.repo.ID).Return(u.repo, nil)
+	u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(domain.MergeRequest{
 		Repo: u.repo.Name, Number: 1, State: domain.MRStateOpen, Source: "feat", Target: "main",
 	}, nil)
 	tip, err := domain.ParseObjectID("1111111111111111111111111111111111111111")

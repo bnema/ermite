@@ -407,7 +407,9 @@ func (r *Releases) DeleteAsset(ctx context.Context, p domain.Principal, repo dom
 	}
 	var guard func(domain.ReleaseAsset) error
 	if access.draftOnly {
-		guard = func(current domain.ReleaseAsset) error { return r.draftRelease(ctx, access, meta.ID, current.ReleaseID) }
+		guard = func(current domain.ReleaseAsset) error {
+			return r.draftRelease(ctx, access, meta.ID, current.ReleaseID)
+		}
 	}
 	if err = r.removeAsset(ctx, meta, a, guard); err != nil {
 		return err

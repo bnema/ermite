@@ -18,7 +18,7 @@ func TestSettledCountsQueuedPushesAndPullEvents(t *testing.T) {
 	trigger := mocks.NewAutoMergeTrigger(t)
 	u := newCIUnit(t, func(cfg *usecase.CIConfig) { cfg.TriggerQueue = 1; cfg.AutoMerge = trigger })
 	repo, id := name(t, "proj"), domain.NewRepoID()
-	trigger.EXPECT().OnRepoChanged(mock.Anything, repo).Return().Times(3)
+	trigger.EXPECT().OnRepoChanged(mock.Anything, id).Return().Times(3)
 	u.store.EXPECT().ListRunners(mock.Anything).Return(nil, nil).Once()
 	ctx := context.Background()
 	settled := func(n int64) bool { return u.ci.Settled(ctx, id, n) }
@@ -45,8 +45,8 @@ func TestSettledWaitsForPushDiscoveryAndReleasesOnError(t *testing.T) {
 		cfg.PullStage = func(string) { close(entered); <-release }
 	})
 	repo, id := name(t, "proj"), domain.NewRepoID()
-	mrs.EXPECT().OpenByTarget(mock.Anything, repo, mock.Anything, mock.Anything).Return(nil, false, nil)
-	mrs.EXPECT().OpenBySource(mock.Anything, repo, mock.Anything, mock.Anything).Return(nil, false, domain.ErrUnavailable)
+	mrs.EXPECT().OpenByTarget(mock.Anything, id, mock.Anything, mock.Anything).Return(nil, false, nil)
+	mrs.EXPECT().OpenBySource(mock.Anything, id, mock.Anything, mock.Anything).Return(nil, false, domain.ErrUnavailable)
 	u.store.EXPECT().ListRunners(mock.Anything).Return(nil, nil).Once()
 	done := make(chan struct{})
 	go func() {

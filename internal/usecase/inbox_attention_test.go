@@ -143,7 +143,7 @@ func TestInboxAttentionKindsOrderAndCounts(t *testing.T) {
 
 	ti, err := domain.ParseIssueTitle("hi")
 	require.NoError(t, err)
-	pending.EXPECT().List(mock.Anything, domain.RepoName{}, mock.Anything).Return(ports.PendingIssuePage{Issues: []domain.PendingIssue{
+	pending.EXPECT().List(mock.Anything, domain.RepoID(""), mock.Anything).Return(ports.PendingIssuePage{Issues: []domain.PendingIssue{
 		{ID: "old", Repo: beta, Title: ti, CreatedAt: now.Add(-2 * time.Hour)},
 		{ID: "new", Repo: alpha, Title: ti, CreatedAt: now.Add(-time.Hour)},
 	}}, nil)

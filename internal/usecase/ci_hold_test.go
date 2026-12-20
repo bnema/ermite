@@ -86,8 +86,8 @@ func TestReleaseHoldReplaysTheCreation(t *testing.T) {
 		Return([]domain.Commit{{ID: heldSHA, Parents: []domain.ObjectID{parentSH}}}, false, nil).Maybe()
 	repos.EXPECT().DefaultBranch(mock.Anything, repo).Return("main", true, nil).Maybe()
 	git.EXPECT().BranchHead(mock.Anything, repo, "main").Return(parentSH, nil).Maybe()
-	mrs.EXPECT().OpenByTarget(mock.Anything, repo, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
-	mrs.EXPECT().OpenBySource(mock.Anything, repo, mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
+	mrs.EXPECT().OpenByTarget(mock.Anything, domain.RepoID(""), mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
+	mrs.EXPECT().OpenBySource(mock.Anything, domain.RepoID(""), mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
 	require.NoError(t, u.ci.ReleaseHold(context.Background(), repo, "", "deps", heldSHA, true))
 	u.store.EXPECT().ListRunners(mock.Anything).Return([]domain.CIRunner{{ID: "r1"}}, nil).Once()
 	u.meta.EXPECT().GetByID(mock.Anything, domain.RepoID("")).Return(domain.Repo{}, domain.ErrNotFound).Once()
@@ -129,9 +129,9 @@ func TestReleaseHoldStartsPushAndSynchronizeRuns(t *testing.T) {
 	git.EXPECT().ListRange(mock.Anything, repo, domain.ObjectID{}, heldSHA, 1).
 		Return([]domain.Commit{{ID: heldSHA, Parents: []domain.ObjectID{parentSH}}}, false, nil)
 	repos.EXPECT().DefaultBranch(mock.Anything, repo).Return("main", true, nil)
-	mrs.EXPECT().OpenByTarget(mock.Anything, repo, []string{"deps"}, mock.Anything).Return(nil, false, nil)
-	mrs.EXPECT().OpenBySource(mock.Anything, repo, []string{"deps"}, mock.Anything).Return([]int64{1}, false, nil)
-	mrs.EXPECT().Get(mock.Anything, repo, int64(1)).Return(mr, nil)
+	mrs.EXPECT().OpenByTarget(mock.Anything, domain.RepoID(""), []string{"deps"}, mock.Anything).Return(nil, false, nil)
+	mrs.EXPECT().OpenBySource(mock.Anything, domain.RepoID(""), []string{"deps"}, mock.Anything).Return([]int64{1}, false, nil)
+	mrs.EXPECT().Get(mock.Anything, domain.RepoID(""), int64(1)).Return(mr, nil)
 	require.NoError(t, u.ci.ReleaseHold(ctx, repo, "", "deps", heldSHA, false))
 
 	// The push runs: planning reaches the repository despite the hold.

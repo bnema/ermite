@@ -37,7 +37,7 @@ func TestUpdate(t *testing.T) {
 		want.Settings = domain.DefaultRepoSettings()
 		want.Settings.AllowAutoMerge = true
 		expectRepoMutation(t, f.meta, priv, want)
-		trigger.EXPECT().OnRepoChanged(ctx, n).Return().Once()
+		trigger.EXPECT().OnRepoChanged(ctx, priv.ID).Return().Once()
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 		got, err := f.repos.Update(ctx, admin, n, ports.UpdateRepoParams{AllowAutoMerge: ptr(true)})
 		require.NoError(t, err)

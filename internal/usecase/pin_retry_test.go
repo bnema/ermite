@@ -27,8 +27,8 @@ func TestRetryLoopsKeepTheAuthorizedRepositoryID(t *testing.T) {
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		mine := domain.Issue{Repo: u.repo.Name, Number: 3, State: domain.IssueStateOpen, Version: 1}
 		theirs := domain.Issue{Repo: u.repo.Name, Number: 3, State: domain.IssueStateOpen, Version: 7}
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(mine, nil).Once()
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(theirs, nil).Once()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(mine, nil).Once()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(theirs, nil).Once()
 		u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.Version == 1 }), mock.Anything).Return(domain.ErrConflict).Once()
 		u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.Version == 7 }), mock.Anything).Return(domain.ErrNotFound).Once()
 		_, err := u.issues.Close(ctx, issuePrincipal(domain.ScopeIssueWrite), u.repo.Name, 3)
@@ -40,8 +40,8 @@ func TestRetryLoopsKeepTheAuthorizedRepositoryID(t *testing.T) {
 		u := newIssueUnit(t, domain.VisibilityPublic, domain.IssuesOwner)
 		mine := domain.Issue{Repo: u.repo.Name, Number: 3, State: domain.IssueStateOpen, Version: 1}
 		theirs := domain.Issue{Repo: u.repo.Name, Number: 3, State: domain.IssueStateOpen, Version: 7}
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(mine, nil).Once()
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(theirs, nil).Once()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(mine, nil).Once()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(theirs, nil).Once()
 		u.store.EXPECT().SaveComment(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.Version == 1 }), mock.Anything).Return(domain.ErrConflict).Once()
 		u.store.EXPECT().SaveComment(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.Version == 7 }), mock.Anything).Return(domain.ErrNotFound).Once()
 		_, err := u.issues.AddComment(ctx, issuePrincipal(domain.ScopeIssueWrite), u.repo.Name, 3, "hi")
@@ -56,8 +56,8 @@ func TestRetryLoopsKeepTheAuthorizedRepositoryID(t *testing.T) {
 		require.NoError(t, err)
 		mine := domain.MergeRequest{Repo: u.repo.Name, Number: 1, State: domain.MRStateOpen, Title: draft, Version: 1}
 		theirs := domain.MergeRequest{Repo: u.repo.Name, Number: 1, State: domain.MRStateOpen, Title: draft, Version: 7}
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(mine, nil).Once()
-		u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(1)).Return(theirs, nil).Once()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(mine, nil).Once()
+		u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(1)).Return(theirs, nil).Once()
 		u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(mr domain.MergeRequest) bool { return mr.Version == 1 })).Return(domain.ErrConflict).Once()
 		u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(mr domain.MergeRequest) bool { return mr.Version == 7 })).Return(domain.ErrNotFound).Once()
 		_, err = u.mrs.MarkReady(ctx, domain.Root(), u.repo.Name, 1)

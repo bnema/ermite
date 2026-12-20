@@ -87,7 +87,7 @@ func TestEnableAutoMergeNeedsSettingScopeAndRef(t *testing.T) {
 func TestEnableAutoMergeRecordsEnablerModeHeadAndPublishes(t *testing.T) {
 	r, mr, _ := autoRig(t)
 	trigger := mocks.NewAutoMergeTrigger(t)
-	trigger.EXPECT().OnAutoMergeEnabled(mock.Anything, r.repo).Return().Twice()
+	trigger.EXPECT().OnAutoMergeEnabled(mock.Anything, r.repoID(t)).Return().Twice()
 	r.mrs.WithAutoMerge(trigger)
 	r.drain()
 	got, err := r.mrs.EnableAutoMerge(r.ctx, domain.Owner(), r.repo, mr.Number, ports.EnableAutoMergeParams{Mode: domain.MergeModeSquash, HeadID: r.head()})
@@ -481,9 +481,8 @@ func TestEnableAutoMergeRefusesAReplacedRepository(t *testing.T) {
 	r.drain()
 	meta := mocks.NewRepoMetaStore(t)
 	meta.EXPECT().Get(mock.Anything, r.repo).Return(authorized, nil).Once()
-	replaced := authorized
-	replaced.ID = "id-replacement"
-	meta.EXPECT().Get(mock.Anything, r.repo).Return(replaced, nil).Once()
+	// Under the lock the ID no longer names a repository: it was replaced.
+	meta.EXPECT().GetByID(mock.Anything, authorized.ID).Return(domain.Repo{}, domain.ErrNotFound).Once()
 	mrs := usecase.NewMergeRequests(usecase.MergeRequestsConfig{
 		Meta: meta, Store: r.store.MergeRequests(), Repos: r.git, Git: r.git,
 		Signer: mocks.NewCommitSigner(t), Bus: r.bus, Clock: fixedClock{}, Maint: r.sched,

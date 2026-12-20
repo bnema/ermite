@@ -244,7 +244,7 @@ func (r *openRig) happyGit(oldBranch domain.ObjectID, changes map[domain.TreePat
 }
 
 func (r *openRig) expectCreate(number int64) {
-	r.mrst.EXPECT().OpenBySource(mock.Anything, r.repo, []string{"bernard/deps"}, mock.Anything).Return(nil, false, nil).Maybe()
+	r.mrst.EXPECT().OpenBySource(mock.Anything, r.rec.RepoID, []string{"bernard/deps"}, mock.Anything).Return(nil, false, nil).Maybe()
 	r.mrs.EXPECT().Create(mock.Anything, mock.Anything, r.repo, mock.Anything).RunAndReturn(
 		func(_ context.Context, p domain.Principal, _ domain.RepoName, params ports.CreateMergeRequestParams) (domain.MergeRequest, error) {
 			r.creator, r.created = p, params
@@ -290,7 +290,7 @@ func TestBernardOpenUpdateKeepsMR(t *testing.T) {
 	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String()), Batches: []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4, State: domain.DepsFailed, Error: "boom"}}}
 	r.happy(oid("d")) // an earlier Bernard head, with no head recorded
 	r.git.EXPECT().ListRange(mock.Anything, r.repo, domain.ObjectID{}, oid("d"), 1).Return([]domain.Commit{{ID: oid("d"), Author: domain.Signature{Name: "Bernard", Email: "bernard@forge.test"}}}, false, nil)
-	r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateOpen}, nil)
+	r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateOpen}, nil)
 	var edited ports.EditMergeRequestParams
 	var editor domain.Principal
 	r.mrs.EXPECT().Edit(mock.Anything, mock.Anything, r.repo, int64(4), mock.Anything).RunAndReturn(
@@ -318,7 +318,7 @@ func TestBernardOpenRecreatesClosedMR(t *testing.T) {
 	up := actionUpdate()
 	r.rec = domain.RepoDeps{Repo: r.repo, RepoID: testRepoID(r.repo.String()), Batches: []domain.DepBatch{{Updates: []domain.DepUpdate{up}, MR: 4}}}
 	r.happy(domain.ObjectID{})
-	r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil)
+	r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil)
 	r.expectCreate(5)
 	got, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 	require.NoError(t, err)
@@ -517,7 +517,7 @@ func TestBernardReconcilesOnStartAndOnGap(t *testing.T) {
 			return nil
 		}).Maybe()
 	states := make(chan domain.MRState, 4)
-	r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).RunAndReturn(func(context.Context, domain.RepoID, int64) (domain.MergeRequest, error) {
+	r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(4)).RunAndReturn(func(context.Context, domain.RepoID, int64) (domain.MergeRequest, error) {
 		select {
 		case s := <-states:
 			return domain.MergeRequest{Repo: r.repo, Number: 4, State: s}, nil
@@ -553,8 +553,8 @@ func TestBernardOpenAdoptsAnOpenDepsMR(t *testing.T) {
 		r := newOpenRig(t, domain.EcosystemActions, true)
 		r.rec.Base().Updates = []domain.DepUpdate{up}
 		r.happy(domain.ObjectID{})
-		r.mrst.EXPECT().OpenBySource(mock.Anything, r.repo, []string{"bernard/deps"}, mock.Anything).Return([]int64{8}, false, nil)
-		r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(8)).Return(open, nil)
+		r.mrst.EXPECT().OpenBySource(mock.Anything, r.rec.RepoID, []string{"bernard/deps"}, mock.Anything).Return([]int64{8}, false, nil)
+		r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(8)).Return(open, nil)
 		r.mrs.EXPECT().Edit(mock.Anything, mock.Anything, r.repo, int64(8), mock.Anything).Return(open, nil) // the adopted request is refreshed
 		got, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 		require.NoError(t, err)
@@ -565,7 +565,7 @@ func TestBernardOpenAdoptsAnOpenDepsMR(t *testing.T) {
 		r.rec.Base().Updates = []domain.DepUpdate{up}
 		r.happy(domain.ObjectID{})
 		calls := 0
-		r.mrst.EXPECT().OpenBySource(mock.Anything, r.repo, []string{"bernard/deps"}, mock.Anything).RunAndReturn(
+		r.mrst.EXPECT().OpenBySource(mock.Anything, r.rec.RepoID, []string{"bernard/deps"}, mock.Anything).RunAndReturn(
 			func(context.Context, domain.RepoID, []string, int) ([]int64, bool, error) {
 				calls++
 				if calls == 1 {
@@ -573,7 +573,7 @@ func TestBernardOpenAdoptsAnOpenDepsMR(t *testing.T) {
 				}
 				return []int64{8}, false, nil
 			})
-		r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(8)).Return(open, nil)
+		r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(8)).Return(open, nil)
 		r.mrs.EXPECT().Create(mock.Anything, mock.Anything, r.repo, mock.Anything).Return(domain.MergeRequest{}, domain.ErrAlreadyExists)
 		got, err := r.b.OpenNow(context.Background(), domain.Owner(), r.repo, domain.DepBatchKey(""), []domain.DepRef{up.DepRef})
 		require.NoError(t, err)
@@ -684,7 +684,7 @@ func TestBernardStalePushDoesNotAdoptAReplacement(t *testing.T) {
 			batch := r.rec.Base()
 			batch.Updates, batch.MR, batch.Head, batch.Branch = []domain.DepUpdate{actionUpdate()}, 4, oid("d"), "bernard/deps"
 			r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: r.rec.RepoID}, nil).Once()
-			r.mrst.EXPECT().Get(mock.Anything, r.repo, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil).Maybe()
+			r.mrst.EXPECT().Get(mock.Anything, r.rec.RepoID, int64(4)).Return(domain.MergeRequest{Repo: r.repo, Number: 4, State: domain.MRStateClosed}, nil).Maybe()
 			before := r.snapshot()
 			pushed := r.rec.RepoID
 			if c.stale {
@@ -830,7 +830,7 @@ func TestBernardQueueStepOnAReplacedRepositoryIsARecordMove(t *testing.T) {
 // the step takes nothing, returns nil and logs no error.
 func TestBernardQueueStepOfADeletedRepositoryIsNoFailure(t *testing.T) {
 	r := newOpenRig(t, domain.EcosystemActions, true)
-	gone := domain.NewRepoID() // the store holds no record for it
+	gone := domain.NewRepoID()                                                                         // the store holds no record for it
 	r.meta.EXPECT().Get(mock.Anything, r.repo).Return(domain.Repo{Name: r.repo, ID: gone}, nil).Once() // the test resolves the ID
 	before := r.snapshot()
 	var logs bytes.Buffer

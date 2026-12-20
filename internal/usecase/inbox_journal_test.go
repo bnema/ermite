@@ -196,7 +196,7 @@ func TestInboxJournalUnreleased(t *testing.T) {
 	ahead, far, notag, tagged, broken, detached := name(t, "ahead"), name(t, "far"), name(t, "notag"), name(t, "tagged"), name(t, "broken"), name(t, "detached")
 	var repos []domain.Repo
 	for _, n := range []domain.RepoName{ahead, broken, detached, far, notag, tagged} {
-		repos = append(repos, domain.Repo{Name: n})
+		repos = append(repos, domain.Repo{ID: testRepoID(n.String()), Name: n})
 	}
 	r.meta.EXPECT().List(mock.Anything).Return(repos, nil)
 	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything, mock.Anything).Return(ports.JournalList{}, nil)
@@ -232,7 +232,7 @@ func TestInboxJournalCachesTagWarnings(t *testing.T) {
 	ctx := context.Background()
 	r := newInboxJournalRig(t)
 	proj := name(t, "proj")
-	repo := domain.Repo{Name: proj, CreatedAt: r.now.Add(-48 * time.Hour)}
+	repo := domain.Repo{ID: testRepoID(proj.String()), Name: proj, CreatedAt: r.now.Add(-48 * time.Hour)}
 	r.meta.EXPECT().List(mock.Anything).RunAndReturn(func(context.Context) ([]domain.Repo, error) { return []domain.Repo{repo}, nil })
 	r.journal.EXPECT().ListSince(mock.Anything, mock.Anything, "", mock.Anything, mock.Anything, mock.Anything).Return(ports.JournalList{}, nil)
 	branch, head := "main", oid("a")
@@ -252,7 +252,7 @@ func TestInboxJournalCachesTagWarnings(t *testing.T) {
 	require.Len(t, journal().Unreleased, 1)
 	require.Len(t, journal().Unreleased, 1, "an unrelated refresh: no walk")
 
-	r.in.RefsChanged("") // the fixture repositories have no ID; // a push (a tag deleted: the head is the same)
+	r.in.RefsChanged(repo.ID) // a push (a tag deleted: the head is the same)
 	r.reader.EXPECT().TagDistance(mock.Anything, proj, oid("a"), domain.MaxTagDistance).Return(domain.TagDistance{}, false, nil).Once()
 	assert.Empty(t, journal().Unreleased)
 	assert.Empty(t, journal().Unreleased, "no tag is cached too")

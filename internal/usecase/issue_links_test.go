@@ -306,11 +306,11 @@ func TestMergeResolutionActorAndReferenceEvent(t *testing.T) {
 			title, err := domain.ParseMRTitle("Fixes #3")
 			require.NoError(t, err)
 			mr := domain.MergeRequest{Repo: u.repo.Name, Number: 4, Title: title, State: domain.MRStateMerged}
-			u.mrs.EXPECT().Get(mock.Anything, u.repo.Name, int64(4)).Return(mr, nil)
-			u.mrs.EXPECT().ListComments(mock.Anything, u.repo.Name, int64(4)).Return(nil, nil)
-			u.store.EXPECT().Get(mock.Anything, u.repo.Name, int64(3)).Return(domain.Issue{Repo: u.repo.Name, Number: 3, State: state}, nil).Twice()
+			u.mrs.EXPECT().Get(mock.Anything, u.repo.ID, int64(4)).Return(mr, nil)
+			u.mrs.EXPECT().ListComments(mock.Anything, u.repo.ID, int64(4)).Return(nil, nil)
+			u.store.EXPECT().Get(mock.Anything, u.repo.ID, int64(3)).Return(domain.Issue{Repo: u.repo.Name, Number: 3, State: state}, nil).Twice()
 			links.EXPECT().ReplaceLinks(mock.Anything, u.repo.Name, u.repo.ID, int64(4), []int64{3}, []int64{3}, ports.ReferenceEvent{Actor: "agent-1", At: now}).Return(nil, nil, nil)
-			links.EXPECT().LinksOfMergeRequest(mock.Anything, u.repo.Name, int64(4)).Return(nil, nil)
+			links.EXPECT().LinksOfMergeRequest(mock.Anything, u.repo.ID, int64(4)).Return(nil, nil)
 			if state == domain.IssueStateOpen {
 				u.store.EXPECT().Update(mock.Anything, u.repo.ID, mock.MatchedBy(func(i domain.Issue) bool { return i.State == domain.IssueStateResolved && i.ClosedByMergeRequest == 4 }), mock.MatchedBy(func(events []domain.IssueEvent) bool {
 					return len(events) == 1 && events[0].Kind == domain.IssueEventResolved && events[0].MergeRequest == 4 && events[0].Actor == "agent-1" && events[0].CreatedAt.Equal(now)

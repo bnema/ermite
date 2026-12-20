@@ -80,7 +80,7 @@ func TestInboxListsPendingIssuesWithoutTheirHash(t *testing.T) {
 	meta.EXPECT().Get(mock.Anything, name(t, "off")).Return(repoWithIssues(t, "off", domain.IssuesOff), nil)
 	ti, err := domain.ParseIssueTitle("hi")
 	require.NoError(t, err)
-	pending.EXPECT().List(mock.Anything, domain.RepoName{}, mock.Anything).Return(ports.PendingIssuePage{Issues: []domain.PendingIssue{
+	pending.EXPECT().List(mock.Anything, domain.RepoID(""), mock.Anything).Return(ports.PendingIssuePage{Issues: []domain.PendingIssue{
 		{ID: "a", Repo: name(t, "on"), Title: ti, IPHash: []byte("secret")},
 		{ID: "b", Repo: name(t, "off"), Title: ti},
 	}}, nil)

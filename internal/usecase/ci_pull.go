@@ -975,15 +975,11 @@ func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeR
 		if err != nil || curHead != st.head {
 			return ignoreNotFound(err)
 		}
-		if old, err := c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullHeadRef(mr.Number)); err != nil || old != st.head {
-			if err != nil && !errors.Is(err, domain.ErrNotFound) {
-				return err
-			}
-			if err := c.cfg.Pull.SetPullRef(ctx, mr.Repo, domain.PullHeadRef(mr.Number), st.head); err != nil {
-				return err
-			}
-			changed = true
+		moved, err := c.movePullRef(ctx, mr.Repo, domain.PullHeadRef(mr.Number), st.head)
+		if err != nil {
+			return err
 		}
+		changed = moved
 		if !st.clean {
 			return nil
 		}
@@ -991,21 +987,30 @@ func (c *CI) publishPull(ctx context.Context, id domain.RepoID, mr domain.MergeR
 		if err != nil || curBase != st.base {
 			return ignoreNotFound(err)
 		}
-		if old, err := c.cfg.Pull.PullRef(ctx, mr.Repo, domain.PullMergeRef(mr.Number)); err != nil || old != st.merge {
-			if err != nil && !errors.Is(err, domain.ErrNotFound) {
-				return err
-			}
-			if err := c.cfg.Pull.SetPullRef(ctx, mr.Repo, domain.PullMergeRef(mr.Number), st.merge); err != nil {
-				return err
-			}
-			changed = true
-		}
-		return nil
+		moved, err = c.movePullRef(ctx, mr.Repo, domain.PullMergeRef(mr.Number), st.merge)
+		changed = changed || moved
+		return err
 	})
 	if changed && c.cfg.Fresh != nil {
 		c.cfg.Fresh.Refresh(ctx, mr.Repo)
 	}
 	return err
+}
+
+// movePullRef points the pull ref ref of repo at to unless it is there
+// already, and reports whether it moved.
+func (c *CI) movePullRef(ctx context.Context, repo domain.RepoName, ref string, to domain.ObjectID) (bool, error) {
+	old, err := c.cfg.Pull.PullRef(ctx, repo, ref)
+	if err == nil && old == to {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return false, err
+	}
+	if err := c.cfg.Pull.SetPullRef(ctx, repo, ref, to); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func ignoreRetargeted(err error) error {

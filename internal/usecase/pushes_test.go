@@ -333,7 +333,7 @@ func TestPushesRecord(t *testing.T) {
 		f := newPushFixture(t)
 		f.sched.EXPECT().Schedule(ctx, n).Return().Once()
 		refs := mocks.NewRefsObserver(t)
-		told := refs.EXPECT().RefsChanged(n).Return().Once()
+		told := refs.EXPECT().RefsChanged(testRepoID(n.String())).Return().Once()
 		f.pushes.WithRefsObserver(refs)
 		expectPushMutation(t, f.meta, domain.Repo{ID: testRepoID(n.String()), Name: n}, nil)
 		f.git.EXPECT().DefaultBranch(ctx, n).Return("main", true, nil)

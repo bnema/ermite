@@ -51,7 +51,7 @@ type Mirrors struct {
 	mu       sync.Mutex
 	gens     map[domain.RepoID]mirrorGen     // by repository ID: a repository created again under a name starts clean
 	flights  map[domain.RepoID]*mirrorFlight // by repository ID
-	flightWG sync.WaitGroup // one per flight, for tests that wait for the queue to drain
+	flightWG sync.WaitGroup                  // one per flight, for tests that wait for the queue to drain
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup

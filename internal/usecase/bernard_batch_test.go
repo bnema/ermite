@@ -87,7 +87,7 @@ func TestBernardReconcilesEveryBatch(t *testing.T) {
 	runs := mocks.NewDepsRunner(t)
 	store.EXPECT().List(mock.Anything).Return([]domain.RepoDeps{rec}, nil).Twice()
 	for _, batch := range rec.Batches {
-		mrs.EXPECT().Get(mock.Anything, repo, batch.MR).Return(domain.MergeRequest{Repo: repo, Number: batch.MR, State: domain.MRStateOpen}, nil).Once()
+		mrs.EXPECT().Get(mock.Anything, rec.RepoID, batch.MR).Return(domain.MergeRequest{Repo: repo, Number: batch.MR, State: domain.MRStateOpen}, nil).Once()
 		runs.EXPECT().GetDepsRun(mock.Anything, rec.RepoID, batch.RunID).Return(domain.CIRun{ID: batch.RunID, Status: domain.CIInProgress}, nil).Once()
 	}
 	b := Bernard{ctx: t.Context(), cfg: BernardConfig{Store: store, MRStore: mrs, Runs: runs}}
