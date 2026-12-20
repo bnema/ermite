@@ -1261,3 +1261,60 @@ func TestAnonymousWatchConcurrentLastSlot(t *testing.T) {
 		require.Zero(t, r.events.AnonymousWatchClients())
 	})
 }
+
+// A repository topic follows the repository it named when the watch started,
+// by its ID: a repository deleted and created again under the same name is
+// another repository, whose events the watcher is not told.
+func TestWatchRepoTopicFollowsTheRepositoryNotTheName(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r := newEventRig(t, 0)
+		n := name(t, "same")
+		oldID, newID := domain.RepoID("id-old"), domain.RepoID("id-new")
+		old := domain.Repo{ID: oldID, Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now}
+		recreated := domain.Repo{ID: newID, Name: n, Visibility: domain.VisibilityPublic, CreatedAt: now}
+		var mu sync.Mutex
+		deleted := false
+		r.meta.EXPECT().Get(mock.Anything, n).Return(old, nil).Once() // the topic is resolved once
+		r.meta.EXPECT().GetByID(mock.Anything, oldID).RunAndReturn(func(context.Context, domain.RepoID) (domain.Repo, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if deleted {
+				return domain.Repo{}, domain.ErrNotFound
+			}
+			return old, nil
+		})
+		r.meta.EXPECT().GetByID(mock.Anything, newID).Return(recreated, nil)
+
+		topic := r.watch(ctx, domain.Root(), ports.WatchParams{Topics: []string{"repo:same"}})
+		home := r.watch(ctx, domain.Root(), ports.WatchParams{})
+		synctest.Wait()
+		require.Equal(t, 2, r.events.Watchers())
+
+		push := func(id domain.RepoID, i int) domain.PushEvent {
+			return domain.PushEvent{
+				Repo: n, RepoID: id, At: now, Visibility: domain.VisibilityPublic, CreatedAt: now,
+				Updates: []domain.RefUpdate{{Old: domain.ZeroOID, New: fmt.Sprintf("%040x", i), Ref: "refs/heads/main"}},
+			}
+		}
+		r.feed <- push(oldID, 1)
+		assert.Equal(t, oldID, topic.next(t).Event.(domain.PushEvent).RepoID)
+		assert.Equal(t, oldID, home.next(t).Event.(domain.PushEvent).RepoID)
+
+		mu.Lock()
+		deleted = true
+		mu.Unlock()
+		r.feed <- push(newID, 2)
+		assert.Equal(t, newID, home.next(t).Event.(domain.PushEvent).RepoID, "the event was handled")
+		synctest.Wait()
+		select {
+		case e := <-topic.got:
+			t.Fatalf("the watcher of the old repository got %+v", e)
+		case err := <-topic.done:
+			t.Fatalf("watch ended: %v", err)
+		default:
+		}
+	})
+}
