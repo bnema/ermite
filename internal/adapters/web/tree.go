@@ -100,6 +100,12 @@ func (s *Server) tree(ctx context.Context, r *http.Request) (templ.Component, in
 	}
 	t, ok := d.locate(r.PathValue("rest"))
 	if !ok {
+		// The nav and rows fragments have no empty state: a 404.
+		if q := r.URL.Query(); !q.Has("nav") && !q.Has("rows") {
+			if page, empty := s.emptyTab(ctx, d, r.PathValue("rest")); empty {
+				return page, http.StatusOK, nil
+			}
+		}
 		return nil, 0, errNotFound
 	}
 	if r.URL.Query().Has("nav") {

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/a-h/templ"
+
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 )
@@ -306,6 +308,20 @@ func namesAt(refs []domain.Ref) map[string][]string {
 		sort.Strings(v)
 	}
 	return m
+}
+
+// emptyTab is the empty state a tab of a repository without a branch shows
+// for its default branch (the target of the Files and Commits tabs); false
+// for any other path, a 404.
+func (s *Server) emptyTab(ctx context.Context, d *repoData, rest string) (templ.Component, bool) {
+	if d.head != nil {
+		return nil, false
+	}
+	if rest = strings.Trim(rest, "/"); rest != "" && rest != d.repo.DefaultBranch {
+		return nil, false
+	}
+	l, st := s.emptyState(ctx, d)
+	return State(l, st), true
 }
 
 // emptyState is the page of a repository without a branch.

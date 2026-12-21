@@ -299,7 +299,7 @@ func TestWebFilesNotFound(t *testing.T) {
 		"/files/blob/main", "/files/blob/main/docs", "/files/tree/main/main.go", "/files/raw/main/nothing.txt",
 		"/files/raw/main", "/files/raw/main/docs", "/files/blob/ffffffffffffffffffffffffffffffffffffffff/main.go",
 		"/files/blob", "/files/raw", "/files/blob/main/../main.go",
-		"/quiet/tree/main", "/quiet/tree", "/quiet/blob/main/x", "/never/blob/main/x", "/never/raw/main/x",
+		"/quiet/tree/other", "/quiet/blob/main/x", "/never/blob/main/x", "/never/raw/main/x",
 	} {
 		status, hdr, body := h.get(p)
 		assert.Equal(t, 404, status, p)

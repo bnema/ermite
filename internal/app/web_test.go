@@ -291,3 +291,27 @@ func TestWebSummaryLatestTag(t *testing.T) {
 	assert.NotContains(t, body, `class="tag-name"`)
 	assert.Contains(t, body, `<a class="all-tags" href="/many/refs">21 tags</a>`)
 }
+
+// #176: the tabs of an empty repository show its empty state, not a 404.
+func TestWebEmptyRepositoryTabs(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	h.createRepo("idempty", domain.VisibilityPublic)
+
+	_, _, refs := h.get("/idempty/refs")
+	for _, tab := range []string{"/idempty/commits/main", "/idempty/tree/main"} {
+		assert.Contains(t, refs, `href="`+tab+`"`, "the refs page links the tab")
+		status, _, body := h.get(tab)
+		assert.Equal(t, 200, status, tab)
+		assert.Contains(t, body, "idempty is empty", tab)
+		assert.Contains(t, body, "no commits yet", tab)
+	}
+	for _, p := range []string{"/idempty/tree", "/idempty/commits"} {
+		status, _, body := h.get(p)
+		assert.Equal(t, 200, status, p)
+		assert.Contains(t, body, "idempty is empty", p)
+	}
+	for _, p := range []string{"/idempty/commits/other", "/idempty/tree/other", "/idempty/commits/main/docs", "/idempty/tree/main/docs", "/idempty/tree/main?nav", "/idempty/tree/main?rows"} {
+		status, _, _ := h.get(p)
+		assert.Equal(t, 404, status, p)
+	}
+}
