@@ -187,7 +187,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // redirectFormer answers 307 Temporary Redirect to the same URL under the
 // current name when a GET or HEAD that found nothing names the repository by
 // a former name the caller may read; the runner and git follow it. It reports whether it
-// answered; a failure to tell is logged and the request served as it is.
+// answered; lookup errors use the normal error response.
 func (h *Handler) redirectFormer(w http.ResponseWriter, r *http.Request, p domain.Principal) bool {
 	if h.cfg.API == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return false
@@ -198,12 +198,12 @@ func (h *Handler) redirectFormer(w http.ResponseWriter, r *http.Request, p domai
 	}
 	ctx := r.Context()
 	current, err := h.cfg.API.CurrentRepoName(ctx, p, owner, repo)
-	if err != nil {
-		if !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, context.Canceled) {
-			log := zerowrap.FromCtx(ctx)
-			log.Warn().Err(err).Msg("github api: resolve former repository name")
-		}
+	if errors.Is(err, domain.ErrNotFound) {
 		return false
+	}
+	if err != nil {
+		h.fail(w, r, p, err)
+		return true
 	}
 	// The path is /repos/<owner>/<repo>/... after the prefix and an optional
 	// api/v3: the repository is the segment after "/repos/<owner>/".

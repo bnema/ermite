@@ -35,6 +35,9 @@ func newRig(t *testing.T, mut func(*Config)) *rig {
 	// old-proj is a former name of proj for every caller; nothing else is.
 	r.api.EXPECT().CurrentRepoName(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, _ domain.Principal, _, repo string) (string, error) {
+			if repo == "broken" {
+				return "", domain.ErrConflict
+			}
 			if repo == "old-proj" {
 				return "proj", nil
 			}

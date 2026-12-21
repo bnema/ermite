@@ -492,7 +492,7 @@ func (s *Server) fail(ctx context.Context, w http.ResponseWriter, r *http.Reques
 // HEAD of a repository page found nothing and the repository segment of the
 // path is a former name of a repository the caller may read: to the same path
 // and query with only that segment replaced by the current name. It reports
-// whether it answered; a failure to tell is logged and answered as before.
+// whether it answered; lookup errors use the normal error response.
 func (s *Server) redirectFormer(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
@@ -503,12 +503,12 @@ func (s *Server) redirectFormer(ctx context.Context, w http.ResponseWriter, r *h
 		return false
 	}
 	current, err := s.cfg.Repos.CurrentName(ctx, principal(ctx), name)
-	if err != nil {
-		if !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, context.Canceled) {
-			log := zerowrap.FromCtx(ctx)
-			log.Warn().Err(err).Str("repo", seg).Msg("resolve former repository name")
-		}
+	if errors.Is(err, domain.ErrNotFound) {
 		return false
+	}
+	if err != nil {
+		s.fail(ctx, w, r, err)
+		return true
 	}
 	rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/"+seg)
 	if !ok {

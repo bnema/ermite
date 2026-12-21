@@ -69,7 +69,7 @@ func TestFormerNameUnderTheOwner(t *testing.T) {
 }
 
 // Only reads redirect: a form or an htmx action under a former name stays
-// not found. A failure to resolve the name is the 404 page too.
+// not found. A storage failure is a server error.
 func TestFormerNameOnlyForReads(t *testing.T) {
 	t.Parallel()
 	t.Run("post", func(t *testing.T) {
@@ -90,7 +90,7 @@ func TestFormerNameOnlyForReads(t *testing.T) {
 		srv := newTestServer(t, Config{Repos: repos, Browse: mocks.NewBrowseService(t)})
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/old-demo/refs", nil))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		assert.Empty(t, rec.Header().Get("Location"))
 	})
 }
