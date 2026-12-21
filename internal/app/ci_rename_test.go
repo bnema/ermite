@@ -327,6 +327,40 @@ func TestCIJobDispatchedAfterRenameUsesTheCurrentName(t *testing.T) {
 	assert.Equal(t, "repo:owner/renamed:ref:refs/heads/main", c.idTokenClaims(j)["sub"])
 }
 
+// A job of a workflow called from another repository of the server, planned
+// before that repository was renamed and given to a runner after, names the
+// called workflow by its current name: job.workflow_ref and
+// workflow_repository, and so the job_workflow_ref of its ID tokens.
+func TestCICalleeRenamedBeforeDispatchUsesTheCurrentName(t *testing.T) {
+	const callee = "on:\n  workflow_call:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n    steps:\n      - run: echo\n"
+	const caller = "on: push\njobs:\n  lib:\n    permissions:\n      id-token: write\n    uses: owner/shared/.github/workflows/lib.yml@main\n"
+	remote, wf := newFakeRemote(t), newFakeWorkflows(t)
+	c, runner := newReusableHarness(t, remote, wf)
+	c.seed("shared", domain.VisibilityPrivate)
+	wt := c.workTree("main")
+	c.writeFile(wt, ".github/workflows/lib.yml", []byte(callee))
+	c.mustGit(wt, "push", "-q", c.urlAuth(adminToken, "/shared.git"), "main")
+	c.push("main", map[string]string{".github/workflows/ci.yml": caller}, "")
+	r := c.awaitRunOf(".github/workflows/ci.yml", 0)
+	c.waitFor("the called job is planned", func() bool {
+		j := jobByKey(c, r.GetId(), "lib/test")
+		return j != nil && j.GetStatus() == pb.CiStatus_CI_STATUS_QUEUED
+	})
+	c.renameRepo("shared", "shared2")
+
+	j := awaitRecord(c, runner, r.GetId(), "lib/test")
+	c.heartbeat(runner, j)
+	var ctxs map[string]map[string]any
+	require.NoError(t, json.Unmarshal([]byte(j.GetContexts()), &ctxs))
+	assert.Equal(t, "owner/shared2", ctxs["job"]["workflow_repository"])
+	assert.Equal(t, "owner/shared2/.github/workflows/lib.yml@main", ctxs["job"]["workflow_ref"])
+	assert.Equal(t, "owner/proj", ctxs["github"]["repository"], "the github context is the caller's")
+	require.NotEmpty(t, j.GetIdTokenRequestToken())
+	claims := c.idTokenClaims(j)
+	assert.Equal(t, "owner/shared2/.github/workflows/lib.yml@main", claims["job_workflow_ref"])
+	assert.Equal(t, "repo:owner/proj:ref:refs/heads/main", claims["sub"])
+}
+
 // A reference resolved on github.com is not served from there once its name is
 // a former name of a repository of the server: not an action, not a reusable
 // workflow, even within the attempt that resolved it.

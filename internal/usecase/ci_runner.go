@@ -470,10 +470,16 @@ func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kind
 				}
 			}
 			if j.Deps == nil {
-				// Planned before a rename of its repository: given under the
-				// name it has now. The contexts are stored with the assignment,
-				// so its ID tokens and a repeated poll read the same name.
-				j.ContextsJSON = c.contextsWithCurrentName(j.ContextsJSON, rs.run.Repo)
+				// Planned before a rename of its repository, or of the
+				// repository of the workflow it was called from: given under
+				// the names they have now. The contexts are stored with the
+				// assignment, so its ID tokens and a repeated poll read the
+				// same names.
+				contexts, err := c.assignedContexts(ctx, rs, *j)
+				if err != nil {
+					return err
+				}
+				j.ContextsJSON = contexts
 			}
 			token := newToken(domain.JobTokenPrefix)
 			ghToken := rs.issueRepoToken(j)

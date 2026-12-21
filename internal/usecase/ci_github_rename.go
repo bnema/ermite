@@ -4,6 +4,7 @@ package usecase
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -175,23 +176,73 @@ func (c *CI) contextsWithCurrentName(contextsJSON string, current domain.RepoNam
 		return contextsJSON
 	}
 	m["github"] = json.RawMessage(compactJSON(expr.ToJSON(c.withCurrentName(gh, current))))
-	var job ordered
-	if raw, ok := m["job"]; ok {
-		var keys map[string]json.RawMessage
-		if json.Unmarshal(raw, &keys) == nil {
-			job = r.jobKeys(raw, keys)
-		}
-	}
-	if job != nil {
-		if b, err := json.Marshal(job); err == nil {
-			m["job"] = b
-		}
-	}
+	r.rewriteJobKeys(m)
 	out, err := json.Marshal(m)
 	if err != nil {
 		return contextsJSON
 	}
 	return string(out)
+}
+
+// rewriteJobKeys sets, in the contexts m, the job keys that name the former
+// name of r (jobKeys).
+func (r renamedURLs) rewriteJobKeys(m map[string]json.RawMessage) {
+	raw, ok := m["job"]
+	if !ok {
+		return
+	}
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(raw, &keys) != nil {
+		return
+	}
+	if job := r.jobKeys(raw, keys); job != nil {
+		if b, err := json.Marshal(job); err == nil {
+			m["job"] = b
+		}
+	}
+}
+
+// calleeJobKeysWithCurrentName returns the contexts of a job of a workflow
+// called from another repository of this server (calleeFull, "owner/name" as
+// the call resolved it) with its job keys (workflow_ref, workflow_repository)
+// under the name that repository has now, current. They are what the job's ID
+// tokens give as job_workflow_ref.
+func (c *CI) calleeJobKeysWithCurrentName(contextsJSON, calleeFull string, current domain.RepoName) string {
+	r, renamed := c.renamedURLs(calleeFull, current)
+	if current.IsZero() || !renamed {
+		return contextsJSON
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(contextsJSON), &m) != nil {
+		return contextsJSON
+	}
+	r.rewriteJobKeys(m)
+	out, err := json.Marshal(m)
+	if err != nil {
+		return contextsJSON
+	}
+	return string(out)
+}
+
+// assignedContexts are the contexts a job is given at its assignment: under
+// the name its repository has now, and, for a job of a workflow called from
+// another repository of this server, with the name that repository has now in
+// its job keys. A called repository that is gone keeps the name of the call.
+func (c *CI) assignedContexts(ctx context.Context, rs *runState, j domain.CIJob) (string, error) {
+	out := c.contextsWithCurrentName(j.ContextsJSON, rs.run.Repo)
+	sc := rs.scopeOf(j)
+	if sc == nil || sc.Call == nil {
+		return out, nil
+	}
+	call := sc.Call
+	if call.RepoID == "" || call.RepoID == rs.repoID() || strings.Contains(call.Repository, "/") {
+		return out, nil // github.com, a call stored before RepoID, or the run's own repository (above)
+	}
+	repo, ok, err := c.repoByID(ctx, call.RepoID)
+	if err != nil || !ok {
+		return out, err
+	}
+	return c.calleeJobKeysWithCurrentName(out, c.cfg.Owner+"/"+call.Repository, repo.Name), nil
 }
 
 // jobKeys rewrites the job keys that name the repository by its former name
