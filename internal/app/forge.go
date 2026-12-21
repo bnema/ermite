@@ -397,6 +397,7 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 	artifacts(&ciCfg, cfg, store)
 	ciCfg.Blobs = f.Blobs
 	ciCfg.ReleaseSweeper = f.Releases
+	ciCfg.AttachmentSweeper = f.Attachments
 	f.pullRequests(&ciCfg, store, git, committer)
 	if opts.ci != nil {
 		opts.ci(&ciCfg)

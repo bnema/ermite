@@ -194,6 +194,8 @@ type CIConfig struct {
 	ScheduleVisit func(repo domain.RepoName)
 	// ReleaseSweeper collects abandoned release uploads during the daily sweep.
 	ReleaseSweeper ports.ReleaseSweeper
+	// AttachmentSweeper collects stale and unreferenced image attachments during the daily sweep.
+	AttachmentSweeper ports.AttachmentSweeper
 }
 
 func (c CIConfig) withDefaults() CIConfig {

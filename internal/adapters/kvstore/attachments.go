@@ -11,8 +11,10 @@ import (
 	"time"
 
 	kv "bnema.dev/ermite-kv"
+	storagepb "bnema.dev/ermite/gen/ermite/storage"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -24,7 +26,10 @@ const (
 // Attachments stores image metadata and quota, not the image bytes.
 type Attachments struct{ db *kv.DB }
 
-var _ ports.AttachmentStore = (*Attachments)(nil)
+var (
+	_ ports.AttachmentStore   = (*Attachments)(nil)
+	_ ports.AttachmentGCStore = (*Attachments)(nil)
+)
 
 func (s *Store) Attachments() *Attachments { return &Attachments{db: s.db} }
 
@@ -149,6 +154,99 @@ func (s *Attachments) GetAttachment(ctx context.Context, id string) (domain.Atta
 		return domain.Attachment{}, err
 	}
 	return domain.Attachment{ID: id, RepoID: sc.id(), Repo: name, Name: rec.Name, Size: rec.Size, Uploader: rec.Uploader, CreatedAt: rec.CreatedAt, ContentType: rec.ContentType, Digest: rec.Digest}, nil
+}
+
+// AllAttachments returns every pending and published attachment record.
+func (s *Attachments) AllAttachments(ctx context.Context) ([]domain.Attachment, error) {
+	snap := s.db.Snapshot(ctx)
+	var out []domain.Attachment
+	for key, item := range snap.Prefix(ctx, []byte(attachmentPrefix)) {
+		sc, id, ok := cutScope(key, attachmentPrefix)
+		if !ok || repoFenced(ctx, snap, sc) {
+			continue
+		}
+		var rec attachmentRecord
+		if err := json.Unmarshal(item.Value, &rec); err != nil {
+			return nil, fmt.Errorf("decode attachment %s: %w", key, err)
+		}
+		out = append(out, domain.Attachment{
+			ID: id, RepoID: sc.id(), Name: rec.Name, Size: rec.Size,
+			Uploader: rec.Uploader, CreatedAt: rec.CreatedAt,
+			ContentType: rec.ContentType, Digest: rec.Digest,
+		})
+	}
+	return out, nil
+}
+
+// HasAttachment reports whether an attachment record (pending or published) exists.
+func (s *Attachments) HasAttachment(ctx context.Context, id string) (bool, error) {
+	_, ok := s.db.Get(ctx, attachmentIDKey(id))
+	return ok, nil
+}
+
+// ReferencedAttachmentIDs scans every merge request, issue and non-deleted
+// comment of repoID and returns the set of attachment IDs they link to.
+func (s *Attachments) ReferencedAttachmentIDs(ctx context.Context, repoID domain.RepoID) (map[string]bool, error) {
+	snap := s.db.Snapshot(ctx)
+	sc := scopeOf(repoID)
+	refs := map[string]bool{}
+	collect := func(text string) {
+		for _, id := range domain.ExtractAttachmentIDs(text) {
+			refs[id] = true
+		}
+	}
+	for _, item := range snap.Prefix(ctx, []byte(sc.prefix(mrPrefix))) {
+		var pb storagepb.MergeRequest
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return nil, fmt.Errorf("decode merge request for attachment scan: %w", err)
+		}
+		collect(pb.GetDescription())
+	}
+	for _, item := range snap.Prefix(ctx, []byte(sc.prefix(commentPrefix))) {
+		var pb storagepb.Comment
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return nil, fmt.Errorf("decode comment for attachment scan: %w", err)
+		}
+		if !pb.GetDeleted() {
+			collect(pb.GetText())
+		}
+	}
+	for _, item := range snap.Prefix(ctx, []byte(sc.prefix(issuePrefix))) {
+		var pb storagepb.Issue
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return nil, fmt.Errorf("decode issue for attachment scan: %w", err)
+		}
+		collect(pb.GetBody())
+	}
+	for _, item := range snap.Prefix(ctx, []byte(sc.prefix(issueCommentPrefix))) {
+		var pb storagepb.IssueComment
+		if err := proto.Unmarshal(item.Value, &pb); err != nil {
+			return nil, fmt.Errorf("decode issue comment for attachment scan: %w", err)
+		}
+		collect(pb.GetText())
+	}
+	return refs, nil
+}
+
+// DeleteAttachment removes a published attachment and refunds its repository usage.
+func (s *Attachments) DeleteAttachment(ctx context.Context, repoID domain.RepoID, id string) error {
+	return s.write(ctx, repoID, func(snap *kv.Snapshot, sc repoScope, b *kv.Batch) error {
+		key := attachmentKey(sc, id)
+		rec, item, err := readAttachmentRecord(ctx, snap, key)
+		if err != nil {
+			return err
+		}
+		if rec.Digest == "" {
+			return domain.ErrConflict
+		}
+		if err := changeAttachmentUsage(ctx, snap, b, sc, -rec.Size, 0); err != nil {
+			return err
+		}
+		b.RequireVersion(key, item.Version)
+		b.Delete(attachmentIDKey(id))
+		b.Delete(key)
+		return nil
+	})
 }
 
 func readAttachmentRecord(ctx context.Context, snap *kv.Snapshot, key []byte) (attachmentRecord, kv.Item, error) {
