@@ -226,6 +226,7 @@ func TestCredentialLookupOnce(t *testing.T) {
 	name, err := domain.ParseRepoName("pub")
 	require.NoError(t, err)
 	repos.EXPECT().Get(mock.Anything, domain.Root(), name).Return(domain.Repo{}, domain.ErrNotFound).Once()
+	repos.EXPECT().CurrentName(mock.Anything, domain.Root(), name).Return(domain.RepoName{}, domain.ErrNotFound).Once()
 	failures := clientlimit.NewLimiter(nil)
 	git := githttp.New(githttp.Config{Auth: auth, Repos: repos, Limiter: failures})
 	api := rpc.New(rpc.Config{Auth: auth, Repos: repos, Limiter: failures})
