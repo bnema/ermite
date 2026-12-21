@@ -53,6 +53,11 @@ func (c *CI) renamedURLs(oldFull string, current domain.RepoName) (renamedURLs, 
 	}, true
 }
 
+func (r renamedURLs) matchesWorkflow(ref string) bool {
+	n := len(r.oldFull)
+	return len(ref) > n && ref[n] == '/' && strings.EqualFold(ref[:n], r.oldFull)
+}
+
 // url rewrites one URL of the former name; any other string is returned as it
 // is. A prefix only matches a whole repository path: followed by nothing, "/",
 // a URL template, a query, a fragment, or ".git" (alone or before one of
@@ -104,6 +109,8 @@ func (r renamedURLs) value(v expr.Value) expr.Value {
 			val := p.Value
 			s, isStr := val.(expr.String)
 			switch {
+			case p.Key == "inputs":
+				// Dispatch inputs belong to the caller, even when named url or *_url.
 			case repoObj && p.Key == "full_name":
 				val = expr.String(r.cur.full)
 			case repoObj && p.Key == "name" && isStr && strings.EqualFold(string(s), r.oldName):
@@ -143,7 +150,7 @@ func (c *CI) withCurrentName(gh *expr.Dictionary, current domain.RepoName) *expr
 		switch {
 		case p.Key == "repository":
 			val = expr.String(r.cur.full)
-		case p.Key == "workflow_ref" && isStr && len(str) > len(r.oldFull) && strings.EqualFold(string(str[:len(r.oldFull)+1]), r.oldFull+"/"):
+		case p.Key == "workflow_ref" && isStr && r.matchesWorkflow(string(str)):
 			val = expr.String(r.cur.full + string(str[len(r.oldFull):]))
 		case isStr && urlKey(p.Key):
 			val = expr.String(r.url(string(str)))
@@ -261,7 +268,7 @@ func (r renamedURLs) jobKeys(raw json.RawMessage, keys map[string]json.RawMessag
 			switch {
 			case k == "workflow_repository" && strings.EqualFold(s, r.oldFull):
 				val = r.cur.full
-			case k == "workflow_ref" && len(s) > len(r.oldFull) && strings.EqualFold(s[:len(r.oldFull)+1], r.oldFull+"/"):
+			case k == "workflow_ref" && r.matchesWorkflow(s):
 				val = r.cur.full + s[len(r.oldFull):]
 			}
 		}

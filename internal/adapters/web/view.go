@@ -49,6 +49,7 @@ type Layout struct {
 	Short     string // short sha shown after the ref
 	Sections  []Section
 	Repo      string
+	RepoID    string
 	SHA       string // full sha of the ref, for the permalink key
 	RefPath   string // the URL segment that `y` rewrites: the ref name
 	Heads     []RefItem

@@ -29,6 +29,7 @@ Order: `ERMITE_URL` / `ERMITE_TOKEN` env, then `url` / `token.cmd` in `~/.config
 | `repo delete <name> [-y]` | `repo:admin` | without `-y`, type the name; moved to server trash, no undelete |
 
 `repo edit` flags:
+- `--name NEW`: rename with an unrestricted `repo:admin` token (`repo.rename`). The ID and grants stay with the repository. Web and Git URLs redirect temporarily; RPCs require the current name. Update remotes and OIDC policies before the old name is reused.
 - `--description T` / `--topics a,b`: `""` clears (topics: a-z, 0-9, `-`, 1-50 chars, max 20).
 - `--visibility public|private` and `--default-branch B` (the branch must exist).
 - `--merge-modes fast-forward,squash,merge`: list the modes to keep (all allowed by default).
@@ -274,6 +275,7 @@ The web Dependencies page (`/-/deps`) shows one dependency row per batch, with a
 | Type | Fields |
 |---|---|
 | `repo_created`, `repo_updated` | `repo`, `repository` |
+| `repo_renamed` | `repo`, `repository`, `old_name` when visible; restart an old-name watch under the new name |
 | `repo_deleted` | `repo` |
 | `pushed` | `repo`, `ref_updates` (`ref`, `old_id`, `new_id`; empty = created/deleted) |
 | `merge_request_opened`, `_merged`, `_closed` | `repo`, `merge_request`; merged has `auto` (true for an auto-merge) |

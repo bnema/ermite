@@ -39,6 +39,14 @@ func TestUpdateRenames(t *testing.T) {
 	admin := tokenPrincipal(domain.ScopeRepoAdmin) // no repository or branch limit
 	event := domain.RepoRenamed{RepoID: repo.ID, OldName: old, Repo: newName, At: now, Visibility: repo.Visibility, Previous: repo.Visibility, CreatedAt: repo.CreatedAt}
 
+	t.Run("stale form cannot rename a replacement", func(t *testing.T) {
+		t.Parallel()
+		f := renameFixture(t, true)
+		f.meta.EXPECT().Get(ctx, old).Return(repo, nil).Once()
+		_, err := f.repos.Update(ctx, admin, old, ports.UpdateRepoParams{ExpectedID: domain.NewRepoID(), NewName: &newName})
+		require.ErrorIs(t, err, domain.ErrConflict)
+	})
+
 	t.Run("a free valid name renames by ID and publishes RepoRenamed", func(t *testing.T) {
 		t.Parallel()
 		f := renameFixture(t, true)
