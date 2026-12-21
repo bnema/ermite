@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"strconv"
 
 	"bnema.dev/zerowrap"
@@ -96,11 +97,17 @@ func jsonBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 		jsonError(w, http.StatusUnsupportedMediaType, "send application/json")
 		return nil, false
 	}
+	clearDeadline := armShortBodyDeadline(w)
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCeremonyBytes))
+	if err == nil {
+		clearDeadline()
+	}
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			jsonError(w, http.StatusRequestEntityTooLarge, "request too large")
+		} else if errors.Is(err, os.ErrDeadlineExceeded) {
+			jsonError(w, http.StatusRequestTimeout, "request timed out")
 		} else {
 			jsonError(w, http.StatusBadRequest, "request could not be read")
 		}

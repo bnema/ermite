@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
@@ -201,8 +202,9 @@ func (s *releaseService) DeleteRelease(ctx context.Context, req *pb.DeleteReleas
 
 // chunkReader retains at most one message; metadata belongs to the first only.
 type chunkReader struct {
-	stream ermiteconnect.ReleaseServiceUploadReleaseAssetServerStream
-	buf    []byte
+	stream   ermiteconnect.ReleaseServiceUploadReleaseAssetServerStream
+	deadline *attachmentDeadline
+	buf      []byte
 }
 
 func (r *chunkReader) Read(p []byte) (int, error) {
@@ -215,6 +217,9 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 			if errors.Is(err, io.EOF) {
 				return 0, io.EOF
 			}
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				return 0, fmt.Errorf("release asset upload timed out: %w", context.DeadlineExceeded)
+			}
 			return 0, err
 		}
 		if m.GetRepo() != "" || m.GetReleaseId() != 0 || m.GetName() != "" || m.GetLabel() != "" || m.GetContentType() != "" || m.GetSize() != 0 || m.GetReplace() {
@@ -222,6 +227,11 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 		}
 		if err := checkBlockData(m.GetData()); err != nil {
 			return 0, err
+		}
+		if len(m.GetData()) > 0 {
+			if err := r.deadline.extend(); err != nil {
+				return 0, fmt.Errorf("extend release asset read deadline: %w", err)
+			}
 		}
 		r.buf = m.GetData()
 	}
@@ -231,12 +241,18 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 }
 
 func (s *releaseService) UploadReleaseAsset(ctx context.Context, stream ermiteconnect.ReleaseServiceUploadReleaseAssetServerStream) (*pb.UploadReleaseAssetResponse, error) {
+	deadline := attachmentDeadlineFrom(ctx)
 	m, err := stream.Receive()
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			err = fmt.Errorf("%w: the stream has no message", domain.ErrInvalid)
+		} else if errors.Is(err, os.ErrDeadlineExceeded) {
+			err = fmt.Errorf("release asset upload timed out: %w", context.DeadlineExceeded)
 		}
 		return nil, connectError(ctx, err)
+	}
+	if err := deadline.extend(); err != nil {
+		return nil, connectError(ctx, fmt.Errorf("extend release asset read deadline: %w", err))
 	}
 	repo, err := repoOf(m.GetRepo())
 	if err != nil {
@@ -248,7 +264,7 @@ func (s *releaseService) UploadReleaseAsset(ctx context.Context, stream ermiteco
 	if err := checkBlockData(m.GetData()); err != nil {
 		return nil, connectError(ctx, err)
 	}
-	a, err := s.rel.UploadAsset(ctx, caller(ctx), repo, ports.UploadAssetParams{ReleaseID: m.GetReleaseId(), Name: m.GetName(), Label: m.GetLabel(), ContentType: m.GetContentType(), Size: m.GetSize(), Replace: m.GetReplace()}, &chunkReader{stream: stream, buf: m.GetData()})
+	a, err := s.rel.UploadAsset(ctx, caller(ctx), repo, ports.UploadAssetParams{ReleaseID: m.GetReleaseId(), Name: m.GetName(), Label: m.GetLabel(), ContentType: m.GetContentType(), Size: m.GetSize(), Replace: m.GetReplace()}, &chunkReader{stream: stream, deadline: deadline, buf: m.GetData()})
 	if err != nil {
 		return nil, connectError(ctx, err)
 	}

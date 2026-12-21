@@ -24,12 +24,18 @@ const (
 	// attachmentUploadTimeout bounds the whole upload: at the 10 MiB default
 	// file limit, the client must send at about 18 KiB/s or faster.
 	attachmentUploadTimeout = 10 * time.Minute
+	// releaseUploadTimeout bounds a release asset upload (assets can be much
+	// larger than attachments, while idle stalls still time out at 30 s).
+	releaseUploadTimeout = 30 * time.Minute
+	// unaryBodyTimeout bounds reading the request body of non-streaming RPCs.
+	unaryBodyTimeout = 30 * time.Second
 )
 
 // attachmentDeadline moves the read deadline of one upload request.
 type attachmentDeadline struct {
-	rc  *http.ResponseController
-	end time.Time
+	rc   *http.ResponseController
+	idle time.Duration
+	end  time.Time
 	// bodyDone is set once the body has returned io.EOF. From then on the
 	// HTTP/1.1 server owns the read deadline: it clears it to watch the
 	// connection for the next request, and a deadline set back would cancel
@@ -39,13 +45,13 @@ type attachmentDeadline struct {
 
 type attachmentDeadlineKey struct{}
 
-// extend gives the client attachmentIdleTimeout more to send its next
-// message, never past the end of the upload.
+// extend gives the client idle more time to send its next message, never past
+// the end of the upload.
 func (d *attachmentDeadline) extend() error {
 	if d == nil || d.bodyDone.Load() {
 		return nil
 	}
-	next := time.Now().Add(attachmentIdleTimeout)
+	next := time.Now().Add(d.idle)
 	if next.After(d.end) {
 		next = d.end
 	}
@@ -57,14 +63,14 @@ func attachmentDeadlineFrom(ctx context.Context) *attachmentDeadline {
 	return d
 }
 
-// withAttachmentDeadline arms the read deadlines of an upload request; the
-// handler extends them after each message it receives.
-func withAttachmentDeadline(next http.Handler) http.Handler {
+// withUploadDeadline arms the read deadlines of a streaming upload request;
+// the handler extends them after each message it receives.
+func withUploadDeadline(next http.Handler, idle, total time.Duration) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d := &attachmentDeadline{rc: http.NewResponseController(w), end: time.Now().Add(attachmentUploadTimeout)}
-		if err := d.extend(); err != nil {
+		d := &attachmentDeadline{rc: http.NewResponseController(w), idle: idle, end: time.Now().Add(total)}
+		if err := d.extend(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			log := zerowrap.FromCtx(r.Context())
-			log.Error().Err(err).Msg("set attachment upload read deadline")
+			log.Error().Err(err).Msg("set upload read deadline")
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
@@ -72,6 +78,41 @@ func withAttachmentDeadline(next http.Handler) http.Handler {
 		r.Body = &attachmentBody{ReadCloser: r.Body, deadline: d}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// withUnaryBodyDeadline bounds reading the request body of a unary or
+// server-streaming RPC, lifting the deadline once the request body reaches
+// io.EOF so long-lived responses are not affected. On a non-EOF error (such as
+// a read timeout), the deadline stays in place so net/http's post-handler body
+// drain cannot block on a stalled client.
+func withUnaryBodyDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		if err := rc.SetReadDeadline(time.Now().Add(unaryBodyTimeout)); err == nil {
+			r.Body = &unaryDeadlineBody{ReadCloser: r.Body, rc: rc}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type unaryDeadlineBody struct {
+	io.ReadCloser
+	rc      *http.ResponseController
+	cleared atomic.Bool
+}
+
+func (b *unaryDeadlineBody) clear() {
+	if b.cleared.CompareAndSwap(false, true) {
+		_ = b.rc.SetReadDeadline(time.Time{})
+	}
+}
+
+func (b *unaryDeadlineBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.clear()
+	}
+	return n, err
 }
 
 // attachmentBody marks the deadline once the request body has ended.
@@ -88,9 +129,18 @@ func (b *attachmentBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// attachmentMux wraps every handler mounted through it with the deadlines.
-type attachmentMux struct{ mux *http.ServeMux }
+// deadlineMux wraps every RPC mounted through it with either a streaming
+// upload deadline (for known client-streaming upload procedures) or a bounded
+// unary request-body read deadline.
+type deadlineMux struct {
+	mux     *http.ServeMux
+	uploads map[string]time.Duration
+}
 
-func (m attachmentMux) Handle(pattern string, h http.Handler) {
-	m.mux.Handle(pattern, withAttachmentDeadline(h))
+func (m deadlineMux) Handle(pattern string, h http.Handler) {
+	if total, ok := m.uploads[pattern]; ok {
+		m.mux.Handle(pattern, withUploadDeadline(h, attachmentIdleTimeout, total))
+		return
+	}
+	m.mux.Handle(pattern, withUnaryBodyDeadline(h))
 }

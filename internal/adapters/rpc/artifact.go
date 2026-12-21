@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
@@ -45,8 +46,9 @@ func (s *jobArtifactService) CreateJobArtifact(ctx context.Context, req *pb.Crea
 // blockReader reads the data of a block stream: the first message's, then
 // the following ones', which must carry data only.
 type blockReader struct {
-	stream ermiteconnect.JobArtifactServiceUploadJobArtifactBlockServerStream
-	buf    []byte
+	stream   ermiteconnect.JobArtifactServiceUploadJobArtifactBlockServerStream
+	deadline *attachmentDeadline
+	buf      []byte
 }
 
 func checkBlockData(data []byte) error {
@@ -63,6 +65,9 @@ func (r *blockReader) Read(p []byte) (int, error) {
 			if errors.Is(err, io.EOF) {
 				return 0, io.EOF
 			}
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				return 0, fmt.Errorf("artifact block upload timed out: %w", context.DeadlineExceeded)
+			}
 			return 0, err
 		}
 		if m.GetJobId() != "" || m.GetArtifactId() != 0 || len(m.GetBlockId()) > 0 {
@@ -70,6 +75,11 @@ func (r *blockReader) Read(p []byte) (int, error) {
 		}
 		if err := checkBlockData(m.GetData()); err != nil {
 			return 0, err
+		}
+		if len(m.GetData()) > 0 {
+			if err := r.deadline.extend(); err != nil {
+				return 0, fmt.Errorf("extend artifact block read deadline: %w", err)
+			}
 		}
 		r.buf = m.GetData()
 	}
@@ -79,17 +89,23 @@ func (r *blockReader) Read(p []byte) (int, error) {
 }
 
 func (s *jobArtifactService) UploadJobArtifactBlock(ctx context.Context, stream ermiteconnect.JobArtifactServiceUploadJobArtifactBlockServerStream) (*pb.UploadJobArtifactBlockResponse, error) {
+	deadline := attachmentDeadlineFrom(ctx)
 	first, err := stream.Receive()
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			err = fmt.Errorf("%w: the stream has no message", domain.ErrInvalid)
+		} else if errors.Is(err, os.ErrDeadlineExceeded) {
+			err = fmt.Errorf("artifact block upload timed out: %w", context.DeadlineExceeded)
 		}
 		return nil, s.runner.failed(ctx, err)
+	}
+	if err := deadline.extend(); err != nil {
+		return nil, s.runner.failed(ctx, fmt.Errorf("extend artifact block read deadline: %w", err))
 	}
 	if err := checkBlockData(first.GetData()); err != nil {
 		return nil, s.runner.failed(ctx, err)
 	}
-	r := &blockReader{stream: stream, buf: first.GetData()}
+	r := &blockReader{stream: stream, deadline: deadline, buf: first.GetData()}
 	size, err := s.artifacts.UploadJobArtifactBlock(ctx, secretFrom(ctx), first.GetJobId(), first.GetArtifactId(), first.GetBlockId(), r)
 	if err != nil {
 		return nil, s.runner.failed(ctx, err)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -31,7 +32,12 @@ const maxFormBytes = 128 << 10
 // form reads the form of a POST, bounded.
 func (s *Server) form(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	if err := r.ParseForm(); err != nil {
+	clearDeadline := armShortBodyDeadline(w)
+	err := r.ParseForm()
+	if err == nil {
+		clearDeadline()
+	}
+	if err != nil {
 		back, what := mrBase(r.PathValue("repo")), "a merge request"
 		if strings.HasPrefix(r.URL.Path, moderationPath+"/") {
 			back, what = inboxPath, "a moderation action"
@@ -39,6 +45,10 @@ func (s *Server) form(w http.ResponseWriter, r *http.Request) bool {
 			back, what = depsPath, "a dependency action"
 		} else if strings.Contains(r.URL.Path, "/issues") {
 			back, what = issuesBase(r.PathValue("repo")), "an issue"
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			s.reject(r.Context(), w, r, http.StatusRequestTimeout, "request timed out", "the request body timed out before it finished sending.", back)
+			return false
 		}
 		s.reject(r.Context(), w, r, http.StatusRequestEntityTooLarge, "form too large", "the form is larger than "+what+" can be.", back)
 		return false
