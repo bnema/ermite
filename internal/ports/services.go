@@ -90,6 +90,12 @@ type GitHubAPIService interface {
 	// that reads the repository without it gets domain.ErrForbidden (GitHub: 403
 	// "Resource not accessible by integration").
 	ListPullFiles(ctx context.Context, p domain.Principal, owner, repo string, number int64, page, perPage int) (body []byte, link string, err error)
+	// CurrentRepoName returns the current name of the repository that repo,
+	// under the owner of the forge, is a former name of (see
+	// RepoLookup.CurrentName), for redirects. It is domain.ErrNotFound for
+	// another owner, a name that is no former name of a live repository, and
+	// a repository the principal may not read.
+	CurrentRepoName(ctx context.Context, p domain.Principal, owner, repo string) (string, error)
 }
 
 // BrowseService is the read side of a repository's content. *usecase.Browse

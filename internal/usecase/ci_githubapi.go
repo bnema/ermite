@@ -36,6 +36,23 @@ func (c *CI) githubRepo(ctx context.Context, p domain.Principal, owner, name str
 	return c.readableRepo(ctx, p, rn)
 }
 
+// CurrentRepoName implements ports.GitHubAPIService: the current name of the
+// repository that name, under the owner of the forge, is a former name of.
+func (c *CI) CurrentRepoName(ctx context.Context, p domain.Principal, owner, name string) (string, error) {
+	if !domain.OwnerMatches(c.cfg.Owner, owner) {
+		return "", domain.ErrNotFound
+	}
+	rn, err := domain.ParseRepoName(strings.ToLower(name))
+	if err != nil {
+		return "", domain.ErrNotFound
+	}
+	current, err := currentName(ctx, c.cfg.Meta, p, rn)
+	if err != nil {
+		return "", err
+	}
+	return current.String(), nil
+}
+
 // GetRepo returns GET /repos/{owner}/{repo}.
 //
 // The object is the repository of the push event (repoObj: real values where

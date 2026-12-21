@@ -157,7 +157,7 @@ func (h *Handler) releaseRequest(w http.ResponseWriter, r *http.Request, p domai
 			return
 		}
 		if q.Get("name") == "" {
-			h.failRelease(ctx, w, p, domain.ErrInvalid, "release-upload", "name")
+			h.failRelease(w, r, p, domain.ErrInvalid, "release-upload", "name")
 			return
 		}
 		ct := r.Header.Get("Content-Type")
@@ -182,7 +182,7 @@ func (h *Handler) releaseRequest(w http.ResponseWriter, r *http.Request, p domai
 		}
 	}
 	if err != nil {
-		h.failRelease(ctx, w, p, err, kind, "")
+		h.failRelease(w, r, p, err, kind, "")
 		return
 	}
 	if link != "" {
@@ -199,8 +199,10 @@ func (h *Handler) releaseRequest(w http.ResponseWriter, r *http.Request, p domai
 // authorization and limits have already been decided by ReleaseService.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter maps domain failures and the principal kind to the GitHub HTTP error contract; no access or quota decision is made here
-func (h *Handler) failRelease(ctx context.Context, w http.ResponseWriter, p domain.Principal, err error, kind, field string) {
+func (h *Handler) failRelease(w http.ResponseWriter, r *http.Request, p domain.Principal, err error, kind, field string) {
+	ctx := r.Context()
 	switch {
+	case errors.Is(err, domain.ErrNotFound) && h.redirectFormer(w, r, p):
 	case errors.Is(err, domain.ErrNotFound):
 		notFound(w)
 	case errors.Is(err, domain.ErrUnauthenticated):
@@ -353,7 +355,7 @@ func (h *Handler) downloadRelease(w http.ResponseWriter, r *http.Request, p doma
 	ctx := r.Context()
 	a, err := h.cfg.Releases.AssetByID(ctx, p, owner, repo, id)
 	if err != nil {
-		h.failRelease(ctx, w, p, err, "release-asset", "")
+		h.failRelease(w, r, p, err, "release-asset", "")
 		return
 	}
 	if r.Method != http.MethodHead {
@@ -420,5 +422,5 @@ func (h *Handler) downloadRelease(w http.ResponseWriter, r *http.Request, p doma
 		w.WriteHeader(416)
 		return
 	}
-	h.failRelease(ctx, w, p, err, "release-asset", "")
+	h.failRelease(w, r, p, err, "release-asset", "")
 }

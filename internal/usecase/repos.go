@@ -218,14 +218,19 @@ func (r *Repos) Get(ctx context.Context, p domain.Principal, name domain.RepoNam
 // domain.ErrNotFound when former is no former name of a live repository, and
 // when the principal may not read that repository, like a missing one.
 func (r *Repos) CurrentName(ctx context.Context, p domain.Principal, former domain.RepoName) (domain.RepoName, error) {
+	return currentName(ctx, r.meta, p, former)
+}
+
+// currentName is Repos.CurrentName over meta.
+func currentName(ctx context.Context, meta ports.RepoMetaStore, p domain.Principal, former domain.RepoName) (domain.RepoName, error) {
 	if former.IsZero() {
 		return domain.RepoName{}, fmt.Errorf("%w: empty name", domain.ErrInvalidName)
 	}
-	id, err := r.meta.LookupFormerName(ctx, former)
+	id, err := meta.LookupFormerName(ctx, former)
 	if err != nil {
 		return domain.RepoName{}, err
 	}
-	repo, err := r.meta.GetByID(ctx, id)
+	repo, err := meta.GetByID(ctx, id)
 	if err != nil {
 		return domain.RepoName{}, err
 	}

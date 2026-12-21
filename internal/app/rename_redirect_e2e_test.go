@@ -3,6 +3,7 @@
 package app
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,4 +80,60 @@ func TestGitOverAFormerNameReachesTheRenamedRepository(t *testing.T) {
 	// creates nothing.
 	assert.Equal(t, 404, h.statusAuth("POST", "/proj.git/git-receive-pack", adminToken))
 	h.assertNoRepo("proj")
+}
+
+// On the web and on the REST subset of the actions, a former name redirects
+// a read to the current name for whoever can read the repository; a stranger
+// gets the same not found as for a missing repository. The event stream of a
+// former name is not redirected.
+func TestWebAndRESTOverAFormerName(t *testing.T) {
+	h := newHarness(t, harnessOpts{env: map[string]string{"ERMITE_SECRETS_KEY": secretsKeyA}})
+	h.publicRepo("pub", "README.md")
+	_, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name("priv")})
+	require.NoError(t, err)
+	for from, to := range map[string]string{"pub": "kit", "priv": "vault"} {
+		n := h.name(to)
+		_, err := h.forge.Repos.Update(h.ctx, domain.Root(), h.name(from), ports.UpdateRepoParams{NewName: &n})
+		require.NoError(t, err)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	get := func(method, path, secret string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(method, h.url(path), nil)
+		require.NoError(t, err)
+		if secret != "" {
+			req.SetBasicAuth("x", secret)
+		}
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		return resp
+	}
+	owner := h.forge.cfg.Owner
+
+	resp := get(http.MethodGet, "/pub/commits/main?page=1", "")
+	require.Equal(t, http.StatusTemporaryRedirect, resp.StatusCode)
+	assert.Equal(t, "/kit/commits/main?page=1", resp.Header.Get("Location"))
+	assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+	// A private repository is not found on the web for a visitor.
+	assert.Equal(t, http.StatusNotFound, get(http.MethodGet, "/priv", "").StatusCode)
+
+	api := "/-/github/api/repos/" + owner
+	resp = get(http.MethodGet, api+"/pub/tarball/main", "")
+	require.Equal(t, http.StatusTemporaryRedirect, resp.StatusCode)
+	assert.Equal(t, api+"/kit/tarball/main", resp.Header.Get("Location"))
+	resp = get(http.MethodGet, api+"/priv", adminToken)
+	require.Equal(t, http.StatusTemporaryRedirect, resp.StatusCode)
+	assert.Equal(t, api+"/vault", resp.Header.Get("Location"))
+	stranger := h.token(scopes(domain.ScopeRepoRead), "kit")
+	assert.Equal(t, http.StatusNotFound, get(http.MethodGet, api+"/priv", stranger).StatusCode)
+
+	// The followed redirect serves the archive of the renamed repository.
+	resp, err = http.Get(h.url(api + "/pub/tarball/main"))
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "application/x-gzip", resp.Header.Get("Content-Type"))
+
+	assert.Equal(t, http.StatusNotFound, get(http.MethodGet, "/-/events?topic=repo:pub", "").StatusCode)
 }

@@ -126,3 +126,39 @@ func TestPushesOpenDoesNotCreateOnAFormerName(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }
+
+// The REST subset follows a former name under the owner of the forge only,
+// matched as GitHub does (case aside), with the read rule of CurrentName.
+func TestCICurrentRepoName(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	old, kit := name(t, "tools"), name(t, "kit")
+	id := testRepoID("kit")
+	priv := domain.Repo{ID: id, Name: kit, Visibility: domain.VisibilityPrivate}
+
+	t.Run("a former name under the owner", func(t *testing.T) {
+		t.Parallel()
+		u := newCIUnit(t, nil)
+		u.meta.EXPECT().LookupFormerName(ctx, old).Return(id, nil).Once()
+		u.meta.EXPECT().GetByID(ctx, id).Return(priv, nil).Once()
+		got, err := u.ci.CurrentRepoName(ctx, domain.Root(), "OWNER", "Tools")
+		require.NoError(t, err)
+		assert.Equal(t, "kit", got)
+	})
+	t.Run("unreadable", func(t *testing.T) {
+		t.Parallel()
+		u := newCIUnit(t, nil)
+		u.meta.EXPECT().LookupFormerName(ctx, old).Return(id, nil).Once()
+		u.meta.EXPECT().GetByID(ctx, id).Return(priv, nil).Once()
+		_, err := u.ci.CurrentRepoName(ctx, domain.Anonymous(), "owner", "tools")
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+	})
+	t.Run("another owner or no name: nothing is looked up", func(t *testing.T) {
+		t.Parallel()
+		u := newCIUnit(t, nil)
+		_, err := u.ci.CurrentRepoName(ctx, domain.Root(), "other", "tools")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		_, err = u.ci.CurrentRepoName(ctx, domain.Root(), "owner", "..")
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+	})
+}
