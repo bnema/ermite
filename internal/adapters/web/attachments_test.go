@@ -3,7 +3,11 @@
 package web
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -105,4 +109,150 @@ func TestAttachmentDownloadNotFound(t *testing.T) {
 			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 		})
 	}
+}
+
+func multipartUpload(t *testing.T, target, field, filename string, data []byte) *http.Request {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if field != "" {
+		part, err := mw.CreateFormFile(field, filename)
+		require.NoError(t, err)
+		_, err = part.Write(data)
+		require.NoError(t, err)
+	}
+	require.NoError(t, mw.Close())
+	req := httptest.NewRequest(http.MethodPost, target, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", "https://forge.example")
+	return req
+}
+
+func TestAttachmentUpload(t *testing.T) {
+	uploader := mocks.NewAttachmentUploader(t)
+	want := domain.Attachment{
+		ID: "0123456789abcdef0123456789abcdef", RepoID: "fedcba9876543210fedcba9876543210",
+		Repo: repoName(t, "demo"), Name: "shot [1].gif", Size: 6, ContentType: "image/gif",
+	}
+	uploader.EXPECT().Upload(mock.Anything, mock.MatchedBy(func(p domain.Principal) bool { return !p.IsAnonymous() }), repoName(t, "demo"), "shot [1].gif", int64(6), mock.Anything).
+		RunAndReturn(func(_ context.Context, _ domain.Principal, _ domain.RepoName, _ string, _ int64, r io.Reader) (domain.Attachment, error) {
+			b, err := io.ReadAll(r)
+			require.NoError(t, err)
+			assert.Equal(t, "GIF89a", string(b))
+			return want, nil
+		}).Once()
+
+	cfg := Config{
+		Repos: mocks.NewRepoService(t), Browse: mocks.NewBrowseService(t),
+		AttachmentUploader: uploader,
+		Sessions:           newVerifier(t, "valid", nil),
+		Limiter:            &countingLimiter{},
+		PublicURL:          "https://forge.example",
+	}
+	req := multipartUpload(t, "/demo/-/attachments", "file", "shot [1].gif", []byte("GIF89a"))
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: "valid"})
+	rec := httptest.NewRecorder()
+	newTestServer(t, cfg).ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusCreated, rec.Code)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	var got struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		URL      string `json:"url"`
+		Markdown string `json:"markdown"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, want.ID, got.ID)
+	assert.Equal(t, want.Name, got.Name)
+	assert.Equal(t, "/-/attachments/0123456789abcdef0123456789abcdef/shot%20%5B1%5D.gif", got.URL)
+	assert.Equal(t, `![shot \[1\]\.gif](/-/attachments/0123456789abcdef0123456789abcdef/shot%20%5B1%5D.gif)`, got.Markdown)
+}
+
+func TestAttachmentUploadErrors(t *testing.T) {
+	t.Run("anonymous is refused by gate", func(t *testing.T) {
+		cfg := Config{
+			Repos: mocks.NewRepoService(t), Browse: mocks.NewBrowseService(t),
+			AttachmentUploader: mocks.NewAttachmentUploader(t),
+			Sessions:           newVerifier(t, "valid", nil),
+			Limiter:            &countingLimiter{},
+			PublicURL:          "https://forge.example",
+		}
+		req := multipartUpload(t, "/demo/-/attachments", "file", "shot.gif", []byte("GIF89a"))
+		rec := httptest.NewRecorder()
+		newTestServer(t, cfg).ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+	})
+
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"invalid", domain.ErrInvalid, http.StatusBadRequest},
+		{"too large or quota", domain.ErrResourceExhausted, http.StatusRequestEntityTooLarge},
+		{"not found", domain.ErrNotFound, http.StatusNotFound},
+		{"forbidden", domain.ErrForbidden, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uploader := mocks.NewAttachmentUploader(t)
+			uploader.EXPECT().Upload(mock.Anything, mock.Anything, repoName(t, "demo"), "shot.gif", int64(6), mock.Anything).
+				Return(domain.Attachment{}, tc.err).Once()
+			cfg := Config{
+				Repos: mocks.NewRepoService(t), Browse: mocks.NewBrowseService(t),
+				AttachmentUploader: uploader,
+				Sessions:           newVerifier(t, "valid", nil),
+				Limiter:            &countingLimiter{},
+				PublicURL:          "https://forge.example",
+			}
+			req := multipartUpload(t, "/demo/-/attachments", "file", "shot.gif", []byte("GIF89a"))
+			req.AddCookie(&http.Cookie{Name: CookieName, Value: "valid"})
+			rec := httptest.NewRecorder()
+			newTestServer(t, cfg).ServeHTTP(rec, req)
+			assert.Equal(t, tc.status, rec.Code)
+			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+			assert.Contains(t, rec.Body.String(), `"error"`)
+		})
+	}
+
+	t.Run("missing file field", func(t *testing.T) {
+		cfg := Config{
+			Repos: mocks.NewRepoService(t), Browse: mocks.NewBrowseService(t),
+			AttachmentUploader: mocks.NewAttachmentUploader(t),
+			Sessions:           newVerifier(t, "valid", nil),
+			Limiter:            &countingLimiter{},
+			PublicURL:          "https://forge.example",
+		}
+		req := multipartUpload(t, "/demo/-/attachments", "", "", nil)
+		req.AddCookie(&http.Cookie{Name: CookieName, Value: "valid"})
+		rec := httptest.NewRecorder()
+		newTestServer(t, cfg).ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"error"`)
+	})
+
+	t.Run("body exceeds max bytes", func(t *testing.T) {
+		cfg := Config{
+			Repos: mocks.NewRepoService(t), Browse: mocks.NewBrowseService(t),
+			AttachmentUploader: mocks.NewAttachmentUploader(t),
+			AttachmentMax:      16,
+			Sessions:           newVerifier(t, "valid", nil),
+			Limiter:            &countingLimiter{},
+			PublicURL:          "https://forge.example",
+		}
+		req := multipartUpload(t, "/demo/-/attachments", "file", "big.gif", bytes.Repeat([]byte("a"), attachmentMultipartOverhead+64))
+		req.AddCookie(&http.Cookie{Name: CookieName, Value: "valid"})
+		rec := httptest.NewRecorder()
+		newTestServer(t, cfg).ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"error"`)
+	})
+
+	t.Run("attach URL only on signed-in composers", func(t *testing.T) {
+		withAttach := renderToString(t, IssueNew(Layout{}, IssueNewPage{Action: "/demo/issues", Cancel: "/demo/issues", AttachURL: "/demo/-/attachments"}))
+		assert.Contains(t, withAttach, `data-attach-url="/demo/-/attachments"`)
+		anonForm := renderToString(t, IssueForm(Layout{}, IssueFormPage{Action: "/demo/issues/submit", Cancel: "/demo/issues"}))
+		assert.NotContains(t, anonForm, "data-attach-url")
+	})
 }

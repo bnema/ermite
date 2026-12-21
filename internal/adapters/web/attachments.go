@@ -4,8 +4,11 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 
 	"bnema.dev/ermite/internal/domain"
@@ -83,4 +86,95 @@ func attachmentHeaders(h http.Header, a domain.Attachment, visibility domain.Vis
 	} else {
 		h.Set("Cache-Control", "no-cache")
 	}
+}
+
+const attachmentMultipartOverhead = 1 << 20
+
+func (s *Server) attachmentUploadURL(ctx context.Context, repo string) string {
+	if s.cfg.AttachmentUploader == nil || principal(ctx).IsAnonymous() {
+		return ""
+	}
+	return "/" + repo + "/-/attachments"
+}
+
+func (s *Server) attachmentUpload(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), rawTimeout)
+	defer cancel()
+	repo, err := domain.ParseRepoName(r.PathValue("repo"))
+	if err != nil {
+		writeAttachmentJSONError(w, http.StatusNotFound, "repository not found")
+		return
+	}
+	limit := s.cfg.AttachmentMax
+	if limit <= 0 {
+		limit = domain.DefaultAttachmentMax
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit+attachmentMultipartOverhead)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeAttachmentJSONError(w, http.StatusRequestEntityTooLarge, "image is too large")
+			return
+		}
+		writeAttachmentJSONError(w, http.StatusBadRequest, "expected a multipart image upload")
+		return
+	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeAttachmentJSONError(w, http.StatusBadRequest, "missing image file")
+		return
+	}
+	defer func() { _ = file.Close() }()
+	name := filepath.Base(hdr.Filename)
+	a, err := s.cfg.AttachmentUploader.Upload(ctx, principal(ctx), repo, name, hdr.Size, file)
+	if err != nil {
+		status, msg := attachmentUploadError(err)
+		writeAttachmentJSONError(w, status, msg)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", noStore)
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		URL      string `json:"url"`
+		Markdown string `json:"markdown"`
+	}{
+		ID:       a.ID,
+		Name:     a.Name,
+		URL:      a.Path(),
+		Markdown: a.MarkdownLink(""),
+	})
+}
+
+func attachmentUploadError(err error) (int, string) {
+	switch {
+	case errors.Is(err, domain.ErrUnauthenticated):
+		return http.StatusUnauthorized, "sign in to attach images"
+	case errors.Is(err, domain.ErrForbidden):
+		return http.StatusForbidden, "permission denied"
+	case errors.Is(err, domain.ErrNotFound):
+		return http.StatusNotFound, "repository not found"
+	case errors.Is(err, domain.ErrResourceExhausted):
+		return http.StatusRequestEntityTooLarge, "image exceeds size or repository quota"
+	case domain.IsInvalid(err):
+		return http.StatusBadRequest, "invalid image or filename (PNG, JPEG, GIF or WebP, up to 100 characters)"
+	default:
+		return http.StatusInternalServerError, "could not store image"
+	}
+}
+
+func writeAttachmentJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", noStore)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error string `json:"error"`
+	}{Error: msg})
 }

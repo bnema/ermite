@@ -368,7 +368,15 @@ templ commentView(c CommentView, suffix string) {
 				<summary>Edit</summary>
 				@ActionForm(ActionProps{Action: c.Edit.Action, Class: "c-act c-edit"}) {
 					<input type="hidden" name="from" value={ itoa(c.Edit.From) }/>
-					<textarea data-md name="text" maxlength="8000" aria-label="Edit note">{ c.Edit.Text }</textarea>
+					<textarea
+						data-md
+						if c.Edit.AttachURL != "" {
+							data-attach-url={ c.Edit.AttachURL }
+						}
+						name="text"
+						maxlength="8000"
+						aria-label="Edit note"
+					>{ c.Edit.Text }</textarea>
 					<div class="f-btns">
 						<button class="btn primary" type="submit">Save</button>
 						<button class="btn ghost" type="button" data-js data-c-close>Cancel</button>
@@ -434,6 +442,9 @@ templ commentFields(f CommentForm, suffix string) {
 	<label class="f-title" for={ f.ID + suffix }>{ f.Title }</label>
 	<textarea
 		data-md
+		if f.AttachURL != "" {
+			data-attach-url={ f.AttachURL }
+		}
 		id={ f.ID + suffix }
 		name="text"
 		rows="3"
@@ -813,7 +824,17 @@ templ Compare(l Layout, p ComparePage) {
 				<label for="mr-title">title</label>
 				<input id="mr-title" name="title" type="text" maxlength="120" required value={ p.Create.Title } autocomplete="off"/>
 				<label for="mr-desc">description</label>
-				<textarea data-md id="mr-desc" name="description" rows="4" maxlength="8000" placeholder="Markdown, optional"></textarea>
+				<textarea
+					data-md
+					if p.Create.AttachURL != "" {
+						data-attach-url={ p.Create.AttachURL }
+					}
+					id="mr-desc"
+					name="description"
+					rows="4"
+					maxlength="8000"
+					placeholder="Markdown, optional"
+				></textarea>
 				<div class="f-btns">
 					<button type="submit" class="btn primary">Create merge request</button>
 				</div>

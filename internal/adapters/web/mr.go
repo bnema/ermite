@@ -133,8 +133,8 @@ type CommentView struct {
 }
 
 type EditForm struct {
-	Action, Text string
-	From         int
+	Action, Text, AttachURL string
+	From                    int
 }
 type DeleteForm struct {
 	Action string
@@ -169,7 +169,8 @@ type CommentForm struct {
 	Focus  bool
 	// From is the window of the page the form is on (see mrWindow), sent
 	// back so that the answer returns to it; 0 for the first.
-	From int
+	From      int
+	AttachURL string
 }
 
 // MRCommit is a commit of the request.
@@ -361,7 +362,7 @@ type ComparePage struct {
 
 // CreateForm is the POST that opens a merge request.
 type CreateForm struct {
-	Action, Source, Target, Title string
+	Action, Source, Target, Title, AttachURL string
 }
 
 // mrBase is the URL of the merge request pages of a repository.
@@ -708,6 +709,7 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 	if canWrite {
 		p.GeneralForm = &CommentForm{
 			ID: "cf-general", Action: mrHref(d.name(), n, "comments"), Title: "comment on the merge request",
+			AttachURL: s.attachmentUploadURL(ctx, d.name()),
 		}
 	}
 
@@ -1092,11 +1094,12 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 			if replyable {
 				v.Quote = "> " + strings.ReplaceAll(c.Text.String(), "\n", "\n> ") + "\n\n^" + cid + " "
 			}
+			attachURL := s.attachmentUploadURL(ctx, repo)
 			if c.ReplyTo == 0 {
-				v.Reply = &CommentForm{ID: "reply-" + cid, Action: mrHref(repo, n, "comments"), Title: "Reply", ReplyTo: root, From: from}
+				v.Reply = &CommentForm{ID: "reply-" + cid, Action: mrHref(repo, n, "comments"), Title: "Reply", ReplyTo: root, From: from, AttachURL: attachURL}
 			}
 			if c.Author == p.NoteAuthor {
-				v.Edit = &EditForm{Action: mrHref(repo, n, "comments", cid, "edit"), Text: c.Text.String(), From: from}
+				v.Edit = &EditForm{Action: mrHref(repo, n, "comments", cid, "edit"), Text: c.Text.String(), From: from, AttachURL: attachURL}
 				v.Delete = &DeleteForm{Action: mrHref(repo, n, "comments", cid, "delete"), From: from}
 			}
 		}
@@ -1173,7 +1176,8 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 				StartLine: optionalLine(on.start), ID: "cf-line", Action: mrHref(repo, n, "comments"), Path: on.path, Line: itoa(on.line), Side: on.side,
 				Title:  title,
 				Cancel: withFrom(self, windowStart(fileAt[on.path])) + "#" + fileIDs[on.path], Focus: true,
-				From: windowStart(fileAt[on.path]),
+				From:      windowStart(fileAt[on.path]),
+				AttachURL: s.attachmentUploadURL(ctx, repo),
 			}
 		}
 	}

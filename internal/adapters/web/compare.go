@@ -121,7 +121,7 @@ func (s *Server) compare(ctx context.Context, r *http.Request) (templ.Component,
 		}
 		p.Create = &CreateForm{
 			Action: mrBase(name), Source: src.ShortName, Target: tgt.ShortName,
-			Title: cutRunes(title, 120),
+			Title: cutRunes(title, 120), AttachURL: s.attachmentUploadURL(ctx, name),
 		}
 	}
 

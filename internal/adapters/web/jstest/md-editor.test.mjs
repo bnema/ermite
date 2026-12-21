@@ -84,3 +84,12 @@ test('editor layers share desktop and mobile typography rules',async()=>{
   assert.match(mobile,/@media \(max-width: 720px\)/);
   assert.match(mobile,/body:has\(#diffs\[data-mr\]\) :is\(input, textarea, select, \.md-backdrop\)\s*\{ font-size: 16px; line-height: 1\.6; \}/);
 });
+
+test('insertAttachment places image markdown cleanly on its own line',()=>{
+  const link='![shot\\.png](/-/attachments/abc/shot.png)';
+  assert.deepEqual(C.insertAttachment('',0,0,link),{start:0,end:0,text:link,select:[link.length,link.length]});
+  assert.deepEqual(C.insertAttachment('hello',5,5,link),{start:5,end:5,text:'\n'+link,select:[5+1+link.length,5+1+link.length]});
+  assert.deepEqual(C.insertAttachment('hello\n',6,6,link),{start:6,end:6,text:link,select:[6+link.length,6+link.length]});
+  assert.deepEqual(C.insertAttachment('a\nb',1,1,link),{start:1,end:1,text:'\n'+link,select:[1+1+link.length,1+1+link.length]});
+  assert.deepEqual(C.insertAttachment('ab',1,1,link),{start:1,end:1,text:'\n'+link+'\n',select:[1+1+link.length+1,1+1+link.length+1]});
+});

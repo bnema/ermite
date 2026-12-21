@@ -7,17 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
-	"strings"
-	"unicode"
 
 	pb "bnema.dev/ermite-api/gen/ermite"
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
 	"connectrpc.com/connect/v2"
-	"golang.org/x/text/unicode/norm"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -116,25 +112,6 @@ func (r *attachmentChunks) Read(p []byte) (int, error) {
 }
 
 func (s *attachmentService) message(a domain.Attachment) *pb.Attachment {
-	href := s.origin + "/-/attachments/" + url.PathEscape(a.ID) + "/" + url.PathEscape(a.Name)
-	return &pb.Attachment{Id: a.ID, Repo: a.Repo.String(), Name: a.Name, ContentType: a.ContentType, Size: a.Size, CreatedAt: timestamppb.New(a.CreatedAt), Url: href, Markdown: "![" + markdownLabel(a.Name) + "](" + href + ")"}
-}
-
-// markdownLabel makes a filename paste-ready as a CommonMark image label that
-// MR and issue text accept unchanged: NFC, line and paragraph separators and
-// bidirectional format characters replaced with U+FFFD, and punctuation that
-// CommonMark could interpret escaped. The stored name and the URL keep the
-// original name.
-func markdownLabel(name string) string {
-	var label strings.Builder
-	for _, r := range norm.NFC.String(name) {
-		switch {
-		case r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Bidi_Control, r):
-			r = unicode.ReplacementChar
-		case r >= '!' && r <= '~' && !unicode.IsLetter(r) && !unicode.IsDigit(r):
-			label.WriteByte('\\')
-		}
-		label.WriteRune(r)
-	}
-	return label.String()
+	href := s.origin + a.Path()
+	return &pb.Attachment{Id: a.ID, Repo: a.Repo.String(), Name: a.Name, ContentType: a.ContentType, Size: a.Size, CreatedAt: timestamppb.New(a.CreatedAt), Url: href, Markdown: a.MarkdownLink(s.origin)}
 }

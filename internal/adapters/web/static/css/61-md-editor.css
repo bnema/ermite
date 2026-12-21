@@ -6,6 +6,7 @@
   }
   /* the field's focus ring is drawn around the whole block */
   .md-editor:has(textarea:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .md-editor.md-drop { border-color: var(--accent); outline: 2px dashed var(--accent); outline-offset: 2px; }
   .md-toolbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: var(--s1);
     border-bottom: 1px solid var(--border); background: var(--bg-inset);
@@ -29,6 +30,13 @@
   .md-i-bullet { --i: url(icons/md-bullet.svg); }
   .md-i-number { --i: url(icons/md-number.svg); }
   .md-i-task { --i: url(icons/md-task.svg); }
+  .md-i-image { --i: url(icons/md-image.svg); }
+  .md-toolbar button:disabled { opacity: .45; cursor: progress; }
+  .md-status {
+    padding: var(--s1) var(--s3); font-size: var(--fs-s); color: var(--ink-dim);
+    border-top: 1px solid var(--border); background: var(--bg-inset);
+  }
+  .md-status-err { color: var(--err); }
   .md-surface { position: relative; min-width: 0; }
   .md-surface .md-backdrop, .md-surface textarea {
     box-sizing: border-box; margin: 0; width: 100%; padding: var(--s2) var(--s3);

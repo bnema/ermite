@@ -140,7 +140,7 @@ func (s *Server) numberResolver(ctx context.Context, repo string) func(int64) (s
 
 // IssueNewPage is the form that opens an issue.
 type IssueNewPage struct {
-	Action, Cancel string
+	Action, Cancel, AttachURL string
 }
 
 // issueRepo reads the repository of an issue page: one with issues off is
@@ -268,7 +268,7 @@ func (s *Server) issueNew(ctx context.Context, r *http.Request) (templ.Component
 		Crumb{Label: "new", Current: true},
 	)
 	l.HasRail = true
-	return IssueNew(l, IssueNewPage{Action: issuesBase(d.name()), Cancel: issuesBase(d.name())}), http.StatusOK, nil
+	return IssueNew(l, IssueNewPage{Action: issuesBase(d.name()), Cancel: issuesBase(d.name()), AttachURL: s.attachmentUploadURL(ctx, d.name())}), http.StatusOK, nil
 }
 
 // issueShow shows an issue with its comments.
@@ -314,7 +314,7 @@ func (s *Server) issueShow(ctx context.Context, r *http.Request) (templ.Componen
 	p.Timeline = s.issueTimeline(d.name(), p.Comments, res.Events, false)
 	if signed {
 		if !d.repo.Archived {
-			p.Form = &CommentForm{ID: "cf-general", Action: issueHref(d.name(), n, "comments"), Title: "comment on the issue", Issue: true}
+			p.Form = &CommentForm{ID: "cf-general", Action: issueHref(d.name(), n, "comments"), Title: "comment on the issue", Issue: true, AttachURL: s.attachmentUploadURL(ctx, d.name())}
 		}
 		p.Transition = issueTransitionAction(d.name(), i, d.repo.Archived)
 	}
