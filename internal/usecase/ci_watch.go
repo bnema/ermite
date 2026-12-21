@@ -278,6 +278,9 @@ func (c *CI) sweep(ctx context.Context) {
 	if c.cfg.ReleaseSweeper != nil {
 		c.cfg.ReleaseSweeper.Sweep(ctx)
 	}
+	if c.cfg.AttachmentSweeper != nil {
+		c.cfg.AttachmentSweeper.Sweep(ctx)
+	}
 }
 
 // removeOrphans deletes what a file store (logs, summaries) holds for runs that

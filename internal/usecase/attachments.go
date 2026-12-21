@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
@@ -17,11 +18,15 @@ import (
 // Attachments uploads images and resolves them under current repository visibility.
 type Attachments struct {
 	store      ports.AttachmentStore
+	gc         ports.AttachmentGCStore
 	blobs      ports.BlobStore
 	repos      ports.RepoMetaStore
 	clock      ports.Clock
 	max, quota int64
+	sweepMu    sync.Mutex
 }
+
+var _ ports.AttachmentSweeper = (*Attachments)(nil)
 
 func NewAttachments(store ports.AttachmentStore, blobs ports.BlobStore, repos ports.RepoMetaStore, clock ports.Clock, max, quota int64) *Attachments {
 	if max == 0 {
@@ -30,7 +35,8 @@ func NewAttachments(store ports.AttachmentStore, blobs ports.BlobStore, repos po
 	if quota == 0 {
 		quota = domain.DefaultAttachmentQuota
 	}
-	return &Attachments{store: store, blobs: blobs, repos: repos, clock: clock, max: max, quota: quota}
+	gc, _ := store.(ports.AttachmentGCStore)
+	return &Attachments{store: store, gc: gc, blobs: blobs, repos: repos, clock: clock, max: max, quota: quota}
 }
 
 // Upload reserves before reading any image bytes and publishes only a complete blob.

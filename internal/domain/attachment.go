@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	DefaultAttachmentMax   int64 = 10 << 20
-	DefaultAttachmentQuota int64 = 500 << 20
+	DefaultAttachmentMax      int64 = 10 << 20
+	DefaultAttachmentQuota    int64 = 500 << 20
+	AttachmentPendingMax            = 24 * time.Hour
+	AttachmentUnreferencedMax       = 7 * 24 * time.Hour
 )
 
 // Attachment is the metadata of an uploaded repository image.
@@ -94,6 +96,39 @@ func SniffAttachmentImage(head []byte) (string, error) {
 		return mediaType, nil
 	default:
 		return "", fmt.Errorf("%w: attachment must be PNG, JPEG, GIF or WebP", ErrInvalid)
+	}
+}
+
+// ExtractAttachmentIDs returns the unique valid attachment IDs referenced via
+// "/-/attachments/<id>/" in text, in order of first appearance.
+func ExtractAttachmentIDs(text string) []string {
+	const marker = "/-/attachments/"
+	var ids []string
+	var seen map[string]bool
+	for rest := text; ; {
+		i := strings.Index(rest, marker)
+		if i < 0 {
+			return ids
+		}
+		rest = rest[i+len(marker):]
+		seg, after, ok := strings.Cut(rest, "/")
+		if !ok {
+			return ids
+		}
+		if id, err := ParseRepoID(seg); err == nil {
+			s := string(id)
+			if !seen[s] {
+				if seen == nil {
+					seen = map[string]bool{}
+				}
+				seen[s] = true
+				ids = append(ids, s)
+			}
+			rest = after
+			continue
+		}
+		// Keep the '/' so a following "/-/attachments/" marker is not split.
+		rest = rest[len(seg):]
 	}
 }
 

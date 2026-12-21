@@ -28,3 +28,16 @@ type AttachmentUploader interface {
 type AttachmentReader interface {
 	GetWithVisibility(ctx context.Context, p domain.Principal, id string) (domain.Attachment, domain.Visibility, error)
 }
+
+// AttachmentGCStore provides the inventory and cleanup operations used by the
+// attachment sweeper.
+type AttachmentGCStore interface {
+	AllAttachments(ctx context.Context) ([]domain.Attachment, error)
+	HasAttachment(ctx context.Context, id string) (bool, error)
+	ReferencedAttachmentIDs(ctx context.Context, repoID domain.RepoID) (map[string]bool, error)
+	DeleteAttachment(ctx context.Context, repoID domain.RepoID, id string) error
+}
+
+// AttachmentSweeper removes stale pending uploads, unreferenced attachments and
+// orphaned attachment blobs; *usecase.Attachments implements it.
+type AttachmentSweeper interface{ Sweep(ctx context.Context) }
