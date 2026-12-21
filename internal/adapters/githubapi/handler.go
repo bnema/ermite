@@ -22,6 +22,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -166,14 +167,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "repo":
 		body, err := h.cfg.API.GetRepo(ctx, p, owner, repo)
 		if err != nil {
-			h.fail(ctx, w, err)
+			h.fail(w, r, p, err)
 			return
 		}
 		writeJSON(w, r, body)
 	case "hash":
 		alg, err := h.cfg.API.HashAlgorithm(ctx, p, owner, repo)
 		if err != nil {
-			h.fail(ctx, w, err)
+			h.fail(w, r, p, err)
 			return
 		}
 		writeJSON(w, r, []byte(`{"hash_algorithm":`+strconv.Quote(alg)+`}`))
@@ -182,6 +183,50 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "pullfiles":
 		h.pullFiles(w, r, p, owner, repo, number)
 	}
+}
+
+// redirectFormer answers 307 Temporary Redirect to the same URL under the
+// current name when a GET or HEAD that found nothing names the repository by
+// a former name the caller may read; the runner and git follow it. It reports whether it
+// answered; lookup errors use the normal error response.
+func (h *Handler) redirectFormer(w http.ResponseWriter, r *http.Request, p domain.Principal) bool {
+	if h.cfg.API == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+		return false
+	}
+	_, owner, repo, _, ok := route(strings.TrimPrefix(r.URL.Path, Prefix))
+	if !ok {
+		return false
+	}
+	ctx := r.Context()
+	current, err := h.cfg.API.CurrentRepoName(ctx, p, owner, repo)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		h.fail(w, r, p, err)
+		return true
+	}
+	// The path is /repos/<owner>/<repo>/... after the prefix and an optional
+	// api/v3: the repository is the segment after "/repos/<owner>/".
+	index := strings.Count(Prefix, "/") + 3
+	if strings.HasPrefix(strings.TrimPrefix(r.URL.Path, Prefix), "/api/v3/") {
+		index += 2
+	}
+	parts := strings.SplitN(r.URL.EscapedPath(), "/", index+2)
+	if len(parts) <= index {
+		return false
+	}
+	if decoded, err := url.PathUnescape(parts[index]); err != nil || decoded != repo {
+		return false
+	}
+	parts[index] = current
+	to := strings.Join(parts, "/")
+	if r.URL.RawQuery != "" {
+		to += "?" + r.URL.RawQuery
+	}
+	w.Header().Set("Location", to)
+	w.WriteHeader(http.StatusTemporaryRedirect)
+	return true
 }
 
 // route recognises the endpoints. ref is "" for /tarball.
@@ -234,7 +279,7 @@ func (h *Handler) pullFiles(w http.ResponseWriter, r *http.Request, p domain.Pri
 			jsonError(w, http.StatusForbidden, "Resource not accessible by integration")
 			return
 		}
-		h.fail(r.Context(), w, err)
+		h.fail(w, r, p, err)
 		return
 	}
 	if link != "" {
@@ -252,7 +297,7 @@ func (h *Handler) tarball(w http.ResponseWriter, r *http.Request, p domain.Princ
 	if r.Method == http.MethodHead {
 		name, err := h.cfg.API.TarballName(ctx, p, owner, repo, ref)
 		if err != nil {
-			h.fail(ctx, w, err)
+			h.fail(w, r, p, err)
 			return
 		}
 		setArchiveHeaders(w, name)
@@ -278,7 +323,7 @@ func (h *Handler) tarball(w http.ResponseWriter, r *http.Request, p domain.Princ
 		log := zerowrap.FromCtx(ctx)
 		log.Warn().Err(err).Msg("github api archive cut short")
 	default:
-		h.fail(ctx, w, err)
+		h.fail(w, r, p, err)
 	}
 }
 
@@ -356,9 +401,12 @@ func (h *Handler) authenticate(r *http.Request, addr string) (domain.Principal, 
 func credentials(r *http.Request) (string, bool) { return httpauth.Credentials(r) }
 
 // fail answers an error of a use case. A repository the caller cannot read is
-// as not found as one that does not exist.
-func (h *Handler) fail(ctx context.Context, w http.ResponseWriter, err error) {
+// as not found as one that does not exist; a former name of one it can read
+// redirects (redirectFormer).
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, p domain.Principal, err error) {
+	ctx := r.Context()
 	switch {
+	case errors.Is(err, domain.ErrNotFound) && h.redirectFormer(w, r, p):
 	case errors.Is(err, domain.ErrNotFound), domain.IsInvalid(err):
 		notFound(w)
 	case errors.Is(err, domain.ErrResourceExhausted):

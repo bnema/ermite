@@ -300,6 +300,7 @@ func TestTreeNavPrivateRepoIsMissing(t *testing.T) {
 			}
 			return domain.Repo{Name: name, Visibility: domain.VisibilityPrivate}, nil
 		}).Once()
+	repos.EXPECT().CurrentName(mock.Anything, domain.Anonymous(), repoName(t, "secret")).Return(domain.RepoName{}, domain.ErrNotFound).Once()
 	srv := newTestServer(t, Config{Repos: repos, Browse: mocks.NewBrowseService(t)})
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/secret/tree/main/src?nav", nil))

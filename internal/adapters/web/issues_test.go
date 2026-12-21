@@ -190,6 +190,7 @@ func TestIssueNotFound(t *testing.T) {
 	// A private repository, for an anonymous visitor.
 	priv := mocks.NewRepoService(t)
 	priv.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).Return(domain.Repo{}, domain.ErrNotFound)
+	priv.EXPECT().CurrentName(mock.Anything, mock.Anything, mock.Anything).Return(domain.RepoName{}, domain.ErrNotFound)
 	browse := mocks.NewBrowseService(t)
 	srv := newTestServer(t, Config{Repos: priv, Browse: browse, Issues: mocks.NewIssueService(t)})
 	rec := httptest.NewRecorder()

@@ -146,6 +146,24 @@ func (r *rig) stubUseCases(repos *mocks.RepoLookup) {
 			return domain.Repo{}, domain.ErrNotFound
 		}).Maybe()
 
+	// Former names: old-pub of pub, old-priv of priv (readable like it), and
+	// old-boom, whose lookup fails.
+	repos.EXPECT().CurrentName(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, p domain.Principal, n domain.RepoName) (domain.RepoName, error) {
+			switch n.String() {
+			case "old-pub":
+				return domain.ParseRepoName("pub")
+			case "old-priv":
+				priv, err := domain.ParseRepoName("priv")
+				if err == nil && p.Allows(domain.ScopeRepoRead, priv, "priv-id") {
+					return priv, nil
+				}
+			case "old-boom":
+				return domain.RepoName{}, errBoom{}
+			}
+			return domain.RepoName{}, domain.ErrNotFound
+		}).Maybe()
+
 	r.pushes.EXPECT().Open(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, p domain.Principal, _ domain.RepoName, create bool) (domain.RepoID, error) {
 			r.mu.Lock()

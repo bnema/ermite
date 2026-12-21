@@ -100,6 +100,10 @@ func (r *Repos) WithCIRunCleaner(c ports.CIRunCleaner) *Repos {
 // callers get domain.ErrUnauthenticated, other callers without it (a token
 // limited to some branches included) domain.ErrForbidden.
 func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.CreateRepoParams) (domain.Repo, error) {
+	return r.create(ctx, p, params, r.meta.Create)
+}
+
+func (r *Repos) create(ctx context.Context, p domain.Principal, params ports.CreateRepoParams, store func(context.Context, domain.Repo) error) (domain.Repo, error) {
 	if params.Name.IsZero() {
 		return domain.Repo{}, fmt.Errorf("%w: empty name", domain.ErrInvalidName)
 	}
@@ -141,7 +145,7 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 	if err != nil {
 		return domain.Repo{}, fmt.Errorf("stage repository %q: %w", repo.Name, err)
 	}
-	if err := r.meta.Create(ctx, repo); err != nil {
+	if err := store(ctx, repo); err != nil {
 		r.discard(cleanup, id)
 		if errors.Is(err, domain.ErrAlreadyExists) {
 			return domain.Repo{}, fmt.Errorf("repository %q: %w", repo.Name, domain.ErrAlreadyExists)
@@ -211,6 +215,33 @@ func (r *Repos) Get(ctx context.Context, p domain.Principal, name domain.RepoNam
 		return domain.Repo{}, domain.ErrNotFound
 	}
 	return repo, nil
+}
+
+// CurrentName returns the current name of the repository that former is a
+// former name of, for the redirects of the web and of Git over HTTPS. It is
+// domain.ErrNotFound when former is no former name of a live repository, and
+// when the principal may not read that repository, like a missing one.
+func (r *Repos) CurrentName(ctx context.Context, p domain.Principal, former domain.RepoName) (domain.RepoName, error) {
+	return currentName(ctx, r.meta, p, former)
+}
+
+// currentName is Repos.CurrentName over meta.
+func currentName(ctx context.Context, meta ports.RepoMetaStore, p domain.Principal, former domain.RepoName) (domain.RepoName, error) {
+	if former.IsZero() {
+		return domain.RepoName{}, fmt.Errorf("%w: empty name", domain.ErrInvalidName)
+	}
+	id, err := meta.LookupFormerName(ctx, former)
+	if err != nil {
+		return domain.RepoName{}, err
+	}
+	repo, err := meta.GetByID(ctx, id)
+	if err != nil {
+		return domain.RepoName{}, err
+	}
+	if !canRead(p, repo) {
+		return domain.RepoName{}, domain.ErrNotFound
+	}
+	return repo.Name, nil
 }
 
 // List returns the repositories the principal may read, ordered by name.

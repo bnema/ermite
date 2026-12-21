@@ -384,6 +384,9 @@ func (s *Server) ownerNamesARepo(r *http.Request) bool {
 	}
 	ctx := r.Context()
 	_, err := s.cfg.Repos.Get(ctx, principal(ctx), s.ownerRepo)
+	if errors.Is(err, domain.ErrNotFound) {
+		_, err = s.cfg.Repos.CurrentName(ctx, principal(ctx), s.ownerRepo)
+	}
 	switch {
 	case err == nil:
 		return true
@@ -475,6 +478,7 @@ func (s *Server) write(ctx context.Context, w http.ResponseWriter, r *http.Reque
 // to find the cause in the log.
 func (s *Server) fail(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, domain.ErrNotFound) && s.redirectFormer(ctx, w, r):
 	case errors.Is(err, domain.ErrNotFound), domain.IsInvalid(err):
 		s.write(ctx, w, r, http.StatusNotFound, s.notFoundPage())
 	case errors.Is(err, context.Canceled):
@@ -485,6 +489,46 @@ func (s *Server) fail(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		log.Error().Err(err).Str("request_id", id).Str("path", logPath(r.URL.Path)).Msg("web request failed")
 		s.write(ctx, w, r, http.StatusInternalServerError, s.errorPage(id))
 	}
+}
+
+// redirectFormer answers 307 Temporary Redirect, never cached, when a GET or
+// HEAD of a repository page found nothing and the repository segment of the
+// path is a former name of a repository the caller may read: to the same path
+// and query with only that segment replaced by the current name. It reports
+// whether it answered; lookup errors use the normal error response.
+func (s *Server) redirectFormer(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	seg := r.PathValue("repo")
+	name, err := domain.ParseRepoName(seg)
+	if err != nil {
+		return false
+	}
+	current, err := s.cfg.Repos.CurrentName(ctx, principal(ctx), name)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		s.fail(ctx, w, r, err)
+		return true
+	}
+	parts := strings.SplitN(r.URL.EscapedPath(), "/", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	if decoded, err := url.PathUnescape(parts[1]); err != nil || decoded != seg {
+		return false
+	}
+	parts[1] = current.String()
+	to := strings.Join(parts, "/")
+	if r.URL.RawQuery != "" {
+		to += "?" + r.URL.RawQuery
+	}
+	w.Header().Set("Cache-Control", noStore)
+	w.Header().Set("Location", to)
+	w.WriteHeader(http.StatusTemporaryRedirect)
+	return true
 }
 
 // errNotFound is returned by handlers for a resource that does not exist

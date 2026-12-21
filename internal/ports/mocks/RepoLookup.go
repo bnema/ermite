@@ -47,6 +47,78 @@ func (_m *RepoLookup) EXPECT() *RepoLookup_Expecter {
 	return &RepoLookup_Expecter{mock: &_m.Mock}
 }
 
+// CurrentName provides a mock function for the type RepoLookup
+func (_mock *RepoLookup) CurrentName(ctx context.Context, p domain.Principal, former domain.RepoName) (domain.RepoName, error) {
+	ret := _mock.Called(ctx, p, former)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CurrentName")
+	}
+
+	var r0 domain.RepoName
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName) (domain.RepoName, error)); ok {
+		return returnFunc(ctx, p, former)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, domain.RepoName) domain.RepoName); ok {
+		r0 = returnFunc(ctx, p, former)
+	} else {
+		r0 = ret.Get(0).(domain.RepoName)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.Principal, domain.RepoName) error); ok {
+		r1 = returnFunc(ctx, p, former)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// RepoLookup_CurrentName_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CurrentName'
+type RepoLookup_CurrentName_Call struct {
+	*mock.Call
+}
+
+// CurrentName is a helper method to define mock.On call
+//   - ctx context.Context
+//   - p domain.Principal
+//   - former domain.RepoName
+func (_e *RepoLookup_Expecter) CurrentName(ctx any, p any, former any) *RepoLookup_CurrentName_Call {
+	return &RepoLookup_CurrentName_Call{Call: _e.mock.On("CurrentName", ctx, p, former)}
+}
+
+func (_c *RepoLookup_CurrentName_Call) Run(run func(ctx context.Context, p domain.Principal, former domain.RepoName)) *RepoLookup_CurrentName_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.Principal
+		if args[1] != nil {
+			arg1 = args[1].(domain.Principal)
+		}
+		var arg2 domain.RepoName
+		if args[2] != nil {
+			arg2 = args[2].(domain.RepoName)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *RepoLookup_CurrentName_Call) Return(repoName domain.RepoName, err error) *RepoLookup_CurrentName_Call {
+	_c.Call.Return(repoName, err)
+	return _c
+}
+
+func (_c *RepoLookup_CurrentName_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, former domain.RepoName) (domain.RepoName, error)) *RepoLookup_CurrentName_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Get provides a mock function for the type RepoLookup
 func (_mock *RepoLookup) Get(ctx context.Context, p domain.Principal, name domain.RepoName) (domain.Repo, error) {
 	ret := _mock.Called(ctx, p, name)

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/cgi"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -289,11 +290,54 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		repoID = repo.ID
 	}
 	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) && h.redirectFormer(w, r, rt, name, principal) {
+			return
+		}
 		h.denied(ctx, w, principal, err)
 		return
 	}
 
 	h.serveBackend(w, r, rt, name, repoID, principal, clientlimit.Key(addr))
+}
+
+// redirectFormer answers 307 Temporary Redirect when name is a former name
+// of a repository the principal may read: to the same URL with the current
+// name, the /<owner>/ form, a .git suffix and the query kept, never cached.
+// The fetches and the ref advertisement of a push redirect; the pack of a
+// push (git-receive-pack) does not, as git follows only the first request of
+// a command. It reports whether it answered, which a failure to tell does
+// with 500.
+func (h *Handler) redirectFormer(w http.ResponseWriter, r *http.Request, rt route, name domain.RepoName, p domain.Principal) bool {
+	if rt.suffix == serviceReceive {
+		return false
+	}
+	ctx := r.Context()
+	current, err := h.cfg.Repos.CurrentName(ctx, p, name)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return false
+	case err != nil:
+		log := zerowrap.FromCtx(ctx)
+		log.Error().Err(err).Str("repo", name.String()).Msg("resolve former repository name")
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return true
+	}
+	w.Header().Set("Location", formerLocation(r, rt, current))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusTemporaryRedirect)
+	return true
+}
+
+// formerLocation is the path and query of r with the repository segment of rt
+// replaced by current, keeping its .git suffix.
+func formerLocation(r *http.Request, rt route, current domain.RepoName) string {
+	head := strings.TrimSuffix(strings.TrimSuffix(r.URL.Path, "/"+rt.suffix), rt.repo)
+	seg := current.String()
+	if strings.HasSuffix(rt.repo, ".git") {
+		seg += ".git"
+	}
+	u := url.URL{Path: head + seg + "/" + rt.suffix, RawQuery: r.URL.RawQuery}
+	return u.String()
 }
 
 // authenticate reads the credentials of the request. No credentials is the

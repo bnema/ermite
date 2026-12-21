@@ -48,6 +48,84 @@ func (_m *GitHubAPIService) EXPECT() *GitHubAPIService_Expecter {
 	return &GitHubAPIService_Expecter{mock: &_m.Mock}
 }
 
+// CurrentRepoName provides a mock function for the type GitHubAPIService
+func (_mock *GitHubAPIService) CurrentRepoName(ctx context.Context, p domain.Principal, owner string, repo string) (string, error) {
+	ret := _mock.Called(ctx, p, owner, repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CurrentRepoName")
+	}
+
+	var r0 string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, string, string) (string, error)); ok {
+		return returnFunc(ctx, p, owner, repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.Principal, string, string) string); ok {
+		r0 = returnFunc(ctx, p, owner, repo)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.Principal, string, string) error); ok {
+		r1 = returnFunc(ctx, p, owner, repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// GitHubAPIService_CurrentRepoName_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CurrentRepoName'
+type GitHubAPIService_CurrentRepoName_Call struct {
+	*mock.Call
+}
+
+// CurrentRepoName is a helper method to define mock.On call
+//   - ctx context.Context
+//   - p domain.Principal
+//   - owner string
+//   - repo string
+func (_e *GitHubAPIService_Expecter) CurrentRepoName(ctx any, p any, owner any, repo any) *GitHubAPIService_CurrentRepoName_Call {
+	return &GitHubAPIService_CurrentRepoName_Call{Call: _e.mock.On("CurrentRepoName", ctx, p, owner, repo)}
+}
+
+func (_c *GitHubAPIService_CurrentRepoName_Call) Run(run func(ctx context.Context, p domain.Principal, owner string, repo string)) *GitHubAPIService_CurrentRepoName_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.Principal
+		if args[1] != nil {
+			arg1 = args[1].(domain.Principal)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *GitHubAPIService_CurrentRepoName_Call) Return(s string, err error) *GitHubAPIService_CurrentRepoName_Call {
+	_c.Call.Return(s, err)
+	return _c
+}
+
+func (_c *GitHubAPIService_CurrentRepoName_Call) RunAndReturn(run func(ctx context.Context, p domain.Principal, owner string, repo string) (string, error)) *GitHubAPIService_CurrentRepoName_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetRepo provides a mock function for the type GitHubAPIService
 func (_mock *GitHubAPIService) GetRepo(ctx context.Context, p domain.Principal, owner string, repo string) ([]byte, error) {
 	ret := _mock.Called(ctx, p, owner, repo)

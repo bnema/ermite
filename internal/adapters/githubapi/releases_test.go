@@ -245,7 +245,9 @@ func TestReleaseErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			New(Config{}).failRelease(t.Context(), w, tc.p, tc.err, tc.kind, "")
+			// A POST: the not-found case asks for no former name.
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, Prefix+"/repos/acme/proj/releases", nil)
+			New(Config{}).failRelease(w, r, tc.p, tc.err, tc.kind, "")
 			require.Equal(t, tc.status, w.Code)
 			require.Equal(t, tc.body, w.Body.String())
 			require.NotContains(t, w.Body.String(), "private diagnostic")

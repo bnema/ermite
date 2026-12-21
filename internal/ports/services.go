@@ -35,6 +35,11 @@ type Revalidator interface {
 // part of RepoService.
 type RepoLookup interface {
 	Get(ctx context.Context, p domain.Principal, name domain.RepoName) (domain.Repo, error)
+	// CurrentName returns the current name of the repository that former is
+	// a former name of (see RepoMetaStore.LookupFormerName), for redirects.
+	// It is domain.ErrNotFound when former is no former name of a live
+	// repository or the principal may not read that repository.
+	CurrentName(ctx context.Context, p domain.Principal, former domain.RepoName) (domain.RepoName, error)
 }
 
 // RepoService is the repository use cases the API serves. *usecase.Repos
@@ -85,6 +90,12 @@ type GitHubAPIService interface {
 	// that reads the repository without it gets domain.ErrForbidden (GitHub: 403
 	// "Resource not accessible by integration").
 	ListPullFiles(ctx context.Context, p domain.Principal, owner, repo string, number int64, page, perPage int) (body []byte, link string, err error)
+	// CurrentRepoName returns the current name of the repository that repo,
+	// under the owner of the forge, is a former name of (see
+	// RepoLookup.CurrentName), for redirects. It is domain.ErrNotFound for
+	// another owner, a name that is no former name of a live repository, and
+	// a repository the principal may not read.
+	CurrentRepoName(ctx context.Context, p domain.Principal, owner, repo string) (string, error)
 }
 
 // BrowseService is the read side of a repository's content. *usecase.Browse

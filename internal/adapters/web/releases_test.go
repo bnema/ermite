@@ -456,6 +456,7 @@ func TestReleaseTokenDoesNotAuthorizeWebPage(t *testing.T) {
 	repo := repoName(t, "proj")
 	repos := mocks.NewRepoService(t)
 	repos.EXPECT().Get(mock.Anything, domain.Anonymous(), repo).Return(domain.Repo{}, domain.ErrNotFound).Once()
+	repos.EXPECT().CurrentName(mock.Anything, domain.Anonymous(), repo).Return(domain.RepoName{}, domain.ErrNotFound).Once()
 	srv := newTestServer(t, Config{Auth: mocks.NewAuthService(t), Repos: repos, Browse: mocks.NewBrowseService(t), Releases: mocks.NewReleaseService(t)})
 	r := httptest.NewRequest("GET", "/proj/releases", nil)
 	r.Header.Set("Authorization", "Bearer stored")

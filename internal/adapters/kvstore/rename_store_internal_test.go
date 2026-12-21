@@ -266,6 +266,20 @@ func TestRenameKeepsABoundedNumberOfFormerNames(t *testing.T) {
 	requireFormerName(t, s, name(renames-1), id)
 }
 
+func TestFirstPushCannotReclaimName(t *testing.T) {
+	s := openInternal(t)
+	ctx := t.Context()
+	snap := s.db.Snapshot(ctx)
+	id := newRepo(t, s, "foo")
+	rename(t, s, id, "bar")
+	repo := domain.Repo{Name: mustRepoName(t, "foo"), ID: domain.NewRepoID(), Visibility: domain.VisibilityPrivate}
+	val, err := encodeRepo(repo)
+	require.NoError(t, err)
+	require.ErrorIs(t, s.createOnce(ctx, snap, repo, val, false), kv.ErrConflict)
+	require.ErrorIs(t, s.CreateOnPush(ctx, repo), domain.ErrNotFound)
+	requireFormerName(t, s, repo.Name, id)
+}
+
 // LookupFormerName resolves no live name, even one with a stale record.
 func TestLookupFormerNameIgnoresALiveName(t *testing.T) {
 	ctx := context.Background()
@@ -326,7 +340,7 @@ func TestReclaimOnAStaleSnapshotConflicts(t *testing.T) {
 			repo := domain.Repo{ID: domain.NewRepoID(), Name: mustRepoName(t, "a"), Visibility: domain.VisibilityPrivate}
 			val, err := encodeRepo(repo)
 			require.NoError(t, err)
-			require.ErrorIs(t, s.createOnce(ctx, snap, repo, val), kv.ErrConflict)
+			require.ErrorIs(t, s.createOnce(ctx, snap, repo, val, true), kv.ErrConflict)
 			_, err = s.Get(ctx, repo.Name)
 			require.ErrorIs(t, err, domain.ErrNotFound)
 			assert.Equal(t, before, formerNamesOf(t, s, x), "the reverse index is not rewritten")

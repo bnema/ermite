@@ -92,6 +92,8 @@ Served at `github.api_url` (`/-/github/api`):
 
 Any other path is GitHub's `404`, so an action that needs more fails as on a GitHub instance without that feature.
 
+A `GET` or `HEAD` that names a repository by a former name redirects (307) to its current name for a caller that can read it, release routes included.
+
 ## Concurrency
 
 By default, a newer branch push cancels running and pending runs of the same

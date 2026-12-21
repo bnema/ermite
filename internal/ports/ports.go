@@ -30,6 +30,8 @@ type RepoMetaStore interface {
 	// name of another repository is free: the new repository takes it, and the
 	// name no longer leads to the other one (LookupFormerName).
 	Create(ctx context.Context, repo domain.Repo) error
+	// CreateOnPush never reclaims a former name, even across concurrent renames.
+	CreateOnPush(ctx context.Context, repo domain.Repo) error
 	// Get returns the repository, or domain.ErrNotFound.
 	Get(ctx context.Context, name domain.RepoName) (domain.Repo, error)
 	// GetByID returns the repository of ID id under its current name, or
