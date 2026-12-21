@@ -91,10 +91,18 @@ func TestDescribe(t *testing.T) {
 			[]string{"not found: repository \"x\" not found"}},
 		{"permission denied", authed, connect.NewError(connect.CodePermissionDenied, "missing scope repo:admin"),
 			[]string{"permission denied: missing scope repo:admin", "token list"}},
+		{"permission denied with the domain prefix", authed, connect.NewError(connect.CodePermissionDenied, "forbidden: missing scope repo:admin"),
+			[]string{"permission denied: missing scope repo:admin", "token list"}},
+		{"bare domain permission denied", authed, connect.NewError(connect.CodePermissionDenied, "forbidden"),
+			[]string{"permission denied (the token lacks"}},
 		{"already exists", authed, connect.NewError(connect.CodeAlreadyExists, "name taken"),
 			[]string{"already exists: name taken"}},
 		{"invalid", authed, connect.NewError(connect.CodeInvalidArgument, "bad name").WithRemote(),
 			[]string{"invalid request: bad name"}},
+		{"invalid with the domain prefix", authed, connect.NewError(connect.CodeInvalidArgument, "invalid argument: bad name").WithRemote(),
+			[]string{"invalid request: bad name"}},
+		{"bare domain invalid", authed, connect.NewError(connect.CodeInvalidArgument, "invalid argument").WithRemote(),
+			[]string{"invalid request"}},
 		{"invalid raised by the client library", authed, connect.NewError(connect.CodeInvalidArgument, "protocol error: incomplete envelope"),
 			[]string{"connection to http://srv.test broke", "incomplete envelope"}},
 		{"precondition", authed, connect.NewError(connect.CodeFailedPrecondition, "no such branch"),
@@ -104,7 +112,13 @@ func TestDescribe(t *testing.T) {
 		{"bare domain precondition", authed, connect.NewError(connect.CodeFailedPrecondition, "failed precondition"),
 			[]string{"precondition failed"}},
 		{"aborted", authed, connect.NewError(connect.CodeAborted, "conflict"),
-			[]string{"conflict with a concurrent change; try again: conflict"}},
+			[]string{"conflict with a concurrent change; try again"}},
+		{"aborted with the domain prefix", authed, connect.NewError(connect.CodeAborted, "conflict: head moved"),
+			[]string{"conflict with a concurrent change; try again: head moved"}},
+		{"resource exhausted with the domain prefix", authed, connect.NewError(connect.CodeResourceExhausted, "resource exhausted: too many watchers"),
+			[]string{"too many requests: too many watchers"}},
+		{"bare domain resource exhausted", authed, connect.NewError(connect.CodeResourceExhausted, "resource exhausted"),
+			[]string{"too many requests"}},
 		{"unavailable", authed, connect.NewError(connect.CodeUnavailable, "connection refused"),
 			[]string{"cannot reach the server at http://srv.test", "connection refused"}},
 		{"unimplemented", authed, connect.NewError(connect.CodeUnimplemented, "x"),
@@ -130,6 +144,10 @@ func TestDescribe(t *testing.T) {
 			assert.NotContains(t, got.Error(), "not found: not found", "the prefix once")
 			assert.NotContains(t, got.Error(), "already exists: already exists", "the prefix once")
 			assert.NotContains(t, got.Error(), "failed precondition", "the code once")
+			assert.NotContains(t, got.Error(), "invalid argument", "the code once")
+			assert.NotContains(t, got.Error(), "forbidden", "the code once")
+			assert.NotContains(t, got.Error(), "resource exhausted", "the code once")
+			assert.NotContains(t, got.Error(), "try again: conflict", "the code once")
 			assert.NotContains(t, got.Error(), "\n")
 			assert.NotContains(t, got.Error(), "[", "no connect code prefix")
 			assert.ErrorIs(t, got, tt.err, "the original error stays reachable")
