@@ -39,15 +39,23 @@ func (c *Client) Describe(err error) error {
 	msg := oneLine(ce.Message())
 	// with prefixes the message with what the code means, once: the server
 	// sends the text of its error, which often starts with it already
-	// ("not found: repository …").
-	with := func(prefix string) string {
-		if msg == "" || msg == prefix {
+	// ("not found: repository …"), sometimes in other words (alias, "failed
+	// precondition: …" for "precondition failed").
+	with := func(prefix string, aliases ...string) string {
+		rest := msg
+		for _, p := range append([]string{prefix}, aliases...) {
+			if rest == p {
+				return prefix
+			}
+			if r, ok := strings.CutPrefix(rest, p+": "); ok {
+				rest = r
+				break
+			}
+		}
+		if rest == "" {
 			return prefix
 		}
-		if strings.HasPrefix(msg, prefix+": ") {
-			return msg
-		}
-		return prefix + ": " + msg
+		return prefix + ": " + rest
 	}
 	var text string
 	switch ce.Code() {
@@ -74,7 +82,7 @@ func (c *Client) Describe(err error) error {
 		}
 		text = with("invalid request")
 	case connect.CodeFailedPrecondition:
-		text = with("precondition failed")
+		text = with("precondition failed", "failed precondition")
 	case connect.CodeAborted:
 		text = with("conflict with a concurrent change; try again")
 	case connect.CodeUnavailable:

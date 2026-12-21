@@ -159,7 +159,7 @@ func TestFileNavScriptOnlyOnTheFilePage(t *testing.T) {
 	require.NotEmpty(t, script)
 	assert.Contains(t, serveNav(t, dirs, "/r/blob/main/README.md"), `<script src="`+script+`" defer>`)
 	// A page with a rail and the real assets, but no file tree.
-	other := renderToString(t, Shell(Layout{HasRail: true, Assets: srv.assets.urls}, summaryRail(SummaryPage{})))
+	other := renderToString(t, Shell(Layout{HasRail: true, Assets: srv.assets.urls}, summaryRail(Layout{}, SummaryPage{})))
 	assert.Contains(t, other, srv.assets.urls.Rail, "the assets are in the page")
 	assert.NotContains(t, other, script)
 }

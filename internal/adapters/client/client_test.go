@@ -99,6 +99,10 @@ func TestDescribe(t *testing.T) {
 			[]string{"connection to http://srv.test broke", "incomplete envelope"}},
 		{"precondition", authed, connect.NewError(connect.CodeFailedPrecondition, "no such branch"),
 			[]string{"precondition failed: no such branch"}},
+		{"precondition with the domain prefix", authed, connect.NewError(connect.CodeFailedPrecondition, "failed precondition: conflicts with main: a.txt: rebase and push again"),
+			[]string{"precondition failed: conflicts with main: a.txt: rebase and push again"}},
+		{"bare domain precondition", authed, connect.NewError(connect.CodeFailedPrecondition, "failed precondition"),
+			[]string{"precondition failed"}},
 		{"aborted", authed, connect.NewError(connect.CodeAborted, "conflict"),
 			[]string{"conflict with a concurrent change; try again: conflict"}},
 		{"unavailable", authed, connect.NewError(connect.CodeUnavailable, "connection refused"),
@@ -125,6 +129,7 @@ func TestDescribe(t *testing.T) {
 			}
 			assert.NotContains(t, got.Error(), "not found: not found", "the prefix once")
 			assert.NotContains(t, got.Error(), "already exists: already exists", "the prefix once")
+			assert.NotContains(t, got.Error(), "failed precondition", "the code once")
 			assert.NotContains(t, got.Error(), "\n")
 			assert.NotContains(t, got.Error(), "[", "no connect code prefix")
 			assert.ErrorIs(t, got, tt.err, "the original error stays reachable")

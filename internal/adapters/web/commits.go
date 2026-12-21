@@ -56,6 +56,9 @@ func (s *Server) commits(ctx context.Context, r *http.Request) (templ.Component,
 	}
 	sel, ok := d.locate(r.PathValue("rest"))
 	if !ok {
+		if page, empty := s.emptyTab(ctx, d, r.PathValue("rest")); empty {
+			return page, http.StatusOK, nil
+		}
 		return nil, 0, errNotFound
 	}
 	token := r.URL.Query().Get("page")
