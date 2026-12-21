@@ -325,7 +325,7 @@ func TestTrafficHitFollowsTheRepositoryOfItsAdmission(t *testing.T) {
 	tr.Hit(old, domain.TrafficView, netip.MustParseAddr("192.0.2.1"), "Mozilla", "")
 	tr.Hit(old, domain.TrafficClone, netip.MustParseAddr("192.0.2.2"), "git/2.50", "")
 	tr.Hit(gone, domain.TrafficView, netip.MustParseAddr("192.0.2.3"), "Mozilla", "")
-	_, err = db.Rename(ctx, id, renamed)
+	_, err = db.Rename(ctx, id, old, renamed)
 	require.NoError(t, err)
 	require.NoError(t, deleteNamed(ctx, db, gone))
 	// Created again with an older creation time: only the ID tells them apart.
