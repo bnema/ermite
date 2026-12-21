@@ -8,6 +8,7 @@ package githttp
 
 import (
 	"cmp"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
@@ -500,6 +501,7 @@ func (h *Handler) serveBackend(w http.ResponseWriter, r *http.Request, rt route,
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
+	defer func() { _ = req.Body.Close() }()
 
 	if h.cfg.Traffic != nil && rt.suffix == serviceUpload {
 		ip, _ := netip.ParseAddr(clientlimit.ClientAddr(r, h.cfg.TrustedProxies))
@@ -546,13 +548,24 @@ func (h *Handler) backendRequest(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	req.Header = make(http.Header, 5)
-	for _, k := range []string{"Content-Type", "Content-Encoding", "Accept", "User-Agent"} {
+	for _, k := range []string{"Content-Type", "Accept", "User-Agent"} {
 		if v := r.Header.Get(k); v != "" {
 			req.Header.Set(k, v)
 		}
 	}
 	if v := r.Header.Get("Git-Protocol"); v != "" && len(v) <= maxGitProtocolLen && gitProtocolRe.MatchString(v) {
 		req.Header.Set("Git-Protocol", v)
+	}
+
+	var enc string
+	if vals := r.Header.Values("Content-Encoding"); len(vals) > 0 {
+		if len(vals) > 1 {
+			return nil, http.StatusUnsupportedMediaType
+		}
+		enc = strings.ToLower(strings.TrimSpace(vals[0]))
+		if strings.Contains(enc, ",") {
+			return nil, http.StatusUnsupportedMediaType
+		}
 	}
 
 	body := &deadlineBody{
@@ -564,12 +577,46 @@ func (h *Handler) backendRequest(w http.ResponseWriter, r *http.Request, rt rout
 	} else {
 		body.until = time.Now().Add(fetchBodyTimeout)
 	}
-	req.Body = body
-	if r.ContentLength < 0 || len(r.TransferEncoding) > 0 {
+
+	switch enc {
+	case "", "identity":
+		req.Body = body
+		if r.ContentLength < 0 || len(r.TransferEncoding) > 0 {
+			req.ContentLength = -1
+			req.TransferEncoding = nil
+		}
+	case "gzip", "x-gzip":
+		gz, err := gzip.NewReader(body)
+		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				return nil, http.StatusRequestEntityTooLarge
+			}
+			return nil, http.StatusBadRequest
+		}
+		req.Body = http.MaxBytesReader(w, &gzipBody{gz: gz, under: body}, limit)
 		req.ContentLength = -1
 		req.TransferEncoding = nil
+	default:
+		return nil, http.StatusUnsupportedMediaType
 	}
 	return req, 0
+}
+
+// gzipBody closes both the gzip reader and the underlying bounded body.
+type gzipBody struct {
+	gz    *gzip.Reader
+	under io.Closer
+}
+
+func (g *gzipBody) Read(p []byte) (int, error) { return g.gz.Read(p) }
+func (g *gzipBody) Close() error {
+	err1 := g.gz.Close()
+	err2 := g.under.Close()
+	if err1 != nil {
+		return err1
+	}
+	return err2
 }
 
 // deadlineBody bounds the time a client takes to send a request body, which
