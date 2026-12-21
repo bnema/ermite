@@ -351,9 +351,10 @@ func newRepoEditCmd(env *cliEnv) *cobra.Command {
 	var issues string
 	cmd := &cobra.Command{
 		Use:   "edit <name>",
-		Short: "Change a repository's description, topics, visibility, default branch, merge settings or issues",
+		Short: "Rename a repository or edit its settings",
 		Long: "Change only the fields given as flags. --description \"\" and --topics \"\" clear those fields.\n" +
 			"The default branch must exist. Needs repo:admin.\n" +
+			"Use --name NEW with an unrestricted token to rename. Update remotes and OIDC policies.\n" +
 			"\n" +
 			"--merge-modes lists allowed modes: fast-forward, squash, merge (all by default).\n" +
 			"It keeps only listed modes: --merge-modes fast-forward,squash disables merge commits.\n" +

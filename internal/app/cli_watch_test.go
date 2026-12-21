@@ -23,6 +23,20 @@ func evt(id string, kind func(*ermite.Event)) *ermite.WatchResponse {
 	return &ermite.WatchResponse{Event: e}
 }
 
+func TestWatchRename(t *testing.T) {
+	t.Parallel()
+	for _, old := range []string{"before", ""} {
+		e, ok := toJSONEvent(evt("1", func(e *ermite.Event) {
+			e.Kind = &ermite.Event_RepoRenamed{RepoRenamed: &ermite.RepoRenamed{OldName: old, Repo: repoAlpha}}
+		}).GetEvent(), "")
+		require.True(t, ok)
+		assert.Equal(t, "repo_renamed", e.Type)
+		assert.Equal(t, old, e.OldName)
+		assert.Equal(t, "alpha", e.Repo)
+		assert.Equal(t, old != "", strings.Contains(eventLine(e), "before -> alpha"))
+	}
+}
+
 // sampleEvents is one of each kind, plus a kind this client does not know.
 func sampleEvents() []*ermite.WatchResponse {
 	return []*ermite.WatchResponse{
