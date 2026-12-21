@@ -575,3 +575,31 @@ func TestRunnerPriorityDurations(t *testing.T) {
 	_, err = load()
 	require.NoError(t, err)
 }
+
+func TestMirrorAcceptNewHostKeys(t *testing.T) {
+	env := map[string]string{
+		config.EnvDataDir: "/data", config.EnvPublicURL: "https://forge.example.org",
+		config.EnvAdminToken: "0123456789abcdef0123456789abcdef",
+	}
+	load := func() (config.Config, error) {
+		return config.Load(func(k string) string { return env[k] })
+	}
+	c, err := load()
+	require.NoError(t, err)
+	assert.False(t, c.MirrorAcceptNewHostKeys, "strict host key checking is the default")
+	for _, v := range []string{"1", "true", " TRUE "} {
+		env[config.EnvMirrorAcceptNewHostKeys] = v
+		c, err = load()
+		require.NoError(t, err)
+		assert.True(t, c.MirrorAcceptNewHostKeys, v)
+	}
+	for _, v := range []string{"0", "false", " FALSE "} {
+		env[config.EnvMirrorAcceptNewHostKeys] = v
+		c, err = load()
+		require.NoError(t, err)
+		assert.False(t, c.MirrorAcceptNewHostKeys, v)
+	}
+	env[config.EnvMirrorAcceptNewHostKeys] = "yes"
+	_, err = load()
+	require.ErrorContains(t, err, config.EnvMirrorAcceptNewHostKeys)
+}
