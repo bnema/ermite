@@ -352,15 +352,12 @@ func (c *CI) handleRef(ctx context.Context, t ciTrigger, u domain.RefUpdate, tag
 }
 
 // triggerRepo reads the repository of a trigger by its ID: ok is false when it
-// was deleted meanwhile (one created again under its name has another ID), or
-// renamed (the Git work of the trigger goes by the name it saw).
+// was deleted meanwhile (one created again under its name has another ID). A
+// repository renamed since is the same one: its runs are created under the
+// name it has now (the Git work of the trigger goes by the ID).
 func (c *CI) triggerRepo(ctx context.Context, t ciTrigger) (domain.Repo, bool) {
 	repo, err := c.cfg.Meta.GetByID(ctx, t.repoID)
 	if err != nil {
-		return domain.Repo{}, false
-	}
-	if repo.Name != t.repo {
-		ctxLog(ctx).Info().Str("repo", t.repo.String()).Msg("ci trigger of a repository renamed since: no run")
 		return domain.Repo{}, false
 	}
 	return repo, true

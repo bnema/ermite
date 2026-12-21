@@ -2193,7 +2193,12 @@ type CIActionResolution struct {
 	NameWithOwner string `protobuf:"bytes,2,opt,name=name_with_owner,json=nameWithOwner,proto3" json:"name_with_owner,omitempty"`
 	ResolvedSha   string `protobuf:"bytes,3,opt,name=resolved_sha,json=resolvedSha,proto3" json:"resolved_sha,omitempty"`
 	// 1 = github.com, 2 = this server (the numbers of ActionSource).
-	Source        int32 `protobuf:"varint,4,opt,name=source,proto3" json:"source,omitempty"`
+	Source int32 `protobuf:"varint,4,opt,name=source,proto3" json:"source,omitempty"`
+	// repo_id is the repository of this server the reference resolved to
+	// (source 2): the answers and the calls of the attempt, and those a re-run
+	// of the failed jobs copies, read it by that ID. Empty for github.com, and
+	// for a resolution stored before the field existed (read by name).
+	RepoId        string `protobuf:"bytes,5,opt,name=repo_id,json=repoId,proto3" json:"repo_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2254,6 +2259,13 @@ func (x *CIActionResolution) GetSource() int32 {
 		return x.Source
 	}
 	return 0
+}
+
+func (x *CIActionResolution) GetRepoId() string {
+	if x != nil {
+		return x.RepoId
+	}
+	return ""
 }
 
 // CIAnnotation is a message attached to a step of a job.
@@ -3103,12 +3115,13 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"\arepo_id\x18\r \x01(\tR\x06repoId\x1a>\n" +
 	"\x10PermissionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x89\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa2\x01\n" +
 	"\x12CIActionResolution\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12&\n" +
 	"\x0fname_with_owner\x18\x02 \x01(\tR\rnameWithOwner\x12!\n" +
 	"\fresolved_sha\x18\x03 \x01(\tR\vresolvedSha\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\x05R\x06source\"\x87\x02\n" +
+	"\x06source\x18\x04 \x01(\x05R\x06source\x12\x17\n" +
+	"\arepo_id\x18\x05 \x01(\tR\x06repoId\"\x87\x02\n" +
 	"\fCIAnnotation\x127\n" +
 	"\x05level\x18\x01 \x01(\x0e2!.ermite.storage.CIAnnotationLevelR\x05level\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +

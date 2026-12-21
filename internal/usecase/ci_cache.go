@@ -65,6 +65,20 @@ type cacheLinks struct {
 // repoFullName is the owner/repo name the runner knows a repository by.
 func (c *CI) repoFullName(repo domain.RepoName) string { return c.cfg.Owner + "/" + repo.String() }
 
+// contextsRepository is github.repository in the contexts of a job, "" when
+// they have none.
+func contextsRepository(contextsJSON string) string {
+	var ctxs struct {
+		GitHub struct {
+			Repository string `json:"repository"`
+		} `json:"github"`
+	}
+	if json.Unmarshal([]byte(contextsJSON), &ctxs) != nil {
+		return ""
+	}
+	return ctxs.GitHub.Repository
+}
+
 // cacheScope is the scope of the jobs of a run (an attempt: a re-run that
 // lowers the trust lowers the scope); src is what the run was created from: its
 // github context gives the default branch of that moment, its RepoID the

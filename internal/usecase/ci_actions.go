@@ -185,8 +185,9 @@ func (c *CI) answer(ctx context.Context, rs *runState, j *domain.CIJob, p action
 	// from anywhere else: not from github.com under the same name, whatever
 	// source an earlier resolution of the attempt stored. It answers as a
 	// repository that does not exist. (When it does not exist on this server, a
-	// stored ermite resolution has nothing to serve either.)
-	repo, onErmite, err := c.ermiteRepoOf(ctx, p)
+	// stored ermite resolution has nothing to serve either, nor one whose
+	// repository is gone, whatever has its name now.)
+	repo, onErmite, err := c.resolvedRepoOf(ctx, p, res)
 	if err != nil {
 		return ports.ResolvedAction{}, err
 	}
@@ -199,6 +200,11 @@ func (c *CI) answer(ctx context.Context, rs *runState, j *domain.CIJob, p action
 	}
 	switch res.Source {
 	case domain.CIActionGitHub:
+		if onErmite && viaFormerName(p, repo) {
+			// Resolved on github.com before the name became a former name of
+			// a repository of this server: never served from there.
+			return notFound, nil
+		}
 		// The case the workflow wrote: the stored resolution is shared by
 		// spellings that differ only by case, and github.com ignores it.
 		ra.NameWithOwner = p.owner + "/" + p.repo
@@ -207,7 +213,10 @@ func (c *CI) answer(ctx context.Context, rs *runState, j *domain.CIJob, p action
 		if !onErmite {
 			return notFound, nil
 		}
-		ra.TarballURL = c.cfg.PublicURL + apiPath + "/repos/" + res.NameWithOwner + "/tarball/" + res.ResolvedSHA
+		// The name the repository has now: the archive token is bound to it,
+		// whatever name the stored resolution was made under.
+		ra.NameWithOwner = c.repoFullName(repo.Name)
+		ra.TarballURL = c.cfg.PublicURL + apiPath + "/repos/" + ra.NameWithOwner + "/tarball/" + res.ResolvedSHA
 		ra.Token = c.archiveToken(rs, j, repo, res.ResolvedSHA)
 	}
 	return ra, nil
@@ -235,10 +244,13 @@ func (c *CI) archiveToken(rs *runState, j *domain.CIJob, repo domain.Repo, sha s
 }
 
 // ermiteRepoOf finds the repository of this server that a reference names: the
-// owner is ERMITE_OWNER (without regard to case) and the repository exists. ok
-// is false for any other reference, which github.com serves. It is the one
-// place that decides the source of an action, for a first resolution and for the
-// answer from a stored one.
+// owner is ERMITE_OWNER (without regard to case) and the repository exists
+// under that name, or had it before a rename (the rename record leads to it,
+// by its ID). ok is false for any other reference, which github.com serves: a
+// former name of a repository of this server never reaches github.com, even
+// when the pusher cannot read the repository (the callers then answer as for
+// any repository it cannot read). It is the one place that decides the source
+// of an action, for a first resolution and for the answer from a stored one.
 func (c *CI) ermiteRepoOf(ctx context.Context, a actionRef) (repo domain.Repo, ok bool, err error) {
 	if !domain.OwnerMatches(c.cfg.Owner, a.owner) {
 		return domain.Repo{}, false, nil
@@ -250,11 +262,55 @@ func (c *CI) ermiteRepoOf(ctx context.Context, a actionRef) (repo domain.Repo, o
 	repo, err = c.cfg.Meta.Get(ctx, name)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
+		return c.renamedRepoOf(ctx, name)
+	case err != nil:
+		return domain.Repo{}, false, err
+	}
+	return repo, true, nil
+}
+
+// renamedRepoOf finds the repository that had the name name before a rename.
+// ok is false when the name is no former name of a live repository.
+func (c *CI) renamedRepoOf(ctx context.Context, name domain.RepoName) (domain.Repo, bool, error) {
+	id, err := c.cfg.Meta.LookupFormerName(ctx, name)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return domain.Repo{}, false, nil
+	case err != nil:
+		return domain.Repo{}, false, err
+	}
+	return c.repoByID(ctx, id)
+}
+
+// repoByID reads the repository of ID id under its current name; ok is false
+// when it is gone (deleted, even when another took its name).
+func (c *CI) repoByID(ctx context.Context, id domain.RepoID) (domain.Repo, bool, error) {
+	repo, err := c.cfg.Meta.GetByID(ctx, id)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
 		return domain.Repo{}, false, nil
 	case err != nil:
 		return domain.Repo{}, false, err
 	}
 	return repo, true, nil
+}
+
+// viaFormerName reports whether ermiteRepoOf found repo for a through a rename
+// record: the name a holds is not the repository's.
+func viaFormerName(a actionRef, repo domain.Repo) bool {
+	return !strings.EqualFold(a.repo, repo.Name.String())
+}
+
+// resolvedRepoOf is the repository of this server that a stored resolution of
+// a is served from: the one of the ID it resolved to (ok is false when that
+// repository is gone, whatever has its name now), else, for a resolution of
+// github.com or one stored before the ID was, the one a names now
+// (ermiteRepoOf).
+func (c *CI) resolvedRepoOf(ctx context.Context, a actionRef, res domain.CIActionResolution) (domain.Repo, bool, error) {
+	if res.Source == domain.CIActionErmite && res.RepoID != "" {
+		return c.repoByID(ctx, res.RepoID)
+	}
+	return c.ermiteRepoOf(ctx, a)
 }
 
 // pusherAccess is who the actions of a run are resolved on behalf of: the
@@ -419,7 +475,8 @@ func (c *CI) resolveAction(ctx context.Context, j domain.CIJob, a actionRef, rem
 		if !found {
 			return res, errUnresolvedRef(a), nil
 		}
-		res.NameWithOwner, res.ResolvedSHA, res.Source = c.cfg.Owner+"/"+repo.Name.String(), sha, domain.CIActionErmite
+		res.NameWithOwner, res.ResolvedSHA, res.Source = c.repoFullName(repo.Name), sha, domain.CIActionErmite
+		res.RepoID = repo.ID
 		return res, "", nil
 	}
 	res.NameWithOwner, res.Source = a.owner+"/"+a.repo, domain.CIActionGitHub

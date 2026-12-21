@@ -162,6 +162,7 @@ func (c *CI) stageRepoTokens(ctx context.Context, b *kv.Batch, scopes *repoScope
 	for _, r := range w.Resolutions {
 		b.Put(resolutionKey(r.RunID, r.RunAttempt, r.Key), mustMarshal(&storagepb.CIActionResolution{
 			Key: r.Key, NameWithOwner: r.NameWithOwner, ResolvedSha: r.ResolvedSHA, Source: int32(r.Source), //nolint:gosec // 1 or 2
+			RepoId: string(r.RepoID),
 		}))
 	}
 	return nil
@@ -256,7 +257,7 @@ func (c *CI) GetActionResolution(ctx context.Context, runID int64, attempt int32
 	}
 	return domain.CIActionResolution{
 		RunID: runID, RunAttempt: attempt, Key: pb.GetKey(), NameWithOwner: pb.GetNameWithOwner(),
-		ResolvedSHA: pb.GetResolvedSha(), Source: domain.CIActionSource(pb.GetSource()),
+		ResolvedSHA: pb.GetResolvedSha(), Source: domain.CIActionSource(pb.GetSource()), RepoID: domain.RepoID(pb.GetRepoId()),
 	}, nil
 }
 
