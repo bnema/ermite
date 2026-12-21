@@ -157,13 +157,13 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	if !p.cfg.AllowPrivateAddrs {
 		helper := p.cfg.DialHelper
 		if helper == "" {
-			if exe, exeErr := os.Executable(); exeErr == nil {
-				helper = exe
+			exe, exeErr := os.Executable()
+			if exeErr != nil {
+				return result, internal("find the mirror dial helper")
 			}
+			helper = exe
 		}
-		if helper != "" {
-			opts = append(opts, "ProxyCommand="+quote(helper)+" mirror-dial -- %h %p")
-		}
+		opts = append(opts, "ProxyCommand="+quote(helper)+" mirror-dial -- %h %p")
 	}
 	for _, opt := range append(opts, p.cfg.SSHOptions...) {
 		command += " -o " + quote(opt)

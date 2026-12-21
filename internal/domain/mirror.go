@@ -129,6 +129,11 @@ var forbiddenMirrorPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("192.0.0.0/24"),  // RFC 6890 IETF protocol assignments
 	netip.MustParsePrefix("198.18.0.0/15"), // RFC 2544 benchmarking
 	netip.MustParsePrefix("240.0.0.0/4"),   // RFC 1112 reserved / limited broadcast
+	// IPv6 ranges that embed an IPv4 address, which could be a private one.
+	netip.MustParsePrefix("::/96"),          // RFC 4291 IPv4-compatible
+	netip.MustParsePrefix("64:ff9b::/96"),   // RFC 6052 NAT64
+	netip.MustParsePrefix("64:ff9b:1::/48"), // RFC 8215 local-use NAT64
+	netip.MustParsePrefix("2002::/16"),      // RFC 3056 6to4
 }
 
 // CheckMirrorIP rejects loopback, private, link-local, multicast, unspecified,
@@ -164,7 +169,9 @@ func CheckMirrorHost(host string) error {
 	}
 	// Reject shell metacharacters and unexpected characters in hostnames.
 	for _, r := range h {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == ':') {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == ':':
+		default:
 			return fmt.Errorf("%w: mirror target host contains invalid characters", ErrInvalid)
 		}
 	}

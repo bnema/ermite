@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
-	"sync"
 	"time"
 
 	"bnema.dev/ermite/internal/domain"
@@ -88,22 +87,23 @@ func RunMirrorDial(ctx context.Context, host, port string, stdin io.Reader, stdo
 	}
 	defer func() { _ = conn.Close() }()
 
-	// Cancel the connection if ctx is cancelled.
+	return bridge(ctx, conn, stdin, stdout)
+}
+
+// bridge copies between conn and stdin/stdout until the remote closes conn. It
+// does not wait for stdin to end then: ssh keeps it open until it sees the end
+// of stdout, which only comes when this process exits.
+func bridge(ctx context.Context, conn net.Conn, stdin io.Reader, stdout io.Writer) error {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
-	var wg sync.WaitGroup
-	wg.Add(1)
 	go func() {
-		defer wg.Done()
 		_, _ = io.Copy(conn, stdin)
 		if tc, ok := conn.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
 	}()
 	_, copyErr := io.Copy(stdout, conn)
-	_ = conn.Close()
-	wg.Wait()
 	if copyErr != nil && !errors.Is(copyErr, net.ErrClosed) && ctx.Err() == nil {
 		return copyErr
 	}

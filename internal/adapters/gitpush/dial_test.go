@@ -3,12 +3,15 @@
 package gitpush
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -79,6 +82,25 @@ func TestDialMirrorDialsResolvedPublicIPDirectly(t *testing.T) {
 	require.Equal(t, "93.184.216.34:2222", dialedAddr, "must dial validated IP directly to prevent DNS rebinding")
 }
 
+func TestBridgeEndsWhenRemoteCloses(t *testing.T) {
+	remote, conn := net.Pipe()
+	stdin, stdinW := io.Pipe() // stays open, as ssh keeps it
+	t.Cleanup(func() { _ = stdinW.Close() })
+	var stdout bytes.Buffer
+	done := make(chan error, 1)
+	go func() { done <- bridge(t.Context(), conn, stdin, &stdout) }()
+	_, err := remote.Write([]byte("bye"))
+	require.NoError(t, err)
+	require.NoError(t, remote.Close())
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the bridge waits for stdin after the remote closed")
+	}
+	require.Equal(t, "bye", stdout.String())
+}
+
 func TestPushRejectsPrivateTargetAndSetsProxyCommand(t *testing.T) {
 	cfg, req := setup(t)
 	cfg.AllowedProtocols = "ssh"
@@ -106,7 +128,7 @@ func TestPushRejectsPrivateTargetAndSetsProxyCommand(t *testing.T) {
 	require.FileExists(t, ran)
 	env, err := os.ReadFile(report)
 	require.NoError(t, err)
-	require.Contains(t, string(env), "ProxyCommand="+quote(quote("/usr/local/bin/ermite")+" mirror-dial -- %h %p")[1:len(quote(quote("/usr/local/bin/ermite")+" mirror-dial -- %h %p"))-1])
+	require.Contains(t, string(env), "ProxyCommand="+quote(quote("/usr/local/bin/ermite") + " mirror-dial -- %h %p")[1:len(quote(quote("/usr/local/bin/ermite")+" mirror-dial -- %h %p"))-1])
 
 	// AllowPrivateAddrs disables ProxyCommand and allows loopback targets (for tests).
 	cfg.AllowPrivateAddrs = true

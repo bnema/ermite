@@ -24,6 +24,7 @@ func TestMirrorURL(t *testing.T) {
 		{"ssh://192.168.1.1/repo", false}, {"ssh://[fc00::1]/repo", false}, {"ssh://[fe80::1]/repo", false},
 		{"ssh://[::ffff:127.0.0.1]/repo", false}, {"ssh://[::ffff:169.254.169.254]/repo", false},
 		{"ssh://0.0.0.0/repo", false}, {"ssh://100.64.0.1/repo", false}, {"ssh://[ff02::1]/repo", false},
+		{"ssh://[64:ff9b::7f00:1]/repo", false}, {"ssh://[64:ff9b:1::a00:1]/repo", false}, {"ssh://[2002:7f00:1::]/repo", false}, {"ssh://[::7f00:1]/repo", false},
 		{"https://host/repo", false}, {"file:///repo", false}, {"git@host:-path", false}, {"ssh://host/-path", false}, {":repo", false}, {"ssh:///repo", false}, {"ssh://git:secret@host/repo", false}, {"user:secret@host:repo", false}, {"host:repo\n", false}, {"ssh://host:0/repo", false},
 		{"-oProxyCommand=x@h:p", false}, {"-oProxyCommand=x@h:p/q", false}, {"ssh://-ofoo@h/p", false}, {"ssh://-oHost/p", false}, {"-h:repo", false}, {"git@-h:repo", false}, {"ssh://git@-h/repo", false},
 	} {
