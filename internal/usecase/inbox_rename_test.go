@@ -52,7 +52,7 @@ func TestInboxJournalKeepsTheEntriesOfARenamedRepository(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"v2"}, refs(old, page.Entries), "an entry without an ID matches no repository by its name")
 
-	_, err = db.Rename(ctx, id, renamed)
+	_, err = db.Rename(ctx, id, old, renamed)
 	require.NoError(t, err)
 	j, err := in.Journal(ctx, domain.Owner(), 24*time.Hour)
 	require.NoError(t, err)

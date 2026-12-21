@@ -315,7 +315,7 @@ func (r *Repos) moveHead(ctx context.Context, name domain.RepoName, id domain.Re
 // the store. Nothing else moves: the keys and the Git directory of the
 // repository are named by its ID.
 func (r *Repos) renameStored(ctx context.Context, name domain.RepoName, id domain.RepoID, newName domain.RepoName) (domain.Repo, error) {
-	repo, err := r.meta.Rename(ctx, id, newName)
+	repo, err := r.meta.Rename(ctx, id, name, newName)
 	if errors.Is(err, domain.ErrAlreadyExists) {
 		return domain.Repo{}, fmt.Errorf("repository %q: %w", newName, domain.ErrAlreadyExists)
 	}

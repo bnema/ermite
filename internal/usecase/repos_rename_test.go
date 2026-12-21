@@ -52,7 +52,7 @@ func TestUpdateRenames(t *testing.T) {
 		f := renameFixture(t, true)
 		f.meta.EXPECT().Get(ctx, old).Return(repo, nil).Once()
 		f.meta.EXPECT().Get(ctx, newName).Return(domain.Repo{}, domain.ErrNotFound).Once()
-		f.meta.EXPECT().Rename(ctx, repo.ID, newName).Return(renamed, nil).Once()
+		f.meta.EXPECT().Rename(ctx, repo.ID, old, newName).Return(renamed, nil).Once()
 		f.bus.EXPECT().Publish(ctx, event).Return().Once()
 		got, err := f.repos.Update(ctx, admin, old, ports.UpdateRepoParams{NewName: &newName})
 		require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestUpdateRenames(t *testing.T) {
 			f := renameFixture(t, true)
 			f.meta.EXPECT().Get(ctx, old).Return(repo, nil).Once()
 			f.meta.EXPECT().Get(ctx, newName).Return(domain.Repo{}, domain.ErrNotFound).Once()
-			f.meta.EXPECT().Rename(ctx, repo.ID, newName).Return(renamed, nil).Once()
+			f.meta.EXPECT().Rename(ctx, repo.ID, old, newName).Return(renamed, nil).Once()
 			f.bus.EXPECT().Publish(ctx, event).Return().Once()
 			_, err := f.repos.Update(ctx, p, old, ports.UpdateRepoParams{NewName: &newName})
 			require.NoError(t, err, p.Label())
@@ -193,7 +193,7 @@ func TestUpdateRenames(t *testing.T) {
 			assert.False(t, got.Archived)
 			return got, err
 		}).Once()
-		f.meta.EXPECT().Rename(ctx, repo.ID, newName).RunAndReturn(func(context.Context, domain.RepoID, domain.RepoName) (domain.Repo, error) {
+		f.meta.EXPECT().Rename(ctx, repo.ID, old, newName).RunAndReturn(func(context.Context, domain.RepoID, domain.RepoName, domain.RepoName) (domain.Repo, error) {
 			order = append(order, "rename")
 			return renamed, nil
 		}).Once()
@@ -215,7 +215,7 @@ func TestUpdateRenames(t *testing.T) {
 		f.meta.EXPECT().Get(ctx, old).Return(private, nil).Once()
 		f.meta.EXPECT().Get(ctx, newName).Return(domain.Repo{}, domain.ErrNotFound).Once()
 		expectRepoMutation(t, f.meta, private, mock.Anything)
-		f.meta.EXPECT().Rename(ctx, repo.ID, newName).Return(public, nil).Once()
+		f.meta.EXPECT().Rename(ctx, repo.ID, old, newName).Return(public, nil).Once()
 		f.bus.EXPECT().Publish(ctx, mock.AnythingOfType("domain.RepoUpdated")).Return().Once()
 		f.bus.EXPECT().Publish(ctx, domain.RepoRenamed{
 			RepoID: repo.ID, OldName: old, Repo: newName, At: now,
@@ -247,7 +247,7 @@ func TestUpdateRenames(t *testing.T) {
 		f := renameFixture(t, true)
 		f.meta.EXPECT().Get(ctx, old).Return(repo, nil).Once()
 		f.meta.EXPECT().Get(ctx, newName).Return(domain.Repo{}, domain.ErrNotFound).Once()
-		f.meta.EXPECT().Rename(ctx, repo.ID, newName).Return(domain.Repo{}, domain.ErrAlreadyExists).Once()
+		f.meta.EXPECT().Rename(ctx, repo.ID, old, newName).Return(domain.Repo{}, domain.ErrAlreadyExists).Once()
 		_, err := f.repos.Update(ctx, admin, old, ports.UpdateRepoParams{NewName: &newName})
 		assert.ErrorIs(t, err, domain.ErrAlreadyExists)
 	})
@@ -268,7 +268,7 @@ func TestUpdateRenames(t *testing.T) {
 		f.meta.EXPECT().Get(ctx, old).Return(repo, nil).Once()
 		f.meta.EXPECT().Get(ctx, newName).Return(domain.Repo{}, domain.ErrNotFound).Once()
 		expectRepoMutation(t, f.meta, repo, mock.Anything)
-		f.meta.EXPECT().Rename(ctx, repo.ID, newName).Return(domain.Repo{}, boom).Once()
+		f.meta.EXPECT().Rename(ctx, repo.ID, old, newName).Return(domain.Repo{}, boom).Once()
 		f.bus.EXPECT().Publish(ctx, mock.AnythingOfType("domain.RepoUpdated")).Return().Once()
 		_, err := f.repos.Update(ctx, admin, old, ports.UpdateRepoParams{NewName: &newName, Description: ptr("x")})
 		assert.ErrorIs(t, err, boom)

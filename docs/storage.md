@@ -121,9 +121,11 @@ A repository's name is an index to its ID:
   rename past that drops the oldest name and its `rename/` key.
 
 A rename rewrites only these keys, in one batch. A live name never has a
-`rename/` key: a repository that takes a former name, by creation or rename,
-removes that key and its entry in `renamedfrom/`. Delete removes the
-repository's `rename/` keys and its `renamedfrom/` key. These keys need no
+`rename/` key once the operation that takes it completes: a rename removes the
+key and its `renamedfrom/` entry in the same batch, and a creation removes them
+after its Git directory is published. A creation rolled back before then keeps
+the redirect. Delete removes the repository's `rename/` keys and its
+`renamedfrom/` key. These keys need no
 schema change: older builds do not read them. Older builds also leave them
 behind, so a `rename/` key resolves to nothing unless its name is free and in
 the `renamedfrom/` list of a live repository.

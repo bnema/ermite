@@ -166,11 +166,12 @@ func (r *Repos) create(ctx context.Context, p domain.Principal, params ports.Cre
 	}
 	// Publish does not read the metadata: a Delete that ran between
 	// meta.Create and Publish found no directory to trash and left this one
-	// without metadata. Reading the metadata back trashes it and announces
-	// nothing. This narrows the window without closing it: a Delete after
-	// this read can still publish RepoDeleted before RepoCreated, and
-	// watchers then read the repository again and drop the stale event.
-	switch _, err := r.meta.GetByID(cleanup, repo.ID); {
+	// without metadata. Claiming the name checks the metadata again, trashes
+	// the directory when it is gone, and only then removes a redirect the name
+	// held. This narrows the window without closing it: a Delete after this
+	// check can still publish RepoDeleted before RepoCreated, and watchers then
+	// read the repository again and drop the stale event.
+	switch err := r.meta.ClaimName(cleanup, repo.ID); {
 	case errors.Is(err, domain.ErrNotFound):
 		// ErrNotFound: the directory is gone already (trashed meanwhile).
 		if terr := r.git.Trash(cleanup, repo.ID); terr != nil && !errors.Is(terr, domain.ErrNotFound) {
@@ -179,8 +180,8 @@ func (r *Repos) create(ctx context.Context, p domain.Principal, params ports.Cre
 		return domain.Repo{}, fmt.Errorf("repository %q deleted while being created: %w", repo.Name, domain.ErrConflict)
 	case err != nil:
 		// The directory is published and the metadata was stored: the
-		// repository exists, only this check could not run.
-		log.Warn().Err(err).Str("repo", repo.Name.String()).Msg("check repository metadata after publish")
+		// repository exists. A redirect left on its name never wins over it.
+		log.Warn().Err(err).Str("repo", repo.Name.String()).Msg("claim repository name after publish")
 	}
 	log.Info().Str("repo", repo.Name.String()).Str("visibility", vis.String()).Msg("repository created")
 	r.bus.Publish(ctx, domain.RepoCreated{Repo: repo.Name, RepoID: repo.ID, Visibility: repo.Visibility, At: repo.CreatedAt})

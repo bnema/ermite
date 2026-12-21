@@ -47,6 +47,63 @@ func (_m *RepoMetaStore) EXPECT() *RepoMetaStore_Expecter {
 	return &RepoMetaStore_Expecter{mock: &_m.Mock}
 }
 
+// ClaimName provides a mock function for the type RepoMetaStore
+func (_mock *RepoMetaStore) ClaimName(ctx context.Context, id domain.RepoID) error {
+	ret := _mock.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClaimName")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID) error); ok {
+		r0 = returnFunc(ctx, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// RepoMetaStore_ClaimName_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClaimName'
+type RepoMetaStore_ClaimName_Call struct {
+	*mock.Call
+}
+
+// ClaimName is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id domain.RepoID
+func (_e *RepoMetaStore_Expecter) ClaimName(ctx any, id any) *RepoMetaStore_ClaimName_Call {
+	return &RepoMetaStore_ClaimName_Call{Call: _e.mock.On("ClaimName", ctx, id)}
+}
+
+func (_c *RepoMetaStore_ClaimName_Call) Run(run func(ctx context.Context, id domain.RepoID)) *RepoMetaStore_ClaimName_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 domain.RepoID
+		if args[1] != nil {
+			arg1 = args[1].(domain.RepoID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *RepoMetaStore_ClaimName_Call) Return(err error) *RepoMetaStore_ClaimName_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *RepoMetaStore_ClaimName_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID) error) *RepoMetaStore_ClaimName_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Create provides a mock function for the type RepoMetaStore
 func (_mock *RepoMetaStore) Create(ctx context.Context, repo domain.Repo) error {
 	ret := _mock.Called(ctx, repo)
@@ -563,8 +620,8 @@ func (_c *RepoMetaStore_MutateForRepo_Call) RunAndReturn(run func(ctx context.Co
 }
 
 // Rename provides a mock function for the type RepoMetaStore
-func (_mock *RepoMetaStore) Rename(ctx context.Context, id domain.RepoID, newName domain.RepoName) (domain.Repo, error) {
-	ret := _mock.Called(ctx, id, newName)
+func (_mock *RepoMetaStore) Rename(ctx context.Context, id domain.RepoID, oldName domain.RepoName, newName domain.RepoName) (domain.Repo, error) {
+	ret := _mock.Called(ctx, id, oldName, newName)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Rename")
@@ -572,16 +629,16 @@ func (_mock *RepoMetaStore) Rename(ctx context.Context, id domain.RepoID, newNam
 
 	var r0 domain.Repo
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.RepoName) (domain.Repo, error)); ok {
-		return returnFunc(ctx, id, newName)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.RepoName, domain.RepoName) (domain.Repo, error)); ok {
+		return returnFunc(ctx, id, oldName, newName)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.RepoName) domain.Repo); ok {
-		r0 = returnFunc(ctx, id, newName)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.RepoID, domain.RepoName, domain.RepoName) domain.Repo); ok {
+		r0 = returnFunc(ctx, id, oldName, newName)
 	} else {
 		r0 = ret.Get(0).(domain.Repo)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.RepoName) error); ok {
-		r1 = returnFunc(ctx, id, newName)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.RepoID, domain.RepoName, domain.RepoName) error); ok {
+		r1 = returnFunc(ctx, id, oldName, newName)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -596,12 +653,13 @@ type RepoMetaStore_Rename_Call struct {
 // Rename is a helper method to define mock.On call
 //   - ctx context.Context
 //   - id domain.RepoID
+//   - oldName domain.RepoName
 //   - newName domain.RepoName
-func (_e *RepoMetaStore_Expecter) Rename(ctx any, id any, newName any) *RepoMetaStore_Rename_Call {
-	return &RepoMetaStore_Rename_Call{Call: _e.mock.On("Rename", ctx, id, newName)}
+func (_e *RepoMetaStore_Expecter) Rename(ctx any, id any, oldName any, newName any) *RepoMetaStore_Rename_Call {
+	return &RepoMetaStore_Rename_Call{Call: _e.mock.On("Rename", ctx, id, oldName, newName)}
 }
 
-func (_c *RepoMetaStore_Rename_Call) Run(run func(ctx context.Context, id domain.RepoID, newName domain.RepoName)) *RepoMetaStore_Rename_Call {
+func (_c *RepoMetaStore_Rename_Call) Run(run func(ctx context.Context, id domain.RepoID, oldName domain.RepoName, newName domain.RepoName)) *RepoMetaStore_Rename_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -615,10 +673,15 @@ func (_c *RepoMetaStore_Rename_Call) Run(run func(ctx context.Context, id domain
 		if args[2] != nil {
 			arg2 = args[2].(domain.RepoName)
 		}
+		var arg3 domain.RepoName
+		if args[3] != nil {
+			arg3 = args[3].(domain.RepoName)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -629,7 +692,7 @@ func (_c *RepoMetaStore_Rename_Call) Return(repo domain.Repo, err error) *RepoMe
 	return _c
 }
 
-func (_c *RepoMetaStore_Rename_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, newName domain.RepoName) (domain.Repo, error)) *RepoMetaStore_Rename_Call {
+func (_c *RepoMetaStore_Rename_Call) RunAndReturn(run func(ctx context.Context, id domain.RepoID, oldName domain.RepoName, newName domain.RepoName) (domain.Repo, error)) *RepoMetaStore_Rename_Call {
 	_c.Call.Return(run)
 	return _c
 }

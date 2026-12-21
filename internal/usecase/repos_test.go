@@ -61,7 +61,7 @@ func TestCreateGeneratesDistinctRepoIDs(t *testing.T) {
 	for _, n := range []domain.RepoName{name(t, "tools"), name(t, "docs")} {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil).Once()
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), mock.Anything).Return(nil).Once()
-		f.meta.EXPECT().GetByID(mock.Anything, mock.Anything).Return(domain.Repo{}, nil).Once()
+		f.meta.EXPECT().ClaimName(mock.Anything, mock.Anything).Return(nil).Once()
 		var stored domain.RepoID
 		f.meta.EXPECT().Create(ctx, mock.Anything).Run(func(_ context.Context, repo domain.Repo) {
 			stored = repo.ID
@@ -90,7 +90,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
 
 		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n, Description: "d"})
@@ -106,7 +106,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 
 		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n, Topics: []string{"Go", "cli", "go"}})
@@ -158,7 +158,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, mock.Anything).Return().Once()
 		_, err := f.repos.Create(ctx, tokenPrincipal(domain.ScopeRepoWrite), ports.CreateRepoParams{Name: n})
 		require.NoError(t, err)
@@ -229,7 +229,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(domain.ErrNotFound)
 		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(nil).Once()
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
 		assert.ErrorIs(t, err, domain.ErrConflict)
@@ -242,7 +242,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(domain.ErrNotFound)
 		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(domain.ErrNotFound).Once()
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
 		assert.ErrorIs(t, err, domain.ErrConflict)
@@ -255,7 +255,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, errBoom)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(errBoom)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return().Once()
 		got, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
 		require.NoError(t, err)
@@ -269,7 +269,7 @@ func TestCreate(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(domain.ErrNotFound)
 		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(errBoom).Once()
 		_, err := f.repos.Create(ctx, domain.Root(), ports.CreateRepoParams{Name: n})
 		assert.ErrorIs(t, err, domain.ErrConflict)

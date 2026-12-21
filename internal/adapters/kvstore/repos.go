@@ -166,19 +166,18 @@ func repoFenced(ctx context.Context, r kvReader, sc repoScope) bool {
 // checked by encodeRepo) and be used by no other repository: Create reserves
 // it in the same batch (repoIDKey), and an ID reserved already is
 // domain.ErrConflict. A former name of another repository (rename/<name>) is
-// free: the new repository reclaims it, and the batch removes the rename
-// record and its entry in the reverse index (reclaimFormerName). A rename
-// record that changes meanwhile is retried up to repoMutationTries attempts.
+// free, but its record stays until ClaimName, so a creation rolled back
+// before then keeps the redirect.
 func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
-	return s.create(ctx, repo, true)
+	return s.create(ctx, repo, false)
 }
 
 // CreateOnPush leaves former names available only to explicit creation.
 func (s *Store) CreateOnPush(ctx context.Context, repo domain.Repo) error {
-	return s.create(ctx, repo, false)
+	return s.create(ctx, repo, true)
 }
 
-func (s *Store) create(ctx context.Context, repo domain.Repo, reclaim bool) error {
+func (s *Store) create(ctx context.Context, repo domain.Repo, guardFormer bool) error {
 	val, err := encodeRepo(repo)
 	if err != nil {
 		return err
@@ -189,7 +188,7 @@ func (s *Store) create(ctx context.Context, repo domain.Repo, reclaim bool) erro
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err := s.createOnce(ctx, s.db.Snapshot(ctx), repo, val, reclaim)
+		err := s.createOnce(ctx, s.db.Snapshot(ctx), repo, val, guardFormer)
 		if err == nil {
 			return nil
 		}
@@ -210,18 +209,16 @@ func (s *Store) create(ctx context.Context, repo domain.Repo, reclaim bool) erro
 	return fmt.Errorf("create repository %q: %w", repo.Name, domain.ErrConflict)
 }
 
-// createOnce is one attempt of Create, its record encoded as val, with the
-// rename record of its name read from snap: kv.ErrConflict means a write
-// committed since snap.
-func (s *Store) createOnce(ctx context.Context, snap *kv.Snapshot, repo domain.Repo, val []byte, reclaim bool) error {
+// createOnce is one attempt of Create, its record encoded as val, read from
+// snap: kv.ErrConflict means a write committed since snap. With guardFormer,
+// a rename record of the name refuses the creation.
+func (s *Store) createOnce(ctx context.Context, snap *kv.Snapshot, repo domain.Repo, val []byte, guardFormer bool) error {
 	key := repoKey(repo.Name)
 	idKey := repoIDKey(scopeOf(repo.ID))
 	var b kv.Batch
 	b.RequireAbsent(key)
 	b.RequireAbsent(idKey)
-	if reclaim {
-		reclaimFormerName(ctx, snap, &b, repo.Name, nil, repo.ID)
-	} else {
+	if guardFormer {
 		former := formerNameKey(repo.Name.String())
 		if _, ok := snap.Get(ctx, former); ok {
 			return domain.ErrNotFound
@@ -231,6 +228,44 @@ func (s *Store) createOnce(ctx context.Context, snap *kv.Snapshot, repo domain.R
 	b.Put(key, val)
 	b.Put(idKey, []byte(repo.Name.String()))
 	_, err := s.db.Apply(ctx, &b)
+	return err
+}
+
+// ClaimName removes the rename record of the current name of the repository
+// of ID id, and its entry in the reverse index of the repository it points
+// to (reclaimFormerName), in one batch that requires the repository live.
+func (s *Store) ClaimName(ctx context.Context, id domain.RepoID) error {
+	for range repoMutationTries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := s.claimOnce(ctx, s.db.Snapshot(ctx), id)
+		if !errors.Is(err, kv.ErrConflict) {
+			return err
+		}
+	}
+	return fmt.Errorf("claim the name of repository %s: %w", id, domain.ErrConflict)
+}
+
+// claimOnce is one attempt of ClaimName, read from snap: kv.ErrConflict
+// means a write committed since snap.
+func (s *Store) claimOnce(ctx context.Context, snap *kv.Snapshot, id domain.RepoID) error {
+	sc, name, _, err := repoRecordOf(ctx, snap, id)
+	if err != nil {
+		return err
+	}
+	if _, ok := snap.Get(ctx, formerNameKey(name.String())); !ok {
+		return nil
+	}
+	reservation, ok := snap.Get(ctx, repoIDKey(sc))
+	if !ok {
+		return domain.ErrNotFound
+	}
+	var b kv.Batch
+	b.RequireVersion(repoIDKey(sc), reservation.Version)
+	b.RequireAbsent(repoFenceKey(sc))
+	reclaimFormerName(ctx, snap, &b, name, nil, id)
+	_, err = s.db.Apply(ctx, &b)
 	return err
 }
 

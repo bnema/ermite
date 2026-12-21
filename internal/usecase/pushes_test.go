@@ -113,7 +113,7 @@ func TestPushesOpen(t *testing.T) {
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.meta.EXPECT().CreateOnPush(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return()
 
 		_, err := f.pushes.Open(ctx, tokenPrincipal(domain.ScopeRepoWrite), n, true)
@@ -143,7 +143,7 @@ func TestPushesOpen(t *testing.T) {
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().CreateOnPush(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
-		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
+		f.meta.EXPECT().ClaimName(mock.Anything, fixtureRepoID).Return(domain.ErrNotFound)
 		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(nil).Once()
 
 		_, err := f.pushes.Open(ctx, domain.Root(), n, true)

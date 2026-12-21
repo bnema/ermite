@@ -132,16 +132,17 @@ func dropFormerName(ctx context.Context, snap *kv.Snapshot, b *kv.Batch, name st
 	}
 }
 
-// Rename gives the repository of ID id the name newName, in one batch built
+// Rename gives the repository of ID id, named oldName, the name newName, in one batch built
 // from one snapshot: repo/<old> moves to repo/<new>, the ID reservation names
 // newName, rename/<old> points to the ID, and the reverse index lists old.
 // The batch requires the old record and the reservation at the versions read,
 // no deletion fence, and newName free (no record, and its rename record as
-// read, which it removes: see reclaimFormerName). The same name is a no-op.
+// read, which it removes: see reclaimFormerName). A different current name is
+// domain.ErrNotFound. The same name is a no-op.
 // A name held by another repository is domain.ErrAlreadyExists; a repository
 // missing or being deleted is domain.ErrNotFound. Concurrent writes retry up
 // to repoMutationTries attempts, then domain.ErrConflict.
-func (s *Store) Rename(ctx context.Context, id domain.RepoID, newName domain.RepoName) (domain.Repo, error) {
+func (s *Store) Rename(ctx context.Context, id domain.RepoID, oldName, newName domain.RepoName) (domain.Repo, error) {
 	if newName.IsZero() {
 		return domain.Repo{}, fmt.Errorf("rename repository: %w: empty name", domain.ErrInvalidName)
 	}
@@ -149,7 +150,7 @@ func (s *Store) Rename(ctx context.Context, id domain.RepoID, newName domain.Rep
 		if err := ctx.Err(); err != nil {
 			return domain.Repo{}, err
 		}
-		repo, err := s.renameOnce(ctx, s.db.Snapshot(ctx), id, newName)
+		repo, err := s.renameOnce(ctx, s.db.Snapshot(ctx), id, oldName, newName)
 		if errors.Is(err, kv.ErrConflict) {
 			continue
 		}
@@ -160,10 +161,13 @@ func (s *Store) Rename(ctx context.Context, id domain.RepoID, newName domain.Rep
 
 // renameOnce is one attempt of Rename, built from snap: kv.ErrConflict means
 // a write committed since snap, and the caller tries again.
-func (s *Store) renameOnce(ctx context.Context, snap *kv.Snapshot, id domain.RepoID, newName domain.RepoName) (domain.Repo, error) {
+func (s *Store) renameOnce(ctx context.Context, snap *kv.Snapshot, id domain.RepoID, oldName, newName domain.RepoName) (domain.Repo, error) {
 	sc, old, item, err := repoRecordOf(ctx, snap, id)
 	if err != nil {
 		return domain.Repo{}, err
+	}
+	if old != oldName {
+		return domain.Repo{}, domain.ErrNotFound
 	}
 	repo, err := decodeRepo(item.Value)
 	if err != nil {

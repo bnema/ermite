@@ -55,11 +55,11 @@ func TestRenameChainAndBack(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: a, Visibility: domain.VisibilityPrivate, CreatedAt: rekeyCreated}))
 	requireNoFormerName(t, s, a)
 
-	got, err := s.Rename(ctx, id, b)
+	got, err := s.Rename(ctx, id, a, b)
 	require.NoError(t, err)
 	assert.Equal(t, b, got.Name)
 	assert.Equal(t, id, got.ID)
-	got, err = s.Rename(ctx, id, c)
+	got, err = s.Rename(ctx, id, b, c)
 	require.NoError(t, err)
 	assert.Equal(t, c, got.Name)
 
@@ -75,7 +75,7 @@ func TestRenameChainAndBack(t *testing.T) {
 	requireNoFormerName(t, s, c)
 	assert.Equal(t, []string{"a", "b"}, formerNamesOf(t, s, id))
 
-	_, err = s.Rename(ctx, id, a)
+	_, err = s.Rename(ctx, id, c, a)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]domain.RepoID{"b": id, "c": id}, renameKeys(t, s))
 	assert.Equal(t, []string{"b", "c"}, formerNamesOf(t, s, id))
@@ -85,6 +85,24 @@ func TestRenameChainAndBack(t *testing.T) {
 	assert.Equal(t, a, byID.Name)
 }
 
+// A rename of a name already moved by another request does not apply again or
+// report the stale name as the previous one.
+func TestRenameRequiresTheExpectedCurrentName(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	id := newRepo(t, s, "foo")
+	foo, bar, baz := mustRepoName(t, "foo"), mustRepoName(t, "bar"), mustRepoName(t, "baz")
+	_, err := s.Rename(ctx, id, foo, bar)
+	require.NoError(t, err)
+	_, err = s.Rename(ctx, id, foo, baz)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = s.Rename(ctx, id, foo, bar)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	got, err := s.GetByID(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, bar, got.Name)
+}
+
 // The same name is a no-op: it returns the repository and writes nothing.
 func TestRenameToTheSameNameWritesNothing(t *testing.T) {
 	ctx := context.Background()
@@ -92,7 +110,7 @@ func TestRenameToTheSameNameWritesNothing(t *testing.T) {
 	id := scopeOfRepo(t, s, n).id()
 	before, ok := s.db.Get(ctx, repoKey(n))
 	require.True(t, ok)
-	got, err := s.Rename(ctx, id, n)
+	got, err := s.Rename(ctx, id, n, n)
 	require.NoError(t, err)
 	assert.Equal(t, n, got.Name)
 	assert.Equal(t, id, got.ID)
@@ -113,15 +131,15 @@ func TestRenameRefusals(t *testing.T) {
 	other := mustRepoName(t, "other")
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: other, Visibility: domain.VisibilityPrivate}))
 
-	_, err := s.Rename(ctx, id, other)
+	_, err := s.Rename(ctx, id, n, other)
 	require.ErrorIs(t, err, domain.ErrAlreadyExists)
 	for _, missing := range []domain.RepoID{domain.NewRepoID(), "a/b", ""} {
-		_, err = s.Rename(ctx, missing, mustRepoName(t, "free"))
+		_, err = s.Rename(ctx, missing, n, mustRepoName(t, "free"))
 		require.ErrorIs(t, err, domain.ErrNotFound, "ID %q", missing)
 	}
 	_, err = s.fenceRepo(ctx, n, id)
 	require.NoError(t, err)
-	_, err = s.Rename(ctx, id, mustRepoName(t, "free"))
+	_, err = s.Rename(ctx, id, n, mustRepoName(t, "free"))
 	require.ErrorIs(t, err, domain.ErrNotFound, "a repository being deleted is not renamed")
 
 	_, err = s.Get(ctx, n)
@@ -158,7 +176,7 @@ func TestRenameOnAStaleSnapshotConflicts(t *testing.T) {
 		{"former name recorded", func(t *testing.T, s *Store, _ domain.RepoName, _ domain.RepoID) {
 			other := domain.NewRepoID()
 			require.NoError(t, s.Create(ctx, domain.Repo{ID: other, Name: mustRepoName(t, "target"), Visibility: domain.VisibilityPrivate}))
-			_, err := s.Rename(ctx, other, mustRepoName(t, "elsewhere"))
+			_, err := s.Rename(ctx, other, mustRepoName(t, "target"), mustRepoName(t, "elsewhere"))
 			require.NoError(t, err)
 		}},
 	} {
@@ -167,7 +185,7 @@ func TestRenameOnAStaleSnapshotConflicts(t *testing.T) {
 			id := scopeOfRepo(t, s, n).id()
 			snap := s.db.Snapshot(ctx)
 			tc.write(t, s, n, id)
-			_, err := s.renameOnce(ctx, snap, id, mustRepoName(t, "target"))
+			_, err := s.renameOnce(ctx, snap, id, n, mustRepoName(t, "target"))
 			require.ErrorIs(t, err, kv.ErrConflict)
 			got, err := s.Get(ctx, n)
 			require.NoError(t, err, "the old name is kept")
@@ -187,13 +205,15 @@ func TestCreateReclaimsAFormerName(t *testing.T) {
 	a, b, c := mustRepoName(t, "a"), mustRepoName(t, "b"), mustRepoName(t, "c")
 	id := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: a, Visibility: domain.VisibilityPrivate}))
-	_, err := s.Rename(ctx, id, b)
+	_, err := s.Rename(ctx, id, a, b)
 	require.NoError(t, err)
-	_, err = s.Rename(ctx, id, c)
+	_, err = s.Rename(ctx, id, b, c)
 	require.NoError(t, err)
 
 	newB := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: newB, Name: b, Visibility: domain.VisibilityPrivate}))
+	assert.Equal(t, id, renameKeys(t, s)["b"], "the record waits for the claim")
+	require.NoError(t, s.ClaimName(ctx, newB))
 	requireNoFormerName(t, s, b)
 	got, err := s.Get(ctx, b)
 	require.NoError(t, err)
@@ -204,7 +224,7 @@ func TestCreateReclaimsAFormerName(t *testing.T) {
 
 	third := domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: third, Name: mustRepoName(t, "d"), Visibility: domain.VisibilityPrivate}))
-	_, err = s.Rename(ctx, third, a)
+	_, err = s.Rename(ctx, third, mustRepoName(t, "d"), a)
 	require.NoError(t, err)
 	requireNoFormerName(t, s, a)
 	assert.Empty(t, formerNamesOf(t, s, id))
@@ -222,11 +242,13 @@ func TestDeleteRemovesTheRenameRecords(t *testing.T) {
 	id, other := domain.NewRepoID(), domain.NewRepoID()
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: mustRepoName(t, "a"), Visibility: domain.VisibilityPrivate}))
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: other, Name: mustRepoName(t, "x"), Visibility: domain.VisibilityPrivate}))
+	prev := "a"
 	for _, n := range []string{"b", "c", "d"} {
-		_, err := s.Rename(ctx, id, mustRepoName(t, n))
+		_, err := s.Rename(ctx, id, mustRepoName(t, prev), mustRepoName(t, n))
 		require.NoError(t, err)
+		prev = n
 	}
-	_, err := s.Rename(ctx, other, mustRepoName(t, "y"))
+	_, err := s.Rename(ctx, other, mustRepoName(t, "x"), mustRepoName(t, "y"))
 	require.NoError(t, err)
 
 	_, err = s.fenceRepo(ctx, mustRepoName(t, "d"), id)
@@ -251,7 +273,7 @@ func TestRenameKeepsABoundedNumberOfFormerNames(t *testing.T) {
 	require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: name(0), Visibility: domain.VisibilityPrivate}))
 	const renames = maxFormerNames + 2
 	for i := 1; i <= renames; i++ {
-		_, err := s.Rename(ctx, id, name(i))
+		_, err := s.Rename(ctx, id, name(i-1), name(i))
 		require.NoError(t, err)
 	}
 	var want []string
@@ -266,6 +288,20 @@ func TestRenameKeepsABoundedNumberOfFormerNames(t *testing.T) {
 	requireFormerName(t, s, name(renames-1), id)
 }
 
+// A repository created on a former name, then removed before it claims the
+// name (a failed publish), leaves the redirect to the renamed repository.
+func TestCreateRolledBackKeepsTheFormerName(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	x := newRepo(t, s, "a")
+	rename(t, s, x, "b")
+	newID := domain.NewRepoID()
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: newID, Name: mustRepoName(t, "a"), Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.Delete(ctx, mustRepoName(t, "a"), newID))
+	requireFormerName(t, s, mustRepoName(t, "a"), x)
+	assert.Equal(t, []string{"a"}, formerNamesOf(t, s, x))
+}
+
 func TestFirstPushCannotReclaimName(t *testing.T) {
 	s := openInternal(t)
 	ctx := t.Context()
@@ -275,7 +311,7 @@ func TestFirstPushCannotReclaimName(t *testing.T) {
 	repo := domain.Repo{Name: mustRepoName(t, "foo"), ID: domain.NewRepoID(), Visibility: domain.VisibilityPrivate}
 	val, err := encodeRepo(repo)
 	require.NoError(t, err)
-	require.ErrorIs(t, s.createOnce(ctx, snap, repo, val, false), kv.ErrConflict)
+	require.ErrorIs(t, s.createOnce(ctx, snap, repo, val, true), kv.ErrConflict)
 	require.ErrorIs(t, s.CreateOnPush(ctx, repo), domain.ErrNotFound)
 	requireFormerName(t, s, repo.Name, id)
 }
@@ -298,19 +334,21 @@ func newRepo(t *testing.T, s *Store, name string) domain.RepoID {
 	t.Helper()
 	id := domain.NewRepoID()
 	require.NoError(t, s.Create(context.Background(), domain.Repo{ID: id, Name: mustRepoName(t, name), Visibility: domain.VisibilityPrivate}))
+	require.NoError(t, s.ClaimName(context.Background(), id))
 	return id
 }
 
 func rename(t *testing.T, s *Store, id domain.RepoID, name string) {
 	t.Helper()
-	_, err := s.Rename(context.Background(), id, mustRepoName(t, name))
+	cur, err := s.GetByID(context.Background(), id)
+	require.NoError(t, err)
+	_, err = s.Rename(context.Background(), id, cur.Name, mustRepoName(t, name))
 	require.NoError(t, err)
 }
 
-// A Create that reclaims a former name, built on a snapshot that a later
-// write has moved, conflicts and writes nothing: the rename record of the
-// name and the reverse index of the repository it points to are read in that
-// snapshot.
+// A ClaimName built on a snapshot that a later write has moved conflicts and
+// writes nothing: the rename record of the name and the reverse index of the
+// repository it points to are read in that snapshot.
 func TestReclaimOnAStaleSnapshotConflicts(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -334,15 +372,12 @@ func TestReclaimOnAStaleSnapshotConflicts(t *testing.T) {
 			s := openInternal(t)
 			x := newRepo(t, s, "a")
 			rename(t, s, x, "b")
+			id := domain.NewRepoID()
+			require.NoError(t, s.Create(ctx, domain.Repo{ID: id, Name: mustRepoName(t, "a"), Visibility: domain.VisibilityPrivate}))
 			snap := s.db.Snapshot(ctx)
 			tc.write(t, s, x)
 			before := formerNamesOf(t, s, x)
-			repo := domain.Repo{ID: domain.NewRepoID(), Name: mustRepoName(t, "a"), Visibility: domain.VisibilityPrivate}
-			val, err := encodeRepo(repo)
-			require.NoError(t, err)
-			require.ErrorIs(t, s.createOnce(ctx, snap, repo, val, true), kv.ErrConflict)
-			_, err = s.Get(ctx, repo.Name)
-			require.ErrorIs(t, err, domain.ErrNotFound)
+			require.ErrorIs(t, s.claimOnce(ctx, snap, id), kv.ErrConflict)
 			assert.Equal(t, before, formerNamesOf(t, s, x), "the reverse index is not rewritten")
 			_, ok := s.db.Get(ctx, formerNameKey("a"))
 			assert.True(t, ok, "the rename record is kept")
@@ -362,7 +397,7 @@ func TestRenameAfterAReclaimOfItsHistoryConflicts(t *testing.T) {
 	newRepo(t, s, "a")
 	require.Empty(t, formerNamesOf(t, s, x))
 
-	_, err := s.renameOnce(ctx, snap, x, mustRepoName(t, "c"))
+	_, err := s.renameOnce(ctx, snap, x, mustRepoName(t, "b"), mustRepoName(t, "c"))
 	require.ErrorIs(t, err, kv.ErrConflict)
 	assert.Empty(t, formerNamesOf(t, s, x))
 	got, err := s.GetByID(ctx, x)
@@ -384,7 +419,7 @@ func TestFormerNamesDeleteOnAStaleSnapshotConflicts(t *testing.T) {
 		write   func(t *testing.T, s *Store, x domain.RepoID)
 	}{
 		{"a rename records a former name", []string{"b"}, func(t *testing.T, s *Store, x domain.RepoID) { rename(t, s, x, "c") }},
-		{"a create reclaims a former name", []string{"b", "c"}, func(t *testing.T, s *Store, _ domain.RepoID) { newRepo(t, s, "a") }},
+		{"a created repository claims a former name", []string{"b", "c"}, func(t *testing.T, s *Store, _ domain.RepoID) { newRepo(t, s, "a") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := openInternal(t)
@@ -467,7 +502,7 @@ func TestCreateAndRenameStopOnACancelledContext(t *testing.T) {
 	cancel()
 	err := s.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: mustRepoName(t, "b"), Visibility: domain.VisibilityPrivate})
 	require.ErrorIs(t, err, context.Canceled)
-	_, err = s.Rename(ctx, x, mustRepoName(t, "c"))
+	_, err = s.Rename(ctx, x, mustRepoName(t, "a"), mustRepoName(t, "c"))
 	require.ErrorIs(t, err, context.Canceled)
 	for _, n := range []string{"b", "c"} {
 		_, err = s.Get(context.Background(), mustRepoName(t, n))

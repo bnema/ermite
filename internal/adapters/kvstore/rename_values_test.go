@@ -27,7 +27,7 @@ func simulateRename(t *testing.T, s *Store, from, to domain.RepoName) {
 	ctx := context.Background()
 	rec, err := s.Get(ctx, from)
 	require.NoError(t, err)
-	got, err := s.Rename(ctx, rec.ID, to)
+	got, err := s.Rename(ctx, rec.ID, from, to)
 	require.NoError(t, err)
 	require.Equal(t, to, got.Name)
 }

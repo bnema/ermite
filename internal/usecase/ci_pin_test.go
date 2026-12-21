@@ -338,7 +338,7 @@ func TestRunCreationIsPinnedForDependencyRuns(t *testing.T) {
 func TestScheduleOfARepositoryRenamedSinceItWasListedFires(t *testing.T) {
 	r := newPinRig(t, pinOpts{swapAt: swapNone, pulls: true})
 	renamed := name(t, "proj-renamed")
-	_, err := r.store.Rename(r.ctx, r.old, renamed)
+	_, err := r.store.Rename(r.ctx, r.old, r.repo, renamed)
 	require.NoError(t, err)
 	require.NoError(t, r.ci.ScheduleRepoForTest(r.ctx, domain.Repo{ID: r.old, Name: r.repo}, now))
 	ids, err := r.store.CI().RunIDs(r.ctx, r.old)
