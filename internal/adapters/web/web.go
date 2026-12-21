@@ -475,6 +475,7 @@ func (s *Server) write(ctx context.Context, w http.ResponseWriter, r *http.Reque
 // to find the cause in the log.
 func (s *Server) fail(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, domain.ErrNotFound) && s.redirectFormer(ctx, w, r):
 	case errors.Is(err, domain.ErrNotFound), domain.IsInvalid(err):
 		s.write(ctx, w, r, http.StatusNotFound, s.notFoundPage())
 	case errors.Is(err, context.Canceled):
@@ -485,6 +486,42 @@ func (s *Server) fail(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		log.Error().Err(err).Str("request_id", id).Str("path", logPath(r.URL.Path)).Msg("web request failed")
 		s.write(ctx, w, r, http.StatusInternalServerError, s.errorPage(id))
 	}
+}
+
+// redirectFormer answers 307 Temporary Redirect, never cached, when a GET or
+// HEAD of a repository page found nothing and the repository segment of the
+// path is a former name of a repository the caller may read: to the same path
+// and query with only that segment replaced by the current name. It reports
+// whether it answered; a failure to tell is logged and answered as before.
+func (s *Server) redirectFormer(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	seg := r.PathValue("repo")
+	name, err := domain.ParseRepoName(seg)
+	if err != nil {
+		return false
+	}
+	current, err := s.cfg.Repos.CurrentName(ctx, principal(ctx), name)
+	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, context.Canceled) {
+			log := zerowrap.FromCtx(ctx)
+			log.Warn().Err(err).Str("repo", seg).Msg("resolve former repository name")
+		}
+		return false
+	}
+	rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/"+seg)
+	if !ok {
+		return false
+	}
+	to := "/" + current.String() + rest
+	if r.URL.RawQuery != "" {
+		to += "?" + r.URL.RawQuery
+	}
+	w.Header().Set("Cache-Control", noStore)
+	w.Header().Set("Location", to)
+	w.WriteHeader(http.StatusTemporaryRedirect)
+	return true
 }
 
 // errNotFound is returned by handlers for a resource that does not exist

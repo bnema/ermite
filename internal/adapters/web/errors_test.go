@@ -117,6 +117,9 @@ func TestUseCasesGetThePrincipalOfTheRequest(t *testing.T) {
 					}
 					return domain.Repo{Name: name, Visibility: domain.VisibilityPrivate}, nil
 				}).Once()
+			if !tt.want.IsOwner() {
+				repos.EXPECT().CurrentName(mock.Anything, tt.want, repoName(t, "secret")).Return(domain.RepoName{}, domain.ErrNotFound).Once()
+			}
 			if tt.want.IsOwner() {
 				repos.EXPECT().View(mock.Anything, mock.Anything).Return(publicRepo(t, "secret"), nil).Once()
 				repos.EXPECT().ListPage(mock.Anything, tt.want, mock.Anything, mock.Anything).Return(ports.RepoPage{}, nil).Once()
@@ -150,6 +153,7 @@ func TestRequestContextCannotSetThePrincipal(t *testing.T) {
 	t.Parallel()
 	repos := mocks.NewRepoService(t)
 	repos.EXPECT().Get(mock.Anything, domain.Anonymous(), repoName(t, "secret")).Return(domain.Repo{}, domain.ErrNotFound).Once()
+	repos.EXPECT().CurrentName(mock.Anything, domain.Anonymous(), repoName(t, "secret")).Return(domain.RepoName{}, domain.ErrNotFound).Once()
 	srv := newTestServer(t, Config{Repos: repos, Browse: mocks.NewBrowseService(t)})
 
 	ctx := domain.ContextWithPrincipal(context.Background(), domain.Root())

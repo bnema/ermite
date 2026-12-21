@@ -53,6 +53,7 @@ func reposFailing(t testing.TB, err error) *mocks.RepoService {
 	m := mocks.NewRepoService(t)
 	m.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).Return(domain.Repo{}, err).Maybe()
 	m.EXPECT().ListPage(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(ports.RepoPage{}, err).Maybe()
+	m.EXPECT().CurrentName(mock.Anything, mock.Anything, mock.Anything).Return(domain.RepoName{}, domain.ErrNotFound).Maybe()
 	return m
 }
 
@@ -60,11 +61,28 @@ func reposFailing(t testing.TB, err error) *mocks.RepoService {
 // by every caller.
 func reposServing(t testing.TB, views ...ports.RepoView) *mocks.RepoService {
 	t.Helper()
+	return reposRenamed(t, nil, views...)
+}
+
+// reposRenamed is reposServing where formers maps former names to the
+// current ones: CurrentName follows one to a repository of views, and is not
+// found otherwise (also when the current one is not among views, as for a
+// repository the caller cannot read).
+func reposRenamed(t testing.TB, formers map[string]string, views ...ports.RepoView) *mocks.RepoService {
+	t.Helper()
 	m := mocks.NewRepoService(t)
 	byName := map[string]ports.RepoView{}
 	for _, v := range views {
 		byName[v.Name.String()] = v
 	}
+	m.EXPECT().CurrentName(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ domain.Principal, former domain.RepoName) (domain.RepoName, error) {
+			v, ok := byName[formers[former.String()]]
+			if !ok {
+				return domain.RepoName{}, domain.ErrNotFound
+			}
+			return v.Name, nil
+		}).Maybe()
 	m.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, _ domain.Principal, name domain.RepoName) (domain.Repo, error) {
 			v, ok := byName[name.String()]
