@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"bnema.dev/zerowrap"
@@ -272,6 +273,30 @@ func TestGetJobLogRevalidatesABusyStream(t *testing.T) {
 	})
 	assert.ErrorIs(t, err, domain.ErrUnauthenticated, "a revoked token stops a busy stream")
 	assert.GreaterOrEqual(t, sent, 2)
+}
+
+// An anonymous follower of a public repository's job log is cut off once the
+// repository is switched to private.
+func TestGetJobLogStopsWhenRepoBecomesPrivate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newCIUnit(t, nil)
+		j := ciJob(t, domain.CIPhaseRunning, jobSecret)
+		priv := domain.Repo{ID: j.RepoID, Name: j.Repo, Visibility: domain.VisibilityPrivate}
+
+		u.expectLogJob(j)
+		u.logs.EXPECT().Changed(mock.Anything).Return(make(chan struct{}))
+		u.logs.EXPECT().Read(mock.Anything, mock.Anything, int64(0), mock.Anything, mock.Anything).Return(nil, domain.ErrNotFound)
+		u.meta.EXPECT().GetByID(mock.Anything, j.RepoID).Return(priv, nil).Once()
+
+		err := u.ci.GetJobLog(context.Background(), domain.Anonymous(), j.Repo, ports.GetJobLogParams{
+			JobID:  jobIDOne,
+			Follow: true,
+		}, func(ports.LogBatch) error {
+			t.Fatal("no batch should be sent")
+			return nil
+		})
+		assert.ErrorIs(t, err, domain.ErrNotFound, "switching a public repo to private must stop anonymous log streams")
+	})
 }
 
 // S9: more than 1,000 checks on a commit is an error for the merge rule, not a

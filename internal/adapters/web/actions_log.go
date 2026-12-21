@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"bnema.dev/ermite/internal/clientlimit"
@@ -239,10 +240,39 @@ func (s *Server) logStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := from
+	var wg sync.WaitGroup
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+	if SignedIn(ctx) {
+		beat := s.cfg.Heartbeat
+		if beat <= 0 {
+			beat = DefaultHeartbeat
+		}
+		wg.Go(func() {
+			tick := time.NewTicker(beat)
+			defer tick.Stop()
+			for {
+				select {
+				case <-tick.C:
+					if !s.sessionStillValid(ctx, r) {
+						cancel()
+						return
+					}
+				case <-ctx.Done():
+					return
+				}
+			}
+		})
+	}
 	err = s.cfg.Runs.GetJobLog(ctx, principal(ctx), d.repo.Name, ports.GetJobLogParams{
 		JobID: jobID, Offset: from, Follow: true,
 		Client: s.logClient(r),
 	}, func(b ports.LogBatch) error {
+		if SignedIn(ctx) && !s.sessionStillValid(ctx, r) {
+			return domain.ErrUnauthenticated
+		}
 		var views []LogLineView
 		for i, l := range b.Lines {
 			views = appendLogLine(views, b.Offset+int64(i), l)
@@ -263,7 +293,7 @@ func (s *Server) logStream(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush()
 	})
-	if err == nil || errors.Is(err, domain.ErrNotFound) {
+	if ctx.Err() == nil && (err == nil || errors.Is(err, domain.ErrNotFound)) {
 		_ = out.raw("event: ci-end\nid: " + strconv.FormatInt(n, 10) + "\ndata: end\n\n")
 	}
 }

@@ -249,15 +249,28 @@ func (c *CI) GetJobLog(ctx context.Context, p domain.Principal, name domain.Repo
 	jref := jobRef(j)
 	offset := params.Offset
 	checked := time.Now()
-	// revalidate asks again whether the token of a stored-token caller still
-	// exists, at most every few seconds, whether the stream is busy or idle: a
-	// token revoked while a long log is sent stops the stream.
+	// revalidate checks at most every DefaultRevalidateEvery whether a
+	// stored-token caller's token still exists and whether a non-owner caller
+	// (including anonymous) may still read the repository, whether the stream
+	// is busy or idle: a revoked token or a repository turned private stops
+	// the stream.
 	revalidate := func() error {
-		if p.TokenID() == "" || c.cfg.Auth == nil || time.Since(checked) <= DefaultRevalidateEvery {
+		if time.Since(checked) < DefaultRevalidateEvery {
 			return nil
 		}
-		if err := c.cfg.Auth.Revalidate(ctx, p); err != nil {
-			return err
+		if p.TokenID() != "" && c.cfg.Auth != nil {
+			if err := c.cfg.Auth.Revalidate(ctx, p); err != nil {
+				return err
+			}
+		}
+		if !p.HasOwnerRights() && c.cfg.Meta != nil {
+			curRepo, err := c.cfg.Meta.GetByID(ctx, repo.ID)
+			if err != nil {
+				return err
+			}
+			if !canRead(p, curRepo) {
+				return domain.ErrNotFound
+			}
 		}
 		checked = time.Now()
 		return nil
