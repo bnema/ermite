@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
@@ -151,7 +153,7 @@ func TestBoundsAndKeyEnvironment(t *testing.T) {
 			require.NotContains(t, string(env), "ERMITE_")
 			require.Contains(t, string(env), "IdentitiesOnly=yes")
 			require.Contains(t, string(env), "BatchMode=yes")
-			require.Contains(t, string(env), "StrictHostKeyChecking=accept-new")
+			require.Contains(t, string(env), "StrictHostKeyChecking=yes")
 			require.Contains(t, string(env), "UserKnownHostsFile=")
 			require.Contains(t, string(env), "ConnectTimeout=30")
 			require.Contains(t, string(env), "ServerAliveInterval=15")
@@ -272,4 +274,85 @@ func TestPushOfAnUnreadableDirectoryIsInternal(t *testing.T) {
 	require.ErrorAs(t, err, &me)
 	require.Equal(t, domain.MirrorClassInternal, me.Class)
 	require.NoFileExists(t, ran, "git ran")
+}
+
+func TestHostKeyCheckingStrictDefaultAndOptInTOFU(t *testing.T) {
+	t.Run("ssh command option", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			acceptNew bool
+			want      string
+		}{
+			{"strict by default", false, "StrictHostKeyChecking=yes"},
+			{"opt-in accept-new", true, "StrictHostKeyChecking=accept-new"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				cfg, req := setup(t)
+				cfg.AcceptNewHostKeys = tc.acceptNew
+				req.URL = "file:///unused"
+				report := filepath.Join(t.TempDir(), "env")
+				script := filepath.Join(t.TempDir(), "git")
+				require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nenv > '"+report+"'\n"), 0700))
+				cfg.Bin = script
+				_, err := New(cfg).Push(context.Background(), req)
+				require.NoError(t, err)
+				env, err := os.ReadFile(report)
+				require.NoError(t, err)
+				require.Contains(t, string(env), tc.want)
+			})
+		}
+	})
+
+	t.Run("real ssh rejects unknown host key by default", func(t *testing.T) {
+		if _, err := exec.LookPath("ssh"); err != nil {
+			t.Skip("ssh binary not available")
+		}
+		_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
+		require.NoError(t, err)
+		signer, err := ssh.NewSignerFromKey(hostPriv)
+		require.NoError(t, err)
+		serverCfg := &ssh.ServerConfig{
+			PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+				return nil, errors.New("auth denied after host key check")
+			},
+		}
+		serverCfg.AddHostKey(signer)
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		defer func() { _ = ln.Close() }()
+		go func() {
+			for {
+				conn, aerr := ln.Accept()
+				if aerr != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer func() { _ = c.Close() }()
+					_, _, _, _ = ssh.NewServerConn(c, serverCfg)
+				}(conn)
+			}
+		}()
+
+		cfg, req := setup(t)
+		cfg.AllowedProtocols = "ssh"
+		cfg.AllowPrivateAddrs = true // the test server listens on loopback
+		req.URL = "ssh://git@" + ln.Addr().String() + "/repo.git"
+
+		// Strict default rejects the unknown host key without writing known_hosts.
+		_, err = New(cfg).Push(context.Background(), req)
+		var me *domain.MirrorError
+		require.ErrorAs(t, err, &me)
+		require.Equal(t, domain.MirrorClassHostKey, me.Class)
+		known, _ := os.ReadFile(cfg.KnownHosts)
+		require.Empty(t, string(known))
+
+		// Explicit opt-in records the host key (TOFU) and proceeds to auth.
+		cfg.AcceptNewHostKeys = true
+		_, err = New(cfg).Push(context.Background(), req)
+		require.ErrorAs(t, err, &me)
+		require.Equal(t, domain.MirrorClassAuthDenied, me.Class)
+		known, err = os.ReadFile(cfg.KnownHosts)
+		require.NoError(t, err)
+		require.Contains(t, string(known), "ssh-ed25519")
+	})
 }

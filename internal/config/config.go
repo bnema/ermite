@@ -111,6 +111,11 @@ const (
 	EnvAnonRateBurst = "ERMITE_ANON_RATE_BURST"
 	// EnvAnonWatchMax caps concurrent anonymous event streams per client.
 	EnvAnonWatchMax = "ERMITE_ANON_WATCH_MAX"
+	// EnvMirrorAcceptNewHostKeys opts in to OpenSSH trust-on-first-use
+	// (StrictHostKeyChecking=accept-new) for mirror pushes when "1" or "true".
+	// By default host keys must be pre-seeded in <data dir>/mirror_known_hosts
+	// (StrictHostKeyChecking=yes).
+	EnvMirrorAcceptNewHostKeys = "ERMITE_MIRROR_ACCEPT_NEW_HOST_KEYS"
 )
 
 // MaxRobotsTxtSize is the largest robots.txt file accepted. Google reads the
@@ -259,6 +264,10 @@ type Config struct {
 	AnonRateBurst int
 	// AnonWatchMax is the per-client anonymous stream cap; zero disables it.
 	AnonWatchMax int
+	// MirrorAcceptNewHostKeys opts in to StrictHostKeyChecking=accept-new for
+	// mirror pushes; false (default) requires pre-seeded known_hosts entries
+	// (StrictHostKeyChecking=yes).
+	MirrorAcceptNewHostKeys bool
 }
 
 // Error lists every configuration problem found, in variable order.
@@ -505,6 +514,13 @@ func Load(get func(string) string) (Config, error) {
 	loadDeps(get, &c, bad)
 
 	loadAnonRate(get, &c, bad)
+	switch raw := strings.ToLower(strings.TrimSpace(get(EnvMirrorAcceptNewHostKeys))); raw {
+	case "", "0", "false":
+	case "1", "true":
+		c.MirrorAcceptNewHostKeys = true
+	default:
+		bad(EnvMirrorAcceptNewHostKeys, "must be 0, 1, false or true (got %q)", raw)
+	}
 	loadStorage(get, &c, &problems)
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}

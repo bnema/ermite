@@ -38,6 +38,9 @@ type Config struct {
 	// ("<DialHelper> mirror-dial -- %h %p") when AllowPrivateAddrs is false.
 	// When empty, os.Executable() is used.
 	DialHelper string
+	// AcceptNewHostKeys opts in to StrictHostKeyChecking=accept-new (TOFU);
+	// false (default) enforces StrictHostKeyChecking=yes against KnownHosts.
+	AcceptNewHostKeys bool
 	// RepoDir returns the directory of the repository of an ID, whether or
 	// not it exists: gitcli.RepoDir over the data directory, which names no
 	// directory for an invalid ID.
@@ -152,8 +155,12 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	}
 	// -F /dev/null prevents ~/.ssh/config and system config from adding credentials
 	// or weakening the required options. Required options precede caller extras.
+	hostKeyChecking := "StrictHostKeyChecking=yes"
+	if p.cfg.AcceptNewHostKeys {
+		hostKeyChecking = "StrictHostKeyChecking=accept-new"
+	}
 	command := "ssh -F /dev/null -i " + quote(keyPath)
-	opts := []string{"IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + p.cfg.KnownHosts, "ConnectTimeout=30", "ServerAliveInterval=15", "ServerAliveCountMax=3"}
+	opts := []string{"IdentitiesOnly=yes", "BatchMode=yes", hostKeyChecking, "UserKnownHostsFile=" + p.cfg.KnownHosts, "ConnectTimeout=30", "ServerAliveInterval=15", "ServerAliveCountMax=3"}
 	if !p.cfg.AllowPrivateAddrs {
 		helper := p.cfg.DialHelper
 		if helper == "" {

@@ -12,7 +12,8 @@ Ermite can push its repositories to a remote Git host over SSH (GitHub, another 
    ```
 
    `mirror key show` prints only the `authorized_keys` line. One key serves every mirror.
-3. Set the global policy (owner only). The URL template holds `{repo}`, replaced by the repository name; the cron is five fields, in UTC:
+3. Add the remote's host keys to `<data dir>/mirror_known_hosts` and check them (see [Security](#security)). A host without a key there pauses the mirror.
+4. Set the global policy (owner only). The URL template holds `{repo}`, replaced by the repository name; the cron is five fields, in UTC:
 
    ```sh
    ermite mirror config --url 'git@github.com:acme/{repo}.git' --cron '*/15 * * * *' --enabled
@@ -20,7 +21,7 @@ Ermite can push its repositories to a remote Git host over SSH (GitHub, another 
    ```
 
    `config` changes only the flags you pass. `--all-branches` mirrors every branch instead of the default branch.
-4. Adjust single repositories:
+5. Adjust single repositories:
 
    ```sh
    ermite mirror add <repo> <url> [--cron …] [--all-branches]   # own URL (and schedule), even when the global policy is off
@@ -31,7 +32,7 @@ Ermite can push its repositories to a remote Git host over SSH (GitHub, another 
 
    Without `--cron` or `--all-branches`, `add` inherits the global values.
 
-URLs are `git@host:path` or `ssh://[user@]host[:port]/path`, with no password. The cron may not fire more often than every 5 minutes.
+URLs are `git@host:path` or `ssh://[user@]host[:port]/path`, with no password. The host must be publicly routable: `localhost`, private, link-local and other non-public addresses are refused, also when a name resolves to one. The cron may not fire more often than every 5 minutes.
 
 ## What is pushed
 
@@ -71,13 +72,13 @@ A paused mirror is not retried by the schedule. Changing the mirror configuratio
 ## Security
 
 - The private key is sealed at rest with `ERMITE_SECRETS_KEY`. It is never printed and never in logs; URLs are logged without credentials or user.
-- Host keys are trusted on first use (TOFU), kept in `<data dir>/mirror_known_hosts`. The first connection to a host accepts whatever key it presents, so to be sure of it, pre-seed the file before configuring the mirror and compare with what the host publishes:
+- Host keys are verified strictly (`StrictHostKeyChecking=yes`) against `<data dir>/mirror_known_hosts`. Pre-seed the file before configuring a mirror and compare with what the host publishes:
 
   ```sh
   ssh-keyscan -t ed25519,rsa,ecdsa github.com | tee -a <data dir>/mirror_known_hosts
   ssh-keygen -lf <data dir>/mirror_known_hosts   # compare with https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
   ```
 
-  Remove any line whose fingerprint does not match. If a remote's key changes, the mirror is paused (`host_key`). After checking the change is legitimate, remove that host's line from the file and run `ermite mirror sync <repo> --force`.
+  Remove any line whose fingerprint does not match. If a remote's key is missing or changes, the mirror is paused (`host_key`). After verifying the key, update `<data dir>/mirror_known_hosts` and run `ermite mirror sync <repo> --force`. Set `ERMITE_MIRROR_ACCEPT_NEW_HOST_KEYS=1` to opt in to trust-on-first-use (`StrictHostKeyChecking=accept-new`).
 - `ermite mirror key rotate` (owner only) makes a new key at once and prints the fingerprint of the replaced one on stderr. Every mirror fails until the new key is added to the remotes.
 - The scheduler runs in the server process: run a single ermite instance per data directory.
