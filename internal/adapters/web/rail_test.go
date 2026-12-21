@@ -25,7 +25,7 @@ func TestShellRailOnlyWithLayoutAndComponent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var rail templ.Component
 			if tc.rail {
-				rail = summaryRail(SummaryPage{})
+				rail = summaryRail(Layout{}, SummaryPage{})
 			}
 			html := renderToString(t, Shell(Layout{HasRail: tc.hasRail}, rail))
 			want := tc.hasRail && tc.rail
@@ -80,7 +80,7 @@ func TestRailDrawerAsset(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "text/javascript; charset=utf-8", script.typ)
 	layout := Layout{Assets: assets.urls, HasRail: true}
-	html := renderToString(t, Shell(layout, summaryRail(SummaryPage{})))
+	html := renderToString(t, Shell(layout, summaryRail(Layout{}, SummaryPage{})))
 	assert.Contains(t, html, `<script src="`+url+`" defer></script>`)
 	assert.Contains(t, html, `<aside class="rail" aria-label="Context">`)
 	assert.Contains(t, html, `aria-labelledby="r-clone"`)

@@ -317,6 +317,12 @@
     & .state-back { margin-top: var(--s5); display: flex; gap: var(--s4); font-size: var(--fs-s); }
     & .clone { margin-top: var(--s4); }
   }
+  /* the rename form of an empty repository, under its state card */
+  main > .r-rename {
+    max-width: 560px; margin: var(--s5) auto 0; padding: 0 var(--s6);
+    & h2 { font-size: 16px; font-weight: 700; }
+  }
+  .r-rename .cform { max-width: none; }
 
   /* copyable shell lines */
   .clone {

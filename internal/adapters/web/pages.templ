@@ -62,8 +62,7 @@ templ Home(l Layout, p HomePage) {
 // Summary is the summary of a repository: the README reads in the main
 // column at the reading measure; what one acts on sits in the rail.
 templ Summary(l Layout, p SummaryPage) {
-	@Shell(l, summaryRail(p)) {
-		@renameForm(l)
+	@Shell(l, summaryRail(l, p)) {
 		if p.Readme != nil {
 			@ReadmeCard(*p.Readme, p.Docs...)
 		}
@@ -87,7 +86,7 @@ templ latestTagFact(t LatestTag) {
 	</dd>
 }
 
-templ summaryRail(p SummaryPage) {
+templ summaryRail(l Layout, p SummaryPage) {
 	if p.Mirror != nil {
 		<section aria-labelledby="r-mirror">
 			<h2 id="r-mirror">Mirror</h2>
@@ -136,6 +135,7 @@ templ summaryRail(p SummaryPage) {
 		<section aria-labelledby="r-outline"><h2 id="r-outline">On this page</h2>@Outline(p.Outline)
 </section>
 	}
+	@renameForm(l)
 }
 
 // Refs lists the branches and tags of a repository.
@@ -197,26 +197,26 @@ templ refsRail(p RefsPage) {
 	</section>
 }
 
-// State is a 404, 500 or empty-repository page inside the normal shell.
+// renameForm renames the repository, for the signed-in owner: the last
+// section of the summary rail, under the state of an empty repository.
 templ renameForm(l Layout) {
 	if SignedIn(ctx) && !l.Archived && l.Repo != "" {
-		<details>
-			<summary>Rename repository</summary>
-			<form method="post" action={ templ.SafeURL(repoHref(l.Repo, "-", "rename")) }>
+		<section class="r-rename" aria-labelledby="r-rename">
+			<h2 id="r-rename">Rename</h2>
+			<form class="cform" method="post" action={ templ.SafeURL(repoHref(l.Repo, "-", "rename")) }>
 				<input type="hidden" name="repo_id" value={ l.RepoID }/>
-				<p>Old links redirect temporarily. Update Git remotes and OIDC policies before the name is reused.</p>
-				<label>New name <input name="new_name" value={ l.Repo } required autocomplete="off" spellcheck="false"/></label>
-				<button class="btn" type="submit">Rename</button>
+				<label for="rename-name">new name</label>
+				<input id="rename-name" type="text" name="new_name" value={ l.Repo } required autocomplete="off" spellcheck="false" aria-describedby="rename-note"/>
+				<p id="rename-note" class="dim">Old links redirect temporarily. Update Git remotes and OIDC policies before the name is reused.</p>
+				<div class="f-btns"><button class="btn" type="submit">Rename</button></div>
 			</form>
-		</details>
+		</section>
 	}
 }
 
+// State is a 404, 500 or empty-repository page inside the normal shell.
 templ State(l Layout, p StatePage) {
 	@Shell(l, nil) {
-		if p.Code == "empty" {
-			@renameForm(l)
-		}
 		<section class="state" aria-labelledby="state-title">
 			<p class="eyebrow">{ p.Code }</p>
 			<h1 id="state-title">{ p.Title }</h1>
@@ -232,6 +232,9 @@ templ State(l Layout, p StatePage) {
 				}
 			</p>
 		</section>
+		if p.Code == "empty" {
+			@renameForm(l)
+		}
 	}
 }
 

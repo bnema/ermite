@@ -42,7 +42,7 @@ func servingRuns(t *testing.T, repo domain.RepoName, runs []domain.CIRun, err er
 func renderRail(t *testing.T, p SummaryPage) string {
 	t.Helper()
 	var b bytes.Buffer
-	require.NoError(t, summaryRail(p).Render(t.Context(), &b))
+	require.NoError(t, summaryRail(Layout{}, p).Render(t.Context(), &b))
 	return b.String()
 }
 
