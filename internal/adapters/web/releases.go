@@ -225,6 +225,7 @@ func (s *Server) releaseDownload(w http.ResponseWriter, r *http.Request) {
 	// asset between reading the headers and streaming the bytes.
 	ref = ports.AssetRef{ID: a.ID}
 	h := w.Header()
+	pageCSP := h.Get("Content-Security-Policy")
 	releaseHeaders(h, a)
 	cacheHeaders(ctx, h, "no-cache", sessionCache)
 	offset, length, partial, err := httprange.Select(r, a.Size, h.Get("ETag"))
@@ -268,9 +269,10 @@ func (s *Server) releaseDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	if !started {
 		// Do not leave binary headers or range metadata on the HTML error page.
-		for _, key := range []string{"Content-Length", "Content-Disposition", "Content-Range", "Content-Security-Policy", "ETag", "Accept-Ranges"} {
+		for _, key := range []string{"Content-Length", "Content-Disposition", "Content-Range", "ETag", "Accept-Ranges"} {
 			h.Del(key)
 		}
+		h.Set("Content-Security-Policy", pageCSP)
 		s.fail(ctx, w, r, errNotFound)
 		return
 	}
