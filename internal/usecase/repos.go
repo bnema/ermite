@@ -213,6 +213,28 @@ func (r *Repos) Get(ctx context.Context, p domain.Principal, name domain.RepoNam
 	return repo, nil
 }
 
+// CurrentName returns the current name of the repository that former is a
+// former name of, for the redirects of the web and of Git over HTTPS. It is
+// domain.ErrNotFound when former is no former name of a live repository, and
+// when the principal may not read that repository, like a missing one.
+func (r *Repos) CurrentName(ctx context.Context, p domain.Principal, former domain.RepoName) (domain.RepoName, error) {
+	if former.IsZero() {
+		return domain.RepoName{}, fmt.Errorf("%w: empty name", domain.ErrInvalidName)
+	}
+	id, err := r.meta.LookupFormerName(ctx, former)
+	if err != nil {
+		return domain.RepoName{}, err
+	}
+	repo, err := r.meta.GetByID(ctx, id)
+	if err != nil {
+		return domain.RepoName{}, err
+	}
+	if !canRead(p, repo) {
+		return domain.RepoName{}, domain.ErrNotFound
+	}
+	return repo.Name, nil
+}
+
 // List returns the repositories the principal may read, ordered by name.
 func (r *Repos) List(ctx context.Context, p domain.Principal) ([]domain.Repo, error) {
 	all, err := r.meta.List(ctx)

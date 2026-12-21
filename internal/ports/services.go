@@ -35,6 +35,11 @@ type Revalidator interface {
 // part of RepoService.
 type RepoLookup interface {
 	Get(ctx context.Context, p domain.Principal, name domain.RepoName) (domain.Repo, error)
+	// CurrentName returns the current name of the repository that former is
+	// a former name of (see RepoMetaStore.LookupFormerName), for redirects.
+	// It is domain.ErrNotFound when former is no former name of a live
+	// repository or the principal may not read that repository.
+	CurrentName(ctx context.Context, p domain.Principal, former domain.RepoName) (domain.RepoName, error)
 }
 
 // RepoService is the repository use cases the API serves. *usecase.Repos

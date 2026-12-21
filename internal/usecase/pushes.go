@@ -143,6 +143,14 @@ func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoN
 	if !create || !canCreateRepo(p) {
 		return "", domain.ErrNotFound
 	}
+	// A former name leads to its repository (Git over HTTPS redirects it):
+	// a push never takes it. Only an explicit Create does.
+	switch _, err := u.meta.LookupFormerName(ctx, name); {
+	case err == nil:
+		return "", domain.ErrNotFound
+	case !errors.Is(err, domain.ErrNotFound):
+		return "", fmt.Errorf("look up former name %q: %w", name, err)
+	}
 	repo, err = u.repos.Create(ctx, p, ports.CreateRepoParams{Name: name, Visibility: domain.VisibilityPrivate})
 	switch {
 	case err == nil:

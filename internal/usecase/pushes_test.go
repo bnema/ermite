@@ -108,6 +108,7 @@ func TestPushesOpen(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound)
+		f.meta.EXPECT().LookupFormerName(ctx, n).Return("", domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
 		f.meta.EXPECT().Create(ctx, want).Return(nil)
@@ -123,6 +124,7 @@ func TestPushesOpen(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t)
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		f.meta.EXPECT().LookupFormerName(ctx, n).Return("", domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(domain.ErrAlreadyExists)
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).Return(nil)
@@ -137,6 +139,7 @@ func TestPushesOpen(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture(t) // the bus mock expects no Publish
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound).Once()
+		f.meta.EXPECT().LookupFormerName(ctx, n).Return("", domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
@@ -162,6 +165,7 @@ func TestPushesOpen(t *testing.T) {
 		f := newPushFixture(t)
 		boom := errors.New("boom")
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound)
+		f.meta.EXPECT().LookupFormerName(ctx, n).Return("", domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID(""), boom)
 		_, err := f.pushes.Open(ctx, domain.Root(), n, true)
 		assert.ErrorIs(t, err, boom)
