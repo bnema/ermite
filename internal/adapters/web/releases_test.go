@@ -247,6 +247,13 @@ func TestReleaseDownloadFailures(t *testing.T) {
 	for _, key := range []string{"Content-Disposition", "Content-Range", "Accept-Ranges"} {
 		assert.Empty(t, w.Header().Get(key))
 	}
+	// The error page keeps the policy that the server set for its pages.
+	const pageCSP = "default-src 'self'"
+	w = httptest.NewRecorder()
+	w.Header().Set("Content-Security-Policy", pageCSP)
+	f.srv.ServeHTTP(w, httptest.NewRequest("GET", "/proj/releases/assets/7", nil))
+	assert.Equal(t, 404, w.Code)
+	assert.Equal(t, pageCSP, w.Header().Get("Content-Security-Policy"))
 	f.failAfterMetadata = true
 	assert.PanicsWithValue(t, http.ErrAbortHandler, func() { f.request("GET", "/proj/releases/assets/7", "", "") })
 }
