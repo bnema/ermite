@@ -211,9 +211,9 @@ func (c *CI) loadCallee(ctx context.Context, rs *runState, home *domain.CICall, 
 		}
 		f.repository, f.repoID = repo.Name.String(), repo.ID
 	default:
-		if onErmite {
-			// Resolved on github.com before the name led to a repository of
-			// this server (a rename record since): never read from there.
+		if onErmite && viaFormerName(ar, repo) {
+			// Resolved on github.com before the name became a former name of
+			// a repository of this server: never read from there.
 			return f, callFailure{errUnresolvedRepo(ar)}
 		}
 		f.repository = ref.owner + "/" + ref.repo

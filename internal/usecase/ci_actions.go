@@ -200,9 +200,9 @@ func (c *CI) answer(ctx context.Context, rs *runState, j *domain.CIJob, p action
 	}
 	switch res.Source {
 	case domain.CIActionGitHub:
-		if onErmite {
-			// Resolved on github.com before the name led to a repository of
-			// this server (a rename record since): never served from there.
+		if onErmite && viaFormerName(p, repo) {
+			// Resolved on github.com before the name became a former name of
+			// a repository of this server: never served from there.
 			return notFound, nil
 		}
 		// The case the workflow wrote: the stored resolution is shared by
@@ -293,6 +293,12 @@ func (c *CI) repoByID(ctx context.Context, id domain.RepoID) (domain.Repo, bool,
 		return domain.Repo{}, false, err
 	}
 	return repo, true, nil
+}
+
+// viaFormerName reports whether ermiteRepoOf found repo for a through a rename
+// record: the name a holds is not the repository's.
+func viaFormerName(a actionRef, repo domain.Repo) bool {
+	return !strings.EqualFold(a.repo, repo.Name.String())
 }
 
 // resolvedRepoOf is the repository of this server that a stored resolution of
