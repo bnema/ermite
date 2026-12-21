@@ -15,16 +15,33 @@ import (
 	"bnema.dev/ermite/internal/domain"
 )
 
-// An ID that cannot name a scope is refused before anything is written, by
-// Create and by any write of the record (encodeRepo).
+// An ID that does not match domain.ParseRepoID (32 lowercase hex characters)
+// is refused before anything is written, by Create, encodeRepo, decodeRepo and
+// decodeRepoNameID.
 func TestCreateRefusesAnInvalidRepoID(t *testing.T) {
 	ctx := context.Background()
 	s := openInternal(t)
-	for _, id := range []domain.RepoID{"a/b", "@x", "a b", "é"} {
+	bad := []domain.RepoID{
+		"",
+		"a/b",
+		"@x",
+		"a b",
+		"é",
+		"readable-id",
+		"0123456789abcdef",                  // too short
+		"0123456789abcdef0123456789abcdef0", // too long
+		"0123456789ABCDEF0123456789abcdef",  // uppercase
+	}
+	for _, id := range bad {
 		repo := domain.Repo{ID: id, Name: mustRepoName(t, "proj"), Visibility: domain.VisibilityPrivate}
-		require.ErrorIs(t, s.Create(ctx, repo), domain.ErrInvalid, "ID %q", id)
+		require.ErrorIs(t, s.Create(ctx, repo), domain.ErrInvalid, "Create ID %q", id)
 		_, err := encodeRepo(repo)
-		require.ErrorIs(t, err, domain.ErrInvalid, "ID %q", id)
+		require.ErrorIs(t, err, domain.ErrInvalid, "encodeRepo ID %q", id)
+		raw := mustMarshal(&storagepb.Repo{Name: "proj", Id: string(id)})
+		_, err = decodeRepo(raw)
+		require.ErrorIs(t, err, domain.ErrInvalid, "decodeRepo ID %q", id)
+		_, _, err = decodeRepoNameID(raw)
+		require.ErrorIs(t, err, domain.ErrInvalid, "decodeRepoNameID ID %q", id)
 	}
 	_, err := s.Get(ctx, mustRepoName(t, "proj"))
 	require.ErrorIs(t, err, domain.ErrNotFound)

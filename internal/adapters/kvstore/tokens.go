@@ -284,9 +284,7 @@ func repoNamesByID(ctx context.Context, snap *kv.Snapshot) (map[domain.RepoID]do
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
-		if repo.ID != "" {
-			names[repo.ID] = repo.Name
-		}
+		names[repo.ID] = repo.Name
 	}
 	return names, nil
 }

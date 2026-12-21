@@ -52,7 +52,7 @@ type segScope func(seg string) (repoScope, bool)
 func indexedSegs(ctx context.Context, snap *kv.Snapshot) segScope {
 	names := map[string]repoScope{}
 	for _, item := range snap.Prefix(ctx, []byte(repoPrefix)) {
-		if name, id, err := decodeRepoNameID(item.Value); err == nil && id != "" {
+		if name, id, err := decodeRepoNameID(item.Value); err == nil {
 			names[name.String()] = scopeOf(id)
 		}
 	}

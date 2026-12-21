@@ -495,7 +495,7 @@ func deleteTarget(ctx context.Context, r *kv.Snapshot, name domain.RepoName, id 
 	if !ok {
 		return domain.RepoName{}, kv.Item{}, false, nil
 	}
-	sc, err := scopeOfItem(name, item)
+	sc, err := scopeOfItem(item)
 	if err != nil {
 		return domain.RepoName{}, kv.Item{}, false, err
 	}
@@ -551,7 +551,7 @@ func (s *Store) deleteFenced(ctx context.Context, name domain.RepoName, sc repoS
 	repoItem, repoOK := snap.Get(ctx, repoKey(name))
 	var fence kv.Item
 	if repoOK {
-		got, err := scopeOfItem(name, repoItem)
+		got, err := scopeOfItem(repoItem)
 		if err != nil {
 			return err
 		}
@@ -810,9 +810,13 @@ func decodeRepo(val []byte) (domain.Repo, error) {
 	if err != nil {
 		return domain.Repo{}, fmt.Errorf("decode repository: %w", err)
 	}
+	id, err := domain.ParseRepoID(pb.GetId())
+	if err != nil {
+		return domain.Repo{}, fmt.Errorf("decode repository: %w", err)
+	}
 	return domain.Repo{
 		Name:        name,
-		ID:          domain.RepoID(pb.GetId()),
+		ID:          id,
 		Description: pb.GetDescription(),
 		Topics:      slices.Clone(pb.GetTopics()),
 		Visibility:  decodeVisibility(pb.GetVisibility()),
