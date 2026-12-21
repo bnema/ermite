@@ -18,12 +18,12 @@ import (
 // jsonEvent is the stable JSON shape of one event: one object per line with
 // `ermite watch --json`. Fields not meaningful for a type are omitted.
 type jsonEvent struct {
-	ID   string      `json:"id"`
-	Time jsonInstant `json:"time"`
-	Type string      `json:"type" help:"repo_created, repo_updated, repo_deleted, pushed, merge_request_opened, merge_request_merged, merge_request_closed, merge_request_auto_merge_enabled, merge_request_auto_merge_cancelled, merge_request_edited, merge_request_mergeability, issue_edited, comment_added, comment_edited, comment_deleted, comment_resolved, mirror_failed, mirror_recovered or gap"`
-	Repo string      `json:"repo,omitempty" help:"the repository name"`
-	// Repository is set for repo_created and repo_updated.
-	Repository *jsonRepo       `json:"repository,omitempty" help:"repo_created and repo_updated" see:"ermite repo"`
+	ID         string          `json:"id"`
+	Time       jsonInstant     `json:"time"`
+	Type       string          `json:"type" help:"repo_created, repo_updated, repo_renamed, repo_deleted, pushed, merge_request_opened, merge_request_merged, merge_request_closed, merge_request_auto_merge_enabled, merge_request_auto_merge_cancelled, merge_request_edited, merge_request_mergeability, issue_edited, comment_added, comment_edited, comment_deleted, comment_resolved, mirror_failed, mirror_recovered or gap"`
+	Repo       string          `json:"repo,omitempty" help:"the repository name"`
+	OldName    string          `json:"old_name,omitempty" help:"previous name for repo_renamed, when visible"`
+	Repository *jsonRepo       `json:"repository,omitempty" help:"repo_created, repo_updated and repo_renamed" see:"ermite repo"`
 	RefUpdates []jsonRefUpdate `json:"ref_updates,omitempty" help:"pushed; an empty id means creation or deletion"`
 	// MergeRequest is set for the merge_request_* events, Number and Comment
 	// for comment_added.
@@ -52,6 +52,7 @@ type jsonRefUpdate struct {
 const (
 	eventRepoCreated = "repo_created"
 	eventRepoUpdated = "repo_updated"
+	eventRepoRenamed = "repo_renamed"
 	eventRepoDeleted = "repo_deleted"
 	eventPushed      = "pushed"
 	eventGap         = "gap"
@@ -83,6 +84,10 @@ func toJSONEvent(ev *ermite.Event, baseURL string) (jsonEvent, bool) {
 	case *ermite.Event_RepoUpdated:
 		r := toJSONRepo(k.RepoUpdated.GetRepo())
 		out.Type, out.Repo, out.Repository = eventRepoUpdated, r.Name, &r
+	case *ermite.Event_RepoRenamed:
+		r := toJSONRepo(k.RepoRenamed.GetRepo())
+		out.Type, out.Repo, out.Repository = eventRepoRenamed, r.Name, &r
+		out.OldName = k.RepoRenamed.GetOldName()
 	case *ermite.Event_RepoDeleted:
 		out.Type, out.Repo = eventRepoDeleted, k.RepoDeleted.GetRepo()
 	case *ermite.Event_Pushed:
@@ -154,6 +159,11 @@ func eventLine(e jsonEvent) string {
 		detail = e.Repo + " (" + e.Repository.Visibility + ")"
 	case eventRepoUpdated:
 		detail = e.Repo + " (" + e.Repository.Visibility + ", default branch " + e.Repository.DefaultBranch + ")"
+	case eventRepoRenamed:
+		detail = e.Repo
+		if e.OldName != "" {
+			detail = e.OldName + " -> " + e.Repo
+		}
 	case eventRepoDeleted:
 		detail = e.Repo
 	case eventPushed:

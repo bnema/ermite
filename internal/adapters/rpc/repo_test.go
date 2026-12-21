@@ -128,7 +128,7 @@ func TestRepoServiceCreateRepo(t *testing.T) {
 
 func TestRepoServiceUpdateRepoValidatesMask(t *testing.T) {
 	t.Parallel()
-	assert.NotContains(t, Features, "repo.rename", "new_name is refused, so the feature is not listed")
+	assert.Contains(t, Features, "repo.rename")
 	tests := []struct {
 		name     string
 		req      *pb.UpdateRepoRequest
@@ -137,11 +137,12 @@ func TestRepoServiceUpdateRepoValidatesMask(t *testing.T) {
 		wantCall bool
 	}{
 		{name: "empty mask", req: &pb.UpdateRepoRequest{Repo: "demo"}, wantCode: connect.CodeInvalidArgument},
-		{name: "rename alone", req: &pb.UpdateRepoRequest{Repo: "demo", NewName: new("other")}, wantCode: connect.CodeUnimplemented},
+		{name: "rename alone", req: &pb.UpdateRepoRequest{Repo: "demo", NewName: new("other")}, wantCall: true},
+		{name: "empty new name", req: &pb.UpdateRepoRequest{Repo: "demo", NewName: new("")}, wantCode: connect.CodeInvalidArgument},
 		{
 			name:     "rename with other fields",
 			req:      &pb.UpdateRepoRequest{Repo: "demo", NewName: new("other"), UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"description"}}, Description: "new"},
-			wantCode: connect.CodeUnimplemented,
+			wantCall: true,
 		},
 		{
 			name:     "unknown path",

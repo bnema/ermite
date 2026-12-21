@@ -218,6 +218,7 @@ func (s *Server) routes() *http.ServeMux {
 		mux.HandleFunc("GET "+loginPrefix+"{nonce}", s.loginConfirm)
 		mux.HandleFunc("POST "+loginPrefix+"{nonce}", s.loginPost)
 		mux.HandleFunc("POST /-/logout", s.logout)
+		mux.HandleFunc("POST /{repo}/-/rename", s.action(func(r *http.Request) string { return repoHref(r.PathValue("repo")) }, s.renameRepo))
 	}
 	if s.passkeysOn() {
 		s.passkeyRoutes(mux)

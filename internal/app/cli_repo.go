@@ -369,6 +369,7 @@ func newRepoEditCmd(env *cliEnv) *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeRepoNames(env),
 	}
+	cmd.Flags().String("name", "", "rename the repository (requires unrestricted repo:admin)")
 	cmd.Flags().StringVar(&description, "description", "", "new description (empty clears it)")
 	cmd.Flags().StringSliceVar(&topics, "topics", nil, "new topics, comma-separated (empty clears them)")
 	cmd.Flags().StringVar(&visibility, "visibility", "", "new visibility: public or private")
@@ -397,6 +398,11 @@ func newRepoEditCmd(env *cliEnv) *cobra.Command {
 		}
 		if req.Issues != nil {
 			if err := requireIssues(env.ctx(cmd), c); err != nil {
+				return err
+			}
+		}
+		if req.NewName != nil {
+			if err := requireFeature(env.ctx(cmd), c, client.FeatureRepoRename, "cannot rename repositories (--name)"); err != nil {
 				return err
 			}
 		}
@@ -479,8 +485,15 @@ func buildUpdateRepo(cmd *cobra.Command, name, description string, topics []stri
 		}
 		req.CiAutoCancel = &value
 	}
-	if len(paths) == 0 && req.Issues == nil && req.CiAutoCancel == nil {
-		return nil, errors.New("nothing to change: give at least one of --description, --topics, --visibility, --default-branch, --merge-modes, --allow-auto-merge, --archived, --issues, --ci-auto-cancel")
+	if cmd.Flags().Changed("name") {
+		value, err := cmd.Flags().GetString("name")
+		if err != nil {
+			return nil, err
+		}
+		req.NewName = &value
+	}
+	if len(paths) == 0 && req.Issues == nil && req.CiAutoCancel == nil && req.NewName == nil {
+		return nil, errors.New("nothing to change: give at least one of --name, --description, --topics, --visibility, --default-branch, --merge-modes, --allow-auto-merge, --archived, --issues, --ci-auto-cancel")
 	}
 	req.UpdateMask = &fieldmaskpb.FieldMask{Paths: paths}
 	return req, nil

@@ -28,6 +28,8 @@ git clone https://git.example.com/<repo>.git        # public: no credentials
 git push https://git.example.com/<repo>.git main    # password = token, username ignored
 ```
 
+Rename with `ermite repo edit OLD --name NEW`. Update Git remotes, CLI references and name-based OIDC trust policies. A new repository can take the old name.
+
 ## GitHub mirror timing
 
 Mirrors do not push on each ermite event. They run on the global cron: `ermite mirror config show` (cron in UTC), and `ermite mirror status` gives each repository's NEXT RUN. On git.bnema.dev the cron is `0 1 * * *` UTC, i.e. 02:00 Paris in winter and 03:00 in summer. Merges, branch pushes and tags on ermite therefore reach GitHub only that night; GitHub workflows triggered by the mirror (e.g. a GitHub release on tag) run then too. Work on ermite during GitHub quiet hours is not visible GitHub activity: do it without asking. Only `ermite mirror sync` (pushes now) or direct GitHub actions count.

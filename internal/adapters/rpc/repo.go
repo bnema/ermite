@@ -104,13 +104,7 @@ func (s *repoService) CreateRepo(ctx context.Context, req *pb.CreateRepoRequest)
 	return respondRepo(ctx, s.repos, repo, func(r *pb.Repo) *pb.CreateRepoResponse { return &pb.CreateRepoResponse{Repo: r} })
 }
 
-// UpdateRepo refuses new_name: this server does not list "repo.rename", and
-// applying the other fields alone would answer success for a rename it never
-// did.
 func (s *repoService) UpdateRepo(ctx context.Context, req *pb.UpdateRepoRequest) (*pb.UpdateRepoResponse, error) {
-	if req.NewName != nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, "this server does not support repo.rename")
-	}
 	name, err := domain.ParseRepoName(req.GetRepo())
 	if err != nil {
 		return nil, connectError(ctx, err)
@@ -126,16 +120,19 @@ func (s *repoService) UpdateRepo(ctx context.Context, req *pb.UpdateRepoRequest)
 	return respondRepo(ctx, s.repos, repo, func(r *pb.Repo) *pb.UpdateRepoResponse { return &pb.UpdateRepoResponse{Repo: r} })
 }
 
-// updateParams maps the field mask of an update. The mask must name at least
-// one of "description", "topics", "visibility", "default_branch", "settings",
-// "settings.allowed_merge_modes" and
-// "settings.allow_auto_merge", "archived", and nothing else; the optional issues field stands outside the mask, and alone
-// it is a valid update.
+// Issues, CI auto-cancel and the new name are optional fields outside the mask.
 func updateParams(msg *pb.UpdateRepoRequest) (ports.UpdateRepoParams, error) {
 	var params ports.UpdateRepoParams
 	paths := msg.GetUpdateMask().GetPaths()
 	params.CIAutoCancel = msg.CiAutoCancel
-	if len(paths) == 0 && msg.Issues == nil && msg.CiAutoCancel == nil {
+	if msg.NewName != nil {
+		name, err := domain.ParseRepoName(msg.GetNewName())
+		if err != nil {
+			return params, err
+		}
+		params.NewName = &name
+	}
+	if len(paths) == 0 && msg.Issues == nil && msg.CiAutoCancel == nil && msg.NewName == nil {
 		return params, fmt.Errorf("%w: update_mask is empty", domain.ErrInvalid)
 	}
 	if msg.Issues != nil {

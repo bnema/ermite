@@ -16,6 +16,20 @@ import (
 	"bnema.dev/ermite/internal/ports"
 )
 
+func TestRenameViaCLI(t *testing.T) {
+	h := newHarness(t, harnessOpts{env: map[string]string{"ERMITE_SECRETS_KEY": secretsKeyA}})
+	c := &cliHarness{harness: h, url: h.srv.URL}
+	original, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name("before")})
+	require.NoError(t, err)
+	out := c.cli(t, adminToken, "repo", "edit", "before", "--name", "after", "--json").ok(t)
+	assert.Contains(t, out.stdout, string(original.ID))
+	assert.Contains(t, out.stdout, "after")
+	require.Error(t, c.cli(t, adminToken, "repo", "show", "before").err)
+	c.cli(t, adminToken, "repo", "create", "before").ok(t)
+	assert.NotContains(t, c.cli(t, adminToken, "repo", "show", "before", "--json").ok(t).stdout, string(original.ID))
+	require.Error(t, c.cli(t, adminToken, "repo", "edit", "after", "--name", "before").err)
+}
+
 // After a rename the old Git URL keeps working: git follows the redirect of
 // the first request to the current name, so a clone, a fetch and a push
 // through it reach the renamed repository. A caller who cannot read the

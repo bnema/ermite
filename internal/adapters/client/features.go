@@ -22,6 +22,8 @@ const (
 	FeatureReleases = "releases"
 	// FeatureRepoUpdate is RepoService.UpdateRepo (`ermite repo edit`).
 	FeatureRepoUpdate = "repo.update"
+	// FeatureRepoRename covers new_name and repo_renamed.
+	FeatureRepoRename = "repo.rename"
 	// FeatureEventsResume is EventService.Watch with resume_after, which
 	// `ermite watch` uses to continue after a reconnection.
 	FeatureEventsResume = "events.resume"
