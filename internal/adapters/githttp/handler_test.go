@@ -3,6 +3,8 @@
 package githttp_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"io"
@@ -460,6 +462,53 @@ func TestHandlerUploadPackBodyIsBoundedBelowThePushLimit(t *testing.T) {
 	big := strings.NewReader(strings.Repeat("x", 64<<20+1))
 	code, _, _ := r.do(t, "POST", "/pub.git/git-upload-pack", "", "", big, nil)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, code, "a fetch request is a short list of wants")
+}
+
+func TestHandlerGzipDecompressionIsBounded(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, func(c *githttp.Config) { c.MaxBodyBytes = 1024 })
+
+	compress := func(t *testing.T, data string) []byte {
+		t.Helper()
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		_, err := io.WriteString(gz, data)
+		require.NoError(t, err)
+		require.NoError(t, gz.Close())
+		return buf.Bytes()
+	}
+
+	// Normal gzip body within limit arrives decompressed and without Content-Encoding.
+	small := "0032want 0000000000000000000000000000000000000000\n0000"
+	code, out, _ := r.do(t, "POST", "/pub.git/git-upload-pack", "", "", bytes.NewReader(compress(t, small)),
+		map[string]string{"Content-Encoding": "gzip"})
+	require.Equal(t, http.StatusOK, code)
+	e := envOf(out)
+	assert.NotContains(t, e, "HTTP_CONTENT_ENCODING", "handler must strip Content-Encoding after decompressing")
+	assert.NotContains(t, e, "CONTENT_LENGTH")
+	_, got, _ := strings.Cut(out, "\n--body--\n")
+	assert.Equal(t, small, got)
+
+	// Gzip bomb: tiny compressed payload (< 1024 bytes) that expands to 64 KiB must be cut off at limit.
+	bomb := compress(t, strings.Repeat("A", 64*1024))
+	require.Less(t, len(bomb), 1024, "compressed payload itself is well under the limit")
+	code, out, _ = r.do(t, "POST", "/pub.git/git-upload-pack", "", "", bytes.NewReader(bomb),
+		map[string]string{"Content-Encoding": "GZIP"})
+	_, got, _ = strings.Cut(out, "\n--body--\n")
+	assert.LessOrEqual(t, len(got), 1024, "decompressed body must be bounded at limit (status %d)", code)
+	assert.NotEqual(t, 64*1024, len(got))
+
+	// Invalid gzip payload returns 400 Bad Request.
+	code, _, _ = r.do(t, "POST", "/pub.git/git-upload-pack", "", "", strings.NewReader("not-gzip"),
+		map[string]string{"Content-Encoding": "gzip"})
+	assert.Equal(t, http.StatusBadRequest, code)
+
+	// Unsupported or stacked Content-Encoding returns 415 Unsupported Media Type.
+	for _, enc := range []string{"deflate", "br", "gzip, gzip"} {
+		code, _, _ = r.do(t, "POST", "/pub.git/git-upload-pack", "", "", strings.NewReader("x"),
+			map[string]string{"Content-Encoding": enc})
+		assert.Equal(t, http.StatusUnsupportedMediaType, code, "encoding %q", enc)
+	}
 }
 
 func TestHandlerServiceQuery(t *testing.T) {
