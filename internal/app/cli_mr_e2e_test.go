@@ -245,6 +245,7 @@ func TestMergeRequestsCLIEndToEnd(t *testing.T) {
 	// Merging a stale head fails and says to read again.
 	_, stderr, code = c.bin(t, secret, "mr", "merge", "proj", "1", "--head", head1)
 	requireOneLineError(t, stderr, code, "precondition failed", "branch moved")
+	assert.NotContains(t, stderr, "failed precondition", "the code once")
 	assert.Equal(t, main0, c.bareGit("proj", "rev-parse", "main"))
 
 	// Fast-forward with the reviewed head.
