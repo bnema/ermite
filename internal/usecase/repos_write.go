@@ -85,6 +85,9 @@ func (r *Repos) Update(ctx context.Context, p domain.Principal, name domain.Repo
 	if err := adminAccess(p, repo); err != nil {
 		return domain.Repo{}, err
 	}
+	if params.ExpectedID != "" && params.ExpectedID != repo.ID {
+		return domain.Repo{}, fmt.Errorf("%w: repository changed, reload before editing", domain.ErrConflict)
+	}
 	if repo.Archived && (params.Archived == nil || *params.Archived) {
 		return domain.Repo{}, domain.ErrArchived
 	}

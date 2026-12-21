@@ -203,7 +203,8 @@ templ renameForm(l Layout) {
 		<details>
 			<summary>Rename repository</summary>
 			<form method="post" action={ templ.SafeURL(repoHref(l.Repo, "-", "rename")) }>
-				<p>Old links redirect until another repository takes the name. Update your Git remotes and OIDC policies.</p>
+				<input type="hidden" name="repo_id" value={ l.RepoID }/>
+				<p>Old links redirect temporarily. Update Git remotes and OIDC policies before the name is reused.</p>
 				<label>New name <input name="new_name" value={ l.Repo } required autocomplete="off" spellcheck="false"/></label>
 				<button class="btn" type="submit">Rename</button>
 			</form>

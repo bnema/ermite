@@ -142,6 +142,7 @@ func (s *Server) openIssueCount(ctx context.Context, name domain.RepoName) strin
 func (s *Server) repoLayout(ctx context.Context, d *repoData, section string) Layout {
 	l := s.base()
 	l.Repo = d.name()
+	l.RepoID = string(d.repo.ID)
 	l.Archived = d.repo.Archived
 	def := d.repo.DefaultBranch
 	if d.head != nil {

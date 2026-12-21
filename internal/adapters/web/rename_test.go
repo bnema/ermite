@@ -21,10 +21,11 @@ func TestRenameRepositoryForm(t *testing.T) {
 	t.Parallel()
 	repos := mocks.NewRepoService(t)
 	s := newTestServer(t, Config{Repos: repos, Browse: mocks.NewBrowseService(t), Sessions: newSessions(t, "tok"), Limiter: &countingLimiter{}})
+	id := domain.NewRepoID()
 	name := repoName(t, "after")
-	repos.EXPECT().Update(mock.Anything, domain.Owner(), repoName(t, "before"), ports.UpdateRepoParams{NewName: &name}).Return(domain.Repo{Name: name}, nil).Once()
+	repos.EXPECT().Update(mock.Anything, domain.Owner(), repoName(t, "before"), ports.UpdateRepoParams{NewName: &name, ExpectedID: id}).Return(domain.Repo{Name: name}, nil).Once()
 	post := func(owner bool) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "/before/-/rename", strings.NewReader(url.Values{"new_name": {"after"}}.Encode()))
+		r := httptest.NewRequest(http.MethodPost, "/before/-/rename", strings.NewReader(url.Values{"new_name": {"after"}, "repo_id": {string(id)}}.Encode()))
 		r.Header.Set("Origin", testPublicURL)
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if owner {

@@ -15,11 +15,15 @@ func (s *Server) renameRepo(ctx context.Context, r *http.Request) (ActionResult,
 	if err != nil {
 		return ActionResult{}, err
 	}
+	id, err := domain.ParseRepoID(r.PostForm.Get("repo_id"))
+	if err != nil {
+		return ActionResult{}, err
+	}
 	next, err := domain.ParseRepoName(r.PostForm.Get("new_name"))
 	if err != nil {
 		return ActionResult{}, err
 	}
-	repo, err := s.cfg.Repos.Update(ctx, principal(ctx), name, ports.UpdateRepoParams{NewName: &next})
+	repo, err := s.cfg.Repos.Update(ctx, principal(ctx), name, ports.UpdateRepoParams{NewName: &next, ExpectedID: id})
 	if err != nil {
 		return ActionResult{}, err
 	}

@@ -62,6 +62,8 @@ type UpdateRepoParams struct {
 	Archived *bool
 	// NewName renames the repository; its current name changes nothing.
 	NewName *domain.RepoName
+	// ExpectedID pins a submitted form to the repository it was rendered for.
+	ExpectedID domain.RepoID
 }
 
 // EnableAutoMergeParams are the settings of EnableAutoMerge.
