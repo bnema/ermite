@@ -262,6 +262,29 @@ func TestRepoEditMask(t *testing.T) {
 	}
 }
 
+func TestRepoEditName(t *testing.T) {
+	t.Run("renames on a server with repo.rename", func(t *testing.T) {
+		f := versionFake("repo.rename")
+		f.updateRepo = func(*ermite.UpdateRepoRequest) (*ermite.UpdateRepoResponse, error) {
+			return &ermite.UpdateRepoResponse{Repo: repoAlpha}, nil
+		}
+		runCLI(t, envFor(f.serve(t)), "", "repo", "edit", "alpha", "--name", "beta").ok(t)
+		calls, reqs := f.snapshot()
+		require.Equal(t, []string{"GetVersion", "UpdateRepo"}, calls)
+		got := reqs[1].(*ermite.UpdateRepoRequest)
+		assert.Equal(t, "alpha", got.GetRepo())
+		assert.Equal(t, "beta", got.GetNewName())
+	})
+	t.Run("refused before the call on an older server", func(t *testing.T) {
+		f := versionFake()
+		res := runCLI(t, envFor(f.serve(t)), "", "repo", "edit", "alpha", "--name", "beta")
+		require.Error(t, res.err)
+		assert.Contains(t, res.err.Error(), "repo.rename")
+		calls, _ := f.snapshot()
+		assert.Equal(t, []string{"GetVersion"}, calls, "nothing is sent to rename")
+	})
+}
+
 func TestRepoEditRejects(t *testing.T) {
 	f := &fakeAPI{}
 	url := f.serve(t)
