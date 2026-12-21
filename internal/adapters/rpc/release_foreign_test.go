@@ -34,7 +34,7 @@ func TestReleaseRPCUploadToAForeignReleaseIsNotFound(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	for _, n := range []string{"demo", "other"} {
-		require.NoError(t, store.Create(ctx, domain.Repo{ID: domain.RepoID("id-" + n), Name: mustRepoName(t, n), Visibility: domain.VisibilityPublic, CreatedAt: at}))
+		require.NoError(t, store.Create(ctx, domain.Repo{ID: domain.NewRepoID(), Name: mustRepoName(t, n), Visibility: domain.VisibilityPublic, CreatedAt: at}))
 	}
 	clock := mocks.NewClock(t)
 	clock.EXPECT().Now().Return(at).Maybe()
@@ -84,18 +84,20 @@ func TestReleaseRPCWriteToAReplacedRepositoryIsNotFound(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 			at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 			demo := mustRepoName(t, "demo")
-			require.NoError(t, store.Create(ctx, domain.Repo{ID: "id-demo", Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}))
+			demoID := domain.NewRepoID()
+			replacementID := domain.NewRepoID()
+			require.NoError(t, store.Create(ctx, domain.Repo{ID: demoID, Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}))
 			clock := mocks.NewClock(t)
 			clock.EXPECT().Now().Return(at).Maybe()
 			reader := mocks.NewRepoReader(t)
 			// The tag lookup runs after the authorization: the repository is
 			// replaced there.
-			reader.EXPECT().ResolveRevision(mock.Anything, domain.RepoID("id-demo"), mock.Anything).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
+			reader.EXPECT().ResolveRevision(mock.Anything, demoID, mock.Anything).RunAndReturn(func(context.Context, domain.RepoID, domain.Revision) (domain.ResolvedRevision, error) {
 				bg := context.WithoutCancel(ctx)
-				if err := store.Delete(bg, demo, "id-demo"); err != nil {
+				if err := store.Delete(bg, demo, demoID); err != nil {
 					return domain.ResolvedRevision{}, err
 				}
-				if err := store.Create(bg, domain.Repo{ID: "id-replacement", Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}); err != nil {
+				if err := store.Create(bg, domain.Repo{ID: replacementID, Name: demo, Visibility: domain.VisibilityPublic, CreatedAt: at}); err != nil {
 					return domain.ResolvedRevision{}, err
 				}
 				return domain.ResolvedRevision{}, domain.ErrNotFound
@@ -118,7 +120,7 @@ func TestReleaseRPCWriteToAReplacedRepositoryIsNotFound(t *testing.T) {
 			got := create("demo")
 			replacement, err := store.Get(ctx, demo)
 			require.NoError(t, err)
-			require.Equal(t, domain.RepoID("id-replacement"), replacement.ID)
+			require.Equal(t, replacementID, replacement.ID)
 			missing := create("nowhere")
 			require.Equal(t, connect.CodeNotFound, missing.Code())
 			require.Equal(t, missing.Code(), got.Code())

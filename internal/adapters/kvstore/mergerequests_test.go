@@ -512,7 +512,7 @@ func TestRepoWithoutStoredSettingsReadsTheDefaults(t *testing.T) {
 	// Write a legacy value straight into the database.
 	db, err := kv.Open(ctx, dir, kv.Options{})
 	require.NoError(t, err)
-	legacy, err := proto.Marshal(&storagepb.Repo{Name: "legacy", Visibility: storagepb.Visibility_VISIBILITY_PUBLIC})
+	legacy, err := proto.Marshal(&storagepb.Repo{Name: "legacy", Id: string(domain.NewRepoID()), Visibility: storagepb.Visibility_VISIBILITY_PUBLIC})
 	require.NoError(t, err)
 	var b kv.Batch
 	b.Put([]byte("repo/legacy"), legacy)

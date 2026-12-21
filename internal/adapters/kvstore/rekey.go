@@ -173,7 +173,7 @@ func repoScopeOf(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) (
 	if !ok {
 		return "", kv.Item{}, domain.ErrNotFound
 	}
-	sc, err := scopeOfItem(name, item)
+	sc, err := scopeOfItem(item)
 	if err != nil {
 		return "", kv.Item{}, err
 	}
@@ -182,13 +182,10 @@ func repoScopeOf(ctx context.Context, snap *kv.Snapshot, name domain.RepoName) (
 
 // scopeOfItem returns the scope of the repository whose repo/<name> record is
 // item.
-func scopeOfItem(name domain.RepoName, item kv.Item) (repoScope, error) {
+func scopeOfItem(item kv.Item) (repoScope, error) {
 	repo, err := decodeRepo(item.Value)
 	if err != nil {
 		return "", err
-	}
-	if repo.ID == "" {
-		return "", fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, name)
 	}
 	return scopeOf(repo.ID), nil
 }
@@ -230,9 +227,6 @@ func repoNamesByScope(ctx context.Context, snap *kv.Snapshot, listed ...string) 
 			}
 		}
 		name, id, err := decodeRepoNameID(item.Value)
-		if err == nil && id == "" {
-			err = fmt.Errorf("%w: repository %s has no ID", domain.ErrInvalid, name)
-		}
 		if err != nil {
 			bad = append(bad, badRepoRecord{key: string(key), err: err})
 			continue
@@ -303,7 +297,11 @@ func decodeRepoNameID(val []byte) (domain.RepoName, domain.RepoID, error) {
 	if err != nil {
 		return domain.RepoName{}, "", fmt.Errorf("decode repository: %w", err)
 	}
-	return rn, domain.RepoID(id), nil
+	rid, err := domain.ParseRepoID(id)
+	if err != nil {
+		return domain.RepoName{}, "", fmt.Errorf("decode repository: %w", err)
+	}
+	return rn, rid, nil
 }
 
 // warnBadRepoRecords logs each record of bad, which a scan over every
@@ -327,20 +325,12 @@ func warn(ctx context.Context, msg string, args ...any) {
 	slog.Default().WarnContext(ctx, msg, args...)
 }
 
-// validRepoID tells whether id can name a scope: not empty, and made of
-// [0-9A-Za-z_-] only (NewRepoID gives lowercase hex), so that the scope is one
-// segment of a key and holds no '/' nor a second scope marker.
+// validRepoID tells whether id is a valid repository ID (32 lowercase hex
+// characters, the form domain.NewRepoID generates). That also guarantees a
+// scope is one key segment holding no '/' or scope marker.
 func validRepoID(id domain.RepoID) bool {
-	if id == "" {
-		return false
-	}
-	for _, r := range id {
-		ok := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_' || r == '-'
-		if !ok {
-			return false
-		}
-	}
-	return true
+	_, err := domain.ParseRepoID(string(id))
+	return err == nil
 }
 
 // validateRepoIndex checks the whole repo/ index of snap before the re-key
@@ -356,9 +346,6 @@ func validateRepoIndex(ctx context.Context, snap *kv.Snapshot) error {
 		}
 		if string(key) != string(repoKey(repo.Name)) {
 			return fmt.Errorf("re-key: %s: %w: it holds repository %s", key, domain.ErrInvalid, repo.Name)
-		}
-		if !validRepoID(repo.ID) {
-			return fmt.Errorf("re-key: %s: %w: repository ID %q cannot name a key", key, domain.ErrInvalid, repo.ID)
 		}
 		if other, dup := seen[repo.ID]; dup {
 			return fmt.Errorf("re-key: %s and %s: %w: both have the repository ID %s", other, key, domain.ErrInvalid, repo.ID)

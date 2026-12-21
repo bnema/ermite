@@ -3,6 +3,8 @@
 package kvstore_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"sync"
 	"testing"
@@ -20,13 +22,17 @@ func depsStore(t *testing.T, names ...string) *kvstore.Deps {
 	t.Helper()
 	s := openStore(t, t.TempDir())
 	for _, n := range names {
-		require.NoError(t, s.Create(t.Context(), domain.Repo{ID: domain.RepoID(n), Name: name(t, n), Visibility: domain.VisibilityPrivate, CreatedAt: created}))
+		rn := name(t, n)
+		require.NoError(t, s.Create(t.Context(), domain.Repo{ID: depsID(rn), Name: rn, Visibility: domain.VisibilityPrivate, CreatedAt: created}))
 	}
 	return s.Deps()
 }
 
-// depsID is the ID depsStore gives the repository n.
-func depsID(n domain.RepoName) domain.RepoID { return domain.RepoID(n.String()) }
+// depsID is the deterministic hex ID depsStore gives the repository n.
+func depsID(n domain.RepoName) domain.RepoID {
+	sum := sha256.Sum256([]byte(n.String()))
+	return domain.RepoID(hex.EncodeToString(sum[:16]))
+}
 
 func fullDeps(n domain.RepoName) domain.RepoDeps {
 	return domain.RepoDeps{
@@ -54,10 +60,10 @@ func TestDepsRoundTripAndAbsent(t *testing.T) {
 	n := name(t, "proj")
 	got, err := d.Get(ctx, d.RepoIDForTest(t, n))
 	require.NoError(t, err)
-	require.Equal(t, domain.RepoDeps{Repo: n, RepoID: domain.RepoID(n.String()), Batches: []domain.DepBatch{{}}}, got)
+	require.Equal(t, domain.RepoDeps{Repo: n, RepoID: depsID(n), Batches: []domain.DepBatch{{}}}, got)
 
 	want := fullDeps(n)
-	want.RepoID = domain.RepoID(n.String())
+	want.RepoID = depsID(n)
 	_, err = d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) { *r = want; return true, nil })
 	require.NoError(t, err)
 	got, err = d.Get(ctx, d.RepoIDForTest(t, n))
@@ -103,7 +109,7 @@ func TestDepsQueueFieldsRoundTrip(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := domain.RepoDeps{
-				Repo: n, RepoID: domain.RepoID(n.String()), AutoOpenDisabled: true,
+				Repo: n, RepoID: depsID(n), AutoOpenDisabled: true,
 				SplitOut: []domain.DepName{{Ecosystem: domain.EcosystemGoMod, Name: "example.com/mod"}, {Ecosystem: domain.EcosystemNPM, Name: "@scope/pkg"}},
 				Batches: []domain.DepBatch{{
 					State: tc.state, Branch: "bernard/stored", Head: oid('a'), Adopted: true,
@@ -125,7 +131,8 @@ func TestDepsListOrder(t *testing.T) {
 	ctx := t.Context()
 	d := depsStore(t, "zeta", "alpha", "mid")
 	for _, s := range []string{"zeta", "alpha", "mid"} {
-		_, err := d.MutateForRepo(ctx, name(t, s), domain.RepoID(s), func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 1; return true, nil })
+		rn := name(t, s)
+		_, err := d.MutateForRepo(ctx, rn, depsID(rn), func(r *domain.RepoDeps) (bool, error) { r.Base().MR = 1; return true, nil })
 		require.NoError(t, err)
 	}
 	list, err := d.List(ctx)
@@ -142,11 +149,11 @@ func TestDepsMutate(t *testing.T) {
 	n := name(t, "proj")
 
 	got, err := d.MutateForRepo(ctx, n, depsID(n), func(r *domain.RepoDeps) (bool, error) {
-		require.Equal(t, domain.RepoDeps{Repo: n, RepoID: domain.RepoID(n.String()), Batches: []domain.DepBatch{{}}}, *r)
+		require.Equal(t, domain.RepoDeps{Repo: n, RepoID: depsID(n), Batches: []domain.DepBatch{{}}}, *r)
 		return false, nil
 	})
 	require.NoError(t, err)
-	require.Equal(t, domain.RepoDeps{Repo: n, RepoID: domain.RepoID(n.String()), Batches: []domain.DepBatch{{}}}, got)
+	require.Equal(t, domain.RepoDeps{Repo: n, RepoID: depsID(n), Batches: []domain.DepBatch{{}}}, got)
 	list, err := d.List(ctx)
 	require.NoError(t, err)
 	require.Empty(t, list, "changed=false must not create")

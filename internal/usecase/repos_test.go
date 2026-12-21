@@ -4,6 +4,8 @@ package usecase_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"testing"
 	"time"
@@ -312,9 +314,13 @@ func scopedToken(s domain.Scope, prefixes []string, repos ...string) domain.Prin
 	return domain.TokenPrincipal(tok)
 }
 
-// testRepoID is the ID the unit tests give the repository named n, so that a
-// token limited by name in a test reaches the repository of that name.
-func testRepoID(n string) domain.RepoID { return domain.RepoID("id-" + n) }
+// testRepoID is the deterministic hex ID the unit tests give the repository
+// named n, so that a token limited by name in a test reaches the repository of
+// that name.
+func testRepoID(n string) domain.RepoID {
+	sum := sha256.Sum256([]byte(n))
+	return domain.RepoID(hex.EncodeToString(sum[:16]))
+}
 
 func tokenPrincipal(s domain.Scope, repos ...string) domain.Principal {
 	return scopedToken(s, nil, repos...)

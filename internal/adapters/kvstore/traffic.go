@@ -275,9 +275,6 @@ func (w *trafficWrite) repo(ctx context.Context, h domain.TrafficHit) (*trafficR
 		if err != nil {
 			return nil, fmt.Errorf("traffic repository %q: %w", name, err)
 		}
-		if repo.ID == "" {
-			return nil, fmt.Errorf("traffic repository %q: %w: no ID", name, domain.ErrInvalid)
-		}
 		r.createdAt, r.sc = repo.CreatedAt, scopeOf(repo.ID)
 		r.exists = !repoFenced(ctx, w.snap, r.sc) // being deleted: its hits are dropped
 	}
