@@ -1956,3 +1956,75 @@ func (_c *CIStore_UpdateImplicitConcurrency_Call) RunAndReturn(run func(ctx cont
 	_c.Call.Return(run)
 	return _c
 }
+
+// UpdateRunner provides a mock function for the type CIStore
+func (_mock *CIStore) UpdateRunner(ctx context.Context, id string, params ports.UpdateRunnerParams) (domain.CIRunner, error) {
+	ret := _mock.Called(ctx, id, params)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateRunner")
+	}
+
+	var r0 domain.CIRunner
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, ports.UpdateRunnerParams) (domain.CIRunner, error)); ok {
+		return returnFunc(ctx, id, params)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, ports.UpdateRunnerParams) domain.CIRunner); ok {
+		r0 = returnFunc(ctx, id, params)
+	} else {
+		r0 = ret.Get(0).(domain.CIRunner)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, ports.UpdateRunnerParams) error); ok {
+		r1 = returnFunc(ctx, id, params)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// CIStore_UpdateRunner_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateRunner'
+type CIStore_UpdateRunner_Call struct {
+	*mock.Call
+}
+
+// UpdateRunner is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id string
+//   - params ports.UpdateRunnerParams
+func (_e *CIStore_Expecter) UpdateRunner(ctx any, id any, params any) *CIStore_UpdateRunner_Call {
+	return &CIStore_UpdateRunner_Call{Call: _e.mock.On("UpdateRunner", ctx, id, params)}
+}
+
+func (_c *CIStore_UpdateRunner_Call) Run(run func(ctx context.Context, id string, params ports.UpdateRunnerParams)) *CIStore_UpdateRunner_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 ports.UpdateRunnerParams
+		if args[2] != nil {
+			arg2 = args[2].(ports.UpdateRunnerParams)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *CIStore_UpdateRunner_Call) Return(cIRunner domain.CIRunner, err error) *CIStore_UpdateRunner_Call {
+	_c.Call.Return(cIRunner, err)
+	return _c
+}
+
+func (_c *CIStore_UpdateRunner_Call) RunAndReturn(run func(ctx context.Context, id string, params ports.UpdateRunnerParams) (domain.CIRunner, error)) *CIStore_UpdateRunner_Call {
+	_c.Call.Return(run)
+	return _c
+}

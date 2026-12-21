@@ -455,7 +455,7 @@ func decodeCheck(item kv.Item, repo domain.RepoName) (domain.CICheck, error) {
 func encodeRunner(r domain.CIRunner) []byte {
 	return mustMarshal(&storagepb.CIRunner{
 		Id: r.ID, Name: r.Name, Labels: r.Labels, Kinds: r.Kinds, Isolation: encodeIsolation(r.Isolation), Version: r.Version,
-		Arch: r.Arch, Os: r.OS, RegisteredAt: encodeTime(r.RegisteredAt), TokenHash: r.TokenHash[:], Priority: int32(r.Priority),
+		Arch: r.Arch, Os: r.OS, RegisteredAt: encodeTime(r.RegisteredAt), TokenHash: r.TokenHash[:], Priority: int32(r.Priority), Paused: r.Paused,
 	})
 }
 
@@ -466,7 +466,7 @@ func decodeRunner(val []byte) (domain.CIRunner, error) {
 	}
 	r := domain.CIRunner{
 		ID: pb.GetId(), Name: pb.GetName(), Labels: pb.GetLabels(), Kinds: pb.GetKinds(), Isolation: decodeIsolation(pb.GetIsolation()),
-		Priority: int(pb.GetPriority()), Version: pb.GetVersion(), Arch: pb.GetArch(), OS: pb.GetOs(), RegisteredAt: decodeTime(pb.GetRegisteredAt()),
+		Priority: int(pb.GetPriority()), Paused: pb.GetPaused(), Version: pb.GetVersion(), Arch: pb.GetArch(), OS: pb.GetOs(), RegisteredAt: decodeTime(pb.GetRegisteredAt()),
 	}
 	copy(r.TokenHash[:], pb.GetTokenHash())
 	return r, nil
@@ -1442,6 +1442,65 @@ func (c *CI) SetRunnerPriority(ctx context.Context, id string, priority int) (do
 		return r, nil
 	}
 	return domain.CIRunner{}, fmt.Errorf("set runner %q priority: %w", id, domain.ErrConflict)
+}
+
+// UpdateRunner applies the set fields of params atomically and returns the
+// runner as stored, writing only when at least one field changed.
+func (c *CI) UpdateRunner(ctx context.Context, id string, params ports.UpdateRunnerParams) (domain.CIRunner, error) {
+	if params.Priority != nil {
+		if err := domain.CheckRunnerPriority(*params.Priority); err != nil {
+			return domain.CIRunner{}, err
+		}
+	}
+	var chosenLabels []string
+	if params.SetLabels {
+		var err error
+		chosenLabels, err = domain.ParseRunnerLabels(params.Labels)
+		if err != nil {
+			return domain.CIRunner{}, err
+		}
+	}
+	for range createRunTries {
+		item, ok := c.db.Get(ctx, runnerKey(id))
+		if !ok || id == "" || strings.Contains(id, "/") {
+			return domain.CIRunner{}, domain.ErrNotFound
+		}
+		r, err := decodeRunner(item.Value)
+		if err != nil {
+			return domain.CIRunner{}, err
+		}
+		changed := false
+		if params.Priority != nil && r.Priority != *params.Priority {
+			r.Priority = *params.Priority
+			changed = true
+		}
+		if params.Paused != nil && r.Paused != *params.Paused {
+			r.Paused = *params.Paused
+			changed = true
+		}
+		if params.SetLabels {
+			next := domain.RunnerLabels(chosenLabels, r.OS, r.Arch)
+			if !slices.Equal(r.Labels, next) {
+				r.Labels = next
+				changed = true
+			}
+		}
+		if !changed {
+			return r, nil
+		}
+		var b kv.Batch
+		b.RequireVersion(runnerKey(id), item.Version)
+		b.Put(runnerKey(id), encodeRunner(r))
+		_, err = c.db.Apply(ctx, &b)
+		if errors.Is(err, kv.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return domain.CIRunner{}, fmt.Errorf("update runner %q: %w", id, err)
+		}
+		return r, nil
+	}
+	return domain.CIRunner{}, fmt.Errorf("update runner %q: %w", id, domain.ErrConflict)
 }
 
 // RemoveRunner removes the runner, its name and its token.

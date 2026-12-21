@@ -578,3 +578,41 @@ func TestCIReplaceRunnerKeepsPriority(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 7, got.Priority)
 }
+
+func TestCIUpdateRunnerPauseAndLabels(t *testing.T) {
+	ctx := context.Background()
+	_, ci, _ := ciRepo(t)
+	h := domain.HashTokenSecret("ermiterun_manage")
+	_, err := ci.CreateRunner(ctx, domain.CIRunner{
+		ID: "r1", Name: "alpha", OS: "linux", Arch: "x64",
+		Labels: domain.RunnerLabels([]string{"ubuntu-latest"}, "linux", "x64"), TokenHash: h,
+	}, false)
+	require.NoError(t, err)
+
+	paused := true
+	updated, err := ci.UpdateRunner(ctx, "r1", ports.UpdateRunnerParams{Paused: &paused, SetLabels: true, Labels: []string{"GPU", "fast"}})
+	require.NoError(t, err)
+	assert.True(t, updated.Paused)
+	assert.Equal(t, []string{"fast", "gpu", "linux", "self-hosted", "x64"}, updated.Labels)
+
+	// Unchanged update skips write.
+	before, ok := ci.RawVersionForTest(ctx, "r1")
+	require.True(t, ok)
+	_, err = ci.UpdateRunner(ctx, "r1", ports.UpdateRunnerParams{Paused: &paused})
+	require.NoError(t, err)
+	after, _ := ci.RawVersionForTest(ctx, "r1")
+	assert.Equal(t, before, after)
+
+	// Resume and clear custom labels (keeps implicit labels).
+	resumed := false
+	updated, err = ci.UpdateRunner(ctx, "r1", ports.UpdateRunnerParams{Paused: &resumed, SetLabels: true, Labels: nil})
+	require.NoError(t, err)
+	assert.False(t, updated.Paused)
+	assert.Equal(t, []string{"linux", "self-hosted", "x64"}, updated.Labels)
+
+	// Invalid label is rejected.
+	_, err = ci.UpdateRunner(ctx, "r1", ports.UpdateRunnerParams{SetLabels: true, Labels: []string{"bad label!"}})
+	assert.ErrorIs(t, err, domain.ErrInvalid)
+	_, err = ci.UpdateRunner(ctx, "gone", ports.UpdateRunnerParams{Paused: &paused})
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}

@@ -1913,6 +1913,7 @@ type CIRunner struct {
 	TokenHash     []byte                 `protobuf:"bytes,9,opt,name=token_hash,json=tokenHash,proto3" json:"token_hash,omitempty"`
 	Kinds         []string               `protobuf:"bytes,10,rep,name=kinds,proto3" json:"kinds,omitempty"`
 	Priority      int32                  `protobuf:"varint,11,opt,name=priority,proto3" json:"priority,omitempty"`
+	Paused        bool                   `protobuf:"varint,12,opt,name=paused,proto3" json:"paused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2022,6 +2023,13 @@ func (x *CIRunner) GetPriority() int32 {
 		return x.Priority
 	}
 	return 0
+}
+
+func (x *CIRunner) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
 }
 
 // CIRepoToken is a job repository token (the "github.token" of a job, or the
@@ -3080,7 +3088,7 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"created_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
 	"started_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12=\n" +
-	"\fcompleted_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\"\xd1\x02\n" +
+	"\fcompleted_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\"\xe9\x02\n" +
 	"\bCIRunner\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -3094,7 +3102,8 @@ const file_ermite_storage_ci_proto_rawDesc = "" +
 	"token_hash\x18\t \x01(\fR\ttokenHash\x12\x14\n" +
 	"\x05kinds\x18\n" +
 	" \x03(\tR\x05kinds\x12\x1a\n" +
-	"\bpriority\x18\v \x01(\x05R\bpriority\"\xf3\x03\n" +
+	"\bpriority\x18\v \x01(\x05R\bpriority\x12\x16\n" +
+	"\x06paused\x18\f \x01(\bR\x06paused\"\xf3\x03\n" +
 	"\vCIRepoToken\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04hash\x18\x02 \x01(\fR\x04hash\x12\x12\n" +

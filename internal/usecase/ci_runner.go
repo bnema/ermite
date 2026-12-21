@@ -193,11 +193,14 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 	if err := checkPollID(params.PollID); err != nil {
 		return ports.FetchJobResult{}, err
 	}
-	activity := c.beginRunnerPoll(runner.ID, offered, params.Kinds)
-	defer c.endRunnerPoll(runner.ID, activity)
+	var activity *runnerPollActivity
+	if !runner.Paused {
+		activity = c.beginRunnerPoll(runner.ID, offered, params.Kinds)
+		defer c.endRunnerPoll(runner.ID, activity)
+	}
 	if params.PollID != "" {
-		if err := c.checkRunnerRegistered(ctx, runner.ID); err != nil {
-			if errors.Is(err, domain.ErrUnauthenticated) {
+		if _, err := c.runnerRegistered(ctx, runner.ID); err != nil {
+			if errors.Is(err, domain.ErrUnauthenticated) && activity != nil {
 				c.dropRunnerPoll(runner.ID, activity)
 			}
 			return ports.FetchJobResult{}, err
@@ -229,7 +232,7 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 			c.markSeen(runner.ID)
 			return ports.FetchJobResult{Job: job}, nil
 		case !errors.Is(err, errNoJob):
-			if errors.Is(err, domain.ErrUnauthenticated) {
+			if errors.Is(err, domain.ErrUnauthenticated) && activity != nil {
 				c.dropRunnerPoll(runner.ID, activity)
 			}
 			return ports.FetchJobResult{}, err
@@ -246,13 +249,13 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 	}
 }
 
-// checkRunnerRegistered revalidates the token lookup after the poll is tracked.
-func (c *CI) checkRunnerRegistered(ctx context.Context, id string) error {
-	_, err := c.cfg.Store.GetRunner(ctx, id)
+// runnerRegistered revalidates the runner lookup and returns the latest record.
+func (c *CI) runnerRegistered(ctx context.Context, id string) (domain.CIRunner, error) {
+	r, err := c.cfg.Store.GetRunner(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
-		return domain.ErrUnauthenticated
+		return domain.CIRunner{}, domain.ErrUnauthenticated
 	}
-	return err
+	return r, err
 }
 
 func checkPollID(id string) error {
@@ -435,9 +438,23 @@ func wantsKind(kinds []string, kind string) bool {
 func (c *CI) assignTo(ctx context.Context, runner domain.CIRunner, offered, kinds []string, pollID string) (*ports.RunnerJob, priorityRetry, error) {
 	c.assign.Lock()
 	defer c.assign.Unlock()
-	if err := c.checkRunnerRegistered(ctx, runner.ID); err != nil {
+	latest, err := c.runnerRegistered(ctx, runner.ID)
+	if err != nil {
 		return nil, priorityRetry{}, err
 	}
+	if latest.Paused {
+		c.mu.Lock()
+		if _, ok := c.runnerPolls[latest.ID]; ok {
+			delete(c.runnerPolls, latest.ID)
+			c.priorityChangedLocked()
+		}
+		c.mu.Unlock()
+		return nil, priorityRetry{}, errNoJob
+	}
+	if len(latest.Labels) > 0 && !slices.Equal(latest.Labels, runner.Labels) {
+		offered = latest.Labels
+	}
+	runner = latest
 	ready, err := c.cfg.Store.ListReadyJobs(ctx, 0)
 	if err != nil {
 		return nil, priorityRetry{}, err

@@ -123,6 +123,7 @@ var featureUse = map[string]string{
 	client.FeatureCIRuns:              "`ermite run` needs: the commands will fail on this server",
 	client.FeatureCIRunners:           "`ermite runner` needs: the commands will fail on this server",
 	client.FeatureCIRunnersPriority:   "`ermite runner edit --priority` needs: the command will fail on this server, and `runner list` shows every priority as 0",
+	client.FeatureCIRunnersManage:     "`ermite runner pause`, `resume` and `edit --labels` need: the commands will fail on this server, and `runner list` shows no paused state",
 	client.FeatureCISecrets:           "`ermite secret`, `variable` and `environment` need: the commands will fail on this server",
 	client.FeatureCIDispatch:          "`ermite workflow run` needs: the command will fail on this server",
 	client.FeatureCIWorkflows:         "`ermite workflow list`, `disable` and `enable` need: the commands will fail on this server",

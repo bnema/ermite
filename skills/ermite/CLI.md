@@ -69,7 +69,7 @@ Presets (add up with `--scope`): `cli` every scope, `mr:force-merge` included (o
 | `journal:read` | `journal`, `release pending` |
 | `ci:write` | `run cancel/rerun`, `workflow run` |
 | `secrets:write` | secrets, variables, environments |
-| `runner:register` | runner registration, `runner list/edit/remove` (not repo-limited) |
+| `runner:register` | runner registration, `runner list/show/pause/resume/edit/remove` (not repo-limited) |
 | `token:admin` | tokens |
 
 Rules:
@@ -198,8 +198,11 @@ Dispatch skips jobs whose repository was deleted, replaced, or fenced for deleti
 
 | Command | Notes |
 |---|---|
-| `runner list` | `runner:register`; `isolation`, `labels`, `online` (seen in last 2 min), `busy`, `priority` |
-| `runner edit <id> --priority N [--json]` | `runner:register`; -100 to 100, default 0; `--json` prints the updated runner; needs `ci.runners.priority` feature |
+| `runner list` | `runner:register`; `isolation`, `labels`, `online` (seen in last 2 min), `busy`, `priority`, `paused` |
+| `runner show <id\|name> [--json]` | `runner:register`; runner details by ID or name |
+| `runner pause <id\|name> [--json]` | `runner:register`; finishes running jobs, takes no new jobs (persisted); needs `ci.runners.manage` |
+| `runner resume <id\|name> [--json]` | `runner:register`; resumes a paused runner; needs `ci.runners.manage` |
+| `runner edit <id\|name> [--priority N] [--labels a,b] [--json]` | `runner:register`; `--priority` -100 to 100 (`ci.runners.priority`); `--labels` replaces custom labels, empty clears them (`ci.runners.manage`) |
 | `runner remove <id>` | token stops at once; a running job ends or fails as lost |
 | `oidc rotate-key` | owner; old key stays in JWKS for 24 h; needs `ci.oidc` feature and `ERMITE_SECRETS_KEY` |
 

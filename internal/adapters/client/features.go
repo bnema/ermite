@@ -60,6 +60,9 @@ const (
 	// FeatureCIRunnersPriority is Runner.priority and RunService.UpdateRunner
 	// (`ermite runner edit --priority`).
 	FeatureCIRunnersPriority = "ci.runners.priority"
+	// FeatureCIRunnersManage is Runner.paused and UpdateRunnerRequest.paused,
+	// labels and set_labels (`ermite runner pause|resume|edit --labels`).
+	FeatureCIRunnersManage = "ci.runners.manage"
 	// FeatureCISecrets is SecretService, VariableService and EnvironmentService
 	// (`ermite secret`, `variable`, `environment`).
 	FeatureCISecrets = "ci.secrets"
@@ -90,7 +93,7 @@ const (
 
 // UsedFeatures lists the features the CLI uses, in the order they are reported.
 func UsedFeatures() []string {
-	return []string{FeatureIssueEdit, FeatureMREdit, FeatureMRRetarget, FeatureReleases, FeatureRepoUpdate, FeatureEventsResume, FeatureMergeRequests, FeatureMergeDeleteBranch, FeatureIssues, FeatureMergeability, FeatureSigningKey, FeatureSession, FeatureTokenBranchPrefixes, FeatureTokenReleaseDraft, FeatureCIRuns, FeatureCIRunners, FeatureCIRunnersPriority, FeatureCISecrets, FeatureCIDispatch, FeatureCIWorkflows, FeatureCIArtifacts, FeaturePasskeys, FeatureCommitSignatures, FeatureAutoMerge, FeatureJournal, FeatureAttachments}
+	return []string{FeatureIssueEdit, FeatureMREdit, FeatureMRRetarget, FeatureReleases, FeatureRepoUpdate, FeatureEventsResume, FeatureMergeRequests, FeatureMergeDeleteBranch, FeatureIssues, FeatureMergeability, FeatureSigningKey, FeatureSession, FeatureTokenBranchPrefixes, FeatureTokenReleaseDraft, FeatureCIRuns, FeatureCIRunners, FeatureCIRunnersPriority, FeatureCIRunnersManage, FeatureCISecrets, FeatureCIDispatch, FeatureCIWorkflows, FeatureCIArtifacts, FeaturePasskeys, FeatureCommitSignatures, FeatureAutoMerge, FeatureJournal, FeatureAttachments}
 }
 
 // MissingFeatures returns the features the CLI uses that have is lacking.

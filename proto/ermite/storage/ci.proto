@@ -346,6 +346,7 @@ message CIRunner {
   bytes token_hash = 9;
   repeated string kinds = 10;
   int32 priority = 11;
+  bool paused = 12;
 }
 
 // CIRepoToken is a job repository token (the "github.token" of a job, or the
