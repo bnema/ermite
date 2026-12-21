@@ -384,6 +384,9 @@ func (s *Server) ownerNamesARepo(r *http.Request) bool {
 	}
 	ctx := r.Context()
 	_, err := s.cfg.Repos.Get(ctx, principal(ctx), s.ownerRepo)
+	if errors.Is(err, domain.ErrNotFound) {
+		_, err = s.cfg.Repos.CurrentName(ctx, principal(ctx), s.ownerRepo)
+	}
 	switch {
 	case err == nil:
 		return true
@@ -510,11 +513,15 @@ func (s *Server) redirectFormer(ctx context.Context, w http.ResponseWriter, r *h
 		s.fail(ctx, w, r, err)
 		return true
 	}
-	rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/"+seg)
-	if !ok {
+	parts := strings.SplitN(r.URL.EscapedPath(), "/", 3)
+	if len(parts) < 2 {
 		return false
 	}
-	to := "/" + current.String() + rest
+	if decoded, err := url.PathUnescape(parts[1]); err != nil || decoded != seg {
+		return false
+	}
+	parts[1] = current.String()
+	to := strings.Join(parts, "/")
 	if r.URL.RawQuery != "" {
 		to += "?" + r.URL.RawQuery
 	}

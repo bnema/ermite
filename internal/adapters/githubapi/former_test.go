@@ -41,6 +41,7 @@ func TestFormerNameRedirects(t *testing.T) {
 		location           string
 	}{
 		{"lookup failure", "GET", "/repos/acme/broken", 500, ""},
+		{"escaped", "GET", "/repos/%61cme/%6Fld-proj/tarball/a%2Fb", 307, Prefix + "/repos/%61cme/proj/tarball/a%2Fb"},
 		{"repository", "GET", "/repos/acme/old-proj", 307, Prefix + "/repos/acme/proj"},
 		{"hash algorithm", "GET", "/repos/acme/old-proj/hash-algorithm", 307, Prefix + "/repos/acme/proj/hash-algorithm"},
 		{"tarball with a ref and a query", "GET", "/repos/acme/old-proj/tarball/feature/x?a=1", 307, Prefix + "/repos/acme/proj/tarball/feature/x?a=1"},

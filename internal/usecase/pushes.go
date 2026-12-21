@@ -151,7 +151,7 @@ func (u *Pushes) Open(ctx context.Context, p domain.Principal, name domain.RepoN
 	case !errors.Is(err, domain.ErrNotFound):
 		return "", fmt.Errorf("look up former name %q: %w", name, err)
 	}
-	repo, err = u.repos.Create(ctx, p, ports.CreateRepoParams{Name: name, Visibility: domain.VisibilityPrivate})
+	repo, err = u.repos.create(ctx, p, ports.CreateRepoParams{Name: name, Visibility: domain.VisibilityPrivate}, u.meta.CreateOnPush)
 	switch {
 	case err == nil:
 		return repo.ID, nil // Create published RepoCreated

@@ -170,6 +170,15 @@ func repoFenced(ctx context.Context, r kvReader, sc repoScope) bool {
 // record and its entry in the reverse index (reclaimFormerName). A rename
 // record that changes meanwhile is retried up to repoMutationTries attempts.
 func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
+	return s.create(ctx, repo, true)
+}
+
+// CreateOnPush leaves former names available only to explicit creation.
+func (s *Store) CreateOnPush(ctx context.Context, repo domain.Repo) error {
+	return s.create(ctx, repo, false)
+}
+
+func (s *Store) create(ctx context.Context, repo domain.Repo, reclaim bool) error {
 	val, err := encodeRepo(repo)
 	if err != nil {
 		return err
@@ -180,7 +189,7 @@ func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err := s.createOnce(ctx, s.db.Snapshot(ctx), repo, val)
+		err := s.createOnce(ctx, s.db.Snapshot(ctx), repo, val, reclaim)
 		if err == nil {
 			return nil
 		}
@@ -204,13 +213,21 @@ func (s *Store) Create(ctx context.Context, repo domain.Repo) error {
 // createOnce is one attempt of Create, its record encoded as val, with the
 // rename record of its name read from snap: kv.ErrConflict means a write
 // committed since snap.
-func (s *Store) createOnce(ctx context.Context, snap *kv.Snapshot, repo domain.Repo, val []byte) error {
+func (s *Store) createOnce(ctx context.Context, snap *kv.Snapshot, repo domain.Repo, val []byte, reclaim bool) error {
 	key := repoKey(repo.Name)
 	idKey := repoIDKey(scopeOf(repo.ID))
 	var b kv.Batch
 	b.RequireAbsent(key)
 	b.RequireAbsent(idKey)
-	reclaimFormerName(ctx, snap, &b, repo.Name, nil, repo.ID)
+	if reclaim {
+		reclaimFormerName(ctx, snap, &b, repo.Name, nil, repo.ID)
+	} else {
+		former := formerNameKey(repo.Name.String())
+		if _, ok := snap.Get(ctx, former); ok {
+			return domain.ErrNotFound
+		}
+		b.RequireAbsent(former)
+	}
 	b.Put(key, val)
 	b.Put(idKey, []byte(repo.Name.String()))
 	_, err := s.db.Apply(ctx, &b)

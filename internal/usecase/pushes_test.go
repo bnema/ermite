@@ -111,7 +111,7 @@ func TestPushesOpen(t *testing.T) {
 		f.meta.EXPECT().LookupFormerName(ctx, n).Return("", domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
 		want := domain.Repo{ID: fixtureRepoID, Name: n, Visibility: domain.VisibilityPrivate, CreatedAt: now, Settings: domain.DefaultRepoSettings()}
-		f.meta.EXPECT().Create(ctx, want).Return(nil)
+		f.meta.EXPECT().CreateOnPush(ctx, want).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
 		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, nil)
 		f.bus.EXPECT().Publish(ctx, domain.RepoCreated{Repo: n, RepoID: fixtureRepoID, Visibility: domain.VisibilityPrivate, At: now}).Return()
@@ -126,7 +126,7 @@ func TestPushesOpen(t *testing.T) {
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound).Once()
 		f.meta.EXPECT().LookupFormerName(ctx, n).Return("", domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
-		f.meta.EXPECT().Create(ctx, mock.Anything).Return(domain.ErrAlreadyExists)
+		f.meta.EXPECT().CreateOnPush(ctx, mock.Anything).Return(domain.ErrAlreadyExists)
 		f.git.EXPECT().Discard(mock.Anything, ports.StagedID("s1")).Return(nil)
 		f.meta.EXPECT().Get(ctx, n).Return(priv, nil).Once()
 
@@ -141,7 +141,7 @@ func TestPushesOpen(t *testing.T) {
 		f.meta.EXPECT().Get(ctx, n).Return(domain.Repo{}, domain.ErrNotFound).Once()
 		f.meta.EXPECT().LookupFormerName(ctx, n).Return("", domain.ErrNotFound)
 		f.git.EXPECT().Stage(ctx).Return(ports.StagedID("s1"), nil)
-		f.meta.EXPECT().Create(ctx, mock.Anything).Return(nil)
+		f.meta.EXPECT().CreateOnPush(ctx, mock.Anything).Return(nil)
 		f.git.EXPECT().Publish(ctx, ports.StagedID("s1"), fixtureRepoID).Return(nil)
 		f.meta.EXPECT().GetByID(mock.Anything, fixtureRepoID).Return(domain.Repo{}, domain.ErrNotFound)
 		f.git.EXPECT().Trash(mock.Anything, fixtureRepoID).Return(nil).Once()

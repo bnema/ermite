@@ -65,6 +65,7 @@ func TestOwnerRedirect(t *testing.T) {
 		{"a private repository named like the owner is a missing one", http.MethodGet, "/owner/demo", func(t *testing.T) *mocks.RepoService {
 			m := mocks.NewRepoService(t)
 			m.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).Return(domain.Repo{}, domain.ErrNotFound)
+			m.EXPECT().CurrentName(mock.Anything, mock.Anything, mock.Anything).Return(domain.RepoName{}, domain.ErrNotFound)
 			return m
 		}, "/demo"},
 		{"a failing lookup serves the request as it is", http.MethodGet, "/owner/demo", func(t *testing.T) *mocks.RepoService {

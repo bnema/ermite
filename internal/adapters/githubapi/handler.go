@@ -22,6 +22,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -207,12 +208,19 @@ func (h *Handler) redirectFormer(w http.ResponseWriter, r *http.Request, p domai
 	}
 	// The path is /repos/<owner>/<repo>/... after the prefix and an optional
 	// api/v3: the repository is the segment after "/repos/<owner>/".
-	at := "/repos/" + owner + "/" + repo
-	head, rest, ok := strings.Cut(r.URL.EscapedPath(), at)
-	if !ok {
+	index := strings.Count(Prefix, "/") + 3
+	if strings.HasPrefix(strings.TrimPrefix(r.URL.Path, Prefix), "/api/v3/") {
+		index += 2
+	}
+	parts := strings.SplitN(r.URL.EscapedPath(), "/", index+2)
+	if len(parts) <= index {
 		return false
 	}
-	to := head + "/repos/" + owner + "/" + current + rest
+	if decoded, err := url.PathUnescape(parts[index]); err != nil || decoded != repo {
+		return false
+	}
+	parts[index] = current
+	to := strings.Join(parts, "/")
 	if r.URL.RawQuery != "" {
 		to += "?" + r.URL.RawQuery
 	}

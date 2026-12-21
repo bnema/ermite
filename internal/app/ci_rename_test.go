@@ -79,6 +79,12 @@ func TestCIRerunAfterRenameUsesTheCurrentName(t *testing.T) {
 
 	c.renameRepo("proj", "renamed")
 
+	// A dispatched job still checks out through its original private URL.
+	cloneOutput, cloneErr := c.clone(first.GetGithubToken(), c.url("/owner/proj"))
+	require.NoError(t, cloneErr, cloneOutput)
+	code, _, _ := c.apiGet(first.GetGithubToken(), "/repos/owner/proj")
+	require.Equal(t, http.StatusOK, code)
+
 	// Dispatched before: the old name, and still matching its cache scope.
 	gh := c.ghContext(first)
 	assert.Equal(t, "owner/proj", gh["repository"])

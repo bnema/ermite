@@ -28,6 +28,7 @@ func TestFormerNameRedirects(t *testing.T) {
 		want                 int
 		location             string
 	}{
+		{"escaped name", http.MethodGet, "/%6Fld-demo/refs", 307, "/demo/refs"},
 		{"summary", http.MethodGet, "/old-demo", 307, "/demo"},
 		{"summary with a slash", http.MethodGet, "/old-demo/", 307, "/demo/"},
 		{"a sub-path and the query", http.MethodGet, "/old-demo/commits/main?page=2&q=a%20b", 307, "/demo/commits/main?page=2&q=a%20b"},
@@ -51,6 +52,15 @@ func TestFormerNameRedirects(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFormerOwnerName(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t, Config{Owner: testOwner, Repos: reposRenamed(t, map[string]string{"owner": "demo"}, publicRepo(t, "demo")), Browse: mocks.NewBrowseService(t)})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/owner/refs", nil))
+	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
+	assert.Equal(t, "/demo/refs", rec.Header().Get("Location"))
 }
 
 // The owner form first drops the owner (a permanent redirect of its own),

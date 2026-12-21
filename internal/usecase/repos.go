@@ -100,6 +100,10 @@ func (r *Repos) WithCIRunCleaner(c ports.CIRunCleaner) *Repos {
 // callers get domain.ErrUnauthenticated, other callers without it (a token
 // limited to some branches included) domain.ErrForbidden.
 func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.CreateRepoParams) (domain.Repo, error) {
+	return r.create(ctx, p, params, r.meta.Create)
+}
+
+func (r *Repos) create(ctx context.Context, p domain.Principal, params ports.CreateRepoParams, store func(context.Context, domain.Repo) error) (domain.Repo, error) {
 	if params.Name.IsZero() {
 		return domain.Repo{}, fmt.Errorf("%w: empty name", domain.ErrInvalidName)
 	}
@@ -141,7 +145,7 @@ func (r *Repos) Create(ctx context.Context, p domain.Principal, params ports.Cre
 	if err != nil {
 		return domain.Repo{}, fmt.Errorf("stage repository %q: %w", repo.Name, err)
 	}
-	if err := r.meta.Create(ctx, repo); err != nil {
+	if err := store(ctx, repo); err != nil {
 		r.discard(cleanup, id)
 		if errors.Is(err, domain.ErrAlreadyExists) {
 			return domain.Repo{}, fmt.Errorf("repository %q: %w", repo.Name, domain.ErrAlreadyExists)
