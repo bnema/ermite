@@ -76,7 +76,9 @@ func TestWithCurrentNameRewritesEveryNameOfTheRepository(t *testing.T) {
 		return pushFacts{defaultBranch: "main", pull: &pullFacts{mr: mr, action: domain.PullOpened, head: head, base: base, merge: head}}
 	}
 	dispatch := func() pushFacts {
-		return pushFacts{defaultBranch: "main", custom: &customEvent{name: eventDispatch}}
+		return pushFacts{defaultBranch: "main", custom: &customEvent{name: eventDispatch, inputs: map[string]string{
+			"source_url": "https://forge.example:8443/owner/old/releases",
+		}}}
 	}
 	for name, f := range map[string]func() pushFacts{"pull_request": facts, "workflow_dispatch": dispatch} {
 		t.Run(name, func(t *testing.T) {
@@ -88,7 +90,9 @@ func TestWithCurrentNameRewritesEveryNameOfTheRepository(t *testing.T) {
 			got := c.withCurrentName(v.(*expr.Dictionary), newName)
 			gotJSON := expr.ToJSON(got)
 			assert.Equal(t, decodeContext(t, want), decodeContext(t, gotJSON))
-			assert.NotContains(t, gotJSON, "owner/old")
+			if name != "workflow_dispatch" {
+				assert.NotContains(t, gotJSON, "owner/old")
+			}
 			assert.Contains(t, gotJSON, "the old repository", "a description is not a name")
 
 			same := c.withCurrentName(v.(*expr.Dictionary), oldName)
