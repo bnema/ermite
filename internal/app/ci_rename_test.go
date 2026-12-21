@@ -15,6 +15,33 @@ import (
 	"bnema.dev/ermite/internal/ports"
 )
 
+// jobRef names the job of a record: its run and its key.
+type jobRef struct {
+	run int64
+	key string
+}
+
+// awaitRecords fetches jobs until it holds one for each record of want, and
+// keeps every job it fetched (awaitRecord drops the others, which then come
+// back only once their assignment times out).
+func awaitRecords(c *ciHarness, r *fakeRunner, want ...jobRef) map[jobRef]*pb.Job {
+	c.t.Helper()
+	out := map[jobRef]*pb.Job{}
+	for range 20 {
+		if len(out) == len(want) {
+			return out
+		}
+		j := r.await()
+		for _, w := range want {
+			if rec := jobByKey(c, w.run, w.key); rec != nil && rec.GetId() == j.GetJobId() && j.GetRunId() == w.run {
+				out[w] = j
+			}
+		}
+	}
+	c.t.Fatalf("not all of %v were given", want)
+	return nil
+}
+
 // renameRepo renames the repository from to to, as root, and makes the
 // harness name it by its new name.
 func (c *ciHarness) renameRepo(from, to string) {
@@ -159,13 +186,19 @@ func TestCIUsesFollowsARenamedRepository(t *testing.T) {
 				secret = tt.token(c)
 			}
 			c.pushAs(secret, "main", map[string]string{
-				".github/workflows/ci.yml": caller,
+				".github/workflows/ci.yml":  caller,
 				".github/workflows/act.yml": "on: push\njobs:\n  act:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n",
 			})
 			r := c.awaitRunOf(".github/workflows/ci.yml", 0)
 			act := c.awaitRunOf(".github/workflows/act.yml", 0)
+			actRef := jobRef{act.GetId(), "act"}
+			want := []jobRef{actRef}
 			if tt.reads {
-				j := awaitRecord(c, runner, r.GetId(), "lib/test")
+				want = append(want, jobRef{r.GetId(), "lib/test"})
+			}
+			jobs := awaitRecords(c, runner, want...)
+			if tt.reads {
+				j := jobs[jobRef{r.GetId(), "lib/test"}]
 				assert.Contains(t, j.GetContexts(), `"workflow_ref":"owner/shared2/.github/workflows/lib.yml@main"`)
 				assert.Contains(t, j.GetContexts(), `"workflow_sha":"`+sha+`"`)
 				runner.runJob(j, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil)
@@ -179,7 +212,7 @@ func TestCIUsesFollowsARenamedRepository(t *testing.T) {
 					"as for a repository the pusher cannot read under its own name")
 			}
 
-			aj := runner.awaitKey(act.GetId(), "act")
+			aj := jobs[actRef]
 			c.heartbeat(runner, aj)
 			got := c.resolve(runner, aj, "owner/shared@main", "owner/Shared/sub@main")
 			require.Len(t, got, 2)
@@ -292,4 +325,49 @@ func TestCIJobDispatchedAfterRenameUsesTheCurrentName(t *testing.T) {
 	assert.Equal(t, "owner/renamed/.github/workflows/o.yml@refs/heads/main", ctxs["job"]["workflow_ref"])
 	assert.NotContains(t, j.GetContexts(), "owner/proj")
 	assert.Equal(t, "repo:owner/renamed:ref:refs/heads/main", c.idTokenClaims(j)["sub"])
+}
+
+// A reference resolved on github.com is not served from there once its name is
+// a former name of a repository of the server: not an action, not a reusable
+// workflow, even within the attempt that resolved it.
+func TestCIStoredGitHubResolutionStopsAtARenameRecord(t *testing.T) {
+	const ref = "owner/shared/.github/workflows/lib.yml@main"
+	remote, wf := newFakeRemote(t), newFakeWorkflows(t)
+	remote.set("owner/shared", ptrRef("refs/heads/main", shaMain))
+	wf.set("owner/shared@"+shaMain+":.github/workflows/lib.yml", ghCallee)
+	c, runner := newReusableHarness(t, remote, wf)
+	c.push("main", map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n" +
+		"  first:\n    uses: " + ref + "\n" +
+		"  gate:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n" +
+		"  later:\n    needs: gate\n    uses: " + ref + "\n"}, "")
+	r := c.awaitRunOf(".github/workflows/ci.yml", 0)
+	jobs := awaitRecords(c, runner, jobRef{r.GetId(), "first/test"}, jobRef{r.GetId(), "gate"})
+	first := jobs[jobRef{r.GetId(), "first/test"}]
+	c.heartbeat(runner, first)
+	got := c.resolve(runner, first, "owner/shared@main")
+	require.Empty(t, got[0].GetError())
+	require.Equal(t, pb.ActionSource_ACTION_SOURCE_GITHUB, got[0].GetSource(), "github.com first")
+
+	// The name becomes a former name of a repository of the server.
+	c.seed("shared", domain.VisibilityPrivate, "action.yml")
+	c.renameRepo("shared", "shared2")
+	c.repo = "proj"
+
+	got = c.resolve(runner, first, "owner/shared@main")
+	assert.Equal(t, "Unable to resolve action `owner/shared@main`, repository not found", got[0].GetError())
+	assert.Empty(t, got[0].GetTarballUrl(), "not github.com's archive")
+
+	gate := jobs[jobRef{r.GetId(), "gate"}]
+	runner.runJob(gate, pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil)
+	c.waitFor("the later call", func() bool {
+		j := jobByKey(c, r.GetId(), "later")
+		return jobByKey(c, r.GetId(), "later/test") != nil || (j != nil && j.GetStatus() == pb.CiStatus_CI_STATUS_COMPLETED)
+	})
+	require.Nil(t, jobByKey(c, r.GetId(), "later/test"), "not read from github.com")
+	later := jobByKey(c, r.GetId(), "later")
+	assert.Equal(t, pb.CiConclusion_CI_CONCLUSION_FAILURE, later.GetConclusion())
+	assert.Equal(t, "Unable to resolve action `owner/shared@main`, repository not found", later.GetError())
+	wf.mu.Lock()
+	assert.Equal(t, []string{"owner/shared@" + shaMain + ":.github/workflows/lib.yml"}, wf.calls, "fetched once, before the rename")
+	wf.mu.Unlock()
 }

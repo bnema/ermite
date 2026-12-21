@@ -4,6 +4,7 @@ package usecase
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -253,4 +254,42 @@ func TestRenamedURLsMatchWholePaths(t *testing.T) {
 	ctxs = `{"github":{"repository":"owner/old"},"job":{"workflow_ref":"owner/oldx/.github/workflows/a.yml@main","workflow_repository":"owner/oldx"}}`
 	assert.JSONEq(t, `{"github":{"repository":"owner/fresh"},"job":{"workflow_ref":"owner/oldx/.github/workflows/a.yml@main","workflow_repository":"owner/oldx"}}`,
 		c.contextsWithCurrentName(ctxs, cur))
+}
+
+// A store error while following a rename record is returned: the reference is
+// neither served by this server nor sent to github.com.
+func TestErmiteRepoOfReturnsStoreErrors(t *testing.T) {
+	t.Parallel()
+	name, err := domain.ParseRepoName("shared")
+	require.NoError(t, err)
+	ref := actionRef{owner: "owner", repo: "shared", ref: "main", uses: "owner/shared@main"}
+	boom := errors.New("store unavailable")
+	// Each case is asked twice: ermiteRepoOf, then resolveAction.
+	for _, tt := range []struct {
+		name   string
+		expect func(meta *mocks.RepoMetaStore)
+	}{
+		{"LookupFormerName", func(meta *mocks.RepoMetaStore) {
+			meta.EXPECT().LookupFormerName(mock.Anything, name).Return("", boom).Times(2)
+		}},
+		{"GetByID", func(meta *mocks.RepoMetaStore) {
+			meta.EXPECT().LookupFormerName(mock.Anything, name).Return("id-1", nil).Times(2)
+			meta.EXPECT().GetByID(mock.Anything, domain.RepoID("id-1")).Return(domain.Repo{}, boom).Times(2)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			meta := mocks.NewRepoMetaStore(t)
+			meta.EXPECT().Get(mock.Anything, name).Return(domain.Repo{}, domain.ErrNotFound)
+			tt.expect(meta)
+			remote := mocks.NewGitRemote(t) // github.com: no call expected
+			c := &CI{cfg: CIConfig{Owner: "owner", Meta: meta, Remote: remote}, remoteSlots: make(chan struct{}, 1), remoteCache: newRefsCache()}
+
+			_, _, err := c.ermiteRepoOf(t.Context(), ref)
+			require.ErrorIs(t, err, boom)
+			_, msg, err := c.resolveAction(t.Context(), domain.CIJob{RunID: 1, RunAttempt: 1}, ref, c.newRemoteRefs(1), pusherAccess{})
+			require.ErrorIs(t, err, boom)
+			assert.Empty(t, msg)
+		})
+	}
 }

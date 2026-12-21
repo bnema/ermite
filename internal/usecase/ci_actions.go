@@ -200,6 +200,11 @@ func (c *CI) answer(ctx context.Context, rs *runState, j *domain.CIJob, p action
 	}
 	switch res.Source {
 	case domain.CIActionGitHub:
+		if onErmite {
+			// Resolved on github.com before the name led to a repository of
+			// this server (a rename record since): never served from there.
+			return notFound, nil
+		}
 		// The case the workflow wrote: the stored resolution is shared by
 		// spellings that differ only by case, and github.com ignores it.
 		ra.NameWithOwner = p.owner + "/" + p.repo
