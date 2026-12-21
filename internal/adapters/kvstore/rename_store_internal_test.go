@@ -302,6 +302,48 @@ func TestCreateRolledBackKeepsTheFormerName(t *testing.T) {
 	assert.Equal(t, []string{"a"}, formerNamesOf(t, s, x))
 }
 
+// Between Create and ClaimName, the live name wins over its pending record. A
+// rename in that window moves the record to the renamed repository and frees
+// the slot of the other repository's history.
+func TestRenameBeforeClaimReleasesTheOtherHistory(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	x := newRepo(t, s, "a")
+	rename(t, s, x, "b")
+	n := domain.NewRepoID()
+	a := mustRepoName(t, "a")
+	require.NoError(t, s.Create(ctx, domain.Repo{ID: n, Name: a, Visibility: domain.VisibilityPrivate}))
+	requireNoFormerName(t, s, a)
+
+	_, err := s.Rename(ctx, n, a, mustRepoName(t, "c"))
+	require.NoError(t, err)
+	assert.Empty(t, formerNamesOf(t, s, x), "x no longer counts a")
+	assert.Equal(t, []string{"a"}, formerNamesOf(t, s, n))
+	requireFormerName(t, s, a, n)
+}
+
+// ClaimName of a missing or fenced repository is not found; with no record,
+// or a record that already points to the repository, it keeps its history.
+func TestClaimNameEdges(t *testing.T) {
+	ctx := context.Background()
+	s := openInternal(t)
+	require.ErrorIs(t, s.ClaimName(ctx, domain.NewRepoID()), domain.ErrNotFound)
+
+	x := newRepo(t, s, "a")
+	require.NoError(t, s.ClaimName(ctx, x), "no record: nothing to do")
+
+	var b kv.Batch
+	b.Put(formerNameKey("a"), []byte(x))
+	_, err := s.db.Apply(ctx, &b)
+	require.NoError(t, err)
+	require.NoError(t, s.ClaimName(ctx, x))
+	assert.NotContains(t, renameKeys(t, s), "a", "a record on its own live name is removed")
+
+	_, err = s.fenceRepo(ctx, mustRepoName(t, "a"), x)
+	require.NoError(t, err)
+	require.ErrorIs(t, s.ClaimName(ctx, x), domain.ErrNotFound)
+}
+
 func TestFirstPushCannotReclaimName(t *testing.T) {
 	s := openInternal(t)
 	ctx := t.Context()

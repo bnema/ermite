@@ -17,9 +17,10 @@ import (
 // formerNamePrefix holds the rename records, rename/<former name>, whose
 // value is the ID of the repository that last had that name. A former name
 // always resolves to the current repository: after A→B→C, rename/A and
-// rename/B both hold the ID. A live name never has a record: Create and
-// Rename remove the record of the name they take (reclaimFormerName), in the
-// batch that takes it.
+// rename/B both hold the ID. A rename removes the record of the name it takes
+// in its own batch (reclaimFormerName); a created repository removes it after
+// its Git directory is published (ClaimName). Until then, or if that claim
+// fails, the live name wins: LookupFormerName ignores a live name.
 const formerNamePrefix = "rename/"
 
 func formerNameKey(name string) []byte { return []byte(formerNamePrefix + name) }
@@ -92,33 +93,58 @@ func (f *formerNames) add(name string) []string {
 	return nil
 }
 
+// otherHistories holds, for one batch, the reverse indexes of other
+// repositories that the batch edits, each read and guarded once.
+type otherHistories map[domain.RepoID]*formerNames
+
+// write stages every edited reverse index.
+func (o otherHistories) write(b *kv.Batch) {
+	for _, h := range o {
+		h.write(b)
+	}
+}
+
 // reclaimFormerName stages, for a batch that gives name to a repository, the
 // removal of the rename record of name and of its entry in the reverse index
 // of the repository it points to, each at the version read from snap; an
 // absent record is required still absent. When the record points to own's
 // repository (a rename back, or to an older former name), the entry is
-// removed from own, which the caller stages.
-func reclaimFormerName(ctx context.Context, snap *kv.Snapshot, b *kv.Batch, name domain.RepoName, own *formerNames, ownID domain.RepoID) {
+// removed from own, which the caller stages; others are staged by the caller
+// through others.write.
+func reclaimFormerName(ctx context.Context, snap *kv.Snapshot, b *kv.Batch, name domain.RepoName, own *formerNames, ownID domain.RepoID, others otherHistories) {
+	if releaseFormerName(ctx, snap, b, name, own, ownID, others) {
+		b.Delete(formerNameKey(name.String()))
+	}
+}
+
+// releaseFormerName stages the guard of the rename record of name and removes
+// its entry from the reverse index of the repository it points to, without
+// touching the record itself. It reports whether a record exists.
+func releaseFormerName(ctx context.Context, snap *kv.Snapshot, b *kv.Batch, name domain.RepoName, own *formerNames, ownID domain.RepoID, others otherHistories) bool {
 	key := formerNameKey(name.String())
 	item, ok := snap.Get(ctx, key)
 	if !ok {
 		b.RequireAbsent(key)
-		return
+		return false
 	}
 	b.RequireVersion(key, item.Version)
-	b.Delete(key)
 	owner := domain.RepoID(item.Value)
 	if own != nil && owner == ownID {
 		own.remove(name.String())
-		return
+		return true
 	}
 	if !validRepoID(owner) {
-		return
+		return true
 	}
-	other := readFormerNames(ctx, snap, scopeOf(owner))
-	other.guard(b)
-	other.remove(name.String())
-	other.write(b)
+	h, read := others[owner]
+	if !read {
+		got := readFormerNames(ctx, snap, scopeOf(owner))
+		got.guard(b)
+		h = &got
+		others[owner] = h
+	}
+	h.remove(name.String())
+	return true
 }
 
 // dropFormerName stages the removal of the rename record of a name dropped
@@ -195,7 +221,13 @@ func (s *Store) renameOnce(ctx context.Context, snap *kv.Snapshot, id domain.Rep
 	b.RequireAbsent(repoKey(newName))
 	hist := readFormerNames(ctx, snap, sc)
 	hist.guard(&b)
-	reclaimFormerName(ctx, snap, &b, newName, &hist, id)
+	others := otherHistories{}
+	reclaimFormerName(ctx, snap, &b, newName, &hist, id, others)
+	// An unclaimed record of the old name (a created repository renamed before
+	// ClaimName) belongs to another repository's history: release it there,
+	// since the record now points here.
+	releaseFormerName(ctx, snap, &b, old, &hist, id, others)
+	others.write(&b)
 	for _, n := range hist.add(old.String()) {
 		dropFormerName(ctx, snap, &b, n, id)
 	}
@@ -241,7 +273,7 @@ func (s *Store) LookupFormerName(ctx context.Context, name domain.RepoName) (dom
 // stageFormerNamesDelete stages, in the last batch of Delete, the removal of
 // the rename records that point to the repository of scope sc, listed by its
 // reverse index read from snap. The batch requires the index at the version
-// read, so that a Create that reclaimed one of the names meanwhile makes it
+// read, so that a ClaimName or Rename that took one of the names meanwhile makes it
 // conflict; the index itself goes with repoRecordKeys.
 func stageFormerNamesDelete(ctx context.Context, snap *kv.Snapshot, b *kv.Batch, sc repoScope) {
 	hist := readFormerNames(ctx, snap, sc)

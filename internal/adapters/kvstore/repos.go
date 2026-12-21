@@ -204,7 +204,7 @@ func (s *Store) create(ctx context.Context, repo domain.Repo, guardFormer bool) 
 		case used:
 			return fmt.Errorf("create repository %q: %w: its ID is used by another repository", repo.Name, domain.ErrConflict)
 		}
-		// A rename record or a reverse index moved: read them again.
+		// CreateOnPush saw no rename record, and one was written meanwhile.
 	}
 	return fmt.Errorf("create repository %q: %w", repo.Name, domain.ErrConflict)
 }
@@ -264,7 +264,9 @@ func (s *Store) claimOnce(ctx context.Context, snap *kv.Snapshot, id domain.Repo
 	var b kv.Batch
 	b.RequireVersion(repoIDKey(sc), reservation.Version)
 	b.RequireAbsent(repoFenceKey(sc))
-	reclaimFormerName(ctx, snap, &b, name, nil, id)
+	others := otherHistories{}
+	reclaimFormerName(ctx, snap, &b, name, nil, id, others)
+	others.write(&b)
 	_, err = s.db.Apply(ctx, &b)
 	return err
 }
