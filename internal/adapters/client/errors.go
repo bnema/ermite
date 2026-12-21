@@ -66,7 +66,7 @@ func (c *Client) Describe(err error) error {
 			text = "not authenticated: " + EnvToken + " is invalid, expired or revoked (create a new one with `ermite token create`)"
 		}
 	case connect.CodePermissionDenied:
-		text = with("permission denied") + " (the token lacks a required scope, see `ermite token list`)"
+		text = with("permission denied", "forbidden") + " (the token lacks a required scope, see `ermite token list`)"
 	case connect.CodeNotFound:
 		text = with("not found")
 	case connect.CodeAlreadyExists:
@@ -80,11 +80,11 @@ func (c *Client) Describe(err error) error {
 			}
 			break
 		}
-		text = with("invalid request")
+		text = with("invalid request", "invalid argument")
 	case connect.CodeFailedPrecondition:
 		text = with("precondition failed", "failed precondition")
 	case connect.CodeAborted:
-		text = with("conflict with a concurrent change; try again")
+		text = with("conflict with a concurrent change; try again", "conflict")
 	case connect.CodeUnavailable:
 		text = "cannot reach the server at " + c.cfg.URL
 		if msg != "" {
@@ -97,7 +97,7 @@ func (c *Client) Describe(err error) error {
 	case connect.CodeUnimplemented:
 		text = "the server does not implement this call: check that " + EnvURL + " points to an ermite server, and its version with `ermite version`"
 	case connect.CodeResourceExhausted:
-		text = with("too many requests")
+		text = with("too many requests", "resource exhausted")
 	case connect.CodeInternal:
 		text = with("server error")
 	default:
