@@ -35,7 +35,7 @@ func newRootCmdWith(env *cliEnv) *cobra.Command {
 		SilenceErrors: true, // cmd/ermite prints the error once
 	}
 	root.AddCommand(
-		newServeCmd(), newHookCmd(),
+		newServeCmd(), newHookCmd(), newMirrorDialCmd(),
 		newMirrorCmd(env), newVersionCmd(env), newRepoCmd(env), newTokenCmd(env), newWatchCmd(env),
 		newMRCmd(env), newIssueCmd(env), newAttachCmd(env), newReleaseCmd(env), newSigningKeyCmd(env), newWebCmd(env), newConfigCmd(env),
 		newRunCmd(env), newWorkflowCmd(env), newRunnerCmd(env), newSecretCmd(env), newVariableCmd(env), newEnvironmentCmd(env), newOIDCCmd(env), newDepsCmd(env), newJournalCmd(env),

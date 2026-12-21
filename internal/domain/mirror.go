@@ -5,6 +5,7 @@ package domain
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -120,11 +121,86 @@ func mirrorURLParts(s string) (host, path string, err error) {
 	return host, path, nil
 }
 
+// forbiddenMirrorPrefixes are IP ranges that are not publicly routable and
+// not already covered by netip.Addr's IsLoopback/IsPrivate/IsLinkLocal/etc.
+var forbiddenMirrorPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),     // RFC 1122 "this network"
+	netip.MustParsePrefix("100.64.0.0/10"), // RFC 6598 shared address space (CGNAT)
+	netip.MustParsePrefix("192.0.0.0/24"),  // RFC 6890 IETF protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"), // RFC 2544 benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),   // RFC 1112 reserved / limited broadcast
+}
+
+// CheckMirrorIP rejects loopback, private, link-local, multicast, unspecified,
+// and non-publicly-routable IP addresses (including IPv4-mapped IPv6).
+func CheckMirrorIP(ip netip.Addr) error {
+	if !ip.IsValid() {
+		return fmt.Errorf("%w: mirror target address is invalid", ErrInvalid)
+	}
+	ip = ip.Unmap().WithZone("")
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() {
+		return fmt.Errorf("%w: mirror target address must be publicly routable", ErrInvalid)
+	}
+	for _, p := range forbiddenMirrorPrefixes {
+		if p.Contains(ip) {
+			return fmt.Errorf("%w: mirror target address must be publicly routable", ErrInvalid)
+		}
+	}
+	return nil
+}
+
+// CheckMirrorHost validates that a mirror hostname or host[:port] is safe and
+// not a loopback, localhost, or private/non-public IP literal.
+func CheckMirrorHost(host string) error {
+	h := host
+	if stripped, _, err := net.SplitHostPort(h); err == nil {
+		h = stripped
+	}
+	h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+	if h == "" {
+		return fmt.Errorf("%w: mirror target host is empty", ErrInvalid)
+	}
+	// Reject shell metacharacters and unexpected characters in hostnames.
+	for _, r := range h {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == ':') {
+			return fmt.Errorf("%w: mirror target host contains invalid characters", ErrInvalid)
+		}
+	}
+	lower := strings.TrimSuffix(strings.ToLower(h), ".")
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
+		return fmt.Errorf("%w: mirror target host must not be localhost", ErrInvalid)
+	}
+	if ip, err := netip.ParseAddr(h); err == nil {
+		return CheckMirrorIP(ip)
+	}
+	return nil
+}
+
+// MirrorURLHost extracts the host (without port or brackets) from an SSH mirror URL.
+func MirrorURLHost(s string) (string, error) {
+	host, _, err := mirrorURLParts(s)
+	if err != nil {
+		return "", err
+	}
+	if stripped, _, err := net.SplitHostPort(host); err == nil {
+		host = stripped
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"), nil
+}
+
 // ValidateMirrorURL accepts "git@host:path" (scp-like, user optional, no ':' port) and
-// "ssh://[user@]host[:port]/path". Anything else, an empty host, control chars, or a path
-// starting with "-" is "%w: mirror url ..." with ErrInvalid. URL is never logged in full
-// elsewhere: use RedactMirrorURL.
-func ValidateMirrorURL(s string) error { _, _, err := mirrorURLParts(s); return err }
+// "ssh://[user@]host[:port]/path". Anything else, an empty host, control chars, a private
+// or loopback host, or a path starting with "-" is "%w: mirror url ..." with ErrInvalid.
+// URL is never logged in full elsewhere: use RedactMirrorURL.
+func ValidateMirrorURL(s string) error {
+	host, _, err := mirrorURLParts(s)
+	if err != nil {
+		return err
+	}
+	return CheckMirrorHost(host)
+}
 func RedactMirrorURL(s string) string {
 	h, p, e := mirrorURLParts(s)
 	if e != nil {

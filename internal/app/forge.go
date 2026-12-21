@@ -346,10 +346,12 @@ func newForge(ctx context.Context, cfg config.Config, opts options) (_ *forge, e
 
 	pusher := opts.pusher
 	if pusher == nil {
+		exe, _ := os.Executable()
 		pusher = gitpush.New(gitpush.Config{
 			Bin: cfg.Git, Path: path, Home: filepath.Join(cfg.DataDir, "run", "git-home"),
 			KnownHosts: filepath.Join(cfg.DataDir, "mirror_known_hosts"),
 			TempDir:    filepath.Join(cfg.DataDir, "run", "mirror"),
+			DialHelper: exe,
 			RepoDir:    repoDir,
 		})
 	}

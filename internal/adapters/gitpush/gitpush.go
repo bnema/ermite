@@ -31,6 +31,13 @@ type Config struct {
 	MaxOutput                            int
 	AllowedProtocols                     string
 	SSHOptions                           []string
+	// AllowPrivateAddrs disables the SSRF guard that blocks loopback, link-local,
+	// and private destinations. Defaults to false; set only in tests.
+	AllowPrivateAddrs bool
+	// DialHelper is the path to the ermite binary used as SSH ProxyCommand
+	// ("<DialHelper> mirror-dial -- %h %p") when AllowPrivateAddrs is false.
+	// When empty, os.Executable() is used.
+	DialHelper string
 	// RepoDir returns the directory of the repository of an ID, whether or
 	// not it exists: gitcli.RepoDir over the data directory, which names no
 	// directory for an invalid ID.
@@ -91,6 +98,12 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	if req.URL == "" || strings.HasPrefix(req.URL, "-") || strings.ContainsFunc(req.URL, unicode.IsControl) {
 		return result, internal("invalid mirror target")
 	}
+	isFileURL := strings.HasPrefix(req.URL, "file://") && strings.Contains(p.cfg.AllowedProtocols, "file")
+	if !p.cfg.AllowPrivateAddrs && !isFileURL {
+		if err := domain.ValidateMirrorURL(req.URL); err != nil {
+			return result, internal("mirror target host is not allowed")
+		}
+	}
 	for _, ref := range req.Refspecs {
 		if !validRefspec(ref) {
 			return result, internal("invalid mirror refspec")
@@ -140,7 +153,19 @@ func (p *Pusher) Push(parent context.Context, req ports.MirrorPush) (result port
 	// -F /dev/null prevents ~/.ssh/config and system config from adding credentials
 	// or weakening the required options. Required options precede caller extras.
 	command := "ssh -F /dev/null -i " + quote(keyPath)
-	for _, opt := range append([]string{"IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + p.cfg.KnownHosts, "ConnectTimeout=30", "ServerAliveInterval=15", "ServerAliveCountMax=3"}, p.cfg.SSHOptions...) {
+	opts := []string{"IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + p.cfg.KnownHosts, "ConnectTimeout=30", "ServerAliveInterval=15", "ServerAliveCountMax=3"}
+	if !p.cfg.AllowPrivateAddrs {
+		helper := p.cfg.DialHelper
+		if helper == "" {
+			if exe, exeErr := os.Executable(); exeErr == nil {
+				helper = exe
+			}
+		}
+		if helper != "" {
+			opts = append(opts, "ProxyCommand="+quote(helper)+" mirror-dial -- %h %p")
+		}
+	}
+	for _, opt := range append(opts, p.cfg.SSHOptions...) {
 		command += " -o " + quote(opt)
 	}
 	cleanup := max(min(2*time.Second, p.cfg.Timeout/8), time.Millisecond)
