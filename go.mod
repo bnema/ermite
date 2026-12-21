@@ -13,12 +13,12 @@ tool (
 
 require (
 	bnema.dev/ermite-actions v0.2.1
-	bnema.dev/ermite-api v0.32.0
+	bnema.dev/ermite-api v0.33.0
 	bnema.dev/ermite-git v0.1.1
 	bnema.dev/ermite-kv v0.2.0
 	bnema.dev/kvconf v0.2.0
 	bnema.dev/zerowrap v1.5.0
-	connectrpc.com/connect/v2 v2.0.2
+	connectrpc.com/connect/v2 v2.2.0
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/a-h/templ v0.3.1118
 	github.com/alecthomas/chroma/v2 v2.27.0
@@ -90,6 +90,7 @@ require (
 	github.com/cli/browser v1.3.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/cloudflare/circl v1.6.5 // indirect
+	github.com/coder/websocket v1.8.15 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
 	github.com/cpuguy83/go-md2man/v2 v2.0.7 // indirect

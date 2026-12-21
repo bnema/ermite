@@ -643,18 +643,66 @@ func (c *CI) UpdateRunner(ctx context.Context, p domain.Principal, id string, pa
 	if err := canManageRunners(p); err != nil {
 		return ports.RunnerView{}, err
 	}
-	if params.Priority == nil {
+	if params.Priority == nil && params.Paused == nil && !params.SetLabels {
 		return ports.RunnerView{}, fmt.Errorf("%w: no runner field to update", domain.ErrInvalid)
 	}
-	if err := domain.CheckRunnerPriority(*params.Priority); err != nil {
-		return ports.RunnerView{}, err
+	if params.Priority != nil {
+		if err := domain.CheckRunnerPriority(*params.Priority); err != nil {
+			return ports.RunnerView{}, err
+		}
 	}
-	r, err := c.SetRunnerPriority(ctx, p, id, *params.Priority)
-	if err != nil {
-		return ports.RunnerView{}, err
+	if params.SetLabels {
+		if _, err := domain.ParseRunnerLabels(params.Labels); err != nil {
+			return ports.RunnerView{}, err
+		}
 	}
-	ctxLog(ctx).Info().Str("runner_id", r.ID).Str("runner", r.Name).Int("priority", r.Priority).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("runner updated")
+	var (
+		r   domain.CIRunner
+		err error
+	)
+	if params.Paused == nil && !params.SetLabels && params.Priority != nil {
+		r, err = c.SetRunnerPriority(ctx, p, id, *params.Priority)
+		if err != nil {
+			return ports.RunnerView{}, err
+		}
+	} else {
+		r, err = c.applyRunnerUpdate(ctx, id, params)
+		if err != nil {
+			return ports.RunnerView{}, err
+		}
+	}
+	ctxLog(ctx).Info().Str("runner_id", r.ID).Str("runner", r.Name).Int("priority", r.Priority).Bool("paused", r.Paused).Str("principal", p.Label()).Str("token_id", p.TokenID()).Msg("runner updated")
 	return c.runnerViews(ctx, []domain.CIRunner{r})[0], nil
+}
+
+func (c *CI) applyRunnerUpdate(ctx context.Context, id string, params ports.UpdateRunnerParams) (domain.CIRunner, error) {
+	c.assign.Lock()
+	defer c.assign.Unlock()
+	r, err := c.cfg.Store.UpdateRunner(ctx, id, params)
+	if err != nil {
+		return domain.CIRunner{}, err
+	}
+	c.mu.Lock()
+	if params.Priority != nil && c.runnerPriorities[id] != r.Priority {
+		if r.Priority == 0 {
+			delete(c.runnerPriorities, id)
+		} else {
+			if c.runnerPriorities == nil {
+				c.runnerPriorities = map[string]int{}
+			}
+			c.runnerPriorities[id] = r.Priority
+		}
+		c.priorityChangedLocked()
+	}
+	if params.Paused != nil && *params.Paused {
+		delete(c.runnerPolls, id)
+		c.priorityChangedLocked()
+	}
+	c.mu.Unlock()
+	if (params.Paused != nil && !*params.Paused) || params.SetLabels {
+		c.wakeQueue()
+	}
+	return r, nil
 }
 
 // RemoveRunner removes a runner: its token stops working at once and a poll of

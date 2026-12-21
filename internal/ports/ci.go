@@ -254,6 +254,9 @@ type CIStore interface {
 	// SetRunnerPriority sets the scheduling preference, writing only when
 	// changed, and returns the runner as stored, or domain.ErrNotFound.
 	SetRunnerPriority(ctx context.Context, id string, priority int) (domain.CIRunner, error)
+	// UpdateRunner applies the non-nil/set fields of params atomically and
+	// returns the runner as stored, or domain.ErrNotFound.
+	UpdateRunner(ctx context.Context, id string, params UpdateRunnerParams) (domain.CIRunner, error)
 	// RemoveRunner removes the runner and its token, or returns
 	// domain.ErrNotFound.
 	RemoveRunner(ctx context.Context, id string) (domain.CIRunner, error)
@@ -902,6 +905,12 @@ type RunService interface {
 type UpdateRunnerParams struct {
 	// Priority is from domain.CIRunnerMinPriority to CIRunnerMaxPriority.
 	Priority *int
+	// Paused pauses (true) or resumes (false) job assignment for the runner.
+	Paused *bool
+	// Labels replaces the runner's custom labels when SetLabels is true; the
+	// server always keeps the implicit labels ("self-hosted", os, arch).
+	Labels    []string
+	SetLabels bool
 }
 
 // ErrSecretNotOpened means a sealed secret does not open: another key, other

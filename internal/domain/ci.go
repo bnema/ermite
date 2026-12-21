@@ -496,7 +496,8 @@ type CIRunner struct {
 	Name         string
 	Labels       []string
 	Kinds        []string
-	Priority     int // higher wins; zero is the default
+	Priority     int  // higher wins; zero is the default
+	Paused       bool // paused runners receive no new jobs
 	Isolation    CIIsolation
 	Version      string
 	Arch         string

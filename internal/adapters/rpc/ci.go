@@ -422,6 +422,14 @@ func (s *runService) UpdateRunner(ctx context.Context, req *pb.UpdateRunnerReque
 		p := int(req.GetPriority())
 		params.Priority = &p
 	}
+	if req.Paused != nil {
+		paused := req.GetPaused()
+		params.Paused = &paused
+	}
+	if req.GetSetLabels() {
+		params.SetLabels = true
+		params.Labels = req.GetLabels()
+	}
 	r, err := s.runs.UpdateRunner(ctx, caller(ctx), req.GetRunnerId(), params)
 	if err != nil {
 		return nil, ciError(ctx, err)

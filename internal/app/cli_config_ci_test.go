@@ -52,7 +52,7 @@ func (f *fakeAPI) UpdateRunner(ctx context.Context, r *ermite.UpdateRunnerReques
 		if r.GetRunnerId() != "r1" {
 			return nil, connect.NewError(connect.CodeNotFound, "no such runner")
 		}
-		return &ermite.UpdateRunnerResponse{Runner: &ermite.Runner{Id: "r1", Name: "alpha", Priority: r.GetPriority()}}, nil
+		return &ermite.UpdateRunnerResponse{Runner: &ermite.Runner{Id: "r1", Name: "alpha", Priority: r.GetPriority(), Paused: r.GetPaused(), Labels: r.GetLabels()}}, nil
 	})
 }
 
@@ -191,7 +191,7 @@ func TestRunnerEditPriority(t *testing.T) {
 
 	res = runCLIWith(t, env, "", "runner", "edit", "gone", "--priority", "1")
 	require.Error(t, res.err)
-	assert.Contains(t, res.err.Error(), `no runner has the id "gone"`)
+	assert.Contains(t, res.err.Error(), `no runner has the id or name "gone"`)
 }
 
 func TestRunnerEditRefusals(t *testing.T) {
@@ -214,4 +214,60 @@ func TestRunnerEditRefusals(t *testing.T) {
 	}
 	calls, _ := f.snapshot()
 	assert.NotContains(t, calls, "UpdateRunner")
+}
+
+func TestRunnerShowPauseResumeAndLabels(t *testing.T) {
+	f := versionFake("ci.runners", "ci.runners.priority", "ci.runners.manage")
+	f.runners = []*ermite.Runner{
+		{Id: "r1", Name: "alpha", Online: true, Priority: 5, Paused: false, Labels: []string{"linux", "self-hosted", "x64"}, Os: "linux", Arch: "x64", Version: "v0.12.0"},
+	}
+	env := testEnv(t, map[string]string{"ERMITE_URL": f.serve(t), "ERMITE_TOKEN": "ermite_x"})
+
+	show := runCLIWith(t, env, "", "runner", "show", "alpha").ok(t).stdout
+	assert.Contains(t, show, "r1")
+	assert.Contains(t, show, "alpha")
+	assert.Contains(t, show, "online")
+
+	res := runCLIWith(t, env, "", "runner", "pause", "alpha").ok(t)
+	assert.Equal(t, "ermite: runner r1 (alpha) paused\n", res.stderr)
+	req := lastRequest[ermite.UpdateRunnerRequest](t, f, "UpdateRunner")
+	assert.Equal(t, "r1", req.GetRunnerId())
+	require.NotNil(t, req.Paused)
+	assert.True(t, req.GetPaused())
+
+	res = runCLIWith(t, env, "", "runner", "resume", "r1").ok(t)
+	assert.Equal(t, "ermite: runner r1 (alpha) resumed\n", res.stderr)
+	req = lastRequest[ermite.UpdateRunnerRequest](t, f, "UpdateRunner")
+	require.NotNil(t, req.Paused)
+	assert.False(t, req.GetPaused())
+
+	res = runCLIWith(t, env, "", "runner", "edit", "alpha", "--labels", "gpu,fast").ok(t)
+	assert.Contains(t, res.stderr, "labels gpu,fast")
+	req = lastRequest[ermite.UpdateRunnerRequest](t, f, "UpdateRunner")
+	assert.Equal(t, "r1", req.GetRunnerId())
+	assert.True(t, req.GetSetLabels())
+	assert.Equal(t, []string{"gpu", "fast"}, req.GetLabels())
+
+	// Clear custom labels with --labels "" and combine --priority + --labels by name.
+	runCLIWith(t, env, "", "runner", "edit", "ALPHA", "--labels", "").ok(t)
+	req = lastRequest[ermite.UpdateRunnerRequest](t, f, "UpdateRunner")
+	assert.Equal(t, "r1", req.GetRunnerId())
+	assert.True(t, req.GetSetLabels())
+	assert.Empty(t, req.GetLabels())
+
+	res = runCLIWith(t, env, "", "runner", "edit", "alpha", "--priority", "5", "--labels", "gpu").ok(t)
+	assert.Contains(t, res.stderr, "priority 5, labels gpu")
+
+	// Old server without ci.runners.manage refuses pause/resume/edit --labels.
+	old := versionFake("ci.runners", "ci.runners.priority")
+	oldEnv := testEnv(t, map[string]string{"ERMITE_URL": old.serve(t), "ERMITE_TOKEN": "ermite_x"})
+	for _, args := range [][]string{
+		{"runner", "pause", "r1"},
+		{"runner", "resume", "r1"},
+		{"runner", "edit", "r1", "--labels", "gpu"},
+	} {
+		err := runCLIWith(t, oldEnv, "", args...).err
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "does not support ci.runners.manage")
+	}
 }

@@ -84,4 +84,23 @@ func TestUpdateRunnerRefusals(t *testing.T) {
 		_, err := c.UpdateRunner(t.Context(), scoped(runnerScope, nil, nil), "gone", ports.UpdateRunnerParams{Priority: priority(5)})
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
+
+	t.Run("invalid label", func(t *testing.T) {
+		c, _ := updateRunnerCI(t)
+		_, err := c.UpdateRunner(t.Context(), domain.Root(), "r1", ports.UpdateRunnerParams{SetLabels: true, Labels: []string{"bad label"}})
+		require.ErrorIs(t, err, domain.ErrInvalid)
+	})
+}
+
+func TestUpdateRunnerPauseAndLabels(t *testing.T) {
+	c, store := updateRunnerCI(t)
+	paused := true
+	params := ports.UpdateRunnerParams{Paused: &paused, SetLabels: true, Labels: []string{"gpu"}}
+	runner := domain.CIRunner{ID: "r1", Name: "fast", Paused: true, Labels: []string{"gpu", "linux", "self-hosted", "x64"}}
+	store.EXPECT().UpdateRunner(mock.Anything, "r1", params).Return(runner, nil).Once()
+	store.EXPECT().ListActiveJobs(mock.Anything).Return(nil, nil).Once()
+	got, err := c.UpdateRunner(t.Context(), domain.Root(), "r1", params)
+	require.NoError(t, err)
+	assert.True(t, got.Paused)
+	assert.Equal(t, runner.Labels, got.Labels)
 }
