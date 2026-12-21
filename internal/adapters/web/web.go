@@ -102,9 +102,11 @@ type Config struct {
 	// neither. Leave it unset rather than assigning a typed nil pointer.
 	Artifacts ports.ArtifactService
 	// Releases serves the release pages and streamed assets. Nil disables them.
-	Releases        ports.ReleaseService
-	Attachments     ports.AttachmentReader
-	AttachmentBlobs ports.BlobStore
+	Releases           ports.ReleaseService
+	Attachments        ports.AttachmentReader
+	AttachmentUploader ports.AttachmentUploader
+	AttachmentBlobs    ports.BlobStore
+	AttachmentMax      int64
 	// Events is the source of the event stream behind /-/events. Without
 	// it the pages are not live and the route answers 404. Leave it unset
 	// rather than assigning a typed nil pointer.
@@ -212,6 +214,9 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /-/events", s.events)
 	if s.cfg.Attachments != nil && s.cfg.AttachmentBlobs != nil {
 		mux.HandleFunc("GET /-/attachments/{id}/{name}", s.attachmentDownload)
+	}
+	if s.cfg.AttachmentUploader != nil {
+		mux.HandleFunc("POST /{repo}/-/attachments", s.attachmentUpload)
 	}
 	mux.HandleFunc("GET "+ServiceWorkerPath, s.assets.sw.serve)
 	if s.cfg.Sessions != nil {

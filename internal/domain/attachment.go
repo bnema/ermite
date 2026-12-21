@@ -5,10 +5,13 @@ package domain
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -31,6 +34,35 @@ type Attachment struct {
 
 // BlobKey uses the immutable repository ID so renames do not move images.
 func (a Attachment) BlobKey() string { return "attachments/" + string(a.RepoID) + "/" + a.ID }
+
+// Path returns the root-relative URL path of the attachment.
+func (a Attachment) Path() string {
+	return "/-/attachments/" + url.PathEscape(a.ID) + "/" + url.PathEscape(a.Name)
+}
+
+// MarkdownLink returns a paste-ready CommonMark image link. origin may be empty
+// for a root-relative path.
+func (a Attachment) MarkdownLink(origin string) string {
+	return "![" + AttachmentMarkdownLabel(a.Name) + "](" + origin + a.Path() + ")"
+}
+
+// AttachmentMarkdownLabel makes a filename paste-ready as a CommonMark image
+// label that MR and issue text accept unchanged: NFC, line and paragraph
+// separators and bidirectional format characters replaced with U+FFFD, and
+// ASCII punctuation escaped.
+func AttachmentMarkdownLabel(name string) string {
+	var label strings.Builder
+	for _, r := range norm.NFC.String(name) {
+		switch {
+		case r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Bidi_Control, r):
+			r = unicode.ReplacementChar
+		case r >= '!' && r <= '~' && !unicode.IsLetter(r) && !unicode.IsDigit(r):
+			label.WriteByte('\\')
+		}
+		label.WriteRune(r)
+	}
+	return label.String()
+}
 
 // ValidateAttachmentName accepts the filename unchanged as a single path segment.
 func ValidateAttachmentName(name string) error {

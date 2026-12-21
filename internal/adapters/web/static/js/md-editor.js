@@ -80,6 +80,13 @@ window.ermiteMdEditor = (() => {
     const bullet = /^\d/.test(m[2]) ? (Number.parseInt(m[2],10)+1)+'.' : m[2];
     return {start,end:start,text:'\n'+m[1]+bullet+' '+(m[4] ? '[ ] ' : '')};
   }
+  function insertAttachment(value, start, end, markdown) {
+    const lead = start > 0 && value[start-1] !== '\n' ? '\n' : '';
+    const tail = end < value.length && value[end] !== '\n' ? '\n' : '';
+    const text = lead + markdown + tail;
+    const pos = start + text.length;
+    return {start, end, text, select: [pos, pos]};
+  }
   function apply(t, change) {
     t.focus(); t.setSelectionRange(change.start,change.end);
     // insertText preserves the native undo stack where supported.
@@ -117,6 +124,72 @@ window.ermiteMdEditor = (() => {
           b.addEventListener('click',() => act(kind)); bar.append(b);
         });
       });
+      const attachUrl = t.dataset?.attachUrl;
+      if (attachUrl) {
+        const sep = document.createElement('span'); sep.className = 'md-sep'; bar.append(sep);
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'md-i-image'; btn.title = 'Attach image'; btn.setAttribute('aria-label', 'Attach image');
+        btn.addEventListener('mousedown', e => e.preventDefault());
+        const picker = document.createElement('input');
+        picker.type = 'file'; picker.accept = 'image/png,image/jpeg,image/gif,image/webp'; picker.multiple = true; picker.hidden = true;
+        const status = document.createElement('div');
+        status.className = 'md-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.hidden = true;
+        bar.append(btn); box.append(picker, status);
+        const setStatus = (msg, err = false) => {
+          status.textContent = msg; status.hidden = !msg;
+          status.classList.toggle('md-status-err', err);
+        };
+        let inFlight = 0, lastErr = '';
+        const uploadFiles = async list => {
+          const files = [...(list || [])].filter(f => f && (!f.type || f.type.startsWith('image/')));
+          if (!files.length) return;
+          if (inFlight === 0) lastErr = '';
+          inFlight += files.length; btn.disabled = true; setStatus('Uploading…');
+          for (const file of files) {
+            try {
+              const fd = new FormData();
+              fd.append('file', file, file.name || 'image.png');
+              const res = await fetch(attachUrl, {method: 'POST', credentials: 'same-origin', body: fd});
+              let data = null;
+              try { data = await res.json(); } catch (_) { /* non-JSON error */ }
+              if (!t.isConnected) return;
+              if (!res.ok || !data?.markdown) {
+                lastErr = data?.error || 'Could not upload image';
+              } else {
+                const change = insertAttachment(t.value, t.selectionStart, t.selectionEnd, data.markdown);
+                const nextLen = t.value.length - (change.end - change.start) + change.text.length;
+                if (t.maxLength > 0 && nextLen > t.maxLength) lastErr = 'Not enough room left in this field';
+                else apply(t, change);
+              }
+            } catch (_) {
+              lastErr = 'Could not upload image';
+            } finally {
+              inFlight--;
+            }
+          }
+          if (inFlight <= 0 && t.isConnected) {
+            inFlight = 0; btn.disabled = false;
+            setStatus(lastErr, Boolean(lastErr));
+          }
+        };
+        btn.addEventListener('click', () => picker.click());
+        picker.addEventListener('change', () => { uploadFiles(picker.files); picker.value = ''; });
+        t.addEventListener('paste', e => {
+          const imgs = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+          if (!imgs.length) return;
+          e.preventDefault(); uploadFiles(imgs);
+        });
+        let depth = 0;
+        const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+        box.addEventListener('dragenter', e => { if (hasFiles(e)) { e.preventDefault(); depth++; box.classList.add('md-drop'); } });
+        box.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+        box.addEventListener('dragleave', e => { if (hasFiles(e) && --depth <= 0) { depth = 0; box.classList.remove('md-drop'); } });
+        box.addEventListener('drop', e => {
+          if (!hasFiles(e)) return;
+          e.preventDefault(); depth = 0; box.classList.remove('md-drop');
+          uploadFiles(e.dataTransfer.files);
+        });
+      }
       const sync = () => { back.scrollTop = t.scrollTop; back.scrollLeft = t.scrollLeft; };
       let pending = false;
       const paint = () => { pending = false; back.innerHTML = highlight(t.value)+'\n'; sync(); };
@@ -148,5 +221,5 @@ window.ermiteMdEditor = (() => {
       if (node.nodeType === 1 && !node.closest('.md-editor')) init(node);
     }
   }).observe(document.body, {childList:true,subtree:true});
-  return {core:{highlight,format,continuation},init};
+  return {core:{highlight,format,continuation,insertAttachment},init};
 })();

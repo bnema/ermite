@@ -653,7 +653,7 @@ func (s *Server) mrCommentResult(ctx context.Context, r *http.Request, changed d
 		result.Fragment = mrCommentChanged(*v, p.NComments, p.NUnresolved, line, remove)
 		return result, nil
 	}
-	f := CommentForm{ID: "cf-general", Action: mrHref(name.String(), n, "comments"), Title: "comment on the merge request"}
+	f := CommentForm{ID: "cf-general", Action: mrHref(name.String(), n, "comments"), Title: "comment on the merge request", AttachURL: s.attachmentUploadURL(ctx, name.String())}
 	if changed.ReplyTo != 0 {
 		f.ID = "reply-" + strconv.FormatInt(changed.ReplyTo, 10)
 		f.ReplyTo = strconv.FormatInt(changed.ReplyTo, 10)
