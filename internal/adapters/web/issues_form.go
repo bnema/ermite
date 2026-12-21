@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -187,10 +188,19 @@ func (s *Server) issueFormPost(w http.ResponseWriter, r *http.Request) {
 	}
 	base := issuesBase(name.String())
 	r.Body = http.MaxBytesReader(w, r.Body, maxIssueFormBytes)
-	if err := r.ParseForm(); err != nil {
+	clearDeadline := armShortBodyDeadline(w)
+	err = r.ParseForm()
+	if err == nil {
+		clearDeadline()
+	}
+	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			s.refusal(ctx, w, r, http.StatusRequestEntityTooLarge, "form too large", "The form is larger than an issue can be.", base+"/new")
+			return
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			s.refusal(ctx, w, r, http.StatusRequestTimeout, "request timed out", "The request body timed out before it finished sending.", base+"/new")
 			return
 		}
 		s.formFailed(ctx, w, r, domain.ErrSubmissionInvalid, base+"/new")

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"time"
 
 	"bnema.dev/ermite-api/gen/ermite/ermiteconnect"
 	"bnema.dev/ermite/internal/clientlimit"
@@ -138,7 +139,15 @@ func New(cfg Config) *API {
 		cfg.Limiter = clientlimit.NewLimiter(nil)
 	}
 	opts := []connecthttp.Option{connecthttp.WithReadMaxBytes(MaxRequestBytes)}
-	mux := http.NewServeMux()
+	rawMux := http.NewServeMux()
+	mux := deadlineMux{
+		mux: rawMux,
+		uploads: map[string]time.Duration{
+			ermiteconnect.AttachmentServiceUploadAttachmentProcedure:        attachmentUploadTimeout,
+			ermiteconnect.ReleaseServiceUploadReleaseAssetProcedure:         releaseUploadTimeout,
+			ermiteconnect.JobArtifactServiceUploadJobArtifactBlockProcedure: attachmentUploadTimeout,
+		},
+	}
 	server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
 	ermiteconnect.RegisterRepoServiceHandler(server, &repoService{repos: cfg.Repos, traffic: cfg.Traffic})
 	ermiteconnect.RegisterGitServiceHandler(server, &gitService{cfg.Browse})
@@ -223,7 +232,7 @@ func New(cfg Config) *API {
 	if cfg.Attachments != nil {
 		server := connect.NewServer(newInterceptor(cfg).intercept, recoverPanic)
 		ermiteconnect.RegisterAttachmentServiceHandler(server, &attachmentService{uploader: cfg.Attachments, origin: cfg.AttachmentOrigin})
-		connecthttp.Mount(attachmentMux{mux}, server, append(slices.Clone(opts), connecthttp.WithReadMaxBytes(attachmentMaxRequestBytes))...)
+		connecthttp.Mount(mux, server, append(slices.Clone(opts), connecthttp.WithReadMaxBytes(attachmentMaxRequestBytes))...)
 	}
 	if cfg.Runner != nil {
 		runnerOpts := append(slices.Clone(opts), connecthttp.WithReadMaxBytes(RunnerMaxRequestBytes))
@@ -255,7 +264,7 @@ func New(cfg Config) *API {
 		ermiteconnect.RegisterRunServiceHandler(server, &runService{runs: cfg.Runs})
 		connecthttp.Mount(mux, server, opts...)
 	}
-	return &API{handler: mux}
+	return &API{handler: rawMux}
 }
 
 // Handler returns the handler of all services. Its paths are the procedure
