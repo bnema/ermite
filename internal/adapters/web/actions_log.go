@@ -208,20 +208,9 @@ func (s *Server) logStream(w http.ResponseWriter, r *http.Request) {
 		s.denyEvents(ctx, w, err)
 		return
 	}
-	id, err := parseRunPath(r)
-	jobID := r.PathValue("job")
-	if runOf, _, _, ok := domain.ParseJobID(jobID); err != nil || !ok || runOf != id {
-		s.denyEvents(ctx, w, errNotFound)
-		return
-	}
-	from := int64(0)
-	if v := r.Header.Get("Last-Event-ID"); v != "" {
-		from, err = strconv.ParseInt(v, 10, 64)
-	} else if v := r.URL.Query().Get("from"); v != "" {
-		from, err = strconv.ParseInt(v, 10, 64)
-	}
-	if err != nil || from < 0 {
-		s.denyEvents(ctx, w, errNotFound)
+	jobID, from, err := parseLogStream(r)
+	if err != nil {
+		s.denyEvents(ctx, w, err)
 		return
 	}
 	if _, err := s.cfg.Runs.GetJob(ctx, principal(ctx), d.repo.Name, jobID, 0); err != nil {
@@ -240,60 +229,95 @@ func (s *Server) logStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := from
-	var wg sync.WaitGroup
-	defer func() {
-		cancel()
-		wg.Wait()
-	}()
-	if SignedIn(ctx) {
-		beat := s.cfg.Heartbeat
-		if beat <= 0 {
-			beat = DefaultHeartbeat
-		}
-		wg.Go(func() {
-			tick := time.NewTicker(beat)
-			defer tick.Stop()
-			for {
-				select {
-				case <-tick.C:
-					if !s.sessionStillValid(ctx, r) {
-						cancel()
-						return
-					}
-				case <-ctx.Done():
-					return
-				}
-			}
-		})
-	}
+	defer s.watchSession(ctx, cancel, r)()
 	err = s.cfg.Runs.GetJobLog(ctx, principal(ctx), d.repo.Name, ports.GetJobLogParams{
 		JobID: jobID, Offset: from, Follow: true,
 		Client: s.logClient(r),
 	}, func(b ports.LogBatch) error {
 		if SignedIn(ctx) && !s.sessionStillValid(ctx, r) {
-			return domain.ErrUnauthenticated
-		}
-		var views []LogLineView
-		for i, l := range b.Lines {
-			views = appendLogLine(views, b.Offset+int64(i), l)
-		}
-		var html strings.Builder
-		for _, v := range views {
-			var b2 strings.Builder
-			if err := LogLine(v).Render(ctx, &b2); err != nil {
-				return err
-			}
-			html.WriteString(strings.ReplaceAll(b2.String(), "\n", ""))
+			cancel()
+			return ctx.Err()
 		}
 		n = b.Offset + int64(len(b.Lines))
-		_ = rc.SetWriteDeadline(time.Now().Add(writeWindow))
-		_, werr := io.WriteString(w, "event: ci-log\nid: "+strconv.FormatInt(n, 10)+"\ndata: "+html.String()+"\n\n")
-		if werr != nil {
-			return werr
-		}
-		return rc.Flush()
+		return writeLogBatch(ctx, w, rc, b, n)
 	})
 	if ctx.Err() == nil && (err == nil || errors.Is(err, domain.ErrNotFound)) {
 		_ = out.raw("event: ci-end\nid: " + strconv.FormatInt(n, 10) + "\ndata: end\n\n")
 	}
+}
+
+// watchSession cancels a long-lived request of a signed-in user once their
+// session ends, even while nothing is sent. The returned function cancels the
+// request and waits for the check to stop.
+func (s *Server) watchSession(ctx context.Context, cancel context.CancelFunc, r *http.Request) (stop func()) {
+	if !SignedIn(ctx) {
+		return cancel
+	}
+	beat := s.cfg.Heartbeat
+	if beat <= 0 {
+		beat = DefaultHeartbeat
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		tick := time.NewTicker(beat)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				if !s.sessionStillValid(ctx, r) {
+					cancel()
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	})
+	return func() {
+		cancel()
+		wg.Wait()
+	}
+}
+
+// writeLogBatch sends the lines of b as one "ci-log" event whose id is next,
+// the number of the line after them.
+func writeLogBatch(ctx context.Context, w io.Writer, rc *http.ResponseController, b ports.LogBatch, next int64) error {
+	var views []LogLineView
+	for i, l := range b.Lines {
+		views = appendLogLine(views, b.Offset+int64(i), l)
+	}
+	var html strings.Builder
+	for _, v := range views {
+		var line strings.Builder
+		if err := LogLine(v).Render(ctx, &line); err != nil {
+			return err
+		}
+		html.WriteString(strings.ReplaceAll(line.String(), "\n", ""))
+	}
+	_ = rc.SetWriteDeadline(time.Now().Add(writeWindow))
+	if _, err := io.WriteString(w, "event: ci-log\nid: "+strconv.FormatInt(next, 10)+"\ndata: "+html.String()+"\n\n"); err != nil {
+		return err
+	}
+	return rc.Flush()
+}
+
+// parseLogStream reads the job of a log stream request and the line to start
+// from: the one after the last received on a reconnection, else ?from=N.
+func parseLogStream(r *http.Request) (jobID string, from int64, err error) {
+	id, err := parseRunPath(r)
+	jobID = r.PathValue("job")
+	if runOf, _, _, ok := domain.ParseJobID(jobID); err != nil || !ok || runOf != id {
+		return "", 0, errNotFound
+	}
+	v := r.Header.Get("Last-Event-ID")
+	if v == "" {
+		v = r.URL.Query().Get("from")
+	}
+	if v == "" {
+		return jobID, 0, nil
+	}
+	if from, err = strconv.ParseInt(v, 10, 64); err != nil || from < 0 {
+		return "", 0, errNotFound
+	}
+	return jobID, from, nil
 }
