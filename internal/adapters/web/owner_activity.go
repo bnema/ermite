@@ -54,7 +54,7 @@ func (s *Server) activity(ctx context.Context, r *http.Request) (templ.Component
 	if err != nil {
 		return nil, 0, err
 	}
-	return Activity(s.ownerLayout(ctx, "activity", "Activity", "range="+journalRanges[rng].param), p), http.StatusOK, nil
+	return Activity(s.ownerLayout(ctx, "activity", "Activity"), p), http.StatusOK, nil
 }
 
 // activityPage reads the runs and the journal of the range rng.

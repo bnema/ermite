@@ -80,7 +80,7 @@ func TestLogPagesPassTheClientKey(t *testing.T) {
 		traffic.AssertNumberOfCalls(t, "Hit", tc.views)
 		traffic.AssertExpectations(t)
 	}
-	require.Len(t, seen, 4)
+	require.Len(t, seen, 3, "an HX re-read of the job page reads no log")
 	for _, c := range seen {
 		assert.Equal(t, want, c)
 	}
@@ -182,6 +182,7 @@ func TestRunActionsProgressive(t *testing.T) {
 					}
 					runs.EXPECT().GetRun(mock.Anything, mock.Anything, repo, int64(1), int32(0)).Return(ports.RunDetail{Run: domain.CIRun{ID: 1, Repo: repo, Attempt: 1, Status: status}, LatestAttempt: 1, Jobs: []ports.JobView{{CIJob: domain.CIJob{ID: "build", Conclusion: domain.CIFailure}}}}, nil).Once()
 					runs.EXPECT().ListAnnotations(mock.Anything, mock.Anything, repo, int64(1), int32(1), "").Return(ports.AnnotationList{}, nil).Once()
+					runs.EXPECT().DisabledWorkflows(mock.Anything, mock.Anything, repo).Return(nil, nil).Once()
 				}
 				browse := mocks.NewBrowseService(t)
 				browse.EXPECT().ListRefs(mock.Anything, mock.Anything, repo, mock.Anything).Return(ports.RefPage{}, nil).Maybe()
@@ -203,7 +204,7 @@ func TestRunActionsProgressive(t *testing.T) {
 				assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 				assert.Empty(t, w.Header().Get("Location"))
 				body := w.Body.String()
-				assert.Contains(t, body, `id="run-body" hx-swap-oob="outerMorph"`)
+				assert.Contains(t, body, `id="run-body" data-live-region hx-swap-oob="outerMorph"`)
 				assert.Contains(t, body, `id="run-actions" hx-swap-oob="outerMorph"`)
 				assert.Contains(t, body, `id="action-status"`)
 				assert.NotContains(t, body, "<html")
@@ -232,6 +233,7 @@ func TestRerunRefreshesAttemptAndOutputs(t *testing.T) {
 	runs.EXPECT().GetRun(mock.Anything, mock.Anything, repo, int64(1), int32(0)).Return(detail(2), nil).Once()
 	runs.EXPECT().ListAnnotations(mock.Anything, mock.Anything, repo, int64(1), mock.Anything, "").Return(ports.AnnotationList{}, nil)
 	runs.EXPECT().RerunRun(mock.Anything, mock.Anything, repo, int64(1), false).Return(detail(2).Run, nil).Once()
+	runs.EXPECT().DisabledWorkflows(mock.Anything, mock.Anything, repo).Return([]string{""}, nil).Once()
 	arts := mocks.NewArtifactService(t)
 	arts.EXPECT().ListArtifacts(mock.Anything, mock.Anything, repo, int64(1)).Return(ports.ArtifactList{}, nil).Once()
 	browse := mocks.NewBrowseService(t)
@@ -245,8 +247,7 @@ func TestRerunRefreshesAttemptAndOutputs(t *testing.T) {
 	assert.Contains(t, old, "1 of 1")
 	assert.Contains(t, old, "old artifact")
 	assert.Contains(t, old, "old summary job")
-	assert.Contains(t, old, `id="run-artifact-region"`)
-	assert.Contains(t, old, `id="run-summary-region"`)
+	assert.Contains(t, old, `<div id="run-outputs" data-live-region data-live-key="1">`)
 	r := httptest.NewRequest(http.MethodPost, "/proj/actions/runs/1/rerun", nil)
 	r.SetPathValue("repo", "proj")
 	r.SetPathValue("id", "1")
@@ -261,8 +262,8 @@ func TestRerunRefreshesAttemptAndOutputs(t *testing.T) {
 	assert.Contains(t, body, "queued")
 	assert.Contains(t, body, `href="/proj/actions/runs/1?attempt=1"`)
 	assert.Contains(t, body, `aria-current="page">attempt 2</span>`)
-	assert.Contains(t, body, `<div id="run-artifact-region" hx-swap-oob="outerHTML"></div>`)
-	assert.Contains(t, body, `<div id="run-summary-region" hx-swap-oob="outerHTML"></div>`)
+	assert.Contains(t, body, `<div id="run-outputs" data-live-region data-live-key="2" hx-swap-oob="outerHTML"></div>`)
+	assert.Contains(t, body, "this workflow is disabled", "the reply keeps the note of the run body")
 	assert.NotContains(t, body, "old artifact")
 	assert.NotContains(t, body, "old summary job")
 }

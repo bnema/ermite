@@ -101,6 +101,14 @@
 <span class="hint-flash" :text="document.body.dataset.flash || ''">
 </span>
 </span>
+<span class="hint-live" role="status" data-state="connecting" hx-sse:connect="/-/events?topic=repo%3Aquiet&amp;view=summary" hx-swap="none" :text="data.state === 'offline' ? 'live updates paused' : ''" hx-on="htmx:sse:after:connection -> ermiteLive.back();
+           htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
+           htmx:sse:error -> ermiteLive.error(event.detail.status);
+           htmx:sse:before:connection -> ermiteLive.gate(event);
+           mr-mergeability, ci-run -> ermiteLive.swap(event.detail.data);
+           refresh -> ermiteLive.refresh();
+           gap -> ermiteLive.gap()">
+</span>
 </div>
 <dialog id="panel-help" class="panel modal" aria-label="Keyboard shortcuts" hx-on:keydown="event.key === 'Escape' && (event.preventDefault(), this.close())" hx-on:click="event.target === this && this.close()">
 <div class="panel-head">

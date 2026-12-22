@@ -67,7 +67,7 @@
 </button>
 </div>
 </div>
-<nav class="tabs" aria-label="Sections">
+<nav class="tabs" aria-label="Sections" id="repo-tabs" data-live-region>
 <ul>
 <li>
 <a href="/demo" data-key="g s" aria-current="page">Summary <kbd aria-hidden="true">gs</kbd>
@@ -100,10 +100,13 @@
 </ul>
 </nav>
 </header>
+<div id="live-status" class="sr" role="status" aria-live="polite">
+</div>
 <div class="work has-rail">
 <main id="main" tabindex="-1">
 <div id="action-status" aria-live="polite">
 </div>
+<div id="summary-doc" data-live-region>
 <section class="card readme" aria-label="README.md">
 <h2 class="card-h" id="readme-h">
 <span class="ico i-file" aria-hidden="true">
@@ -133,6 +136,7 @@
 </table>
 </article>
 </section>
+</div>
 </main>
 <aside class="rail" aria-label="Context">
 <section aria-labelledby="r-desc">
@@ -153,7 +157,7 @@
 <h2 id="r-facts">About</h2>
 <dl class="kv">
 <dt>last push</dt>
-<dd id="last-push-demo">
+<dd>
 <time datetime="STAMP">AGO · STAMP</time>
 </dd>
 <dt>branch</dt>
@@ -248,7 +252,7 @@
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           home-list, repo-last-push, refs-list, commits-head, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           mr-mergeability, ci-run -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
            gap -> ermiteLive.gap()">
 </span>

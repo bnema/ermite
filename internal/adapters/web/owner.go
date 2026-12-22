@@ -41,10 +41,10 @@ func (s *Server) ownerNavWith(ctx context.Context, current string, c ports.Owner
 }
 
 // ownerLayout is the layout of an owner page: its title, the navigation with
-// key current, the command palette and the live stream of the view; query
-// follows view=key in the stream URL. counts, when given, are the navigation
+// key current, the command palette and the live stream of the view, with the
+// navigation as one of its live regions. counts, when given, are the navigation
 // counts the page already read.
-func (s *Server) ownerLayout(ctx context.Context, key, title, query string, counts ...ports.OwnerCounts) Layout {
+func (s *Server) ownerLayout(ctx context.Context, key, title string, counts ...ports.OwnerCounts) Layout {
 	l := s.base()
 	l.Title = title + " · " + s.instance
 	if len(counts) > 0 {
@@ -54,11 +54,11 @@ func (s *Server) ownerLayout(ctx context.Context, key, title, query string, coun
 	}
 	l.Cmd = []CmdItem{{Kind: "go", Label: "home", Href: "/"}}
 	if s.cfg.Events != nil {
-		q := "view=" + key
-		if query != "" {
-			q += "&" + query
+		l.Live, l.LiveURL = true, liveURL("owner", "view="+key)
+		l.LiveRegions = true
+		if l.OwnerNav != nil {
+			l.OwnerNav.Live = true
 		}
-		l.Live, l.LiveURL = true, liveURL("owner", q)
 	}
 	return l
 }

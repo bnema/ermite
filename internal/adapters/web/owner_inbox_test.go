@@ -128,21 +128,8 @@ func TestInboxEmpty(t *testing.T) {
 	srv, svc := attentionServer(t)
 	svc.EXPECT().Attention(mock.Anything, mock.Anything).Return(ports.OwnerAttention{}, nil).Once()
 	body := inboxGet(srv, inboxPath, true).Body.String()
-	assert.Contains(t, body, `<section id="attention" aria-label="Awaiting you"><p class="lede dim">nothing awaits you.</p></section>`)
+	assert.Contains(t, body, `<section id="attention" aria-label="Awaiting you" data-live-region><p class="lede dim">nothing awaits you.</p></section>`)
 	assert.NotContains(t, body, `class="attention"`)
-}
-
-func TestInboxLiveViewRendersTheAttention(t *testing.T) {
-	t.Parallel()
-	srv, svc := attentionServer(t)
-	svc.EXPECT().Attention(mock.Anything, mock.Anything).Return(ports.OwnerAttention{Items: attentionItems(t), Counts: ports.OwnerCounts{Attention: 4}}, nil).Once()
-	ls := &liveStream{s: srv, forOwner: true, view: "inbox"}
-	frags, err := ls.render(withOwner(t.Context()), ports.WatchEvent{ID: "b-1", Event: domain.DependencyUpdatesChanged{Repo: repoName(t, "alpha")}})
-	require.NoError(t, err)
-	require.Len(t, frags, 1)
-	assert.Contains(t, frags[0].html, `<section id="attention"`)
-	assert.Contains(t, frags[0].html, `id="att-ready-beta-4"`)
-	assert.Contains(t, frags[0].html, `id="owner-nav"`)
 }
 
 func TestTagAge(t *testing.T) {

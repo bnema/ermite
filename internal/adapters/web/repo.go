@@ -330,6 +330,8 @@ func (s *Server) emptyState(ctx context.Context, d *repoData) (Layout, StatePage
 	l.Title = d.name() + " · " + s.instance
 	l.Sections = nil
 	l.Cmd = slices.DeleteFunc(l.Cmd, func(c CmdItem) bool { return c.Kind == "section" })
+	// Without a live region, the first refresh reloads into the real summary.
+	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=summary")
 	branch := d.repo.DefaultBranch
 	return l, StatePage{
 		Code: "empty", Title: d.name() + " is empty",

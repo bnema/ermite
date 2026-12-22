@@ -131,9 +131,7 @@ is a fact: the nonzero head differs from that position. The web presentation
 still decides who sees the mark-read button.
 
 Repository comparisons return at most `ports.MaxCompareCommits` (500) commits.
-Push summaries count at most `ports.MaxPushSummaryCommits` (100) commits and
-report whether more exist; ancestry, rather than the bounded list, detects a
-rewrite. Merge-request details include at most `ports.MaxMergeRequestCommits`
+Merge-request details include at most `ports.MaxMergeRequestCommits`
 (100) commits. These history queries remain on the merge-request service
 because it owns the merge-git port.
 

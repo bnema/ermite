@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/a-h/templ"
 
@@ -23,19 +21,12 @@ type liveStream struct {
 	s        *Server
 	repo     string // "" on the home page
 	forOwner bool   // the owner topic: view is one of the owner pages
-	homeNav  bool   // the owner's home: it also follows the owner navigation
-	rng      string // owner: the range of the view (?range=), "" for the default
-	sort     string // owner: the order of the deps rows (?sort=), "" for the default
-	filter   string // owner: the filter of the deps rows (?filter=), "" for all
-	view     string // "summary", "refs" or "commits"
-	ref      string // commits: the branch listed
-	head     string // commits: the commit listed first
+	view     string // the page shown: "summary", "mr", "run", "inbox"…
+	ref      string // mr: the source branch of the merge request shown
+	head     string // mr: the head of the merge request shown
 	n        string // mr: the number of the merge request shown; run: the run id
 	job      string // job: the id of the job shown
 	target   string // mr: the target branch of the merge request shown
-	// sha is the commit of the run of the job shown, read once when the stream
-	// is set up: the annotations link to files at it, and it never changes.
-	sha string
 	// headRuns says, on a merge request page, whether a run is one of the
 	// head shown (its checks are on that head); a job event does not carry
 	// its commit, so its run is read once. One stream reads it, no lock.
@@ -91,18 +82,10 @@ func (l *liveStream) render(ctx context.Context, we ports.WatchEvent) ([]fragmen
 		return nil, nil
 	}
 	if l.forOwner {
-		return l.owner(ctx, we)
+		return l.owner(ctx, we.Event), nil
 	}
 	if l.repo == "" {
-		frags, err := l.home(ctx, we)
-		if err != nil || !l.homeNav {
-			return frags, err
-		}
-		nav, err := l.ownerNavFragment(ctx, we.Event, "home")
-		if err != nil {
-			return nil, err
-		}
-		return append(frags, nav...), nil
+		return l.home(ctx, we.Event), nil
 	}
 	return l.repoPage(ctx, we)
 }
@@ -117,119 +100,27 @@ func (l *liveStream) repoByName(ctx context.Context, rawName string) (ports.Repo
 	return l.s.repoView(ctx, name)
 }
 
-// home upserts the row of the repository an event is about. The row is read
-// again from the use case as the principal of the stream, so a repository
-// that was deleted or that the visitor can no longer see (public to private)
-// removes the row, and the stream never carries more than the list shows.
-func (l *liveStream) home(ctx context.Context, we ports.WatchEvent) ([]fragment, error) {
-	var name string
-	fresh := false
-	switch ev := we.Event.(type) {
-	case domain.RepoDeleted:
-		return l.gone(ctx, ev.Repo.String())
-	case domain.RepoRenamed:
-		return l.renamed(ctx, ev)
-	case domain.RepoCreated:
-		name = ev.Repo.String()
-	case domain.RepoUpdated:
-		// The repository as the use case delivers it, under the name the
-		// visitor may know. The event names it as it was before the update:
-		// renamed in the same update from a private name, that name must not
-		// reach a visitor who could not read it, not even as the id of a row
-		// to remove.
-		name = ev.Repo.String()
-		if we.Repo != nil {
-			name = we.Repo.Name.String()
-		}
-	case domain.PushEvent:
-		name, fresh = ev.Repo.String(), true
-	case domain.MergeRequestEdited:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.MergeRequestOpened:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.MergeRequestMerged:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.MergeRequestClosed:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.MergeRequestReady:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.CommentEdited:
-		name, fresh = ev.Repo.String(), true
-	case domain.CommentAdded:
-		name, fresh = ev.Repo.String(), true
-	case domain.IssueEdited:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueOpened:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueResolved:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueClosed:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueReopened:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueCommented:
-		name, fresh = ev.Repo.String(), true
-	case domain.ReleasePublished:
-		name = ev.Release.Repo.String()
-	case domain.ReleaseUpdated:
-		name = ev.Release.Repo.String()
-	case domain.ReleaseDeleted:
-		name = ev.Release.Repo.String()
-	case domain.ReleaseUnpublished:
-		name = ev.Release.Repo.String()
-	case domain.RunUpdated:
-		name = ev.Run.Repo.String() // the CI state of the row
+// home asks the home page to read itself again when the event changes a row of
+// its list or, for the owner, a count of the navigation. It reads nothing and
+// the signal names nothing: the page is read with the rights of its reader.
+func (l *liveStream) home(ctx context.Context, ev domain.Event) []fragment {
+	switch e := ev.(type) {
+	case domain.RepoCreated, domain.RepoUpdated, domain.RepoDeleted, domain.RepoRenamed, domain.PushEvent,
+		domain.MergeRequestEdited, domain.MergeRequestOpened, domain.MergeRequestMerged, domain.MergeRequestClosed, domain.MergeRequestReady,
+		domain.MergeRequestAutoMergeEnabled, domain.MergeRequestAutoMergeCancelled, domain.CommentAdded, domain.CommentEdited,
+		domain.IssueEdited, domain.IssueOpened, domain.IssueResolved, domain.IssueClosed, domain.IssueReopened, domain.IssueCommented,
+		domain.ReleasePublished, domain.ReleaseUpdated, domain.ReleaseDeleted, domain.ReleaseUnpublished,
+		domain.RunUpdated: // the CI state of the row
+		return refresh
 	case domain.JobUpdated:
-		if ev.Job.Phase != domain.CIPhaseEnded {
-			return nil, nil
+		if e.Job.Phase == domain.CIPhaseEnded {
+			return refresh // a failed job turns the state to failing
 		}
-		name = ev.Job.Repo.String() // a failed job turns the state to failing
-	default:
-		return nil, nil
 	}
-	view, err := l.repoByName(ctx, name)
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		return l.gone(ctx, name)
-	case err != nil:
-		return nil, err
+	if l.s.cfg.Inbox != nil && SignedIn(ctx) && navCountEvent(ev) {
+		return refresh
 	}
-	row := l.s.homeRowOf(ctx, view, l.s.cfg.Now(), false)
-	row.Fresh = fresh
-	f, err := renderFragment(ctx, "home-list", HomeRowView(row))
-	return []fragment{f}, err
-}
-
-// renamed moves the row of a renamed repository: the row of its old name
-// goes, and the row of its new name is upserted when the visitor may read
-// it. The use case leaves the old name out for a visitor who could not read
-// the repository under it: there is no row of it to remove then.
-func (l *liveStream) renamed(ctx context.Context, ev domain.RepoRenamed) ([]fragment, error) {
-	var out []fragment
-	if !ev.OldName.IsZero() {
-		f, err := renderFragment(ctx, "home-list", RepoGone("repo-"+ev.OldName.String()))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	view, err := l.repoByName(ctx, ev.Repo.String())
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		return out, nil // renamed again or hidden since: its own events follow
-	case err != nil:
-		return nil, err
-	}
-	f, err := renderFragment(ctx, "home-list", HomeRowView(l.s.homeRowOf(ctx, view, l.s.cfg.Now(), false)))
-	if err != nil {
-		return nil, err
-	}
-	return append(out, f), nil
-}
-
-func (l *liveStream) gone(ctx context.Context, name string) ([]fragment, error) {
-	f, err := renderFragment(ctx, "home-list", RepoGone("repo-"+name))
-	return []fragment{f}, err
+	return nil
 }
 
 // repoPage handles the events of the topic of one repository.
@@ -241,8 +132,11 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 	}
 	switch ev := we.Event.(type) {
 	case domain.ReleasePublished, domain.ReleaseUpdated, domain.ReleaseDeleted, domain.ReleaseUnpublished:
-		if l.view == "releases" || l.view == "release" || l.view == "summary" {
-			return gap, nil // notes, assets, latest or visibility changed: reload
+		switch l.view {
+		case "releases", "release", "summary":
+			// Any release can move the "latest" mark, also on another's page,
+			// and the latest release of the summary.
+			return refresh, nil
 		}
 		return nil, nil
 	case domain.RunUpdated:
@@ -274,14 +168,12 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 			return gap, nil // no longer visible
 		case err != nil:
 			return nil, err
-		case l.view == "summary", l.view == "refs", l.view == "releases", l.view == "release":
-			return gap, nil // the description, the default branch
 		case l.issueView() && (l.s.cfg.Issues == nil || !view.EffectiveSettings().IssuesEnabled()):
 			return gap, nil // the re-read meets the same 404 as the stream setup
 		case l.issueView():
 			return refresh, nil // the default branch and the issue controls
-		case l.view == "mrs":
-			return refresh, nil // the default branch and the new request controls
+		case l.regionView():
+			return refresh, nil // the default branch, the tabs and the page controls
 		case l.view == "mr":
 			return refresh, nil // the merge modes, auto-merge, the default branch
 		}
@@ -295,7 +187,7 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		}
 		return nil, nil
 	case domain.MergeRequestOpened, domain.MergeRequestMerged, domain.MergeRequestClosed:
-		if l.issueView() || l.view == "mrs" {
+		if l.regionView() {
 			return refresh, nil // the tabs count open merge requests
 		}
 		return nil, nil
@@ -319,13 +211,7 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		return nil, nil
 	case domain.IssueEdited:
 		return l.issueContentRefresh(ev.Issue.Number)
-	case domain.IssueOpened:
-		return l.issueLifecycleRefresh()
-	case domain.IssueResolved:
-		return l.issueLifecycleRefresh()
-	case domain.IssueClosed:
-		return l.issueLifecycleRefresh()
-	case domain.IssueReopened:
+	case domain.IssueOpened, domain.IssueResolved, domain.IssueClosed, domain.IssueReopened:
 		return l.issueLifecycleRefresh()
 	case domain.IssueCommented:
 		return l.issueContentRefresh(ev.Number)
@@ -335,21 +221,13 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		switch l.view {
 		case "mr":
 			return l.mrPushed(ctx, ev)
+		case "commits", "refs", "summary":
+			return refresh, nil // rows, rail and tabs show the refs
 		case "mrs":
 			if branchesChanged(ev) {
 				return refresh, nil // the New merge request menu lists them
 			}
-			return nil, nil
-		case "issues", "issue":
-			return nil, nil
 		}
-		switch l.view {
-		case "refs":
-			return l.refs(ctx, we.ID)
-		case "commits":
-			return l.banner(ctx, ev)
-		}
-		return l.lastPush(ctx)
 	}
 	return nil, nil
 }
@@ -359,213 +237,6 @@ func branchesChanged(p domain.PushEvent) bool {
 	return slices.ContainsFunc(p.Updates, func(u domain.RefUpdate) bool {
 		return strings.HasPrefix(u.Ref, "refs/heads/") && (u.IsCreate() || u.IsDelete())
 	})
-}
-
-// lastPush is the "last push" fact of the summary.
-func (l *liveStream) lastPush(ctx context.Context) ([]fragment, error) {
-	view, err := l.repoByName(ctx, l.repo)
-	if err != nil {
-		return nil, err
-	}
-	f, err := renderFragment(ctx, "repo-last-push", FactValue(lastPushFact(view, l.s.cfg.Now())))
-	return []fragment{f}, err
-}
-
-// refs is the table of the refs page and the facts of its rail. The fragments
-// of one event are built once for all the watchers of the repository that
-// see the same things (see fanout); eventID names the event.
-func (l *liveStream) refs(ctx context.Context, eventID string) ([]fragment, error) {
-	key := fanKey{repo: l.repo, event: eventID, owner: SignedIn(ctx)}
-	return l.s.refsFan.do(ctx, key, func() ([]fragment, error) {
-		d, err := l.s.loadRepo(ctx, l.repo)
-		if err != nil {
-			return nil, err
-		}
-		p := l.s.refsPage(ctx, d)
-		body, err := renderFragment(ctx, "refs-list", RefsBody(p))
-		if err != nil {
-			return nil, err
-		}
-		kv, err := renderFragment(ctx, "refs-list", RefsKV(p))
-		return []fragment{body, kv}, err
-	})
-}
-
-const (
-	// fanTTL is how long the fragments of an event are kept for the watchers
-	// that are told of it a little later than the first.
-	fanTTL = 2 * time.Second
-	// fanMax bounds the events kept; past it an event is built for each
-	// watcher, as without sharing.
-	fanMax = 64
-)
-
-// fanKey says which watchers may share the fragments of an event: those of
-// the same repository, for the same event, and of the same class. The class
-// is anonymous or owner (a session is the owner's alone, ADR 0018): what is
-// built as the owner can show what an anonymous visitor may not see, so the
-// two never share an entry.
-type fanKey struct {
-	repo, event string
-	owner       bool
-}
-
-type fanEntry struct {
-	done  chan struct{} // closed once frags or err is set
-	frags []fragment
-	err   error
-	at    time.Time // when it was built; zero while it is
-}
-
-// fanout builds the fragments of an event once for the many watchers that
-// receive it: a push to a repository that 256 pages watch would otherwise
-// load the refs and the commits they designate 256 times. The zero value is
-// ready. A failure is never kept: the next watcher builds it again.
-type fanout struct {
-	mu sync.Mutex
-	m  map[fanKey]*fanEntry
-}
-
-// do returns the fragments of key, built by build when nobody has or is
-// building them. build runs with the context of the watcher that calls it,
-// which is of the class of the key; a watcher whose builder failed (its
-// request was cancelled, say) does not fail the others, they build again.
-func (f *fanout) do(ctx context.Context, key fanKey, build func() ([]fragment, error)) ([]fragment, error) {
-	if key.event == "" {
-		return build() // no event to share by
-	}
-	for range 3 {
-		f.mu.Lock()
-		now := time.Now()
-		for k, e := range f.m {
-			if !e.at.IsZero() && now.Sub(e.at) > fanTTL {
-				delete(f.m, k)
-			}
-		}
-		e, shared := f.m[key]
-		if !shared {
-			if len(f.m) >= fanMax {
-				f.mu.Unlock()
-				return build()
-			}
-			if f.m == nil {
-				f.m = make(map[fanKey]*fanEntry)
-			}
-			e = &fanEntry{done: make(chan struct{})}
-			f.m[key] = e
-		}
-		f.mu.Unlock()
-
-		if !shared {
-			return f.lead(key, e, build)
-		}
-		select {
-		case <-e.done:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		if e.err == nil {
-			return e.frags, nil
-		}
-	}
-	return build()
-}
-
-// lead builds the entry that the caller registered.
-func (f *fanout) lead(key fanKey, e *fanEntry, build func() ([]fragment, error)) (frags []fragment, err error) {
-	err = errors.New("web: fragments were not built") // a panic of build
-	defer func() {
-		f.mu.Lock()
-		e.frags, e.err, e.at = frags, err, time.Now()
-		if err != nil && f.m[key] == e {
-			delete(f.m, key)
-		}
-		f.mu.Unlock()
-		close(e.done)
-	}()
-	return build()
-}
-
-// banner tells the commits page how many commits its branch got since the
-// head it lists.
-//
-//hexcheck:ignore suspicious-business-logic-in-adapter picks the update of the listed branch from the push event; the count and rewrite come from MergeRequests.PushSummary
-func (l *liveStream) banner(ctx context.Context, p domain.PushEvent) ([]fragment, error) {
-	if l.ref == "" || !isFullID(l.head) {
-		return nil, nil
-	}
-	tip, touched := "", false
-	for _, u := range p.Updates {
-		if u.Ref == "refs/heads/"+l.ref {
-			tip, touched = u.New, true
-			if u.IsDelete() {
-				tip = ""
-			}
-		}
-	}
-	switch {
-	case !touched:
-		return nil, nil
-	case tip == "":
-		return gap, nil // the branch was deleted
-	}
-	text, err := l.bannerText(ctx, tip)
-	if err != nil {
-		return nil, err
-	}
-	c := LiveSlot("commits-head")
-	if text != "" {
-		c = CommitsBanner(text, repoHref(l.repo, "commits", l.ref))
-	}
-	f, err := renderFragment(ctx, "commits-head", c)
-	return []fragment{f}, err
-}
-
-func (l *liveStream) bannerText(ctx context.Context, tip string) (string, error) {
-	if tip == l.head {
-		return "", nil
-	}
-	if l.s.cfg.MergeRequests == nil {
-		// Without the merge request service there is no history summary: the
-		// banner only says the branch moved.
-		return "the branch moved — reload", nil
-	}
-	name, err := domain.ParseRepoName(l.repo)
-	if err != nil {
-		return "", err
-	}
-	oldHead, err := domain.ParseObjectID(l.head)
-	if err != nil {
-		return "", err
-	}
-	newTip, err := domain.ParseObjectID(tip)
-	if err != nil {
-		return "", err
-	}
-	res, err := l.s.cfg.MergeRequests.PushSummary(ctx, principal(ctx), name, oldHead, newTip)
-	if err != nil {
-		return "", err
-	}
-	return pushSummaryText(res), nil
-}
-
-func pushSummaryText(res ports.PushSummary) string {
-	switch {
-	case res.Rewritten:
-		return "the branch was rewritten — reload"
-	case res.More:
-		return newCommits(strconv.Itoa(res.Count)+"+", 2)
-	default:
-		return newCommits(strconv.Itoa(res.Count), res.Count)
-	}
-}
-
-// newCommits is the text of the banner: "1 new commit — reload".
-func newCommits(count string, n int) string {
-	if n == 1 {
-		return count + " new commit — reload"
-	}
-	return count + " new commits — reload"
 }
 
 // isFullID reports whether s is a full commit id.
@@ -627,10 +298,19 @@ func (l *liveStream) issueContentRefresh(number int64) ([]fragment, error) {
 	return refresh, nil
 }
 
-// Lifecycle changes also move the open counts, so every issue page and the
-// merge request list refresh.
+// regionView reports the views that show the live repository tabs.
+func (l *liveStream) regionView() bool {
+	switch l.view {
+	case "issues", "issue", "mrs", "releases", "release", "commits", "refs", "summary", "actions", "run", "job":
+		return true
+	}
+	return false
+}
+
+// Lifecycle changes also move the open counts, so every page with live tabs
+// refreshes.
 func (l *liveStream) issueLifecycleRefresh() ([]fragment, error) {
-	if !l.issueView() && l.view != "mrs" {
+	if !l.regionView() {
 		return nil, nil
 	}
 	return refresh, nil
@@ -692,10 +372,10 @@ func (l *liveStream) mrMergeability(ctx context.Context) ([]fragment, error) {
 	return []fragment{f}, err
 }
 
-// runEvent updates the pages of CI that a RunUpdated changes: the row of the
-// list of runs, the recent actions of the summary, or the body of the run page
-// shown. Only a state is sent: the
-// events carry no log and no text of the workflow.
+// runEvent updates the pages of CI that a RunUpdated changes: the list of
+// runs, the recent actions of the summary, the run page shown, the checks. Only
+// a state or a signal is sent: the events carry no log and no text of the
+// workflow.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter routes a run event to the fragments of the page it changes
 func (l *liveStream) runEvent(ctx context.Context, ev domain.RunUpdated) ([]fragment, error) {
@@ -703,22 +383,15 @@ func (l *liveStream) runEvent(ctx context.Context, ev domain.RunUpdated) ([]frag
 		return nil, nil
 	}
 	switch l.view {
+	case "commits", "summary":
+		return refresh, nil // the checks of the commits, the recent actions
 	case "actions":
-		f, err := renderFragment(ctx, "ci-run", RunListRow(l.s.runRow(l.repo, ev.Run, l.s.cfg.Now())))
-		if err != nil {
-			return nil, err
-		}
-		if ev.Run.Status == domain.CIQueued {
-			f.html = strings.Replace(f.html, "<tr id=", "<tr data-new id=", 1)
-		}
-		return []fragment{f}, nil
-	case "summary":
-		return l.recentActions(ctx)
+		return refresh, nil // the rows, and a new run
 	case "run":
 		if strconv.FormatInt(ev.Run.ID, 10) != l.n {
 			return nil, nil
 		}
-		return l.runBody(ctx)
+		return refresh, nil
 	case "mr":
 		ofHead := ev.Run.CheckSha() == l.head
 		l.rememberRun(ev.Run.ID, ofHead)
@@ -805,26 +478,7 @@ func (l *liveStream) mrChecks(ctx context.Context) ([]fragment, error) {
 	return []fragment{f, sum, controls}, nil
 }
 
-// recentActions is the "Recent actions" block of the summary rail, read again
-// as the principal of the stream: the newest runs change with every event, and
-// a viewer who cannot read CI any more gets the block hidden and empty.
-func (l *liveStream) recentActions(ctx context.Context) ([]fragment, error) {
-	name, err := domain.ParseRepoName(l.repo)
-	if err != nil {
-		return nil, nil
-	}
-	a, err := l.s.listRecentActions(ctx, name, l.s.cfg.Now())
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		a = RecentActions{AllHref: actionsBase(l.repo)}
-	case err != nil:
-		return nil, err
-	}
-	f, err := renderFragment(ctx, "ci-run", RecentActionsBlock(a))
-	return []fragment{f}, err
-}
-
-// jobEvent updates the body of the run page and the steps of the job page.
+// jobEvent updates the run page, the job page and the checks.
 func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]fragment, error) {
 	if l.s.cfg.Runs == nil {
 		return nil, nil
@@ -834,12 +488,12 @@ func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]frag
 		if strconv.FormatInt(ev.Job.RunID, 10) != l.n {
 			return nil, nil
 		}
-		return l.runBody(ctx)
+		return refresh, nil
 	case "job":
 		if ev.Job.ID != l.job {
 			return nil, nil
 		}
-		return l.jobState(ctx)
+		return refresh, nil // the state, the annotations, the rail
 	case "mr":
 		if !isFullID(l.head) {
 			return nil, nil
@@ -851,65 +505,4 @@ func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]frag
 		return l.mrChecks(ctx)
 	}
 	return nil, nil
-}
-
-// runBody renders again the jobs of the run page.
-func (l *liveStream) runBody(ctx context.Context) ([]fragment, error) {
-	id, err := strconv.ParseInt(l.n, 10, 64)
-	if err != nil {
-		return nil, nil
-	}
-	d, err := l.s.loadRepo(ctx, l.repo)
-	if err != nil {
-		return nil, err
-	}
-	p, err := l.s.runPage(ctx, d, id, 0)
-	if err != nil {
-		return nil, err
-	}
-	body, err := renderFragment(ctx, "ci-run", runBodyFragment(p))
-	if err != nil {
-		return nil, err
-	}
-	// The buttons depend on the state: the page fetches itself again when the
-	// run completed, so that the owner gets the right ones.
-	if !p.Active {
-		return []fragment{body, {event: "gap", html: "gap"}}, nil
-	}
-	return []fragment{body}, nil
-}
-
-// jobState tells the job page that its state or its steps changed: the page
-// reloads the part of the log after the last line it holds (ermite.js).
-func (l *liveStream) jobState(ctx context.Context) ([]fragment, error) {
-	if l.sha == "" {
-		return gap, nil // the stream was set up without the commit of the run
-	}
-	d, err := l.s.loadRepo(ctx, l.repo)
-	if err != nil {
-		return nil, err
-	}
-	view, err := l.s.cfg.Runs.GetJob(ctx, principal(ctx), d.repo.Name, l.job, 0)
-	if err != nil {
-		return nil, err
-	}
-	now := l.s.cfg.Now()
-	row := l.s.jobRow(d.name(), view, now)
-	f, err := renderFragment(ctx, "ci-job", JobHead(row, view.Lines))
-	if err != nil {
-		return nil, err
-	}
-	steps, err := renderFragment(ctx, "ci-job", JobSteps(stepViews(view, now)))
-	if err != nil {
-		return nil, err
-	}
-	anns, more, err := l.s.jobAnnotations(ctx, d, view.RunID, l.sha, view, 0)
-	if err != nil {
-		return nil, err
-	}
-	notes, err := renderFragment(ctx, "ci-job", JobAnnotations(anns, more))
-	if err != nil {
-		return nil, err
-	}
-	return []fragment{f, steps, notes}, nil
 }

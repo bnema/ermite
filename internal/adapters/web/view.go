@@ -90,11 +90,13 @@ type Layout struct {
 // OwnerNav is the navigation between the owner's spaces. Current is the key of
 // the shown space (home, inbox, work, activity, deps, insights). Attention and
 // Work are negative when they could not be read. Deps and Insights tell
-// whether those spaces exist.
+// whether those spaces exist. Live makes the navigation a live region of its
+// page.
 type OwnerNav struct {
 	Current         string
 	Attention, Work int
 	Deps, Insights  bool
+	Live            bool
 }
 
 // Link is a plain label + href pair.
@@ -123,8 +125,6 @@ type HomeRow struct {
 	Stats *HomeStats
 	// Private marks a private repository; only set for a signed-in visitor.
 	Private bool
-	// Fresh marks a row that activity just updated (live updates only).
-	Fresh bool
 	// CI is the latest run of the default branch, nil when there is none to
 	// show.
 	CI *HomeCI
@@ -166,15 +166,13 @@ type SortLink struct {
 
 // HomePage is the repository list.
 type HomePage struct {
-	Sort  string
-	Desc  bool
 	Sorts []SortLink
 	Rows  []HomeRow
 }
 
 // Fact is one key/value row of the facts block.
 type Fact struct {
-	Key, Val, ID, Time string
+	Key, Val, Time string
 }
 
 // Clone is a block of copyable shell lines, one [copy] button per line.

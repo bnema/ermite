@@ -12,37 +12,38 @@ templ CheckIcon(kind, state string) {
 
 templ Actions(l Layout, p ActionsPage) {
 	@Shell(l, nil) {
-		if len(p.Disabled) > 0 {
-			<p class="dim wf-off">
-				disabled workflows (they start no run):
-				for _, f := range p.Disabled {
-					<span class="pill">{ f }</span>{ " " }
-				}
-			</p>
-		}
-		if len(p.Runs) == 0 {
-			<p class="dim">no runs yet: a push that matches a workflow of .github/workflows starts one.</p>
-		} else {
-			<table class="list runs" aria-label="Runs">
-				<thead>
-					<tr><th class="c-st"></th><th class="c-name">workflow</th><th class="c-sub c-main">commit</th><th class="c-ref">ref</th><th class="c-who">actor</th><th class="c-dur">time</th><th class="c-when">created</th></tr>
-				</thead>
-				<tbody id="run-rows" data-rows>
-					for _, r := range p.Runs {
-						@RunListRow(r)
+		<div id="run-list" data-live-region>
+			if len(p.Disabled) > 0 {
+				<p class="dim wf-off">
+					disabled workflows (they start no run):
+					for _, f := range p.Disabled {
+						<span class="pill">{ f }</span>{ " " }
 					}
-				</tbody>
-			</table>
-		}
-		if p.More != "" {
-			<p class="more"><a href={ templ.SafeURL(p.More) } rel="next">older runs</a></p>
-		}
+				</p>
+			}
+			if len(p.Runs) == 0 {
+				<p class="dim">no runs yet: a push that matches a workflow of .github/workflows starts one.</p>
+			} else {
+				<table class="list runs" aria-label="Runs">
+					<thead>
+						<tr><th class="c-st"></th><th class="c-name">workflow</th><th class="c-sub c-main">commit</th><th class="c-ref">ref</th><th class="c-who">actor</th><th class="c-dur">time</th><th class="c-when">created</th></tr>
+					</thead>
+					<tbody id="run-rows" data-rows>
+						for _, r := range p.Runs {
+							@runListRow(r)
+						}
+					</tbody>
+				</table>
+			}
+			if p.More != "" {
+				<p class="more"><a href={ templ.SafeURL(p.More) } rel="next">older runs</a></p>
+			}
+		</div>
 	}
 }
 
-// RunListRow is a row of the list of runs; its id is the target of the live
-// updates.
-templ RunListRow(r RunRow) {
+// runListRow is a row of the list of runs; its id keeps the row cursor.
+templ runListRow(r RunRow) {
 	<tr id={ "run-" + r.ID }>
 		<td class="c-st">@CheckIcon(r.Kind, r.State)</td>
 		<td class="c-name">
@@ -67,8 +68,8 @@ templ RunListRow(r RunRow) {
 	</tr>
 }
 
-// RecentActionsBlock is the "Recent actions" section of the summary rail; its
-// id is the target of the live updates. Without a run it is hidden.
+// RecentActionsBlock is the "Recent actions" section of the summary rail.
+// Without a run it is hidden.
 templ RecentActionsBlock(a RecentActions) {
 	<section id="recent-actions" aria-labelledby="r-actions" hidden?={ len(a.Runs) == 0 }>
 		<h2 id="r-actions">Recent actions <a href={ templ.SafeURL(a.AllHref) }>View all</a></h2>
@@ -90,25 +91,29 @@ templ RecentActionsBlock(a RecentActions) {
 
 templ RunDetail(l Layout, p RunPage) {
 	@Shell(l, runRail(p)) {
-		@LiveSlot("run-notice")
-		if p.WorkflowDisabled {
-			<p class="dim wf-off"><span class="pill">disabled</span> this workflow is disabled: no event starts a run of it (<code>ermite workflow enable</code>).</p>
-		}
-		<div id="run-body">
-			@RunBody(p)
-		</div>
+		@runBodyRegion(p, false)
 		@runOutputs(p, false)
 	}
 }
 
-// runBodyFragment is the body of the run page as a live fragment.
-templ runBodyFragment(p RunPage) {
-	<div id="run-body" hx-swap-oob="outerMorph">
+// runBodyRegion is the state of a run and its jobs. The replies to the owner's
+// actions swap it out of band.
+templ runBodyRegion(p RunPage, fragment bool) {
+	<div
+		id="run-body"
+		data-live-region
+		if fragment {
+			hx-swap-oob="outerMorph"
+		}
+	>
+		if p.WorkflowDisabled {
+			<p class="dim wf-off"><span class="pill">disabled</span> this workflow is disabled: no event starts a run of it (<code>ermite workflow enable</code>).</p>
+		}
 		@RunBody(p)
 	</div>
 }
 
-// RunBody is the jobs of a run, replaced by the live updates.
+// RunBody is the state of a run and its jobs.
 templ RunBody(p RunPage) {
 	<h2 class="run-h">@CheckIcon(p.Kind, p.State)<span>{ p.Workflow }</span> <span class="mute">{ p.Number }</span></h2>
 	if p.Error != "" {
@@ -201,16 +206,14 @@ templ AnnotationList(anns []AnnotationView, more bool, grouped bool) {
 	}
 }
 
-// JobAnnotations is the annotations of the job page, replaced by the live
-// updates; the element exists even when there is none, so that the first one
-// has something to replace.
+// JobAnnotations is the annotations of the job page.
 templ JobAnnotations(anns []AnnotationView, more bool) {
-	<section id="job-annotations" class="annots" aria-label="Annotations">
-		if len(anns) > 0 {
+	if len(anns) > 0 {
+		<section id="job-annotations" class="annots" aria-label="Annotations">
 			<h3>Annotations <span class="count">{ itoa(len(anns)) }</span></h3>
 			@AnnotationList(anns, more, true)
-		}
-	</section>
+		</section>
+	}
 }
 
 // RunArtifacts is the artifacts of a run, with the space the artifacts of
@@ -334,18 +337,15 @@ templ runRail(p RunPage) {
 	@runActions(p, false)
 }
 
-// JobHead is the title of the job page with its state and its error, replaced
-// by the live updates. total is the number of lines the log holds.
-templ JobHead(j JobRow, total int64) {
-	<div id="job-head" data-total={ itoa64(total) }>
-		<h2 class="run-h">@CheckIcon(j.Kind, j.State)<span>{ j.Name }</span> <span class="dim">{ j.State }{ " " }{ j.Duration }</span></h2>
-		if j.Error != "" {
-			<p class="job-err">{ j.Error }</p>
-		}
-	</div>
+// JobHead is the title of the job page with its state and its error.
+templ JobHead(j JobRow) {
+	<h2 class="run-h">@CheckIcon(j.Kind, j.State)<span>{ j.Name }</span> <span class="dim">{ j.State }{ " " }{ j.Duration }</span></h2>
+	if j.Error != "" {
+		<p class="job-err">{ j.Error }</p>
+	}
 }
 
-// JobSteps is the steps of the job in the rail, replaced by the live updates.
+// JobSteps is the steps of the job in the rail.
 templ JobSteps(steps []StepView) {
 	<ol class="steps" id="job-steps">
 		for _, s := range steps {
@@ -364,13 +364,16 @@ templ JobSteps(steps []StepView) {
 
 templ Job(l Layout, p JobPage) {
 	@Shell(l, jobRail(p)) {
-		@LiveSlot("job-notice")
-		@JobHead(p.JobRow, p.Total)
-		@JobAnnotations(p.Annotations, p.AnnotationsMore)
-		<div id="job-log" class="joblog" data-total={ itoa64(p.Total) } data-follow?={ p.Follow } data-stream={ p.StreamHref } data-next={ itoa64(p.From + int64(len(p.Lines))) }>
+		// A new attempt changes the id: the refresh misses the region and loads the page again, with its log.
+		<div id={ "job-state-" + itoa(int(p.Attempt)) } class="job-state" data-live-region>
+			@JobHead(p.JobRow)
+			@JobAnnotations(p.Annotations, p.AnnotationsMore)
 			if p.Note != "" {
-				<p class="dim">{ p.Note }</p>
+				<p class="dim job-note">{ p.Note }</p>
 			}
+		</div>
+		// The log is outside every live region: its own stream appends to it (log.js).
+		<div id="job-log" class="joblog" data-follow?={ p.Follow } data-stream={ p.StreamHref } data-next={ itoa64(p.From + int64(len(p.Lines))) }>
 			if p.Prev != "" {
 				<p class="more"><a href={ templ.SafeURL(p.Prev) } rel="prev">earlier lines</a></p>
 			}
@@ -513,14 +516,17 @@ templ runActions(p RunPage, fragment bool) {
 templ runActionFragment(p RunPage) {
 	@runMetadata(p, true)
 	@runOutputs(p, true)
-	@runBodyFragment(p)
+	@runBodyRegion(p, true)
 	@runActions(p, true)
 }
 
-// Stable containers also clear content when the refreshed run has no outputs.
+// A stable container also clears content when the refreshed run has no outputs.
 templ runOutputs(p RunPage, fragment bool) {
 	<div
-		id="run-artifact-region"
+		id="run-outputs"
+		data-live-region
+		data-live-key={ itoa(int(p.Attempt)) }
+		data-live-keep?={ p.KeepOutputs }
 		if fragment {
 			hx-swap-oob="outerHTML"
 		}
@@ -528,13 +534,6 @@ templ runOutputs(p RunPage, fragment bool) {
 		if p.Artifacts != nil {
 			@RunArtifacts(*p.Artifacts)
 		}
-	</div>
-	<div
-		id="run-summary-region"
-		if fragment {
-			hx-swap-oob="outerHTML"
-		}
-	>
 		@RunSummaries(p.Summaries, p.SummariesMore)
 	</div>
 }

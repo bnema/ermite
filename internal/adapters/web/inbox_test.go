@@ -221,38 +221,6 @@ func TestInboxStreamIsTheOwnersAlone(t *testing.T) {
 	assert.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
 }
 
-func TestInboxLiveFragments(t *testing.T) {
-	t.Parallel()
-	ov := inboxOverview(t)
-	ov.Pending = []domain.PendingIssue{testPendingIssue(t)}
-	svc := mocks.NewInboxService(t)
-	expectInbox(svc, ov)
-	srv := inboxServer(t, svc)
-	ls := &liveStream{s: srv, forOwner: true, view: "inbox"}
-	frags, err := ls.render(withOwner(t.Context()), ports.WatchEvent{ID: "b-1", Event: domain.IssueSubmitted{Repo: repoName(t, "alpha")}})
-	require.NoError(t, err)
-	require.Len(t, frags, 1)
-	assert.Contains(t, frags[0].html, `id="attention"`)
-	assert.Contains(t, frags[0].html, `id="att-moderation-alpha-`)
-	assert.NotContains(t, frags[0].html, `id="work-mrs"`)
-
-	removed, err := ls.render(withOwner(t.Context()), ports.WatchEvent{Event: domain.IssuePendingRemoved{Repo: repoName(t, "alpha")}})
-	require.NoError(t, err)
-	require.Len(t, removed, 1)
-
-	for _, ev := range []domain.Event{domain.IssueEdited{Issue: domain.Issue{Repo: repoName(t, "beta"), Number: 7}}, domain.CommentAdded{}, domain.JobUpdated{}} {
-		none, err := ls.render(withOwner(t.Context()), ports.WatchEvent{Event: ev})
-		require.NoError(t, err)
-		assert.Empty(t, none, "%T is not inbox news", ev)
-	}
-	pushed, err := ls.render(withOwner(t.Context()), ports.WatchEvent{Event: domain.JournalUpdated{Repo: repoName(t, "beta")}})
-	require.NoError(t, err)
-	require.Len(t, pushed, 1)
-	assert.Equal(t, "owner", pushed[0].event)
-	assert.Contains(t, pushed[0].html, `id="attention"`)
-	assert.Contains(t, pushed[0].html, `id="owner-nav"`)
-}
-
 // withOwner is a context as the session middleware leaves it for the owner.
 func withOwner(ctx context.Context) context.Context {
 	return domain.ContextWithPrincipal(context.WithValue(ctx, signedInKey{}, struct{}{}), domain.Owner())

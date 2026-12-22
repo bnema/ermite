@@ -83,6 +83,7 @@ func (s *Server) summary(ctx context.Context, r *http.Request) (templ.Component,
 	l := s.repoLayout(ctx, d, "summary")
 	l.Title = d.name() + " · " + s.instance
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=summary")
+	l.LiveRegions = true
 	l.HasRail = true
 	return Summary(l, p), http.StatusOK, nil
 }
@@ -138,10 +139,9 @@ func (s *Server) summaryTraffic(ctx context.Context, repo domain.Repo) []Fact {
 	}
 }
 
-// lastPushFact is the "last push" fact of a repository; the live updates
-// render it again.
+// lastPushFact is the "last push" fact of a repository.
 func lastPushFact(r ports.RepoView, now time.Time) Fact {
-	last := Fact{Key: "last push", Val: "never", ID: "last-push-" + r.Name.String()}
+	last := Fact{Key: "last push", Val: "never"}
 	if t := r.PushedAt; !t.IsZero() {
 		last.Val = ago(now, t) + " · " + absolute(t)
 		last.Time = rfc3339(t)

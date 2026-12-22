@@ -195,7 +195,7 @@ func TestActivityHidesRunsWithoutCI(t *testing.T) {
 	svc.EXPECT().Counts(mock.Anything, mock.Anything).Return(ports.OwnerCounts{}, nil).Once()
 
 	body := inboxGet(srv, activityPath, true).Body.String()
-	assert.Contains(t, body, `<section id="activity-runs" hidden>`)
+	assert.Contains(t, body, `<section id="activity-runs" data-live-region hidden>`)
 	assert.NotContains(t, body, "Running")
 }
 

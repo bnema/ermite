@@ -10,6 +10,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -149,7 +150,7 @@ func TestGrouped(t *testing.T) {
 func renderRow(t testing.TB, r HomeRow) string {
 	t.Helper()
 	var b bytes.Buffer
-	require.NoError(t, HomeRowView(r).Render(context.Background(), &b))
+	require.NoError(t, homeRowView(r).Render(context.Background(), &b))
 	return b.String()
 }
 
@@ -275,39 +276,101 @@ func TestHomeRowPrivateBadge(t *testing.T) {
 	assert.NotContains(t, renderRow(t, srv.homeRowOf(signed, pushedRepo(t, "open"), time.Now(), false)), "Private")
 }
 
-// A run update re-renders the home row, so its CI state follows the run.
-func TestRunUpdatedRefreshesTheHomeRow(t *testing.T) {
+// The home page reads itself again for the events that change a row, and, for
+// the owner, those that change the counts of the navigation. The signal is
+// constant and reads nothing: it cannot name a repository, its old private name
+// included.
+func TestHomeLiveEvents(t *testing.T) {
 	t.Parallel()
-	repo := repoName(t, "proj")
-	head := fmt.Sprintf("%040x", 2)
-	browse := homeBrowse(t)
-	browse.EXPECT().ListCommits(mock.Anything, mock.Anything, repo, mock.Anything).Return(ports.HistoryPage{Commits: homeCommits(t, 2)}, nil)
-	runs := mocks.NewRunService(t)
-	runs.EXPECT().ListChecks(mock.Anything, mock.Anything, repo, head).Return(ports.ChecksResult{Checks: []ports.CheckView{
-		{CICheck: domain.CICheck{Repo: repo, Sha: head, RunID: 9, Status: domain.CICompleted, Conclusion: domain.CISuccess}},
-	}}, nil).Once()
-	srv := newTestServer(t, Config{Repos: reposServing(t, pushedRepo(t, "proj")), Browse: browse, Runs: runs})
+	alpha, old := repoName(t, "alpha"), repoName(t, "secret")
+	// No expectation: a read of any of them fails the test.
+	srv := newTestServer(t, Config{Repos: mocks.NewRepoService(t), Browse: mocks.NewBrowseService(t), Inbox: mocks.NewInboxService(t), Runs: mocks.NewRunService(t), Releases: mocks.NewReleaseService(t)})
+	const (
+		both  = "visitor owner"
+		owner = "owner"
+	)
+	for _, tc := range []struct {
+		name string
+		ev   domain.Event
+		want string // who reads the page again
+	}{
+		{"repository created", domain.RepoCreated{Repo: alpha}, both},
+		{"repository updated", domain.RepoUpdated{Repo: old, Previous: domain.VisibilityPrivate}, both},
+		{"repository deleted", domain.RepoDeleted{Repo: alpha}, both},
+		{"repository renamed", domain.RepoRenamed{OldName: old, Repo: alpha}, both},
+		{"old name withheld", domain.RepoRenamed{Repo: alpha}, both},
+		{"push", domain.PushEvent{Repo: alpha}, both},
+		{"mr opened", domain.MergeRequestOpened{}, both},
+		{"mr edited", domain.MergeRequestEdited{}, both},
+		{"mr merged", domain.MergeRequestMerged{}, both},
+		{"mr closed", domain.MergeRequestClosed{}, both},
+		{"mr ready", domain.MergeRequestReady{}, both},
+		{"auto-merge enabled", domain.MergeRequestAutoMergeEnabled{}, both},
+		{"auto-merge cancelled", domain.MergeRequestAutoMergeCancelled{}, both},
+		{"comment added", domain.CommentAdded{}, both},
+		{"comment edited", domain.CommentEdited{}, both},
+		{"comment deleted", domain.CommentDeleted{}, ""},
+		{"issue opened", domain.IssueOpened{}, both},
+		{"issue edited", domain.IssueEdited{}, both},
+		{"issue resolved", domain.IssueResolved{}, both},
+		{"issue closed", domain.IssueClosed{}, both},
+		{"issue reopened", domain.IssueReopened{}, both},
+		{"issue commented", domain.IssueCommented{}, both},
+		{"release published", domain.ReleasePublished{}, both},
+		{"release updated", domain.ReleaseUpdated{}, both},
+		{"release deleted", domain.ReleaseDeleted{}, both},
+		{"release unpublished", domain.ReleaseUnpublished{}, both},
+		{"run", domain.RunUpdated{}, both},
+		{"job ended", domain.JobUpdated{Job: domain.CIJob{Phase: domain.CIPhaseEnded}}, both},
+		{"job running", domain.JobUpdated{Job: domain.CIJob{Phase: domain.CIPhaseRunning}}, ""},
+		{"issue submitted", domain.IssueSubmitted{}, owner},
+		{"pending removed", domain.IssuePendingRemoved{}, owner},
+		{"journal", domain.JournalUpdated{}, owner},
+		{"deps found", domain.DependencyUpdatesFound{}, owner},
+		{"deps changed", domain.DependencyUpdatesChanged{}, owner},
+	} {
+		for who, ctx := range map[string]context.Context{"visitor": t.Context(), "owner": withOwner(t.Context())} {
+			got, err := (&liveStream{s: srv}).render(ctx, ports.WatchEvent{ID: "b-1", Event: tc.ev})
+			require.NoError(t, err, "%s %s", tc.name, who)
+			var want []fragment
+			if slices.Contains(strings.Fields(tc.want), who) {
+				want = refresh
+			}
+			assert.Equal(t, want, got, "%s %s", tc.name, who)
+		}
+	}
+}
 
-	got, err := (&liveStream{s: srv}).render(t.Context(), ports.WatchEvent{Event: domain.RunUpdated{Run: domain.CIRun{Repo: repo, ID: 9}}})
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Equal(t, "home-list", got[0].event)
-	assert.Contains(t, got[0].html, `id="repo-proj"`)
-	assert.Contains(t, got[0].html, "passing")
-	assert.NotContains(t, got[0].html, "new activity", "a run is not a push")
-
-	// A job that ended refreshes the row too; one in progress does not.
-	got, err = (&liveStream{s: srv}).render(t.Context(), ports.WatchEvent{Event: domain.JobUpdated{Job: domain.CIJob{Repo: repo, Phase: domain.CIPhaseRunning}}})
-	require.NoError(t, err)
-	assert.Empty(t, got)
-	runs.EXPECT().ListChecks(mock.Anything, mock.Anything, repo, head).Return(ports.ChecksResult{Checks: []ports.CheckView{
-		{CICheck: domain.CICheck{Repo: repo, Sha: head, RunID: 9, Status: domain.CICompleted, Conclusion: domain.CIFailure}},
-		{CICheck: domain.CICheck{Repo: repo, Sha: head, RunID: 9, Status: domain.CIInProgress}},
-	}}, nil).Once()
-	got, err = (&liveStream{s: srv}).render(t.Context(), ports.WatchEvent{Event: domain.JobUpdated{Job: domain.CIJob{Repo: repo, Phase: domain.CIPhaseEnded}}})
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Contains(t, got[0].html, "failing", "a failed job shows before its run ends")
+// The home page has its regions with repositories or without; the controls of
+// the list stay outside them, and the navigation is one for the owner only.
+func TestHomePageRegions(t *testing.T) {
+	t.Parallel()
+	for name, repos := range map[string][]ports.RepoView{"empty": nil, "one": {publicRepo(t, "alpha")}} {
+		svc := mocks.NewInboxService(t)
+		svc.EXPECT().Counts(mock.Anything, mock.Anything).Return(ports.OwnerCounts{}, nil).Maybe()
+		srv := newTestServer(t, Config{
+			Repos: reposServing(t, repos...), Browse: homeBrowse(t), Inbox: svc,
+			Events: (&watchProbe{release: make(chan struct{})}).service(t), Sessions: newSessions(t, "tok"), Limiter: &countingLimiter{},
+		})
+		for who, signed := range map[string]bool{"visitor": false, "owner": true} {
+			rec := inboxGet(srv, "/", signed)
+			require.Equal(t, http.StatusOK, rec.Code)
+			body := rec.Body.String()
+			ids := []string{"home-title", "home-list"}
+			if signed {
+				ids = append(ids, "owner-nav")
+			}
+			for _, id := range ids {
+				assert.Regexp(t, `id="`+id+`"[^>]* data-live-region[ >]`, body, "%s %s", name, who)
+			}
+			assert.Equal(t, len(ids), strings.Count(body, "data-live-region"), "%s %s", name, who)
+			assert.Less(t, strings.Index(body, `class="layout-switch"`), strings.Index(body, `id="home-list"`), "%s %s", name, who)
+			assert.NotContains(t, body, "hx-swap-oob", "%s %s", name, who)
+			if len(repos) > 0 {
+				assert.Contains(t, body, `<li id="repo-alpha" class="repo" data-cursor data-active="`, "%s %s", name, who)
+			}
+		}
+	}
 }
 
 // A repository whose commits cannot be read keeps its row, and the page is
@@ -402,38 +465,6 @@ func TestHomeActivityOrderAndFallback(t *testing.T) {
 	assert.Equal(t, c.CreatedAt, repoActiveAt(c), "fallback is the later of creation and push")
 }
 
-func TestActivityEventsRefreshTheHomeRow(t *testing.T) {
-	t.Parallel()
-	repo := publicRepo(t, "proj")
-	srv := newTestServer(t, Config{Repos: reposServing(t, repo), Browse: homeBrowse(t)})
-	mr := domain.MergeRequest{Repo: repo.Name}
-	issue := domain.Issue{Repo: repo.Name}
-	for _, ev := range []domain.Event{
-		domain.PushEvent{Repo: repo.Name},
-		domain.MergeRequestEdited{MergeRequest: mr}, domain.IssueEdited{Issue: issue},
-		domain.MergeRequestOpened{MergeRequest: mr}, domain.MergeRequestMerged{MergeRequest: mr},
-		domain.MergeRequestClosed{MergeRequest: mr}, domain.MergeRequestReady{MergeRequest: mr},
-		domain.CommentAdded{Repo: repo.Name}, domain.IssueOpened{Issue: issue},
-		domain.IssueResolved{Issue: issue}, domain.IssueClosed{Issue: issue}, domain.IssueReopened{Issue: issue}, domain.IssueCommented{Repo: repo.Name},
-	} {
-		t.Run(ev.EventKind(), func(t *testing.T) {
-			t.Parallel()
-			got, err := (&liveStream{s: srv}).home(t.Context(), ports.WatchEvent{Event: ev})
-			require.NoError(t, err)
-			require.Len(t, got, 1)
-			assert.Equal(t, "home-list", got[0].event)
-			assert.Contains(t, got[0].html, `id="repo-proj"`)
-			assert.Contains(t, got[0].html, `data-activity`)
-			assert.Contains(t, got[0].html, "new activity")
-		})
-	}
-	for _, ev := range []domain.Event{domain.IssueSubmitted{Repo: repo.Name}, domain.IssuePendingRemoved{Repo: repo.Name}} {
-		got, err := (&liveStream{s: srv}).home(t.Context(), ports.WatchEvent{Event: ev})
-		require.NoError(t, err)
-		assert.Empty(t, got)
-	}
-}
-
 // The latest tag shows in the facts even when the latest release already
 // names it as a badge.
 func TestHomeTagAndRelease(t *testing.T) {
@@ -470,12 +501,12 @@ func TestHomeReleaseAndLicensePills(t *testing.T) {
 			svc.EXPECT().GetRelease(mock.Anything, mock.Anything, repo.Name, ports.ReleaseRef{Latest: true}).Return(tc.release, tc.err).Once()
 			srv := newTestServer(t, Config{Repos: reposServing(t, repo), Browse: mocks.NewBrowseService(t), Releases: svc})
 			row := srv.homeRowOf(t.Context(), repo, fixedNow, false)
-			row.Private, row.Fresh = true, true
+			row.Private = true
 			row.License = &LicenseBadge{ID: "MIT", Href: "/proj/blob/main/LICENSE"}
 			out := renderRow(t, row)
 			assert.Contains(t, out, `<li><a href="/proj/blob/main/LICENSE" title="License: MIT">MIT</a></li>`)
 			assert.Regexp(t, `(?s)<ul class="repo-meta".*title="License: MIT"`, out)
-			assert.Regexp(t, `(?s)<span class="repo-flag">Private</span> <span class="repo-activity" title="new activity"><span class="ico i-refresh-cw" aria-hidden="true"></span><span class="sr">new activity</span></span></h2>`, out)
+			assert.Regexp(t, `(?s)<span class="repo-flag">Private</span> <span class="repo-activity" role="img" aria-label="new activity" title="new activity"><span class="ico i-refresh-cw" aria-hidden="true"></span></span></h2>`, out)
 			if tc.visible {
 				assert.Regexp(t, `(?s)>proj</a>.*class="repo-flag repo-release".*>v1.2.0</a>.*>Private</span>`, out)
 				assert.Contains(t, out, `href="/proj/releases/tag/v1.2.0"`)
@@ -487,41 +518,6 @@ func TestHomeReleaseAndLicensePills(t *testing.T) {
 	out := renderRow(t, HomeRow{Name: "bare"})
 	assert.NotContains(t, out, `License:`)
 	assert.NotContains(t, out, `repo-release`)
-}
-
-func TestReleaseEventsRefreshTheHomeRow(t *testing.T) {
-	t.Parallel()
-	repo := publicRepo(t, "proj")
-	rel := domain.Release{Repo: repo.Name, Tag: "v2", PublishedAt: fixedNow}
-	for _, tc := range []struct {
-		event  domain.Event
-		latest domain.Release
-		err    error
-	}{
-		{domain.ReleasePublished{Release: rel}, rel, nil},
-		{domain.ReleaseUpdated{Release: rel}, domain.Release{Tag: "v1", PublishedAt: fixedNow}, nil},
-		{domain.ReleaseDeleted{Release: rel}, domain.Release{}, domain.ErrNotFound},
-		{domain.ReleaseUnpublished{Release: rel}, domain.Release{}, domain.ErrNotFound},
-	} {
-		t.Run(tc.event.EventKind(), func(t *testing.T) {
-			t.Parallel()
-			releases := mocks.NewReleaseService(t)
-			releases.EXPECT().GetRelease(mock.Anything, mock.Anything, repo.Name, ports.ReleaseRef{Latest: true}).Return(tc.latest, tc.err).Once()
-			srv := newTestServer(t, Config{Repos: reposServing(t, repo), Browse: homeBrowse(t), Releases: releases})
-			got, err := (&liveStream{s: srv}).home(t.Context(), ports.WatchEvent{Event: tc.event})
-			require.NoError(t, err)
-			require.Len(t, got, 1)
-			assert.Equal(t, "home-list", got[0].event)
-			assert.Contains(t, got[0].html, `id="repo-proj"`)
-			assert.NotContains(t, got[0].html, `data-activity`)
-			assert.NotContains(t, got[0].html, `new activity`)
-			if tc.err != nil {
-				assert.NotContains(t, got[0].html, `repo-release`)
-			} else {
-				assert.Contains(t, got[0].html, `href="/proj/releases/tag/`+tc.latest.Tag+`"`)
-			}
-		})
-	}
 }
 
 // With traffic, a quiet row shows its visitors without a pulse.

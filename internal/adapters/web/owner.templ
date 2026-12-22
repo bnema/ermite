@@ -45,6 +45,9 @@ templ ownerNavBar(n OwnerNav, oob bool) {
 		id="owner-nav"
 		class="tabs owner-nav"
 		aria-label="Owner"
+		if n.Live {
+			data-live-region
+		}
 		if oob {
 			hx-swap-oob="outerHTML"
 		}

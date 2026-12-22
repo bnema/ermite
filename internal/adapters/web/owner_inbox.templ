@@ -12,11 +12,11 @@ templ Inbox(l Layout, rows []AttentionRow) {
 	}
 }
 
-// InboxAttention is the list of the items, the live section of the inbox.
+// InboxAttention is the list of the items, a live region of the inbox.
 // The texts of a pending issue come from anonymous visitors: they are shown
 // as plain text, escaped, never as Markdown.
 templ InboxAttention(rows []AttentionRow) {
-	<section id="attention" aria-label="Awaiting you">
+	<section id="attention" aria-label="Awaiting you" data-live-region>
 		if len(rows) == 0 {
 			<p class="lede dim">nothing awaits you.</p>
 		} else {

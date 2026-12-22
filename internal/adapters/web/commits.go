@@ -42,8 +42,6 @@ type CommitsPage struct {
 	Authors int
 	// From and To are the dates of the oldest and newest commits of the page.
 	From, To string
-	// Live is true when the page announces new commits of its branch.
-	Live bool
 }
 
 // commits lists the history of a ref, newest first, a page at a time, with
@@ -88,9 +86,9 @@ func (s *Server) commits(ctx context.Context, r *http.Request) (templ.Component,
 	l := s.repoLayout(ctx, d, "commits")
 	pinRef(&l, sel)
 	if d.isBranchHead(sel) && token == "" && sel.path == "" && len(cs) > 0 {
-		// The first page of a branch announces the commits pushed to it.
-		p.Live = true
-		l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=commits&ref="+url.QueryEscape(sel.name)+"&head="+sel.rev)
+		// The first page of a branch follows the commits pushed to it.
+		l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=commits")
+		l.LiveRegions = true
 	}
 	l.Crumbs = pathCrumbs(d.name(), "commits", sel)
 	if sel.path == "" {

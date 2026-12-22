@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -470,4 +471,42 @@ func TestReleaseTokenDoesNotAuthorizeWebPage(t *testing.T) {
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, r)
 	require.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestReleaseLiveRegions(t *testing.T) {
+	for _, c := range []struct {
+		name, id string
+		page     templ.Component
+	}{
+		{"empty list", "release-list", Releases(Layout{}, ReleaseListPage{})},
+		{"list", "release-list", Releases(Layout{}, ReleaseListPage{Rows: []ReleaseRow{{Tag: "v1"}}, Older: "/older"})},
+		{"detail", "release", ReleaseDetail(Layout{}, ReleaseDetailPage{ReleaseRow: ReleaseRow{Tag: "v1"}})},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var b strings.Builder
+			require.NoError(t, c.page.Render(t.Context(), &b))
+			assert.Contains(t, b.String(), `<div id="`+c.id+`" data-live-region>`)
+		})
+	}
+}
+
+func TestReleaseRepoUpdated(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		repos []ports.RepoView
+		want  []fragment
+	}{
+		{"visible", []ports.RepoView{issueRepoView(t, domain.IssuesOff)}, refresh},
+		{"no longer visible", nil, gap},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := &Server{cfg: Config{Repos: reposServing(t, c.repos...)}}
+			for _, view := range []string{"releases", "release"} {
+				st := &liveStream{s: srv, repo: "proj", view: view}
+				got, err := st.render(t.Context(), ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}})
+				require.NoError(t, err)
+				assert.Equal(t, c.want, got, view)
+			}
+		})
+	}
 }

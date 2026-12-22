@@ -104,7 +104,7 @@ func (s *Server) home(ctx context.Context, r *http.Request) (templ.Component, in
 	sortRepos(repos, key, desc)
 
 	now := s.cfg.Now()
-	p := HomePage{Sort: key, Desc: desc}
+	var p HomePage
 	for _, c := range homeSorts {
 		sl := SortLink{Label: c.label}
 		next := "asc"
@@ -126,6 +126,10 @@ func (s *Server) home(ctx context.Context, r *http.Request) (templ.Component, in
 	l.OwnerNav = s.ownerNav(ctx, "home")
 	l.Title = s.instance
 	l.Live, l.LiveURL = true, liveURL("home", "")
+	l.LiveRegions = true
+	if l.OwnerNav != nil {
+		l.OwnerNav.Live = true
+	}
 	l.Cmd = append([]CmdItem{{Kind: "go", Label: "home", Href: "/"}}, repoCmds(repos, "")...)
 	return Home(l, p), http.StatusOK, nil
 }

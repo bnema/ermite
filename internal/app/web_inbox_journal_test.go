@@ -36,7 +36,7 @@ func TestWebInboxJournalEndToEnd(t *testing.T) {
 	stream := ownerStream(t, r.harness, token, "activity")
 	mr, err := r.forge.MergeRequests.Create(ctx, domain.Root(), r.name("proj"), ports.CreateMergeRequestParams{Title: "add search", Source: "feat/search", Target: "main"})
 	require.NoError(t, err)
-	assert.Contains(t, fragmentWith(t, stream, `<tr data-kind="mr_opened">`), `id="activity-journal"`, "a new merge request is on the journal live")
+	assert.Contains(t, refreshedPage(t, stream, r.harness, token, "/-/activity", `<tr data-kind="mr_opened">`), `id="activity-journal"`, "a new merge request is on the journal live")
 
 	_, err = r.forge.MergeRequests.Merge(ctx, domain.Owner(), r.name("proj"), mr.Number, ports.MergeParams{Mode: domain.MergeModeMerge, HeadID: mustOID(t, r.headOf("feat/search"))})
 	require.NoError(t, err)
@@ -46,7 +46,7 @@ func TestWebInboxJournalEndToEnd(t *testing.T) {
 	r.mustGit(r.wt, "push", "-q", r.url, ":refs/tags/v0.1.0")
 	// The journal signal of the push refreshes the activity live, with the
 	// merge request recorded before it.
-	live := fragmentWith(t, stream, `<tr data-kind="tag_deleted">`)
+	live := refreshedPage(t, stream, r.harness, token, "/-/activity", `<tr data-kind="tag_deleted">`)
 	assert.Contains(t, live, `id="activity-journal"`)
 	assert.Contains(t, live, `<tr data-kind="mr_opened">`)
 	r.mustGit(r.wt, "fetch", "-q", r.url, "main")

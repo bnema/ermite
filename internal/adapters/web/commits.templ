@@ -18,37 +18,36 @@ templ Commits(l Layout, p CommitsPage) {
 				hx-on:input="ermite.filter(this)"
 			/>
 		</div>
-		if p.Path != "" {
-			<p class="lede dim">history of <code>{ p.Path }</code> at { p.Ref }</p>
-		}
-		if p.Live {
-			@LiveSlot("commits-head")
-		}
-		<div class="days">
-			for _, g := range p.Days {
-				<section aria-label={ g.Day }>
-					<h2 class="rule-h"><span>{ g.Day }</span></h2>
-					@CommitRows(g.Rows)
-				</section>
+		<div id="commit-list" data-live-region>
+			if p.Path != "" {
+				<p class="lede dim">history of <code>{ p.Path }</code> at { p.Ref }</p>
+			}
+			<div class="days">
+				for _, g := range p.Days {
+					<section aria-label={ g.Day }>
+						<h2 class="rule-h"><span>{ g.Day }</span></h2>
+						@CommitRows(g.Rows)
+					</section>
+				}
+			</div>
+			if len(p.Days) == 0 {
+				<p class="lede dim">no commits.</p>
+			}
+			if p.Older != "" || p.Newest != "" {
+				<nav class="pager" aria-label="Pages">
+					if p.Newest != "" {
+						<a class="btn" href={ templ.SafeURL(p.Newest) }>← Newest</a>
+					} else {
+						<span class="btn" aria-disabled="true">← Newest</span>
+					}
+					if p.Older != "" {
+						<a class="btn" href={ templ.SafeURL(p.Older) } rel="next">Older →</a>
+					} else {
+						<span class="btn" aria-disabled="true">Older →</span>
+					}
+				</nav>
 			}
 		</div>
-		if len(p.Days) == 0 {
-			<p class="lede dim">no commits.</p>
-		}
-		if p.Older != "" || p.Newest != "" {
-			<nav class="pager" aria-label="Pages">
-				if p.Newest != "" {
-					<a class="btn" href={ templ.SafeURL(p.Newest) }>← Newest</a>
-				} else {
-					<span class="btn" aria-disabled="true">← Newest</span>
-				}
-				if p.Older != "" {
-					<a class="btn" href={ templ.SafeURL(p.Older) } rel="next">Older →</a>
-				} else {
-					<span class="btn" aria-disabled="true">Older →</span>
-				}
-			</nav>
-		}
 	}
 }
 
