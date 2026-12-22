@@ -236,7 +236,7 @@ func TestJobPageReReadLeavesTheLogOut(t *testing.T) {
 		srv.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Header().Values("Vary"), "HX-Request")
-		assert.Contains(t, rec.Body.String(), `<div id="job-state" data-live-region>`)
+		assert.Contains(t, rec.Body.String(), `<div id="job-state-1" class="job-state" data-live-region>`)
 		assert.Contains(t, rec.Body.String(), `<dd>2</dd>`, "the line count of the rail")
 	}
 }

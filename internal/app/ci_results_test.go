@@ -481,7 +481,7 @@ func TestWebRunWithoutAnnotationsOrSummaries(t *testing.T) {
 	assert.NotContains(t, done.body, `class="summaries"`)
 	page := b.get("/proj/actions/runs/1/job/"+job.GetJobId(), nil)
 	require.Equal(t, 200, page.status)
-	assert.Contains(t, page.body, `<div id="job-state" data-live-region>`)
+	assert.Contains(t, page.body, `<div id="job-state-1" class="job-state" data-live-region>`)
 	assert.NotContains(t, page.body, `id="job-annotations"`)
 	assert.NotContains(t, page.body, "Annotations <")
 }

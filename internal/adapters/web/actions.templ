@@ -364,7 +364,8 @@ templ JobSteps(steps []StepView) {
 
 templ Job(l Layout, p JobPage) {
 	@Shell(l, jobRail(p)) {
-		<div id="job-state" data-live-region>
+		// A new attempt changes the id: the refresh misses the region and loads the page again, with its log.
+		<div id={ "job-state-" + itoa(int(p.Attempt)) } class="job-state" data-live-region>
 			@JobHead(p.JobRow)
 			@JobAnnotations(p.Annotations, p.AnnotationsMore)
 			if p.Note != "" {
