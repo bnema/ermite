@@ -56,8 +56,6 @@ type Layout struct {
 	Tags      []RefItem
 	Cmd       []CmdItem
 	HasRail   bool
-	// Lede is a line above the content and the rail, so both start level.
-	Lede string
 	// Live connects the page to the event stream (/-/events).
 	Live bool
 	// LiveURL is the stream the page follows, with its query.
@@ -229,6 +227,9 @@ type DocTab struct {
 
 // SummaryPage is the repository summary.
 type SummaryPage struct {
+	// Description is the one-line description of the repository, "" without one.
+	Description string
+
 	Docs    []DocTab
 	License *LicenseBadge
 	Mirror  *MirrorBadge

@@ -50,9 +50,10 @@ func (s *Server) summary(ctx context.Context, r *http.Request) (templ.Component,
 	now := s.cfg.Now()
 
 	p := SummaryPage{
-		Mirror:  s.mirrorBadge(ctx, d.repo.Repo),
-		AllHref: repoHref(d.name(), "commits", ref),
-		Clone:   Clone{ID: "clone-" + d.name(), Lines: []string{"git clone " + s.cloneURL(d.name())}},
+		Description: d.repo.Description,
+		Mirror:      s.mirrorBadge(ctx, d.repo.Repo),
+		AllHref:     repoHref(d.name(), "commits", ref),
+		Clone:       Clone{ID: "clone-" + d.name(), Lines: []string{"git clone " + s.cloneURL(d.name())}},
 	}
 
 	commits, err := s.commitList(ctx, d.repo.Name, d.head.CommitID.String(), "", recentCommits, "")
@@ -83,7 +84,6 @@ func (s *Server) summary(ctx context.Context, r *http.Request) (templ.Component,
 	l.Title = d.name() + " · " + s.instance
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=summary")
 	l.HasRail = true
-	l.Lede = d.repo.Description
 	return Summary(l, p), http.StatusOK, nil
 }
 
