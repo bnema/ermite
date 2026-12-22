@@ -479,49 +479,45 @@ func TestCommitsBannerWithoutMergeRequests(t *testing.T) {
 	assert.Contains(t, got[0].html, "the branch moved — reload")
 }
 
-func TestMRPushEventsKeepMergeability(t *testing.T) {
+func TestMRPushRefreshOrBadge(t *testing.T) {
 	t.Parallel()
-	svc := mocks.NewMergeRequestService(t)
-	svc.EXPECT().Mergeability(mock.Anything, mock.Anything, mock.Anything, int64(1)).
-		Return(domain.Mergeability{State: domain.MergeabilityUpToDate}, nil).Twice()
-	l := liveStream{s: &Server{cfg: Config{MergeRequests: svc}}, repo: "demo", view: "mr", n: "1", ref: "feature", target: "main"}
-	ctx := context.WithValue(t.Context(), signedInKey{}, struct{}{})
-	for _, ref := range []string{"feature", "main"} {
-		fs, err := l.mrPushed(ctx, domain.PushEvent{Updates: []domain.RefUpdate{{Ref: "refs/heads/" + ref}}})
-		require.NoError(t, err)
-		if ref == "feature" {
-			require.Len(t, fs, 2)
-			assert.Equal(t, "mr-head", fs[0].event)
-			assert.Equal(t, "event: mr-head\nid: b-1\ndata: <div id=\"mr-head\"></div>\n\n", formatEvent("b-1", fs[0].event, fs[0].html, true))
-		} else {
-			require.Len(t, fs, 1)
-		}
-		assert.Equal(t, "mr-mergeability", fs[len(fs)-1].event)
-		for _, f := range fs {
-			assert.NotEqual(t, "mr-notice", f.event)
-		}
-	}
-}
-
-func TestMRPushBothBranches(t *testing.T) {
-	t.Parallel()
-	for _, refs := range [][]string{{"feature", "main"}, {"main", "feature"}} {
-		t.Run(strings.Join(refs, "-"), func(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		refs []string
+		want string
+	}{
+		{"source", []string{"feature"}, "refresh"},
+		{"source and target", []string{"feature", "main"}, "refresh"},
+		{"target and source", []string{"main", "feature"}, "refresh"},
+		{"target", []string{"main"}, "mr-mergeability"},
+		{"another branch", []string{"other"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			svc := mocks.NewMergeRequestService(t)
-			svc.EXPECT().Mergeability(mock.Anything, mock.Anything, mock.Anything, int64(1)).Return(domain.Mergeability{State: domain.MergeabilityUpToDate}, nil).Once()
+			if tc.want == "mr-mergeability" {
+				svc.EXPECT().Mergeability(mock.Anything, mock.Anything, mock.Anything, int64(1)).
+					Return(domain.Mergeability{State: domain.MergeabilityUpToDate}, nil).Once()
+			}
 			l := liveStream{s: &Server{cfg: Config{MergeRequests: svc}}, repo: "demo", view: "mr", n: "1", ref: "feature", target: "main"}
 			ctx := context.WithValue(t.Context(), signedInKey{}, struct{}{})
-			fs, err := l.mrPushed(ctx, domain.PushEvent{Updates: []domain.RefUpdate{{Ref: "refs/heads/" + refs[0]}, {Ref: "refs/heads/" + refs[1]}}})
+			var updates []domain.RefUpdate
+			for _, ref := range tc.refs {
+				updates = append(updates, domain.RefUpdate{Ref: "refs/heads/" + ref})
+			}
+			fs, err := l.render(ctx, ports.WatchEvent{Event: domain.PushEvent{Repo: repoName(t, "demo"), Updates: updates}})
 			require.NoError(t, err)
-			require.Len(t, fs, 2)
-			assert.Equal(t, "mr-head", fs[0].event)
-			assert.Equal(t, "mr-mergeability", fs[1].event)
+			if tc.want == "" {
+				assert.Empty(t, fs)
+				return
+			}
+			require.Len(t, fs, 1)
+			assert.Equal(t, tc.want, fs[0].event)
 		})
 	}
 }
 
-func TestNonMRPushRoutingNeverEmitsMRHead(t *testing.T) {
+func TestMRListIgnoresPush(t *testing.T) {
 	t.Parallel()
 	l := liveStream{s: &Server{}, repo: "demo", view: "mrs", n: "1", ref: "feature", target: "main"}
 	fs, err := l.render(t.Context(), ports.WatchEvent{Event: domain.PushEvent{Repo: repoName(t, "demo"), Updates: []domain.RefUpdate{{Ref: "refs/heads/feature"}}}})

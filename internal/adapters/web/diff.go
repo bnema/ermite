@@ -146,6 +146,9 @@ type DiffFile struct {
 	// placeholder that loads them (Src, the window of files it belongs to).
 	Lazy bool
 	Src  string
+	// NotesRev changes with the notes of the file. A placeholder shows no note:
+	// without it a refresh could not tell that the loaded files are stale.
+	NotesRev string
 	// From is the index of the first file of the window of a lazy file: the
 	// page without scripts links to ?from=From.
 	From int

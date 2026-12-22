@@ -19,6 +19,8 @@ window.ermiteMR = (() => {
   // The one refresh scheduler lives with the other live-page behaviour. The
   // delegation is lazy so this file's pure helpers can also be tested alone.
   const refresher = (options) => window.ermiteLive.refresher(options);
+  let shared; // made at the first read
+  const reads = () => (shared ||= window.ermiteLive.pageReads());
 
   // core: the decisions, without the DOM.
   const core = {
@@ -308,6 +310,8 @@ window.ermiteMR = (() => {
     const tabs = $$('button', nav), panels = $$('[data-mr-panel]', footer);
     const ids = new Set(['#mr-commits', '#mr-checks', '#mr-checks-panel']);
     let current = -1;
+    // A refresh may keep the footer: its listeners must not stack.
+    const listeners = new AbortController();
     // show applies the state; fromUser also keeps the URL fragment in step.
     function show(index, fromUser = false) {
       current = index;
@@ -325,12 +329,12 @@ window.ermiteMR = (() => {
     }
     const toggle = (i) => show(i === current ? -1 : i, true);
     tabs.forEach((tab, i) => {
-      tab.addEventListener('click', (e) => { e.preventDefault(); toggle(i); });
+      tab.addEventListener('click', (e) => { e.preventDefault(); toggle(i); }, { signal: listeners.signal });
       tab.addEventListener('keydown', (e) => {
         const next = core.tabIndex(e.key, i, tabs.length);
         if (next === null) return;
         e.preventDefault(); tabs[next].focus();
-      });
+      }, { signal: listeners.signal });
     });
     // hash opens the panel of the URL fragment. Its target was hidden when the
     // browser scrolled, so the panel is brought in; never on a refresh, which
@@ -369,6 +373,7 @@ window.ermiteMR = (() => {
     if (initial < 0) hash();
     addEventListener('hashchange', hash);
     disposePanels = () => {
+      listeners.abort();
       document.removeEventListener?.('click', checksClick);
       window.removeEventListener?.('hashchange', hash);
       observer?.disconnect?.();
@@ -484,14 +489,66 @@ window.ermiteMR = (() => {
       if (suffix) el = $('a[href$="' + CSS.escape(suffix) + '"]', table)?.closest('tr');
     }
     if (!el && file) { el = file; offset = anchor.headerOffset ?? anchor.offset; }
-    if (el) window.scrollBy({ top: el.getBoundingClientRect().top - offset, behavior: 'instant' });
-    else window.scrollTo({ top: Math.max(0, Math.min(anchor.y, document.documentElement.scrollHeight - innerHeight)), behavior: 'instant' });
+    if (!el) {
+      window.scrollTo({ top: Math.max(0, Math.min(anchor.y, document.documentElement.scrollHeight - innerHeight)), behavior: 'instant' });
+      return 0;
+    }
+    // How far the anchor had moved.
+    const moved = el.getBoundingClientRect().top - offset;
+    window.scrollBy({ top: moved, behavior: 'instant' });
+    return moved;
   }
 
+  // settleAnchor restores the anchor, then again on the next frames: the files
+  // near the screen are laid out for real only then (content-visibility), and
+  // push the row. It stops once the row holds for two frames, after
+  // SETTLE_FRAMES, or as soon as the reader takes over. Nothing waits for it.
+  const SETTLE_FRAMES = 10;
+  const READER_INPUT = ['wheel', 'touchstart', 'pointerdown', 'mousedown', 'keydown', 'visibilitychange'];
+  let stopSettling = () => {};
+  function settleAnchor(anchor) {
+    stopSettling();
+    restoreAnchor(anchor);
+    // A hidden tab runs no frame.
+    if (document.visibilityState === 'hidden' || typeof requestAnimationFrame !== 'function') return;
+    let frame = 0, frames = 0, stable = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const type of READER_INPUT) window.removeEventListener(type, stop, true);
+    };
+    const step = () => {
+      stable = Math.abs(restoreAnchor(anchor)) < 1 ? stable + 1 : 0;
+      if (stable < 2 && ++frames < SETTLE_FRAMES) frame = requestAnimationFrame(step);
+      else stop();
+    };
+    for (const type of READER_INPUT) window.addEventListener(type, stop, { capture: true, passive: true });
+    stopSettling = stop;
+    frame = requestAnimationFrame(step);
+  }
+
+  // keepHeights gives each fresh file the height of the one it replaces, so
+  // that a file not laid out yet takes the same room as before.
+  function keepHeights(files, fresh) {
+    const heights = new Map(files.map((f) => [f.dataset.file, f.offsetHeight]));
+    for (const f of fresh) {
+      const height = heights.get(f.dataset.file);
+      if (height) f.style.containIntrinsicSize = 'auto ' + height + 'px';
+    }
+  }
+
+  // The HX-Request header says this read is no visit (the traffic counts).
+  const readPage = async (url) =>
+    new DOMParser().parseFromString(await reads().read(url, { 'HX-Request': 'true' }), 'text/html');
+
+  // The regions a stream fragment or an action reply changed since the read of
+  // the page being applied started (null outside of that), and the elements a
+  // refresh removes itself.
+  let late = null;
+  const own = new WeakSet();
+
   async function fetchPage(url = location.href, mobileRetry = false) {
-    const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
-    if (!res.ok || res.redirected) throw new Error('MR refresh refused');
-    const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+    late = new Set();
+    const page = await readPage(url);
     if (!$('#diffs[data-mr]', page) || !$('.mr-bar', page) || !$('.hint-live', page)) throw new Error('not an MR page');
     const unified = core.mobileURL(url, $('#diffs', page).dataset.view,
       !!window.matchMedia?.('(max-width: 720px)').matches);
@@ -501,9 +558,25 @@ window.ermiteMR = (() => {
 
   const replaceRegion = (old, fresh) => window.ermiteLive.replaceRegion(old, fresh);
 
+  const REGIONS = ['#mr-head-facts', '#mr-desc', '.mr-footer', '#mr-range', '.mr-bar', '#mr-diff-notices', '#diffs', '#mr-comments', '.hint-live'];
+  // syncTimes brings the words of the relative times of a region that stays.
+  function syncTimes(old, fresh) {
+    const times = $$('time', old), next = $$('time', fresh);
+    if (times.length !== next.length ||
+      times.some((t, i) => t.getAttribute('datetime') !== next[i].getAttribute('datetime'))) return;
+    times.forEach((t, i) => { if (t.textContent !== next[i].textContent) t.textContent = next[i].textContent; });
+  }
+
   async function refreshPage(page, current = () => true) {
-    const regions = ['.mr-footer', '#mr-range', '.mr-bar', '#mr-diff-notices', '#diffs', '#mr-comments', '#mr-verdict-fact', '#mr-issue-fact', '.hint-live'];
+    const regions = REGIONS;
     for (const sel of regions) if (!$(sel) || !$(sel, page)) throw new Error('missing MR region');
+    // What the server sent, read before anything below changes the fresh page.
+    // A region it sends as it was applied last is left as it is.
+    const sent = new Map([...regions, '.rail'].map((sel) => [sel, serverHTML($(sel, page))]));
+    const changed = new Set(regions.filter((sel) => sel === '.hint-live'
+      ? streamKey($(sel)) !== streamKey($(sel, page))
+      : applied.get(sel) !== sent.get(sel)));
+    const newDiff = changed.has('#diffs');
     let anchor = scrollAnchor();
     const nextDiffs = $('#diffs', page);
     const mobile = !!window.matchMedia?.('(max-width: 720px)').matches;
@@ -512,13 +585,11 @@ window.ermiteMR = (() => {
     // A one-layout response must use its own contract, never the old page's.
     if (mobile && nextDiffs.dataset.view === 'split') throw new Error('mobile needs unified');
     const anchorFile = $$('#diffs details.dfile', page).find((f) => f.dataset.file === anchor.file);
-    const placeholder = anchorFile && $('.dlazy[data-src]', anchorFile);
+    const placeholder = newDiff && anchorFile && $('.dlazy[data-src]', anchorFile);
     if (placeholder) {
       const d = nextDiffs.dataset;
       const url = placeholder.dataset.src + '&view=' + encodeURIComponent(d.diff || d.view || 'unified') + '&layouts=' + (d.diff ? 'both' : 'one');
-      const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
-      if (!res.ok || res.redirected) throw new Error('anchor window changed');
-      let windowPage = new DOMParser().parseFromString(await res.text(), 'text/html');
+      let windowPage = await readPage(url);
       if (hasDraft() || !current()) return false;
       anchor = scrollAnchor();
       const windowFiles = $$('details.dfile', windowPage);
@@ -538,7 +609,11 @@ window.ermiteMR = (() => {
     const active = document.activeElement;
     const focus = active && { file: active.closest?.('.files a')?.getAttribute('title'), region: regions.find((sel) => $(sel)?.contains(active)), menu: active.closest?.('details.menu')?.id, id: active.id, tag: active.tagName, name: active.getAttribute('name'), href: active.getAttribute('href') };
     for (const f of $$('#diffs details.dfile', page)) if (files.has(f.dataset.file)) f.open = files.get(f.dataset.file);
-    ++revealGen; window.ermiteLazy.reset();
+    stopSettling();
+    if (newDiff) {
+      keepHeights($$('#diffs details.dfile'), $$('details.dfile', page));
+      ++revealGen; window.ermiteLazy.reset();
+    }
     $('#diffs', page).dataset.mrStarted = 'true';
     // The fresh footer comes in with the panels as they are, so that an open
     // panel does not fold and open again while the other regions swap.
@@ -547,23 +622,37 @@ window.ermiteMR = (() => {
       freshFooter.setAttribute('data-panels', '');
       $$('[data-mr-panel]', freshFooter).forEach((p, i) => { p.hidden = i !== openPanel; });
     }
+    let outdated = false;
     for (const sel of regions) {
       const fresh = $(sel, page);
       const old = $(sel);
+      if (!changed.has(sel)) { syncTimes(old, fresh); continue; }
+      // A menu the reader opened stays open.
+      if (sel === '.mr-bar' || sel === '.mr-footer') window.ermiteLive.keepDisclosures(old, fresh);
       if (sel === '#mr-comments' || sel === '#diffs') {
         window.ermiteComments.preserveOpen(old, fresh);
       }
+      own.add(old);
       await replaceRegion(old, fresh);
+      // A fragment that came after the read may be newer than what went in:
+      // do not remember this region, and read once more.
+      if (late?.has(sel)) outdated = true;
+      else applied.set(sel, sent.get(sel));
     }
     // Unlike the fixed regions, the rail exists only while the diff has files.
     const oldRail = $('.rail'), freshRail = $('.rail', page);
-    if (oldRail && freshRail) await replaceRegion(oldRail, freshRail);
+    const newRail = !!oldRail !== !!freshRail || (!!freshRail && applied.get('.rail') !== sent.get('.rail'));
+    if (!newRail) { if (oldRail && freshRail) syncTimes(oldRail, freshRail); }
+    else if (oldRail && freshRail) await replaceRegion(oldRail, freshRail);
     else if (oldRail) await window.htmx.swap({ sourceElement: oldRail, target: oldRail, text: '', swap: 'delete settle:0 transition:false' });
     else if (freshRail) {
       const rail = document.adoptNode(freshRail);
       $('.work').append(rail);
       window.htmx.process(rail);
     }
+    applied.set('.rail', sent.get('.rail'));
+    const newCounts = refreshCounts($$('.hdr .tabs a[data-key]'), $$('.hdr .tabs a[data-key]', page));
+    lastChanged = newCounts || newRail || [...changed].some((sel) => sel !== '.hint-live');
     $('.work')?.classList.toggle('has-rail', !!freshRail);
     $('.mr-card')?.classList.toggle('narrow', !!$('.mr-card', page)?.classList.contains('narrow'));
     for (const key of ['ref', 'sha', 'paths', 'blob']) {
@@ -572,18 +661,18 @@ window.ermiteMR = (() => {
     const oldSHA = $('.hdr .ref .sha'), newSHA = $('.hdr .ref .sha', page);
     if (oldSHA && newSHA) oldSHA.textContent = newSHA.textContent;
     page = null;
-    panels(openPanel);
+    if (changed.has('.mr-footer') || changed.has('.mr-bar')) panels(openPanel);
     watchBar();
     restoreMergePrefs();
     window.ermiteRailPanel?.refresh();
     foldFiles(!!folded);
     if ($('.rail')) $('.rail').scrollTop = railY;
     if ($('.r-files .files')) $('.r-files .files').scrollTop = filesY;
-    touchComments(false);
+    if (newDiff) touchComments(false);
     $('#diffs').dataset.mobile = String(!!window.matchMedia?.('(max-width: 720px)').matches);
     window.ermite?.refreshFiles?.();
-    window.ermiteLazy.watch();
-    if (focus && active !== document.body) {
+    if (newDiff) window.ermiteLazy.watch();
+    if (focus && active !== document.body && active.isConnected === false) {
       const region = focus.region ? $(focus.region) : document;
       const menu = focus.menu && document.getElementById(focus.menu);
       if (menu) menu.open = true;
@@ -594,23 +683,81 @@ window.ermiteMR = (() => {
         menu?.querySelector(':scope > summary');
       el?.focus({ preventScroll: true });
     }
-    restoreAnchor(anchor);
+    settleAnchor(anchor);
+    late = null;
+    if (outdated) headRefresh.request();
   }
 
+  // The server HTML of each region as applied last; none before the first
+  // refresh, which replaces everything.
+  const applied = new Map();
+  let lastChanged = false; // the last refresh changed something shown
+  let ownChange = false; // an action of the reader is behind the next refresh
+  // serverHTML leaves out the words of relative times ("2 min ago"): they
+  // change by themselves.
+  function serverHTML(el) {
+    return String(el?.outerHTML ?? '').replace(/(<time\b[^>]*>)[^<]*/g, '$1');
+  }
+  // streamKey is the address of a stream without its resume cursor.
+  function streamKey(el) {
+    const address = el?.getAttribute('hx-sse:connect');
+    if (!address) return '';
+    const url = new URL(address, 'http://stream.invalid');
+    url.searchParams.delete('after');
+    return url.pathname + url.search;
+  }
+  // refreshCounts updates the open counts of the repository tabs in place: the
+  // tabs themselves hold the toggle of the rail.
+  function refreshCounts(links, fresh) {
+    let changed = false;
+    for (const link of links) {
+      const next = fresh.find((a) => a.getAttribute('data-key') === link.getAttribute('data-key'));
+      if (!next) continue;
+      const old = link.querySelector('.count'), count = next.querySelector('.count');
+      if ((old?.textContent ?? null) === (count?.textContent ?? null)) continue;
+      changed = true;
+      if (!count) old.remove();
+      else if (old) old.replaceWith(document.importNode(count, true));
+      else link.querySelector('kbd').before(document.importNode(count, true));
+    }
+    return changed;
+  }
+
+  const DEFERRED = 'this page changed. it refreshes after your edit.';
   function refreshNotice(deferred) {
     const slot = $('#mr-refresh-status');
-    if (!slot) return;
+    // Filled again, a status is read out again: leave it while it says this.
+    if (!slot || (deferred && slot.textContent === DEFERRED)) return;
     slot.replaceChildren();
-    if (!deferred) {
-      const text = document.createElement('span'); text.className = 'sr'; text.textContent = 'branch updated'; slot.append(text);
+    if (deferred) {
+      slot.append(DEFERRED);
       return;
     }
-    slot.append('branch updated — refreshing after your comment. ');
-
+    const announce = lastChanged && !ownChange;
+    lastChanged = ownChange = false;
+    if (!announce) return;
+    const text = document.createElement('span'); text.className = 'sr'; text.textContent = 'page updated'; slot.append(text);
   }
-  const headRefresh = refresher({ blocked: hasDraft, fetchPage, apply: refreshPage, notice: refreshNotice,
-    failed: () => window.ermiteLive?.reload() });
-  function headChanged() { if ($('#diffs[data-mr]')) headRefresh.request(); }
+  async function applyPage(page, current) {
+    const applied = await refreshPage(page, current);
+    if (applied !== false) reads().succeeded();
+    return applied;
+  }
+  const headRefresh = refresher({ blocked: hasDraft, fetchPage, apply: applyPage, notice: refreshNotice,
+    failed: (error) => reads().failed(error), delay: () => reads().delay() });
+  function refresh() { if ($('#diffs[data-mr]')) headRefresh.request(); }
+  // forget drops the baselines: the next refresh replaces everything.
+  function forget() { applied.clear(); }
+  // touched: a stream fragment or an action reply changed el in place, so what
+  // its region shows is no longer what was applied last.
+  function touched(el) {
+    if (own.has(el)) return; // the swap of this refresh
+    for (const sel of [...REGIONS, '.rail']) {
+      if (!$(sel)?.contains(el)) continue;
+      applied.delete(sel);
+      late?.add(sel);
+    }
+  }
 
   function start() {
     if (!$('#diffs[data-mr]')) return;
@@ -626,9 +773,19 @@ window.ermiteMR = (() => {
     // aborts/errors and runs after swaps, including removal of the source form.
     document.addEventListener?.('htmx:before:request', e => {
       const ctx = e.detail?.ctx;
-      if (ctx?.sourceElement?.matches?.('form[hx-post][hx-swap="none"]')) headRefresh.actionStarted(ctx);
+      if (ctx?.sourceElement?.matches?.('form[hx-post][hx-swap="none"]')) {
+        ownChange = true;
+        stopSettling();
+        headRefresh.actionStarted(ctx);
+      }
     });
     document.addEventListener?.('htmx:finally:request', e => headRefresh.actionFinished(e.detail?.ctx));
+    document.addEventListener?.('htmx:before:swap', e => {
+      for (const task of e.detail?.tasks || []) {
+        const target = typeof task.target === 'string' ? $(task.target) : task.target;
+        if (target) touched(target);
+      }
+    });
     for (const type of ['input', 'focusout', 'reset', 'submit']) document.addEventListener?.(type, () => headRefresh.resume());
     document.addEventListener?.('click', (e) => {
       const cancel = e.target.closest?.('.cform .f-btns a');
@@ -689,7 +846,7 @@ window.ermiteMR = (() => {
     });
   }
 
-  return { core, refresher, hasDraft, fetchPage, scrollAnchor, restoreAnchor, headChanged, panels, start, load, reveal, openMerge, menuKey, markRead, focusFiles, stepFiles, leaveFiles, foldFiles, openFile };
+  return { core, refresher, hasDraft, fetchPage, scrollAnchor, restoreAnchor, settleAnchor, refresh, forget, touched, refreshNotice, refreshPage, panels, start, load, reveal, openMerge, menuKey, markRead, focusFiles, stepFiles, leaveFiles, foldFiles, openFile };
 })();
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window.ermiteMR.start());

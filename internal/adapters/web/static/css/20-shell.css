@@ -202,7 +202,7 @@
   .rail .r-desc { color: var(--ink-dim); overflow-wrap: anywhere; }
   main > * + * { margin-top: var(--s4); }
   /* Live wrappers keep the same sibling rhythm as direct children of main. */
-  #issue-list > * + *, #issue-comments > #issue-no-comments { margin-top: var(--s4); }
+  #issue-list > * + *, #mr-list > * + *, #issue-comments > #issue-no-comments { margin-top: var(--s4); }
 
   /* blocks: a surface with a header. Only the primary block of a page (the
      readme, the merge request, the issue) is framed; what follows it, such

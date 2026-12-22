@@ -4,6 +4,8 @@ package web
 
 import (
 	"context"
+	"fmt"
+	"hash/fnv"
 	"html"
 	"html/template"
 	"io"
@@ -98,8 +100,6 @@ type MRListPage struct {
 	AllBranches string
 	Default     string
 	CLI         Clone
-	// Live is true when the page announces changes.
-	Live bool
 }
 
 // CommentView is a comment of a merge request, ready to show.
@@ -328,8 +328,6 @@ type MRPage struct {
 	ChecksSum ChecksSummary
 
 	Box *MergeBox
-	// Live is true when the page announces changes.
-	Live bool
 	// From is the first file of the window the page read the hunks of (?from=).
 	From int
 }
@@ -402,6 +400,21 @@ func stateName(s domain.MRState) string {
 		return "closed"
 	}
 	return "unknown"
+}
+
+// notesRev adds a thread to the revision of the notes of a file.
+func notesRev(rev string, v CommentView) string {
+	h := fnv.New64a()
+	var add func(CommentView)
+	add = func(c CommentView) {
+		_, _ = fmt.Fprintf(h, "%q %t %q %q;", c.ID, c.Resolved, c.Verdict, c.Body)
+		for _, r := range c.Replies {
+			add(r)
+		}
+	}
+	_, _ = h.Write([]byte(rev))
+	add(v)
+	return strconv.FormatUint(h.Sum64(), 36)
 }
 
 func modeName(m domain.MergeMode) string {
@@ -573,11 +586,8 @@ func (s *Server) mrList(ctx context.Context, r *http.Request) (templ.Component, 
 	l.Crumbs[0].Current = false
 	l.Crumbs = append(l.Crumbs, Crumb{Label: "merge requests", Current: true})
 	if token == "" {
-		p.Live = true
 		l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=mrs")
-		if p.DoneState {
-			l.LiveURL += "&state=done"
-		}
+		l.LiveRegions = true
 	}
 	l.HasRail = false
 	return MRList(l, p), http.StatusOK, nil
@@ -734,7 +744,6 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 	if since {
 		l.Crumbs = append(l.Crumbs, Crumb{Label: "since", Current: true})
 	}
-	p.Live = true
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=mr&n="+strconv.FormatInt(n, 10)+"&ref="+url.QueryEscape(m.Source)+"&head="+url.QueryEscape(head)+"&target="+url.QueryEscape(m.Target))
 	l.HasRail = p.NFiles > 0
 	l.MR, l.Lazy = true, true
@@ -1111,6 +1120,9 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 		v := view(c, canWrite && !c.Deleted)
 		general := c.Path == ""
 		fi, listed := fileAt[c.Path]
+		if !general && listed {
+			p.Files[fi].NotesRev = notesRev(p.Files[fi].NotesRev, v)
+		}
 		if !general && listed && p.Files[fi].Lazy {
 			// Its file comes with its window, and the comment with it.
 			continue

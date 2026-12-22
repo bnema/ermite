@@ -77,21 +77,6 @@ func TestAsyncMergeRefusal(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "<html")
 }
 
-func TestAsyncMergeLive(t *testing.T) {
-	s, _ := asyncMergeServer(t, domain.MRStateMerged)
-	l := liveStream{s: s, repo: "demo", view: "mr", n: "3"}
-	fs, err := l.repoPage(t.Context(), watchOf(domain.MergeRequestMerged{MergeRequest: domain.MergeRequest{Number: 3}}))
-	require.NoError(t, err)
-	require.Len(t, fs, 1)
-	assert.Equal(t, "mr-mergeability", fs[0].event)
-	assert.Contains(t, fs[0].html, `data-state="merged"`)
-	assert.Contains(t, fs[0].html, `id="mr-actions"`)
-	assert.False(t, strings.Contains(fs[0].html, "reload"))
-	fs, err = l.repoPage(t.Context(), watchOf(domain.MergeRequestMerged{MergeRequest: domain.MergeRequest{Number: 4}}))
-	require.NoError(t, err)
-	assert.Empty(t, fs)
-}
-
 func TestAsyncMergeOtherFailures(t *testing.T) {
 	for _, tt := range []struct {
 		name      string

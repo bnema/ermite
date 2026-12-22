@@ -1179,9 +1179,9 @@ window.ermiteLive = (() => {
   });
   let reloadTimer = 0;
   let stopped = false;
-  // The page's own actions (htmx action forms) already show their result:
-  // the "… — reload" notice of the event they cause is dropped while one is
-  // in flight and for OWN_GRACE after it settles.
+  // The page's own actions (htmx action forms) already show their result: a
+  // refresh of the event they cause is not announced while one is in flight and
+  // for OWN_GRACE after it settles.
   const OWN_GRACE = 3000;
   let ownInFlight = 0;
   let ownUntil = 0;
@@ -1208,7 +1208,6 @@ window.ermiteLive = (() => {
     if (reloadDue && !ownInFlight) window.ermiteLive.reload();
   });
   const ownAction = () => ownInFlight > 0 || Date.now() < ownUntil;
-  const ownNotice = (el) => el.id === 'mr-notice' && ownAction();
   const regions = (root = document) => [...root.querySelectorAll('[id][data-live-region]')].filter((el) => el.id);
   // A stream that drops and comes back within LOST_AFTER (a proxy or the
   // server closing it, a network hiccup) is not worth a message.
@@ -1356,32 +1355,49 @@ window.ermiteLive = (() => {
       if (input.value) window.ermite?.hide(input);
     }
   };
+  // pageReads is how a refresher reads a page, for this module and for mr.js.
   // A retryable failure asks the scheduler for another turn; all other
   // failures mean that this URL no longer represents the same page. The wait the
   // server asked for also holds for a read that an action has superseded.
-  let retryDelay = 0;
-  let failures = 0;
-  const retry = (header) => {
-    const seconds = typeof header === 'string' && /^\d+$/.test(header) ? Number(header) : NaN;
-    retryDelay = Number.isFinite(seconds)
-      ? Math.min(2000000000, Math.max(1000, seconds * 1000))
-      : Math.min(30000, 1000 * 2 ** failures++);
-    throw Object.assign(new Error('live refresh retry'), { retry: true });
-  };
+  function pageReads() {
+    let retryDelay = 0;
+    let failures = 0;
+    const retry = (header) => {
+      const seconds = typeof header === 'string' && /^\d+$/.test(header) ? Number(header) : NaN;
+      retryDelay = Number.isFinite(seconds)
+        ? Math.min(2000000000, Math.max(1000, seconds * 1000))
+        : Math.min(30000, 1000 * 2 ** failures++);
+      throw Object.assign(new Error('live refresh retry'), { retry: true });
+    };
+    return {
+      // read returns the HTML at url.
+      async read(url, headers = {}) {
+        retryDelay = 0;
+        let res;
+        try {
+          res = await fetch(url, { credentials: 'same-origin', signal: AbortSignal.timeout(30000),
+            headers: { Accept: 'text/html', ...headers } });
+        } catch { retry(); }
+        if (res.redirected) throw new Error('live refresh redirected');
+        if (res.status === 429 || res.status === 503) retry(res.headers?.get?.('Retry-After'));
+        if (!res.ok) throw new Error('live refresh refused');
+        try { return await res.text(); } catch { retry(); }
+      },
+      // succeeded ends the backoff: a read was applied.
+      succeeded() { failures = 0; },
+      failed(error) {
+        if (error?.retry) return true;
+        window.ermiteLive.reload(true);
+        return false;
+      },
+      delay: () => retryDelay || 300 + Math.floor(Math.random() * 701),
+    };
+  }
+  const reads = pageReads();
   const fetchPage = async () => {
-    retryDelay = 0;
     const url = new URL(location.href);
     url.hash = '';
-    let res;
-    try {
-      res = await fetch(url.href, { credentials: 'same-origin', signal: AbortSignal.timeout(30000),
-        headers: { Accept: 'text/html', 'HX-Request': 'true' } });
-    } catch { retry(); }
-    if (res.redirected) throw new Error('live refresh redirected');
-    if (res.status === 429 || res.status === 503) retry(res.headers?.get?.('Retry-After'));
-    if (!res.ok) throw new Error('live refresh refused');
-    let html;
-    try { html = await res.text(); } catch { retry(); }
+    const html = await reads.read(url.href, { 'HX-Request': 'true' });
     return new DOMParser().parseFromString(html, 'text/html');
   };
   const pageScroller = () => {
@@ -1508,19 +1524,16 @@ window.ermiteLive = (() => {
       }
     }
     // Only a batch applied whole gets here.
-    failures = 0;
+    reads.succeeded();
     if (!ownAction() && content() !== before) announce();
   }
-  pageRefresh = refresher({ fetchPage, apply: refreshPage,
-    failed: (error) => {
-      if (error?.retry) return true;
-      window.ermiteLive.reload(true);
-      return false;
-    },
-    delay: () => retryDelay || 300 + Math.floor(Math.random() * 701),
-  });
+  pageRefresh = refresher({ fetchPage, apply: refreshPage, failed: reads.failed, delay: reads.delay });
   return {
     refresher,
+    pageReads,
+    // keepDisclosures copies the open state of every details of old, menus
+    // included, onto fresh.
+    keepDisclosures: (old, fresh) => { copyOpen(old, fresh, true); },
     // teardown runs remove, which deletes the stream element. hx-sse has no
     // public close API: its cleanup aborts the fetch, then calls
     // connection.reader.cancel() without catching the AbortError it rejects
@@ -1574,7 +1587,6 @@ window.ermiteLive = (() => {
       t.innerHTML = html;
       const cursorKey = cursorState();
       for (const el of [...t.content.children]) {
-        if (ownNotice(el)) continue;
         // Each fresh fragment owns its timer; an older swap cannot expire it.
         // No animation, including for visitors who prefer reduced motion.
         if (el.id.startsWith('repo-') && el.hasAttribute('data-activity')) {
@@ -1584,6 +1596,7 @@ window.ermiteLive = (() => {
           }, 60000);
         }
         const old = el.id && document.getElementById(el.id);
+        if (old) window.ermiteMR?.touched?.(old);
         const had = old ? where(old) : null; // the focus is inside what is replaced
         if (el.hasAttribute('data-gone')) {
           const after = old?.nextElementSibling, before = old?.previousElementSibling;
@@ -1642,14 +1655,20 @@ window.ermiteLive = (() => {
     },
     // refresh handles a content-free change signal. It re-reads this URL and
     // morphs only marked regions; pages without any keep the full reload.
+    // The merge request page has its own refresher (ermiteMR), which keeps
+    // drafts, lazy windows and the scroll.
     refresh() {
+      if (document.querySelector('#diffs[data-mr]') && window.ermiteMR) return window.ermiteMR.refresh();
       if (!regions().length) return this.reload();
       pageRefresh.request();
     },
-    // A gap reloads pages that still use fragment swaps and the MR page, which
-    // has its own refresh scheduler. Other marked pages use the whole-page read.
+    // A gap reloads pages that still use fragment swaps. The MR page and the
+    // marked pages read themselves again.
     gap() {
-      if (regions().length && !document.querySelector('#diffs[data-mr]')) this.refresh();
+      const mr = !!document.querySelector('#diffs[data-mr]');
+      // Fragments may be lost: nothing shown on the MR page can be trusted.
+      if (mr) window.ermiteMR?.forget?.();
+      if (mr || regions().length) this.refresh();
       else this.reload();
     },
     // It never interrupts an action of the page: one that starts cancels the

@@ -315,7 +315,7 @@ func TestIssueLiveRefreshSignals(t *testing.T) {
 		ev   domain.Event
 		view string
 		n    string
-		want string // "refresh", "mr-notice", or "" for nothing
+		want string // "refresh", or "" for nothing
 	}{
 		{"list opened", domain.IssueOpened{Issue: issue}, "issues", "", "refresh"},
 		{"list edited", domain.IssueEdited{Issue: issue, ChangedFields: []string{"body"}}, "issues", "", "refresh"},
@@ -349,8 +349,8 @@ func TestIssueLiveRefreshSignals(t *testing.T) {
 		{"issue MR target edit leaves references", domain.MergeRequestEdited{MergeRequest: mr, ChangedFields: []string{"target_branch"}}, "issue", "5", ""},
 		{"list MR edit leaves list", domain.MergeRequestEdited{MergeRequest: mr}, "issues", "", ""},
 		{"issue push", domain.PushEvent{Repo: issue.Repo}, "issue", "5", ""},
-		{"MR edit keeps notice", domain.MergeRequestEdited{MergeRequest: mr}, "mr", "2", "mr-notice"},
-		{"MR list keeps notice", domain.MergeRequestClosed{MergeRequest: mr}, "mrs", "", "mr-notice"},
+		{"MR edit refreshes its page", domain.MergeRequestEdited{MergeRequest: mr}, "mr", "2", "refresh"},
+		{"MR list refreshes", domain.MergeRequestClosed{MergeRequest: mr}, "mrs", "", "refresh"},
 		{"unrelated view", domain.IssueClosed{Issue: issue}, "summary", "", ""},
 	}
 	for _, c := range cases {
@@ -366,11 +366,7 @@ func TestIssueLiveRefreshSignals(t *testing.T) {
 			}
 			require.Len(t, got, 1)
 			assert.Equal(t, c.want, got[0].event)
-			if c.want == "refresh" {
-				assert.Equal(t, "refresh", got[0].html, "the signal has no HTML")
-			} else {
-				assert.Contains(t, got[0].html, "reload")
-			}
+			assert.Equal(t, "refresh", got[0].html, "the signal has no HTML")
 		})
 	}
 }
