@@ -242,33 +242,6 @@ test('a swap with the focus elsewhere does not touch it', () => {
   assert.equal(active, r.list.children[0].children[0]);
 });
 
-test('a removed row hands the focus to the next row, else the previous, else the content', () => {
-  const r = rows();
-  active = r.list.children[1].children[0];
-  const gone = (id) => { const g = el('li', { id, attrs: { 'data-gone': '' } }); return g; };
-  swapWith('g1', gone('repo-b'));
-  assert.equal(active, r.list.children[1].children[0], 'repo-c, which took its place');
-  assert.equal(r.list.children[1].id, 'repo-c');
-  active = r.list.children[1].children[0];
-  swapWith('g2', gone('repo-c'));
-  assert.equal(active, r.list.children[0].children[0], 'repo-a, the previous row');
-  swapWith('g3', gone('repo-a'));
-  // focus was on repo-a's link? it was handed there: now it is removed too
-  assert.equal(active, r.main);
-});
-
-test('a removed row skips the rows a filter hides', () => {
-  const r = rows();
-  const [a, b, c] = r.list.children;
-  b.hidden = true; // filtered out
-  active = a.children[0];
-  swapWith('g4', el('li', { id: 'repo-a', attrs: { 'data-gone': '' } }));
-  assert.equal(active, c.children[0], 'repo-c, the next shown row, not the hidden repo-b');
-  c.hidden = true;
-  swapWith('g5', el('li', { id: 'repo-c', attrs: { 'data-gone': '' } }));
-  assert.equal(active, r.main, 'no shown row left: the content');
-});
-
 // ---- the open rows of a section with data-keep-open ---------------------
 
 function depsSection(open = {}) {
@@ -417,30 +390,6 @@ test('the preference is read from storage when the page loads', async () => {
   store.set('keys-off', '');
 });
 
-
-test('activity moves a home row up only in newest activity order, preserving focus and cursor', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  for (const [sort, desc, activity, moves] of [
-    ['activity', 'true', true, true],
-    ['activity', 'false', true, false],
-    ['name', 'true', true, false],
-    ['name', 'false', true, false],
-    ['activity', 'true', false, false], // CI or metadata, not activity
-  ]) {
-    const r = rows();
-    r.list.dataset.sort = sort;
-    r.list.dataset.desc = desc;
-    const old = r.list.children[1];
-    old.setAttribute('data-cursor', '');
-    active = old.children[0];
-    const fresh = r.mk('repo-b', '/b');
-    if (activity) fresh.setAttribute('data-activity', '');
-    swapWith(`activity-${sort}-${desc}-${activity}`, fresh);
-    assert.equal(r.list.children.indexOf(fresh), moves ? 0 : 1);
-    assert.equal(active, fresh.children[0]);
-    assert.ok(fresh.hasAttribute('data-cursor'));
-  }
-});
 
 test('mobile MR layout shortcuts preserve the saved preference until back on desktop', () => {
   const diffs = el('div', { id: 'diffs', attrs: { 'data-mr': '', 'data-diff': 'split', 'data-mobile': 'true' } });

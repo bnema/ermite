@@ -47,10 +47,6 @@ import (
 //
 // Events, each with the id of the Watch event it comes from:
 //
-//	home-list       data: <li id="repo-<name>">…</li>, or <li id="repo-<name>" data-gone></li>
-//	                for a repository that is deleted or no longer visible
-//	                Activity rows carry data-activity: push, MR lifecycle/comment,
-//	                or issue lifecycle/comment (never pending moderation or CI).
 //	mr-mergeability data: <div id="mr-mergeability">…</div>, on the merge request pages:
 //	                the badge of the merge box (a slot like mr-notice), when the
 //	                mergeability of the request shown settles or a push moves its
@@ -62,12 +58,10 @@ import (
 //	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
 //	                something changed, with the link that reloads the page
 //	refresh         data: refresh, on the issue list, issue pages, merge request
-//	                list, release, commits, refs, summary, actions, run and owner pages
+//	                list, release, commits, refs, summary, actions, run, home and owner pages
 //	                when an event changes something they display. The content-free
 //	                signal makes ermiteLive read the page again and morph its live
 //	                regions.
-//	owner           data: <nav id="owner-nav">…</nav>, on the home page of the owner:
-//	                the counts of the owner navigation
 //	ci-run          data: <section id="mr-checks">…</section>, <a id="mr-ck">…</a>
 //	                and, for the owner, <div id="mr-merge-checks">…</div>, on the
 //	                merge request pages: the checks of the head shown
@@ -262,7 +256,6 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 
 	st := &liveStream{s: s, repo: repo, view: cmp.Or(q.Get("view"), "summary"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job"), sha: sha}
-	st.homeNav = len(topics) > 1
 	if topic == ownerTopic {
 		st.forOwner = true
 	}

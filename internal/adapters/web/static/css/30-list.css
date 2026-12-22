@@ -87,7 +87,8 @@
     /* a long release or tag name is cut, never the repository name */
     & a.repo-flag { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
     & a.repo-flag:hover { border-color: var(--accent); }
-    & .repo-activity { display: inline-flex; align-self: center; color: var(--accent); }
+    & .repo-activity { display: none; align-self: center; color: var(--accent); }
+    & .repo[data-activity] .repo-activity { display: inline-flex; }
     /* the far right of the first line: the last activity, then the CI mark */
     & .repo-state {
       grid-area: state; justify-self: end; display: flex; align-items: center; gap: var(--s2);

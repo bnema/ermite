@@ -32,14 +32,16 @@ templ CloneBlock(c Clone) {
 	</div>
 }
 
-// HomeRowView is the row of a repository in the home list, flat between
+// homeRowView is the row of a repository in the home list, flat between
 // hairlines: the name, its badges and the latest release, with the last
 // activity and the CI mark at the far right; the description under them;
 // then the topics, and the facts at the right with the pulse inline,
-// word-sized, before the commits of the last 30 days. Its id is the target of SSE
-// swaps; the name link comes first, `enter` follows it.
-templ HomeRowView(r HomeRow) {
-	<li id={ r.ID } class="repo" data-cursor?={ r.Cursor } data-activity?={ r.Fresh }>
+// word-sized, before the commits of the last 30 days. After a live refresh,
+// ermite.js compares data-active by id and marks what moved with data-activity,
+// which shows the "new activity" icon. The name link comes first, `enter`
+// follows it.
+templ homeRowView(r HomeRow) {
+	<li id={ r.ID } class="repo" data-cursor?={ r.Cursor } data-active={ r.ActiveAt }>
 		<h2 class="repo-name">
 			<a href={ templ.SafeURL(r.Href) }>{ r.Name }</a>
 			if rel := r.Release; rel != nil {
@@ -51,9 +53,7 @@ templ HomeRowView(r HomeRow) {
 			if r.Archived {
 				<span class="repo-flag">Archived</span>
 			}
-			if r.Fresh {
-				<span class="repo-activity" title="new activity"><span class="ico i-refresh-cw" aria-hidden="true"></span><span class="sr">new activity</span></span>
-			}
+			<span class="repo-activity" role="img" aria-label="new activity" title="new activity"><span class="ico i-refresh-cw" aria-hidden="true"></span></span>
 		</h2>
 		<div class="repo-state">
 			if r.Empty {

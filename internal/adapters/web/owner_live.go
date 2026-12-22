@@ -7,10 +7,6 @@ import (
 	"bnema.dev/ermite/internal/domain"
 )
 
-// ownerEvent is the name of the live event that carries the owner
-// navigation to the home page.
-const ownerEvent = "owner"
-
 // ownerStreamOK tells whether the request may follow the owner topic: the
 // signed-in owner, with one of the owner views the server has.
 func (s *Server) ownerStreamOK(ctx context.Context, q url.Values) bool {
@@ -108,21 +104,4 @@ func (l *liveStream) owner(ctx context.Context, ev domain.Event) []fragment {
 		return refresh
 	}
 	return nil
-}
-
-// ownerNavFragment is the owner navigation, with current shown, when the
-// event can change its counts; nothing otherwise or for anyone but the owner.
-func (l *liveStream) ownerNavFragment(ctx context.Context, ev domain.Event, current string) ([]fragment, error) {
-	if !navCountEvent(ev) {
-		return nil, nil
-	}
-	n := l.s.ownerNav(ctx, current)
-	if n == nil {
-		return nil, nil
-	}
-	f, err := renderFragment(ctx, ownerEvent, OwnerNavBar(*n))
-	if err != nil {
-		return nil, err
-	}
-	return []fragment{f}, nil
 }

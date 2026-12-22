@@ -226,56 +226,6 @@ func TestOwnerPagesAreLive(t *testing.T) {
 	}
 }
 
-// The owner's home keeps today's rows and adds the owner navigation for the
-// events that can change its counts, read once.
-func TestOwnerHomeFollowsTheNav(t *testing.T) {
-	t.Parallel()
-	repo := repoName(t, "proj")
-	browse := homeBrowse(t)
-	browse.EXPECT().ListCommits(mock.Anything, mock.Anything, repo, mock.Anything).Return(ports.HistoryPage{Commits: homeCommits(t, 2)}, nil)
-	svc := mocks.NewInboxService(t)
-	srv := newTestServer(t, Config{Repos: reposServing(t, pushedRepo(t, "proj")), Browse: browse, Inbox: svc})
-	ls := &liveStream{s: srv, homeNav: true}
-
-	svc.EXPECT().Counts(mock.Anything, mock.Anything).Return(ports.OwnerCounts{Attention: 1, Work: 2}, nil).Once()
-	got, err := ls.render(withOwner(t.Context()), ports.WatchEvent{Event: domain.IssueSubmitted{Repo: repo}})
-	require.NoError(t, err)
-	require.Len(t, got, 1, "only the navigation")
-	assert.Equal(t, "owner", got[0].event)
-	assert.Contains(t, got[0].html, `id="owner-nav"`)
-	assert.Contains(t, got[0].html, `aria-label="Repositories" aria-current="page"`)
-
-	got, err = ls.render(withOwner(t.Context()), ports.WatchEvent{Event: domain.PushEvent{Repo: repo}})
-	require.NoError(t, err)
-	require.Len(t, got, 1, "the row; the counts follow the JournalUpdated of the push")
-	assert.Equal(t, "home-list", got[0].event)
-	assert.Contains(t, got[0].html, `id="repo-proj"`)
-
-	svc.EXPECT().Counts(mock.Anything, mock.Anything).Return(ports.OwnerCounts{}, nil).Once()
-	got, err = ls.render(withOwner(t.Context()), ports.WatchEvent{Event: domain.JournalUpdated{Repo: repo}})
-	require.NoError(t, err)
-	require.Len(t, got, 1, "only the navigation")
-	assert.Equal(t, "owner", got[0].event)
-	assert.Contains(t, got[0].html, `id="owner-nav"`)
-
-	svc.EXPECT().Counts(mock.Anything, mock.Anything).Return(ports.OwnerCounts{}, nil).Once()
-	got, err = ls.render(withOwner(t.Context()), ports.WatchEvent{Event: domain.DependencyUpdatesFound{Repo: repo}})
-	require.NoError(t, err)
-	require.Len(t, got, 1, "no home row for an owner-only event")
-	assert.Equal(t, "owner", got[0].event)
-
-	for _, ev := range []domain.Event{
-		domain.RunUpdated{Run: domain.CIRun{Repo: repo, ID: 9, Status: domain.CIInProgress}},
-	} {
-		got, err = ls.render(withOwner(t.Context()), ports.WatchEvent{Event: ev})
-		require.NoError(t, err)
-		for _, f := range got {
-			assert.NotEqual(t, "owner", f.event, "%T: no navigation", ev)
-		}
-	}
-	svc.AssertNumberOfCalls(t, "Counts", 3)
-}
-
 // Only the owner's home watches the owner topic; an anonymous home never
 // sends the owner navigation.
 func TestHomeStreamTopics(t *testing.T) {
@@ -313,8 +263,8 @@ func TestHomeStreamTopics(t *testing.T) {
 				}
 			}
 			assert.Equal(t, tc.want, f.topics.Load())
-			assert.Equal(t, name == "owner", strings.Contains(all.String(), `id="owner-nav"`))
-			assert.Equal(t, name == "owner", strings.Contains(all.String(), "event: owner"))
+			assert.Equal(t, name == "owner", strings.Contains(all.String(), "event: refresh"), "a submitted issue is the owner's news")
+			assert.NotContains(t, all.String(), "owner-nav", "the signal carries nothing")
 		})
 	}
 }

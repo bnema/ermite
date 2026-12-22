@@ -125,8 +125,6 @@ type HomeRow struct {
 	Stats *HomeStats
 	// Private marks a private repository; only set for a signed-in visitor.
 	Private bool
-	// Fresh marks a row that activity just updated (live updates only).
-	Fresh bool
 	// CI is the latest run of the default branch, nil when there is none to
 	// show.
 	CI *HomeCI
@@ -168,8 +166,6 @@ type SortLink struct {
 
 // HomePage is the repository list.
 type HomePage struct {
-	Sort  string
-	Desc  bool
 	Sorts []SortLink
 	Rows  []HomeRow
 }

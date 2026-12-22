@@ -29,20 +29,11 @@ function run({ crumb, rows }) {
   const found = { '.crumbs li:first-child a': link, '#repo-rows': list, '.layout-switch': picker, '.index-title .count': count };
   doc.querySelector = (sel) => found[sel] ?? null;
   globalThis.ermiteStore = { pref: () => ({ get: () => 'grid', set() {} }) };
-  let observe;
-  globalThis.MutationObserver = class {
-    constructor(fn) { this.fn = fn; }
-    observe(target, options) {
-      assert.equal(target, list);
-      assert.equal(options.childList, true);
-      observe = this.fn;
-    }
-  };
   new Function(block)();
-  // swap appends a row as SSE does and runs the observer.
+  // swap appends a row as a live refresh does, then decorates the list again.
   const swap = (node) => {
     list.append(node);
-    observe([{ addedNodes: [node] }]);
+    window.ermiteHomeRows();
   };
   return { body: doc.body, link, list, row, swap };
 }

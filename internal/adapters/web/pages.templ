@@ -8,7 +8,7 @@ import "fmt"
 templ Home(l Layout, p HomePage) {
 	@Shell(l, nil) {
 		<div id="view" data-view="home">
-			<h1 class="index-title" tabindex="-1">Repositories <span class="count">{ fmt.Sprint(len(p.Rows)) }</span></h1>
+			<h1 id="home-title" class="index-title" tabindex="-1" data-live-region>Repositories <span class="count">{ fmt.Sprint(len(p.Rows)) }</span></h1>
 			<div class="home">
 				<section class="home-repos" aria-label="Repositories">
 					<div class="home-bar">
@@ -45,14 +45,16 @@ templ Home(l Layout, p HomePage) {
 							<button type="button" value="list" aria-label="List view" title="List view" aria-pressed="false"></button>
 						</div>
 					</div>
-					<ul class="repos" id="repo-rows" data-rows data-sort={ p.Sort } data-desc={ fmt.Sprint(p.Desc) }>
-						for _, r := range p.Rows {
-							@HomeRowView(r)
+					<div id="home-list" data-live-region>
+						<ul class="repos" id="repo-rows" data-rows>
+							for _, r := range p.Rows {
+								@homeRowView(r)
+							}
+						</ul>
+						if len(p.Rows) == 0 {
+							<p class="lede dim">no repositories yet.</p>
 						}
-					</ul>
-					if len(p.Rows) == 0 {
-						<p class="lede dim">no repositories yet.</p>
-					}
+					</div>
 				</section>
 			</div>
 		</div>

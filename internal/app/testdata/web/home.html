@@ -24,6 +24,8 @@
 </script>
 <script src="/-/static/js/ermite.HASH.js" defer>
 </script>
+<script src="/-/static/js/rail.HASH.js" defer>
+</script>
 <script src="/-/static/js/files.HASH.js" defer>
 </script>
 <script src="/-/static/js/passkey.HASH.js" defer>
@@ -53,12 +55,14 @@
 </div>
 </div>
 </header>
+<div id="live-status" class="sr" role="status" aria-live="polite">
+</div>
 <div class="work">
 <main id="main" tabindex="-1">
 <div id="action-status" aria-live="polite">
 </div>
 <div id="view" data-view="home">
-<h1 class="index-title" tabindex="-1">Repositories <span class="count">2</span>
+<h1 id="home-title" class="index-title" tabindex="-1" data-live-region>Repositories <span class="count">2</span>
 </h1>
 <div class="home">
 <section class="home-repos" aria-label="Repositories">
@@ -81,18 +85,27 @@
 </button>
 </div>
 </div>
-<ul class="repos" id="repo-rows" data-rows data-sort="activity" data-desc="true">
-<li id="repo-quiet" class="repo" data-cursor>
+<div id="home-list" data-live-region>
+<ul class="repos" id="repo-rows" data-rows>
+<li id="repo-quiet" class="repo" data-cursor data-active="STAMP">
 <h2 class="repo-name">
 <a href="/quiet">quiet</a>
+<span class="repo-activity" role="img" aria-label="new activity" title="new activity">
+<span class="ico i-refresh-cw" aria-hidden="true">
+</span>
+</span>
 </h2>
 <div class="repo-state">
 <span>No commits yet</span>
 </div>
 </li>
-<li id="repo-demo" class="repo">
+<li id="repo-demo" class="repo" data-active="STAMP">
 <h2 class="repo-name">
 <a href="/demo">demo</a>
+<span class="repo-activity" role="img" aria-label="new activity" title="new activity">
+<span class="ico i-refresh-cw" aria-hidden="true">
+</span>
+</span>
 </h2>
 <div class="repo-state">
 <span class="repo-when tip-end" data-tip="Updated STAMP">
@@ -125,6 +138,7 @@
 </ul>
 </li>
 </ul>
+</div>
 </section>
 </div>
 </div>
@@ -149,7 +163,7 @@
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           home-list, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           mr-notice, mr-mergeability, ci-run, ci-job -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
            mr-head -> ermiteMR.headChanged();
            gap -> ermiteLive.gap()">

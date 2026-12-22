@@ -16,12 +16,6 @@ templ FactValue(f Fact) {
 	</dd>
 }
 
-// RepoGone replaces the card of a repository that is deleted or not visible
-// any more; the page removes the element.
-templ RepoGone(id string) {
-	<li id={ id } data-gone hidden></li>
-}
-
 // LiveSlot is the place of a live banner, empty: a status region that stays
 // in the page. The live updates (ermiteLive in ermite.js) replace its children,
 // never the element, so that a screen reader announces the new banner (a
@@ -65,7 +59,7 @@ templ Live(l Layout) {
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           home-list, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           mr-notice, mr-mergeability, ci-run, ci-job -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
            mr-head -> ermiteMR.headChanged();
            gap -> ermiteLive.gap()"

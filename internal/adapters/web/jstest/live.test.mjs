@@ -239,55 +239,6 @@ test('replacement stream URL carries the last connection id, including id-only e
   } finally { globalThis.location = saved; }
 });
 
-test('fresh home rows expire after a minute; later swaps still prepend and get a full minute', (t) => {
-  const { live } = setup(t);
-  let current = null, next = null;
-  let prepends = 0;
-  const rows = { dataset: { sort: 'activity', desc: 'true' }, prepend(el) {
-    prepends++;
-    current = el;
-    el.parentElement = this;
-  } };
-  const fresh = () => {
-    const attrs = new Set(['data-activity']);
-    const pill = { removed: false, remove() { this.removed = true; } };
-    return { id: 'repo-demo', pill, parentElement: rows,
-      querySelectorAll: () => [],
-      hasAttribute: (name) => attrs.has(name),
-      removeAttribute: (name) => attrs.delete(name),
-      querySelector: (sel) => sel === '.repo-activity' && !pill.removed ? pill : null,
-      replaceWith(el) { current = el; el.parentElement = rows; },
-    };
-  };
-  document.createElement = () => ({ set innerHTML(_) {}, content: { get children() { return [next]; } } });
-  document.getElementById = (id) => id === 'repo-rows' ? rows : current;
-  document.querySelectorAll = () => [];
-
-  next = fresh();
-  live.swap('first');
-  const first = current;
-  assert.equal(prepends, 1, 'a newly added repository is prepended');
-  t.mock.timers.tick(30000);
-  next = fresh();
-  live.swap('second');
-  const second = current;
-  assert.equal(prepends, 2, 'later activity reorders the existing row');
-  t.mock.timers.tick(30000);
-  assert.equal(first.pill.removed, true);
-  assert.equal(second.pill.removed, false, 'the old timer cannot remove the new badge');
-  t.mock.timers.tick(29999);
-  assert.equal(second.pill.removed, false);
-  t.mock.timers.tick(1);
-  assert.equal(second.pill.removed, true, 'removal also removes it from the accessibility tree');
-  assert.equal(second.hasAttribute('data-activity'), false);
-  next = fresh();
-  live.swap('third');
-  assert.equal(prepends, 3, 'activity still reorders after the previous badge expired');
-  assert.equal(current.pill.removed, false);
-  t.mock.timers.tick(60000);
-  assert.equal(current.pill.removed, true);
-});
-
 test('the notice of an event caused by the page\'s own action is dropped', (t) => {
   keepGlobals(t);
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
@@ -843,6 +794,59 @@ test('full disclosure preservation enumerates each side once', async (t) => {
   assert.equal(freshReads, 1);
   assert.equal(freshDetails[3].hasAttribute('open'), true, 'anonymous details keep their owner ordinal');
   assert.equal(freshDetails[0].hasAttribute('open'), false);
+});
+
+// homeRefresh is a home page whose list the morph replaces with the rows of
+// the next read: rows() lists them as name => activity time.
+function homeRefresh(t, first) {
+  const p = refreshPage(t, { responses: Array.from({ length: 8 }, () => response(pageHTML())) });
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const build = (rows) => Object.entries(rows).map(([name, at]) => {
+    const row = element('li', 'repo-' + name);
+    row.setAttribute('data-active', at);
+    row.querySelector = () => null;
+    return row;
+  });
+  let current = build(first), next = first;
+  const all = p.document.querySelectorAll.bind(p.document);
+  p.document.querySelectorAll = (sel) => sel === '#repo-rows > li[id]' ? current : all(sel);
+  const byId = p.document.getElementById.bind(p.document);
+  p.document.getElementById = (id) => current.find((row) => row.id === id) || byId(id);
+  const morph = window.htmx.swap;
+  window.htmx.swap = async (ctx) => { await morph(ctx); current = build(next); };
+  return {
+    async refresh(rows) {
+      next = rows;
+      p.live.refresh();
+      t.mock.timers.tick(1000);
+      await new Promise((r) => setImmediate(r));
+    },
+    marked: () => current.filter((row) => row.hasAttribute('data-activity')).map((row) => row.id.slice(5)),
+  };
+}
+
+const T1 = '2026-01-01T10:00:00Z', T2 = '2026-01-01T11:00:00Z';
+
+test('a home row that is new or whose activity moved forward is marked, not an unchanged one', async (t) => {
+  const home = homeRefresh(t, { a: T1, b: T1, c: T2, none: '' });
+  assert.deepEqual(home.marked(), [], 'the page as loaded has no mark');
+  await home.refresh({ d: T1, a: T2, b: T1, c: T1, none: '' });
+  assert.deepEqual(home.marked(), ['d', 'a'], 'CI, description or an older time do not count');
+});
+
+test('the activity mark survives further refreshes and ends after a minute', async (t) => {
+  const home = homeRefresh(t, { a: T1, b: T1 });
+  await home.refresh({ a: T2, b: T1 });
+  t.mock.timers.tick(30000);
+  await home.refresh({ a: T2, b: T1 });
+  assert.deepEqual(home.marked(), ['a']);
+  t.mock.timers.tick(28999);
+  assert.deepEqual(home.marked(), ['a']);
+  t.mock.timers.tick(1);
+  assert.deepEqual(home.marked(), []);
+  await home.refresh({ a: T2, b: T1 });
+  assert.deepEqual(home.marked(), [], 'an expired mark does not come back');
 });
 
 test('refresh reapplies the active filter to newly arrived rows', async (t) => {

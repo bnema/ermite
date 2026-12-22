@@ -21,7 +21,6 @@ type liveStream struct {
 	s        *Server
 	repo     string // "" on the home page
 	forOwner bool   // the owner topic: view is one of the owner pages
-	homeNav  bool   // the owner's home: it also follows the owner navigation
 	view     string // "summary", "refs" or "commits"
 	ref      string // commits: the branch listed
 	head     string // commits: the commit listed first
@@ -92,15 +91,7 @@ func (l *liveStream) render(ctx context.Context, we ports.WatchEvent) ([]fragmen
 		return l.owner(ctx, we.Event), nil
 	}
 	if l.repo == "" {
-		frags, err := l.home(ctx, we)
-		if err != nil || !l.homeNav {
-			return frags, err
-		}
-		nav, err := l.ownerNavFragment(ctx, we.Event, "home")
-		if err != nil {
-			return nil, err
-		}
-		return append(frags, nav...), nil
+		return l.home(ctx, we.Event), nil
 	}
 	return l.repoPage(ctx, we)
 }
@@ -115,119 +106,27 @@ func (l *liveStream) repoByName(ctx context.Context, rawName string) (ports.Repo
 	return l.s.repoView(ctx, name)
 }
 
-// home upserts the row of the repository an event is about. The row is read
-// again from the use case as the principal of the stream, so a repository
-// that was deleted or that the visitor can no longer see (public to private)
-// removes the row, and the stream never carries more than the list shows.
-func (l *liveStream) home(ctx context.Context, we ports.WatchEvent) ([]fragment, error) {
-	var name string
-	fresh := false
-	switch ev := we.Event.(type) {
-	case domain.RepoDeleted:
-		return l.gone(ctx, ev.Repo.String())
-	case domain.RepoRenamed:
-		return l.renamed(ctx, ev)
-	case domain.RepoCreated:
-		name = ev.Repo.String()
-	case domain.RepoUpdated:
-		// The repository as the use case delivers it, under the name the
-		// visitor may know. The event names it as it was before the update:
-		// renamed in the same update from a private name, that name must not
-		// reach a visitor who could not read it, not even as the id of a row
-		// to remove.
-		name = ev.Repo.String()
-		if we.Repo != nil {
-			name = we.Repo.Name.String()
-		}
-	case domain.PushEvent:
-		name, fresh = ev.Repo.String(), true
-	case domain.MergeRequestEdited:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.MergeRequestOpened:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.MergeRequestMerged:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.MergeRequestClosed:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.MergeRequestReady:
-		name, fresh = ev.MergeRequest.Repo.String(), true
-	case domain.CommentEdited:
-		name, fresh = ev.Repo.String(), true
-	case domain.CommentAdded:
-		name, fresh = ev.Repo.String(), true
-	case domain.IssueEdited:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueOpened:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueResolved:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueClosed:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueReopened:
-		name, fresh = ev.Issue.Repo.String(), true
-	case domain.IssueCommented:
-		name, fresh = ev.Repo.String(), true
-	case domain.ReleasePublished:
-		name = ev.Release.Repo.String()
-	case domain.ReleaseUpdated:
-		name = ev.Release.Repo.String()
-	case domain.ReleaseDeleted:
-		name = ev.Release.Repo.String()
-	case domain.ReleaseUnpublished:
-		name = ev.Release.Repo.String()
-	case domain.RunUpdated:
-		name = ev.Run.Repo.String() // the CI state of the row
+// home asks the home page to read itself again when the event changes a row of
+// its list or, for the owner, a count of the navigation. It reads nothing and
+// the signal names nothing: the page is read with the rights of its reader.
+func (l *liveStream) home(ctx context.Context, ev domain.Event) []fragment {
+	switch e := ev.(type) {
+	case domain.RepoCreated, domain.RepoUpdated, domain.RepoDeleted, domain.RepoRenamed, domain.PushEvent,
+		domain.MergeRequestEdited, domain.MergeRequestOpened, domain.MergeRequestMerged, domain.MergeRequestClosed, domain.MergeRequestReady,
+		domain.MergeRequestAutoMergeEnabled, domain.MergeRequestAutoMergeCancelled, domain.CommentAdded, domain.CommentEdited,
+		domain.IssueEdited, domain.IssueOpened, domain.IssueResolved, domain.IssueClosed, domain.IssueReopened, domain.IssueCommented,
+		domain.ReleasePublished, domain.ReleaseUpdated, domain.ReleaseDeleted, domain.ReleaseUnpublished,
+		domain.RunUpdated: // the CI state of the row
+		return refresh
 	case domain.JobUpdated:
-		if ev.Job.Phase != domain.CIPhaseEnded {
-			return nil, nil
+		if e.Job.Phase == domain.CIPhaseEnded {
+			return refresh // a failed job turns the state to failing
 		}
-		name = ev.Job.Repo.String() // a failed job turns the state to failing
-	default:
-		return nil, nil
 	}
-	view, err := l.repoByName(ctx, name)
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		return l.gone(ctx, name)
-	case err != nil:
-		return nil, err
+	if l.s.cfg.Inbox != nil && SignedIn(ctx) && navCountEvent(ev) {
+		return refresh
 	}
-	row := l.s.homeRowOf(ctx, view, l.s.cfg.Now(), false)
-	row.Fresh = fresh
-	f, err := renderFragment(ctx, "home-list", HomeRowView(row))
-	return []fragment{f}, err
-}
-
-// renamed moves the row of a renamed repository: the row of its old name
-// goes, and the row of its new name is upserted when the visitor may read
-// it. The use case leaves the old name out for a visitor who could not read
-// the repository under it: there is no row of it to remove then.
-func (l *liveStream) renamed(ctx context.Context, ev domain.RepoRenamed) ([]fragment, error) {
-	var out []fragment
-	if !ev.OldName.IsZero() {
-		f, err := renderFragment(ctx, "home-list", RepoGone("repo-"+ev.OldName.String()))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	view, err := l.repoByName(ctx, ev.Repo.String())
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		return out, nil // renamed again or hidden since: its own events follow
-	case err != nil:
-		return nil, err
-	}
-	f, err := renderFragment(ctx, "home-list", HomeRowView(l.s.homeRowOf(ctx, view, l.s.cfg.Now(), false)))
-	if err != nil {
-		return nil, err
-	}
-	return append(out, f), nil
-}
-
-func (l *liveStream) gone(ctx context.Context, name string) ([]fragment, error) {
-	f, err := renderFragment(ctx, "home-list", RepoGone("repo-"+name))
-	return []fragment{f}, err
+	return nil
 }
 
 // repoPage handles the events of the topic of one repository.
