@@ -80,7 +80,7 @@ func TestLogPagesPassTheClientKey(t *testing.T) {
 		traffic.AssertNumberOfCalls(t, "Hit", tc.views)
 		traffic.AssertExpectations(t)
 	}
-	require.Len(t, seen, 4)
+	require.Len(t, seen, 3, "an HX re-read of the job page reads no log")
 	for _, c := range seen {
 		assert.Equal(t, want, c)
 	}

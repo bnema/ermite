@@ -206,16 +206,14 @@ templ AnnotationList(anns []AnnotationView, more bool, grouped bool) {
 	}
 }
 
-// JobAnnotations is the annotations of the job page, replaced by the live
-// updates; the element exists even when there is none, so that the first one
-// has something to replace.
+// JobAnnotations is the annotations of the job page.
 templ JobAnnotations(anns []AnnotationView, more bool) {
-	<section id="job-annotations" class="annots" aria-label="Annotations">
-		if len(anns) > 0 {
+	if len(anns) > 0 {
+		<section id="job-annotations" class="annots" aria-label="Annotations">
 			<h3>Annotations <span class="count">{ itoa(len(anns)) }</span></h3>
 			@AnnotationList(anns, more, true)
-		}
-	</section>
+		</section>
+	}
 }
 
 // RunArtifacts is the artifacts of a run, with the space the artifacts of
@@ -339,18 +337,15 @@ templ runRail(p RunPage) {
 	@runActions(p, false)
 }
 
-// JobHead is the title of the job page with its state and its error, replaced
-// by the live updates. total is the number of lines the log holds.
-templ JobHead(j JobRow, total int64) {
-	<div id="job-head" data-total={ itoa64(total) }>
-		<h2 class="run-h">@CheckIcon(j.Kind, j.State)<span>{ j.Name }</span> <span class="dim">{ j.State }{ " " }{ j.Duration }</span></h2>
-		if j.Error != "" {
-			<p class="job-err">{ j.Error }</p>
-		}
-	</div>
+// JobHead is the title of the job page with its state and its error.
+templ JobHead(j JobRow) {
+	<h2 class="run-h">@CheckIcon(j.Kind, j.State)<span>{ j.Name }</span> <span class="dim">{ j.State }{ " " }{ j.Duration }</span></h2>
+	if j.Error != "" {
+		<p class="job-err">{ j.Error }</p>
+	}
 }
 
-// JobSteps is the steps of the job in the rail, replaced by the live updates.
+// JobSteps is the steps of the job in the rail.
 templ JobSteps(steps []StepView) {
 	<ol class="steps" id="job-steps">
 		for _, s := range steps {
@@ -369,13 +364,16 @@ templ JobSteps(steps []StepView) {
 
 templ Job(l Layout, p JobPage) {
 	@Shell(l, jobRail(p)) {
-		@LiveSlot("job-notice")
-		@JobHead(p.JobRow, p.Total)
-		@JobAnnotations(p.Annotations, p.AnnotationsMore)
-		<div id="job-log" class="joblog" data-total={ itoa64(p.Total) } data-follow?={ p.Follow } data-stream={ p.StreamHref } data-next={ itoa64(p.From + int64(len(p.Lines))) }>
+		// A new attempt changes the id: the refresh misses the region and loads the page again, with its log.
+		<div id={ "job-state-" + itoa(int(p.Attempt)) } class="job-state" data-live-region>
+			@JobHead(p.JobRow)
+			@JobAnnotations(p.Annotations, p.AnnotationsMore)
 			if p.Note != "" {
-				<p class="dim">{ p.Note }</p>
+				<p class="dim job-note">{ p.Note }</p>
 			}
+		</div>
+		// The log is outside every live region: its own stream appends to it (log.js).
+		<div id="job-log" class="joblog" data-follow?={ p.Follow } data-stream={ p.StreamHref } data-next={ itoa64(p.From + int64(len(p.Lines))) }>
 			if p.Prev != "" {
 				<p class="more"><a href={ templ.SafeURL(p.Prev) } rel="prev">earlier lines</a></p>
 			}

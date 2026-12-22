@@ -332,7 +332,8 @@ func TestRepoUpdatedOnSummaryCommitsAndRefs(t *testing.T) {
 }
 
 // A run or job event refreshes the list of runs and the page of that run; the
-// page of another run gets nothing, and neither view follows a push.
+// page of another run gets nothing. A job page follows its job only, and no
+// view follows a push.
 func TestCIViewEvents(t *testing.T) {
 	t.Parallel()
 	repo := repoName(t, "x")
@@ -344,18 +345,20 @@ func TestCIViewEvents(t *testing.T) {
 		event domain.Event
 		list  []fragment
 		run   []fragment
+		job   []fragment
 	}{
-		{"this run", srv, domain.RunUpdated{Run: domain.CIRun{Repo: repo, ID: 1}}, refresh, refresh},
-		{"other run", srv, domain.RunUpdated{Run: domain.CIRun{Repo: repo, ID: 2}}, refresh, nil},
-		{"job of this run", srv, domain.JobUpdated{Job: domain.CIJob{Repo: repo, RunID: 1}}, nil, refresh},
-		{"job of another run", srv, domain.JobUpdated{Job: domain.CIJob{Repo: repo, RunID: 2}}, nil, nil},
-		{"push", srv, domain.PushEvent{Repo: repo}, nil, nil},
-		{"tab count", srv, domain.IssueOpened{}, refresh, refresh},
-		{"repository updated", srv, domain.RepoUpdated{Repo: repo}, refresh, refresh},
-		{"repository hidden", gone, domain.RepoUpdated{Repo: repo}, gap, gap},
+		{"this run", srv, domain.RunUpdated{Run: domain.CIRun{Repo: repo, ID: 1}}, refresh, refresh, nil},
+		{"other run", srv, domain.RunUpdated{Run: domain.CIRun{Repo: repo, ID: 2}}, refresh, nil, nil},
+		{"this job", srv, domain.JobUpdated{Job: domain.CIJob{Repo: repo, RunID: 1, ID: "1-0-0"}}, nil, refresh, refresh},
+		{"other job of this run", srv, domain.JobUpdated{Job: domain.CIJob{Repo: repo, RunID: 1, ID: "1-1-0"}}, nil, refresh, nil},
+		{"job of another run", srv, domain.JobUpdated{Job: domain.CIJob{Repo: repo, RunID: 2, ID: "2-0-0"}}, nil, nil, nil},
+		{"push", srv, domain.PushEvent{Repo: repo}, nil, nil, nil},
+		{"tab count", srv, domain.IssueOpened{}, refresh, refresh, refresh},
+		{"repository updated", srv, domain.RepoUpdated{Repo: repo}, refresh, refresh, refresh},
+		{"repository hidden", gone, domain.RepoUpdated{Repo: repo}, gap, gap, gap},
 	} {
-		for view, want := range map[string][]fragment{"actions": tt.list, "run": tt.run} {
-			got, err := (&liveStream{s: tt.srv, repo: "x", view: view, n: "1"}).render(t.Context(), ports.WatchEvent{Event: tt.event})
+		for view, want := range map[string][]fragment{"actions": tt.list, "run": tt.run, "job": tt.job} {
+			got, err := (&liveStream{s: tt.srv, repo: "x", view: view, n: "1", job: "1-0-0"}).render(t.Context(), ports.WatchEvent{Event: tt.event})
 			require.NoError(t, err, "%s %s", tt.name, view)
 			assert.Equal(t, want, got, "%s %s", tt.name, view)
 		}

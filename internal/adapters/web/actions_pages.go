@@ -453,14 +453,12 @@ func (s *Server) job(ctx context.Context, r *http.Request) (templ.Component, int
 		return nil, 0, err
 	}
 	p.StreamHref = jobHref(d.name(), id, jobID) + "/stream"
-	lines, next, err := s.readLog(ctx, s.logClient(r), d.repo.Name, view, from, jobLogPageLines)
-	if err != nil {
-		return nil, 0, err
-	}
-	p.Lines = lines
-	if next < view.Lines {
-		p.Next = jobHref(d.name(), id, jobID) + "?from=" + strconv.FormatInt(next, 10)
-		p.Follow = false // more is waiting before the live end
+	// A live re-read (HX-Request) morphs the state and the rail, never the log,
+	// which has its own stream: do not read up to jobLogPageLines lines for it.
+	if !isHX(r) {
+		if err := s.readJobPageLog(ctx, r, d, view, &p); err != nil {
+			return nil, 0, err
+		}
 	}
 	if from > 0 {
 		p.Prev = jobHref(d.name(), id, jobID) + "?from=" + strconv.FormatInt(max(from-jobLogPageLines, 0), 10)
@@ -479,8 +477,22 @@ func (s *Server) job(ctx context.Context, r *http.Request) (templ.Component, int
 		Crumb{Label: "actions", Href: actionsBase(d.name())},
 		Crumb{Label: p.RunName + " #" + strconv.FormatInt(run.Run.Number, 10), Href: p.RunHref},
 		Crumb{Label: p.Name, Current: true})
-	l.HasRail = true
+	l.HasRail, l.LiveRegions = true, true
 	return Job(l, p), http.StatusOK, nil
+}
+
+// readJobPageLog fills p with the lines of the log from p.From.
+func (s *Server) readJobPageLog(ctx context.Context, r *http.Request, d *repoData, view ports.JobView, p *JobPage) error {
+	lines, next, err := s.readLog(ctx, s.logClient(r), d.repo.Name, view, p.From, jobLogPageLines)
+	if err != nil {
+		return err
+	}
+	p.Lines = lines
+	if next < view.Lines {
+		p.Next = jobHref(d.name(), view.RunID, view.ID) + "?from=" + strconv.FormatInt(next, 10)
+		p.Follow = false // more is waiting before the live end
+	}
+	return nil
 }
 
 func (s *Server) runCancel(ctx context.Context, r *http.Request) (ActionResult, error) {

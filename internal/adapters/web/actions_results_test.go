@@ -207,35 +207,38 @@ func TestNoNoteWhenEverythingFits(t *testing.T) {
 	assert.NotContains(t, body, "not shown")
 }
 
-// GO-002: a live job update reads the job and its annotations, never the run;
-// the commit comes from the stream, and a stream without it has the page fetch
-// itself again.
-func TestJobStateDoesNotReadTheRun(t *testing.T) {
+// A live re-read of a job page (HX-Request) does not read the log, which it
+// never uses; a navigation does. Caches keep the two apart.
+func TestJobPageReReadLeavesTheLogOut(t *testing.T) {
 	t.Parallel()
 	const jobID = "1-0-0"
 	repo := repoName(t, "proj")
 	job := endedJob(t, repo, jobID)
-	job.Steps = []domain.CIStep{{Number: 1, Name: "s", State: domain.CIStepCompleted, Conclusion: domain.CISuccess, HasLines: true}}
 	job.Lines = 2
-	sha := strings.Repeat("c", 40)
-
-	runs := mocks.NewRunService(t) // GetRun is not expected
-	runs.EXPECT().GetJob(mock.Anything, mock.Anything, repo, jobID, int32(0)).Return(job, nil)
-	runs.EXPECT().ListAnnotations(mock.Anything, mock.Anything, repo, int64(1), int32(0), jobID).Return(ports.AnnotationList{
-		Annotations: []ports.JobAnnotation{{JobID: jobID, Annotation: domain.CIAnnotation{Level: domain.AnnotationWarning, Message: "m", File: "a.go", StartLine: 2, Step: 1}}},
-	}, nil)
-	browse := mocks.NewBrowseService(t)
-	browse.EXPECT().ListRefs(mock.Anything, mock.Anything, repo, mock.Anything).Return(ports.RefPage{}, nil).Maybe()
-	srv := newTestServer(t, Config{Repos: reposServing(t, publicRepo(t, "proj")), Browse: browse, Runs: runs})
-
-	frags, err := (&liveStream{s: srv, repo: "proj", view: "job", job: jobID, sha: sha}).jobState(context.Background())
-	require.NoError(t, err)
-	require.Len(t, frags, 3)
-	assert.Contains(t, frags[2].html, `href="/proj/blob/`+sha+`/a.go#L2"`, "the annotation links to the commit the stream was set up with")
-
-	frags, err = (&liveStream{s: srv, repo: "proj", view: "job", job: jobID}).jobState(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, gap, frags)
+	for _, hx := range []bool{false, true} {
+		runs := mocks.NewRunService(t)
+		runs.EXPECT().GetJob(mock.Anything, mock.Anything, repo, jobID, int32(0)).Return(job, nil)
+		runs.EXPECT().GetRun(mock.Anything, mock.Anything, repo, int64(1), int32(0)).Return(ports.RunDetail{
+			Run: domain.CIRun{Repo: repo, ID: 1, Attempt: 1, Sha: strings.Repeat("a", 40)},
+		}, nil)
+		runs.EXPECT().ListAnnotations(mock.Anything, mock.Anything, repo, int64(1), int32(0), jobID).Return(ports.AnnotationList{}, nil)
+		if !hx { // the mock fails the test on a call it does not expect
+			runs.EXPECT().GetJobLog(mock.Anything, mock.Anything, repo, mock.Anything, mock.Anything).Return(nil).Once()
+		}
+		browse := mocks.NewBrowseService(t)
+		browse.EXPECT().ListRefs(mock.Anything, mock.Anything, repo, mock.Anything).Return(ports.RefPage{}, nil).Maybe()
+		srv := newTestServer(t, Config{Repos: reposServing(t, publicRepo(t, "proj")), Browse: browse, Runs: runs})
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/proj/actions/runs/1/job/"+jobID, nil)
+		if hx {
+			req.Header.Set("HX-Request", "true")
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Header().Values("Vary"), "HX-Request")
+		assert.Contains(t, rec.Body.String(), `<div id="job-state-1" class="job-state" data-live-region>`)
+		assert.Contains(t, rec.Body.String(), `<dd>2</dd>`, "the line count of the rail")
+	}
 }
 
 // A disabled workflow is said on the list of runs and on the page of its runs

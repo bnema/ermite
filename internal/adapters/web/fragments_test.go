@@ -229,6 +229,39 @@ func TestCILiveRegions(t *testing.T) {
 	}
 }
 
+// The state of a job is one region, with the note of a job without log; the
+// log stays outside it.
+func TestJobLiveRegion(t *testing.T) {
+	for _, note := range []string{"", "the job wrote no log."} {
+		got := renderToString(t, Job(Layout{LiveRegions: true, HasRail: true}, JobPage{Note: note, JobRow: JobRow{Name: "build", Error: "boom"}}))
+		_, rest, found := strings.Cut(got, `<div id="job-state-0" class="job-state" data-live-region>`)
+		require.True(t, found)
+		state, log, found := strings.Cut(rest, `<div id="job-log"`)
+		require.True(t, found)
+		assert.Contains(t, state, "build")
+		assert.Contains(t, state, "boom")
+		assert.Equal(t, note != "", strings.Contains(state, "the job wrote no log."))
+		assert.NotContains(t, log, "data-live-region")
+		assert.NotContains(t, log, "the job wrote no log.")
+		assert.NotContains(t, got, "job-notice")
+		assert.NotContains(t, got, "hx-swap-oob")
+	}
+}
+
+// The id of the region follows the attempt of the job, so that a refresh that
+// meets another attempt loads the whole page.
+func TestJobRegionIDFollowsTheAttempt(t *testing.T) {
+	id := func(attempt int32, state string) string {
+		got := renderToString(t, Job(Layout{}, JobPage{JobRow: JobRow{Attempt: attempt, State: state}}))
+		_, rest, found := strings.Cut(got, `<div id="job-state-`)
+		require.True(t, found)
+		n, _, _ := strings.Cut(rest, `"`)
+		return n
+	}
+	assert.Equal(t, id(1, "running"), id(1, "success"))
+	assert.NotEqual(t, id(1, "success"), id(2, "queued"))
+}
+
 // The README region is there also without a README; the rail and its rename
 // form are refreshed as a whole.
 func TestSummaryLiveRegion(t *testing.T) {

@@ -205,24 +205,6 @@ func (s *Server) jobSummaries(ctx context.Context, d *repoData, run domain.CIRun
 	return out, more, nil
 }
 
-// jobRunSha is the commit of the run a job belongs to, for the live fragments of
-// its page. A job id that is not one, or a run that cannot be read, is not found.
-func (s *Server) jobRunSha(ctx context.Context, repo, jobID string) (string, error) {
-	name, err := domain.ParseRepoName(repo)
-	if err != nil {
-		return "", domain.ErrNotFound
-	}
-	runID, _, _, ok := domain.ParseJobID(jobID)
-	if !ok {
-		return "", domain.ErrNotFound
-	}
-	d, err := s.cfg.Runs.GetRun(ctx, principal(ctx), name, runID, 0)
-	if err != nil {
-		return "", err
-	}
-	return d.Run.Sha, nil
-}
-
 // runAnnotations reads the annotations of a run attempt and builds their views.
 func (s *Server) runAnnotations(ctx context.Context, d *repoData, run domain.CIRun, attempt int32, jobs []ports.JobView, linkJobs bool) (annotations []AnnotationView, truncated bool, err error) {
 	list, err := s.cfg.Runs.ListAnnotations(ctx, principal(ctx), d.repo.Name, run.ID, attempt, "")

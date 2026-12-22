@@ -58,16 +58,15 @@ import (
 //	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
 //	                something changed, with the link that reloads the page
 //	refresh         data: refresh, on the issue list, issue pages, merge request
-//	                list, release, commits, refs, summary, actions, run, home and owner pages
-//	                when an event changes something they display. The content-free
+//	                list, release, commits, refs, summary, actions, run, job, home and owner
+//	                pages when an event changes something they display. The content-free
 //	                signal makes ermiteLive read the page again and morph its live
-//	                regions.
+//	                regions. The log of a job page is never sent in this stream: the page
+//	                follows it on its own feed,
+//	                /<repo>/actions/runs/<id>/job/<job>/stream?from=<line>
 //	ci-run          data: <section id="mr-checks">…</section>, <a id="mr-ck">…</a>
 //	                and, for the owner, <div id="mr-merge-checks">…</div>, on the
 //	                merge request pages: the checks of the head shown
-//	ci-job          data: <h2 id="job-head">…</h2> and <ol id="job-steps">…</ol>; the log
-//	                itself is never sent in this stream: the page follows it on its own
-//	                feed, /<repo>/actions/runs/<id>/job/<job>/stream?from=<line>
 //	gap             data: gap; events were lost, or what the page shows is gone or
 //	                changed: the page fetches itself again (ermiteLive in ermite.js)
 //
@@ -140,22 +139,6 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				err = s.issuesOn(cctx, repo)
 			}
 		}
-		ccancel()
-		if err != nil {
-			s.denyEvents(ctx, w, err)
-			return
-		}
-	}
-
-	// The commit of the run of a job page is read once here: the annotations of
-	// the live job fragments link to files at it, and it never changes, so a
-	// job update does not read the run again. A run that is not there or not
-	// readable refuses the stream like a missing repository.
-	var sha string
-	if repo != "" && q.Get("view") == "job" && s.cfg.Runs != nil {
-		cctx, ccancel := context.WithTimeout(ctx, requestTimeout)
-		var err error
-		sha, err = s.jobRunSha(cctx, repo, q.Get("job"))
 		ccancel()
 		if err != nil {
 			s.denyEvents(ctx, w, err)
@@ -255,7 +238,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	st := &liveStream{s: s, repo: repo, view: cmp.Or(q.Get("view"), "summary"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job"), sha: sha}
+	st := &liveStream{s: s, repo: repo, view: cmp.Or(q.Get("view"), "summary"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job")}
 	if topic == ownerTopic {
 		st.forOwner = true
 	}
