@@ -7,7 +7,8 @@
 //     window.ermite below, which does the work: row cursor, dialogs, filters,
 //     diff layout, permalink.
 //  2. Clicks on [data-fire] elements fire the same events (header buttons).
-//  3. ermiteLive applies the fragments of the event stream (see events.go).
+//  3. ermiteLive applies the fragments of the event stream (see events.go),
+//     and refreshes the marked regions after a content-free change signal.
 //  4. The file of the diff in view is marked in the table of contents.
 //  5. A handler that fails is shown in the hint badge.
 //  6. The lines a diff hides load in place (ermiteGaps; e and E).
@@ -1098,11 +1099,57 @@
 // list yet is added at the top of the list. Activity updates also move existing
 // home rows to the top when sorted by newest activity; CI updates stay put. A slot (data-slot: the place of a
 // banner, a persistent status region) keeps its element and only gets the
-// children of the fragment, so that screen readers announce the change. A gap,
-// which says the page may have missed events or that what it shows changed,
-// reloads the page. A stream the server refuses on reconnection (the
-// repository is gone, the session ended) makes the page reload.
+// children of the fragment, so that screen readers announce the change. A
+// refresh signal (and a gap on a marked page) re-reads the page after a short
+// randomized delay and morphs only its [id][data-live-region] elements, plus
+// the optional rail; a page without marked regions reloads. A stream the
+// server refuses on reconnection (the repository is gone, the session ended)
+// makes the page reload.
 window.ermiteLive = (() => {
+  // A refresh scheduler has one request in flight, a trailing debounce, and
+  // a dirty bit for signals received during that request. Drafts are checked
+  // again after the fetch: typing while the network is slow is safe too.
+  // delay may be a number or a function, for jitter and retry backoff.
+  function refresher({ blocked = () => false, fetchPage, apply, notice = () => {}, failed, delay = 300 }) {
+    let timer, busy = false, pending = false, generation = 0;
+    const actions = new Set();
+    const stale = (started) => actions.size > 0 || generation !== started;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(run, typeof delay === 'function' ? delay() : delay);
+    };
+    async function run() {
+      if (busy || !pending || actions.size) return;
+      if (blocked()) { notice(true); return; }
+      busy = true;
+      pending = false;
+      try {
+        const started = generation;
+        const page = await fetchPage();
+        if (stale(started)) { pending = true; return; }
+        if (blocked()) { pending = true; notice(true); return; }
+        if (await apply(page, () => !stale(started)) === false) { pending = true; notice(true); }
+        else notice(false);
+      } catch { if (blocked()) { pending = true; notice(true); } else failed(); }
+      finally {
+        busy = false;
+        if (pending && !blocked() && !actions.size) schedule();
+      }
+    }
+    return {
+      actionStarted(request) { actions.add(request); generation++; pending = true; clearTimeout(timer); },
+      actionFinished(request) {
+        if (!actions.delete(request)) return;
+        generation++;
+        pending = true;
+        if (!actions.size) schedule();
+      },
+      request() { pending = true; schedule(); },
+      resume() { if (pending) schedule(); },
+      pending() { return pending || busy; },
+    };
+  }
+
   let connection = null;
   window.addEventListener?.('htmx:sse:after:connection', (event) => {
     if (event.target.matches?.('.hint-live')) connection = event.detail.connection;
@@ -1116,15 +1163,28 @@ window.ermiteLive = (() => {
   let ownInFlight = 0;
   let ownUntil = 0;
   const isAction = (ctx) => ctx?.sourceElement?.matches?.('form[hx-post][hx-swap="none"]');
+  const pageActions = new Set();
+  let pageRefresh;
   window.addEventListener?.('htmx:before:request', (event) => {
-    if (isAction(event.detail?.ctx)) ownInFlight++;
+    const ctx = event.detail?.ctx;
+    if (!isAction(ctx)) return;
+    ownInFlight++;
+    if (pageRefresh && (regions().length || pageActions.size) && !pageActions.has(ctx)) {
+      pageActions.add(ctx);
+      pageRefresh.actionStarted(ctx);
+    }
   });
   window.addEventListener?.('htmx:finally:request', (event) => {
-    if (!isAction(event.detail?.ctx)) return;
+    const ctx = event.detail?.ctx;
+    if (!isAction(ctx)) return;
     ownInFlight = Math.max(0, ownInFlight - 1);
     ownUntil = Date.now() + OWN_GRACE;
+    if (pageActions.delete(ctx)) pageRefresh.actionFinished(ctx);
   });
   const ownNotice = (el) => el.id === 'mr-notice' && (ownInFlight > 0 || Date.now() < ownUntil);
+  const regions = (root = document) => [...root.querySelectorAll('[id][data-live-region]')].filter((el) => el.id);
+  // MR has its own scheduler and action hooks. A tracked action stays tracked
+  // to the end even if it removes the page's regions.
   // A stream that drops and comes back within LOST_AFTER (a proxy or the
   // server closing it, a network hiccup) is not worth a message.
   const LOST_AFTER = 5000;
@@ -1137,14 +1197,44 @@ window.ermiteLive = (() => {
   // shown: not inside a hidden element (a filtered row, a folded block); the
   // browser refuses the focus there.
   const shown = (e) => !e.closest('[hidden]') && (!e.checkVisibility || e.checkVisibility());
-  // keepOpen copies the disclosure state of old (a [data-keep-open] element)
-  // onto el, its fresh copy: the rows (li with an id) and the details with an
-  // id whose details were open stay open, those the user closed stay closed.
-  // The menus (details.menu) are
-  // not kept; it returns the id of the "more" summary (<li id>-more) of the
-  // row whose open menu held the focus, or ''.
-  const keepOpen = (old, el) => {
+  // keepOpen copies the disclosure state of old onto el, its fresh copy. An
+  // open details keeps its state when it has an id or has an ancestor with an
+  // id; the key is that ancestor's id plus the details' index among its
+  // details children. Fragment swaps keep their existing rule that menus
+  // (details.menu) are not kept; a whole-page refresh keys every details. The
+  // return value is the id of the "more" summary (<li id>-more) of the row
+  // whose open menu held the focus, or ''.
+  const copyOpen = (old, el, all = false) => {
     let menuOf = '';
+    if (all) {
+      // A full region also keeps details without their own id. The nearest
+      // identified ancestor and the details' order under that owner key them.
+      const ownerOf = (d) => {
+        let owner = d.parentElement;
+        while (owner && !owner.id) owner = owner.parentElement;
+        return owner;
+      };
+      const key = (d, root) => {
+        if (d.id) return 'id:' + d.id;
+        const owner = ownerOf(d);
+        if (!owner) return '';
+        const all = [...root.querySelectorAll('details')];
+        if (root.tagName === 'DETAILS') all.unshift(root);
+        const owned = all.filter((e) => ownerOf(e)?.id === owner.id);
+        return 'owner:' + owner.id + ':' + owned.indexOf(d);
+      };
+      const previous = [...old.querySelectorAll('details')];
+      if (old.tagName === 'DETAILS') previous.unshift(old);
+      const fresh = [...el.querySelectorAll('details')];
+      if (el.tagName === 'DETAILS') fresh.unshift(el);
+      for (const d of previous) {
+        const same = fresh.find((e) => key(e, el) === key(d, old));
+        if (!same) continue;
+        if (d.hasAttribute('open')) same.setAttribute('open', '');
+        else same.removeAttribute('open');
+      }
+      return menuOf;
+    }
     const items = [...el.querySelectorAll('li')];
     if (el.tagName === 'LI') items.push(el);
     const twin = (li) => {
@@ -1174,6 +1264,8 @@ window.ermiteLive = (() => {
     }
     return menuOf;
   };
+  // Fragment swaps and action morphs keep their original two-argument hook.
+  const keepOpen = (old, el) => copyOpen(old, el);
   // An action answered with a morph of a [data-keep-open] element keeps its
   // disclosures as the live swap does.
   window.addEventListener('htmx:before:swap', (e) => {
@@ -1223,7 +1315,151 @@ window.ermiteLive = (() => {
   const setState = (s) => { const el = document.querySelector('.hint-live'); if (el) el.dataset.state = s; };
   // fitIn lays out the one-line chip lists of a fragment now in the page.
   const fitIn = (el) => { for (const ul of el.querySelectorAll('[data-fit]')) window.ermiteFit?.fit(ul); };
+  // The row cursor is identified by its row id, else by its first link.
+  const cursorState = () => {
+    const cursor = document.querySelector('[data-rows] > [data-cursor]');
+    return cursor?.id || cursor?.querySelector('a')?.getAttribute('href');
+  };
+  const restoreCursor = (key) => {
+    if (!key) return;
+    const rows = [...document.querySelectorAll('[data-rows] > *')];
+    const back = rows.find((r) => !r.hidden && (r.id === key || r.querySelector('a')?.getAttribute('href') === key));
+    if (back) for (const r of rows) r.toggleAttribute('data-cursor', r === back);
+  };
+  const reapplyFilters = () => {
+    for (const input of document.querySelectorAll('input[data-filter]')) {
+      if (input.value) window.ermite?.hide(input);
+    }
+  };
+  // A retryable failure asks the scheduler for another turn; all other
+  // failures mean that this URL no longer represents the same page.
+  let retryDelay = 0;
+  let failures = 0;
+  let retrying = false;
+  const retry = (error, header) => {
+    retrying = true;
+    const seconds = Number(header);
+    retryDelay = header != null && Number.isFinite(seconds) && seconds >= 0
+      ? Math.min(2000000000, Math.max(1000, seconds * 1000))
+      : Math.min(30000, 1000 * 2 ** failures++);
+    throw error;
+  };
+  const fetchPage = async () => {
+    retryDelay = 0;
+    retrying = false;
+    const url = new URL(location.href);
+    url.hash = '';
+    let res;
+    try {
+      res = await fetch(url.href, { credentials: 'same-origin',
+        headers: { Accept: 'text/html', 'HX-Request': 'true' } });
+    } catch (error) { retry(error); }
+    if (res.status === 429 || res.status === 503) {
+      retry(new Error('live refresh retry'), res.headers?.get?.('Retry-After'));
+    }
+    if (!res.ok || res.redirected) throw new Error('live refresh refused');
+    let html;
+    try { html = await res.text(); } catch (error) { retry(error); }
+    return new DOMParser().parseFromString(html, 'text/html');
+  };
+  const pageScroller = () => {
+    const main = document.querySelector('#main');
+    const overflow = main && globalThis.getComputedStyle?.(main).overflowY;
+    return overflow === 'auto' || overflow === 'scroll' ? main : document.scrollingElement;
+  };
+  async function refreshPage(page, current) {
+    const work = document.querySelector('.work');
+    const oldRail = work?.querySelector(':scope > aside.rail');
+    const freshRail = page.querySelector('.work > aside.rail');
+    // The rail is optional; every other marked region must have the same
+    // marked element in the fresh document.
+    const currentRegions = regions().filter((old) => old !== oldRail);
+    const pairs = currentRegions.map((old) => ({ old, fresh: page.getElementById(old.id) }));
+    if (pairs.some(({ fresh }) => !fresh || !fresh.hasAttribute('data-live-region'))) {
+      throw new Error('live refresh region missing');
+    }
+    if (!current()) return false;
+    if (freshRail && !work) throw new Error('live refresh rail has no work container');
+    if (oldRail && freshRail) pairs.push({ old: oldRail, fresh: freshRail });
+    let focus = null;
+    for (const pair of pairs) {
+      if (!pair.old.contains(document.activeElement)) continue;
+      focus = { id: pair.old.id, rail: pair.old === oldRail, where: where(pair.old) };
+    }
+    const filters = [...document.querySelectorAll('input[data-filter]')].map((input, index) => (
+      { id: input.id, index, value: input.value }
+    ));
+    const cursor = cursorState();
+    const scroller = pageScroller();
+    const scroll = scroller && { left: scroller.scrollLeft, top: scroller.scrollTop };
+    const railScroll = oldRail?.scrollTop;
+    for (const { old, fresh } of pairs) {
+      copyOpen(old, fresh, true);
+      // The fresh root can carry autofocus too, not only its descendants.
+      if (fresh.hasAttribute('autofocus')) fresh.removeAttribute('autofocus');
+      window.ermiteComments?.preserveOpen(old, fresh);
+      for (const el of fresh.querySelectorAll('[autofocus]')) el.removeAttribute('autofocus');
+    }
+    if (freshRail && !oldRail) {
+      if (freshRail.hasAttribute('autofocus')) freshRail.removeAttribute('autofocus');
+      for (const el of freshRail.querySelectorAll('[autofocus]')) el.removeAttribute('autofocus');
+    }
+    const morph = ({ old, fresh }) => {
+      // A public swap also honours OOB and partial directives in its text.
+      // They could name another element, outside the region being refreshed.
+      const oob = '[hx-swap-oob], [data-hx-swap-oob], [hx-preserve], [data-hx-preserve], hx-oob, hx-partial, template[hx]';
+      if (fresh.matches(oob) || fresh.querySelector(oob)) {
+        throw new Error('live refresh region has an out-of-band target');
+      }
+      return window.htmx.swap({ sourceElement: old, target: old,
+        text: fresh.outerHTML, swap: 'outerMorph settle:0 transition:false',
+        push: false, replace: false, transition: false });
+    };
+    for (const pair of pairs) {
+      if (!current()) return false;
+      await morph(pair);
+    }
+    if (!current()) return false;
+    if (oldRail && !freshRail) await window.htmx.swap({ sourceElement: oldRail, target: oldRail,
+      text: '', swap: 'delete settle:0 transition:false', push: false, replace: false, transition: false });
+    else if (!oldRail && freshRail) {
+      const rail = document.adoptNode(freshRail);
+      work?.append(rail);
+      window.htmx.process(rail);
+    }
+    if (!current()) return false;
+    work?.classList.toggle('has-rail', !!freshRail);
+    document.title = page.title;
+    const currentFilters = [...document.querySelectorAll('input[data-filter]')];
+    for (const f of filters) {
+      const input = (f.id && document.getElementById(f.id)) || currentFilters[f.index];
+      if (input) input.value = f.value;
+    }
+    reapplyFilters();
+    restoreCursor(cursor);
+    if (focus) {
+      const root = focus.rail ? work?.querySelector(':scope > aside.rail') : document.getElementById(focus.id);
+      if (root) refocus(root, focus.where);
+    }
+    if (scroller && scroll) {
+      scroller.scrollLeft = scroll.left;
+      scroller.scrollTop = scroll.top;
+    }
+    const rail = work?.querySelector(':scope > aside.rail');
+    if (rail && railScroll != null) rail.scrollTop = railScroll;
+    window.ermiteRailPanel?.refresh();
+    failures = 0;
+    retryDelay = 0;
+  }
+  pageRefresh = refresher({ fetchPage, apply: refreshPage,
+    failed: () => {
+      if (retrying) pageRefresh.request();
+      else window.ermiteLive.reload();
+    },
+    delay: () => retryDelay || 300 + Math.floor(Math.random() * 701),
+  });
   return {
+    refresher,
     // teardown runs remove, which deletes the stream element. hx-sse has no
     // public close API: its cleanup aborts the fetch, then calls
     // connection.reader.cancel() without catching the AbortError it rejects
@@ -1275,8 +1511,7 @@ window.ermiteLive = (() => {
     swap(html) {
       const t = document.createElement('template');
       t.innerHTML = html;
-      const cursor = document.querySelector('[data-rows] > [data-cursor]');
-      const cursorKey = cursor?.id || cursor?.querySelector('a')?.getAttribute('href');
+      const cursorKey = cursorState();
       for (const el of [...t.content.children]) {
         if (ownNotice(el)) continue;
         // Each fresh fragment owns its timer; an older swap cannot expire it.
@@ -1341,13 +1576,20 @@ window.ermiteLive = (() => {
       }
       // The rows may have changed under an active filter: apply it again and
       // keep the cursor on its row while that row is still shown.
-      for (const input of document.querySelectorAll('input[data-filter]')) {
-        if (input.value) window.ermite?.hide(input);
-      }
-      if (!cursorKey) return;
-      const rows = [...document.querySelectorAll('[data-rows] > *')];
-      const back = rows.find((r) => !r.hidden && (r.id === cursorKey || r.querySelector('a')?.getAttribute('href') === cursorKey));
-      if (back) for (const r of rows) r.toggleAttribute('data-cursor', r === back);
+      reapplyFilters();
+      restoreCursor(cursorKey);
+    },
+    // refresh handles a content-free change signal. It re-reads this URL and
+    // morphs only marked regions; pages without any keep the full reload.
+    refresh() {
+      if (!regions().length) return this.reload();
+      pageRefresh.request();
+    },
+    // A gap reloads pages that still use fragment swaps and the MR page, which
+    // has its own refresh scheduler. Other marked pages use the whole-page read.
+    gap() {
+      if (regions().length && !document.querySelector('#diffs[data-mr]')) this.refresh();
+      else this.reload();
     },
     reload() {
       if (reloading) return;

@@ -1,14 +1,30 @@
 // Tests of the pure core of the merge request page (static/js/mr.js). Run with
 //   node --test 'internal/adapters/web/jstest/*.test.mjs'
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 globalThis.window = globalThis;
+globalThis.addEventListener = () => {};
 globalThis.document = { readyState: 'complete', querySelector: () => null, querySelectorAll: () => [] };
 await import('../static/js/lazy.js');
 await import('../static/js/comments.js');
+// mr.js normally follows ermite.js; only the shared live block is needed here.
+const ermite = readFileSync(new URL('../static/js/ermite.js', import.meta.url), 'utf8');
+const start = ermite.indexOf('window.ermiteLive = ');
+new Function(ermite.slice(start, ermite.indexOf('// Repository identity', start)))();
 await import('../static/js/mr.js');
 const C = window.ermiteMR.core;
+test('MR delegates to the one shared refresher', (t) => {
+  const shared = window.ermiteLive.refresher;
+  const expected = {};
+  const mock = t.mock.method(window.ermiteLive, 'refresher', () => expected);
+  const options = {};
+  assert.equal(window.ermiteMR.refresher(options), expected);
+  assert.equal(mock.mock.callCount(), 1);
+  assert.equal(mock.mock.calls[0].arguments[0], options);
+  window.ermiteLive.refresher = shared;
+});
 const railPrefs = new Map();
 window.ermiteStore = { get: k => railPrefs.get(k), set: (k, v) => railPrefs.set(k, v) };
 

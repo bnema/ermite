@@ -84,7 +84,8 @@ test('reset and pageshow restore labels from the actual selected verdict', async
 test('Quote reply closes its menu after opening and filling the reply', async () => {
   const { readFileSync } = await import('node:fs');
   const { runInNewContext } = await import('node:vm');
-  const window = { ermiteLazy: { onSwap() {} }, ermiteComments: { reveal() {} } };
+  const window = { ermiteLazy: { onSwap() {} }, ermiteComments: { reveal() {} },
+    ermiteLive: { refresher: () => ({ request() {} }) } };
   const document = { readyState: 'loading', addEventListener() {} };
   runInNewContext(readFileSync(new URL('../static/js/mr.js', import.meta.url), 'utf8'), { window, document, Event });
   const menu = { open: true };

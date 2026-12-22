@@ -16,6 +16,10 @@
 // Nothing runs on a page without #diffs[data-mr]. window.ermiteMR.core is pure
 // (jstest/mr.test.mjs).
 window.ermiteMR = (() => {
+  // The one refresh scheduler lives with the other live-page behaviour. The
+  // delegation is lazy so this file's pure helpers can also be tested alone.
+  const refresher = (options) => window.ermiteLive.refresher(options);
+
   // core: the decisions, without the DOM.
   const core = {
     rangeURL(previous, current, base) {
@@ -425,46 +429,6 @@ window.ermiteMR = (() => {
       const form = $$('.fnote .cform', diffs).find((f) => f.getClientRects().length);
       form?.scrollIntoView({ block: 'center' });
     });
-  }
-
-  // A refresh scheduler has one request in flight, a trailing debounce, and
-  // a dirty bit for pushes received during that request. Drafts are checked
-  // again after the fetch: typing while the network is slow is safe too.
-  function refresher({ blocked, fetchPage, apply, notice, failed, delay = 300 }) {
-    let timer, busy = false, pending = false, generation = 0;
-    const actions = new Set();
-    const stale = (started) => actions.size > 0 || generation !== started;
-    const schedule = () => { clearTimeout(timer); timer = setTimeout(run, delay); };
-    async function run() {
-      if (busy || !pending || actions.size) return;
-      if (blocked()) { notice(true); return; }
-      busy = true;
-      pending = false;
-      try {
-        const started = generation;
-        const page = await fetchPage();
-        if (stale(started)) { pending = true; return; }
-        if (blocked()) { pending = true; notice(true); return; }
-        if (await apply(page, () => !stale(started)) === false) { pending = true; notice(true); }
-        else notice(false);
-      } catch { if (blocked()) { pending = true; notice(true); } else failed(); }
-      finally {
-        busy = false;
-        if (pending && !blocked() && !actions.size) schedule();
-      }
-    }
-    return {
-      actionStarted(request) { actions.add(request); generation++; pending = true; clearTimeout(timer); },
-      actionFinished(request) {
-        if (!actions.delete(request)) return;
-        generation++;
-        pending = true;
-        if (!actions.size) schedule();
-      },
-      request() { pending = true; schedule(); },
-      resume() { if (pending) schedule(); },
-      pending() { return pending || busy; },
-    };
   }
 
   function hasDraft() {
