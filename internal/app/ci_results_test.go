@@ -422,8 +422,8 @@ func TestWebAnnotationsAndSummaries(t *testing.T) {
 
 }
 
-// The job page follows the annotations live: a report of the runner replaces the
-// annotations element, and the stream still never carries the log.
+// The job page follows the annotations live: a report of the runner signals a
+// re-read, which has them, and the stream still never carries the log.
 func TestWebJobAnnotationsAreLive(t *testing.T) {
 	ci := newCIHarness(t, nil)
 	runner := ci.registerRunner("alpha", "ubuntu-latest")
@@ -442,10 +442,15 @@ func TestWebJobAnnotationsAreLive(t *testing.T) {
 	for {
 		select {
 		case ev := <-stream.events:
-			if ev.name == "ci-job" && strings.Contains(ev.data, `id="job-annotations"`) && strings.Contains(ev.data, "live &lt;b&gt;warning&lt;/b&gt;") {
-				assert.NotContains(t, ev.data, "<b>warning</b>")
-				return
+			if ev.name != "refresh" {
+				continue
 			}
+			assert.Equal(t, "refresh", ev.data)
+			page := browser{ci.harness}.get("/proj/actions/runs/1/job/"+job.GetJobId(), map[string]string{"HX-Request": "true"})
+			require.Equal(t, 200, page.status, page.body)
+			assert.Contains(t, page.body, "live &lt;b&gt;warning&lt;/b&gt;")
+			assert.NotContains(t, page.body, "<b>warning</b>")
+			return
 		case <-deadline:
 			t.Fatal("the annotation did not reach the stream of the job")
 		}
@@ -476,7 +481,8 @@ func TestWebRunWithoutAnnotationsOrSummaries(t *testing.T) {
 	assert.NotContains(t, done.body, `class="summaries"`)
 	page := b.get("/proj/actions/runs/1/job/"+job.GetJobId(), nil)
 	require.Equal(t, 200, page.status)
-	assert.Contains(t, page.body, `id="job-annotations"`, "the slot the live updates fill")
+	assert.Contains(t, page.body, `<div id="job-state" data-live-region>`)
+	assert.NotContains(t, page.body, `id="job-annotations"`)
 	assert.NotContains(t, page.body, "Annotations <")
 }
 

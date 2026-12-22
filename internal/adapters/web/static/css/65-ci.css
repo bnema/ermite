@@ -90,6 +90,8 @@
   .summary-step { margin: 0 0 var(--s2); font-size: var(--fs-s); color: var(--ink-dim); }
 
   .joblog { margin-top: var(--s4); }
+  /* the note of a job without log sits right above the log */
+  #job-state:has(> .job-note) + .joblog { margin-top: 0; }
   .log {
     margin: 0; padding: var(--s2) 0; list-style: none; overflow-x: auto;
     font: var(--fs-s) / 1.5 var(--mono); background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--r-s);

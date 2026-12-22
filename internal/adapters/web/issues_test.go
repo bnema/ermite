@@ -352,7 +352,7 @@ func TestIssueLiveRefreshSignals(t *testing.T) {
 		{"MR edit keeps notice", domain.MergeRequestEdited{MergeRequest: mr}, "mr", "2", "mr-notice"},
 		{"MR list refreshes", domain.MergeRequestClosed{MergeRequest: mr}, "mrs", "", "refresh"},
 		{"summary tabs count issues", domain.IssueClosed{Issue: issue}, "summary", "", "refresh"},
-		{"unrelated view", domain.IssueClosed{Issue: issue}, "job", "", ""},
+		{"unrelated view", domain.IssueClosed{Issue: issue}, "blob", "", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

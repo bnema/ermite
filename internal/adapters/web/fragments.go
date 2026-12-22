@@ -31,9 +31,6 @@ type liveStream struct {
 	n        string // mr: the number of the merge request shown; run: the run id
 	job      string // job: the id of the job shown
 	target   string // mr: the target branch of the merge request shown
-	// sha is the commit of the run of the job shown, read once when the stream
-	// is set up: the annotations link to files at it, and it never changes.
-	sha string
 	// headRuns says, on a merge request page, whether a run is one of the
 	// head shown (its checks are on that head); a job event does not carry
 	// its commit, so its run is read once. One stream reads it, no lock.
@@ -428,7 +425,7 @@ func (l *liveStream) issueContentRefresh(number int64) ([]fragment, error) {
 // regionView reports the views that show the live repository tabs.
 func (l *liveStream) regionView() bool {
 	switch l.view {
-	case "issues", "issue", "mrs", "releases", "release", "commits", "refs", "summary", "actions", "run":
+	case "issues", "issue", "mrs", "releases", "release", "commits", "refs", "summary", "actions", "run", "job":
 		return true
 	}
 	return false
@@ -628,7 +625,7 @@ func (l *liveStream) mrChecks(ctx context.Context) ([]fragment, error) {
 	return []fragment{f, sum, controls}, nil
 }
 
-// jobEvent updates the run page, the steps of the job page and the checks.
+// jobEvent updates the run page, the job page and the checks.
 func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]fragment, error) {
 	if l.s.cfg.Runs == nil {
 		return nil, nil
@@ -643,7 +640,7 @@ func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]frag
 		if ev.Job.ID != l.job {
 			return nil, nil
 		}
-		return l.jobState(ctx)
+		return refresh, nil // the state, the annotations, the rail
 	case "mr":
 		if !isFullID(l.head) {
 			return nil, nil
@@ -655,39 +652,4 @@ func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]frag
 		return l.mrChecks(ctx)
 	}
 	return nil, nil
-}
-
-// jobState tells the job page that its state or its steps changed: the page
-// reloads the part of the log after the last line it holds (ermite.js).
-func (l *liveStream) jobState(ctx context.Context) ([]fragment, error) {
-	if l.sha == "" {
-		return gap, nil // the stream was set up without the commit of the run
-	}
-	d, err := l.s.loadRepo(ctx, l.repo)
-	if err != nil {
-		return nil, err
-	}
-	view, err := l.s.cfg.Runs.GetJob(ctx, principal(ctx), d.repo.Name, l.job, 0)
-	if err != nil {
-		return nil, err
-	}
-	now := l.s.cfg.Now()
-	row := l.s.jobRow(d.name(), view, now)
-	f, err := renderFragment(ctx, "ci-job", JobHead(row, view.Lines))
-	if err != nil {
-		return nil, err
-	}
-	steps, err := renderFragment(ctx, "ci-job", JobSteps(stepViews(view, now)))
-	if err != nil {
-		return nil, err
-	}
-	anns, more, err := l.s.jobAnnotations(ctx, d, view.RunID, l.sha, view, 0)
-	if err != nil {
-		return nil, err
-	}
-	notes, err := renderFragment(ctx, "ci-job", JobAnnotations(anns, more))
-	if err != nil {
-		return nil, err
-	}
-	return []fragment{f, steps, notes}, nil
 }

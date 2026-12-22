@@ -229,6 +229,25 @@ func TestCILiveRegions(t *testing.T) {
 	}
 }
 
+// The state of a job is one region, with the note of a job without log; the
+// log stays outside it.
+func TestJobLiveRegion(t *testing.T) {
+	for _, note := range []string{"", "the job wrote no log."} {
+		got := renderToString(t, Job(Layout{LiveRegions: true, HasRail: true}, JobPage{Note: note, JobRow: JobRow{Name: "build", Error: "boom"}}))
+		_, rest, found := strings.Cut(got, `<div id="job-state" data-live-region>`)
+		require.True(t, found)
+		state, log, found := strings.Cut(rest, `<div id="job-log"`)
+		require.True(t, found)
+		assert.Contains(t, state, "build")
+		assert.Contains(t, state, "boom")
+		assert.Equal(t, note != "", strings.Contains(state, "the job wrote no log."))
+		assert.NotContains(t, log, "data-live-region")
+		assert.NotContains(t, log, "the job wrote no log.")
+		assert.NotContains(t, got, "job-notice")
+		assert.NotContains(t, got, "hx-swap-oob")
+	}
+}
+
 // The README region is there also without a README; the rail and its rename
 // form are refreshed as a whole.
 func TestSummaryLiveRegion(t *testing.T) {
