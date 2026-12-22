@@ -1052,12 +1052,9 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 		return index[lineKey{path, side, line}]
 	}
 
-	exists := s.noteResolver(ctx, repo, comments)
-	children := map[int64][]domain.Comment{}
+	refs := s.noteResolver(ctx, repo, comments)
+	children, roots := commentThreads(comments)
 	for _, c := range comments {
-		if c.ReplyTo != 0 && !c.Deleted {
-			children[c.ReplyTo] = append(children[c.ReplyTo], c)
-		}
 		if !c.Deleted {
 			p.NComments++
 		}
@@ -1069,11 +1066,11 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 	view = func(c domain.Comment, replyable bool) CommentView {
 		cid := strconv.FormatInt(c.ID, 10)
 		images := discussionImages(ctx)
-		body, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"-", exists, images)
+		body, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"-", refs, images)
 		if err != nil {
 			body = ""
 		}
-		bodySplit, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"s-", exists, images)
+		bodySplit, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"s-", refs, images)
 		if err != nil {
 			bodySplit = ""
 		}
@@ -1092,7 +1089,8 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 				root = strconv.FormatInt(c.ReplyTo, 10)
 			}
 			if replyable {
-				v.Quote = "> " + strings.ReplaceAll(c.Text.String(), "\n", "\n> ") + "\n\n^" + cid + " "
+				// The first paragraph names the quoted note (quoteSources).
+				v.Quote = "> ^" + cid + "\n>\n> " + strings.ReplaceAll(c.Text.String(), "\n", "\n> ") + "\n\n"
 			}
 			attachURL := s.attachmentUploadURL(ctx, repo)
 			if c.ReplyTo == 0 {
@@ -1108,10 +1106,7 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 		}
 		return v
 	}
-	for _, c := range comments {
-		if c.ReplyTo != 0 || c.Deleted && c.Verdict == domain.VerdictNone && len(children[c.ID]) == 0 {
-			continue
-		}
+	for _, c := range roots {
 		cid := strconv.FormatInt(c.ID, 10)
 		v := view(c, canWrite && !c.Deleted)
 		general := c.Path == ""
@@ -1200,12 +1195,37 @@ func userText(parts []TextPart) templ.Component {
 	})
 }
 
-func noteIDs(comments []domain.Comment) func(int64) bool {
-	ids := make(map[int64]bool, len(comments))
+// commentThreads returns the visible replies by root and the roots placeComments
+// renders. A deleted root remains only with a live reply or a verdict; deleted
+// replies and deleted roots without either have no element.
+func commentThreads(comments []domain.Comment) (children map[int64][]domain.Comment, roots []domain.Comment) {
+	children = map[int64][]domain.Comment{}
 	for _, c := range comments {
-		ids[c.ID] = true
+		if c.ReplyTo != 0 && !c.Deleted {
+			children[c.ReplyTo] = append(children[c.ReplyTo], c)
+		}
 	}
-	return func(n int64) bool { return ids[n] }
+	for _, c := range comments {
+		if c.ReplyTo == 0 && (!c.Deleted || c.Verdict != domain.VerdictNone || len(children[c.ID]) > 0) {
+			roots = append(roots, c)
+		}
+	}
+	return children, roots
+}
+
+// noteAuthors maps each rendered note to its displayed author once per document.
+func noteAuthors(comments []domain.Comment, who func(string) string) map[int64]string {
+	children, roots := commentThreads(comments)
+	authors := make(map[int64]string, len(comments))
+	var add func([]domain.Comment)
+	add = func(notes []domain.Comment) {
+		for _, c := range notes {
+			authors[c.ID] = who(c.Author)
+			add(children[c.ID])
+		}
+	}
+	add(roots)
+	return authors
 }
 func optionalLine(n int) string {
 	if n == 0 {

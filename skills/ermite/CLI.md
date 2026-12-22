@@ -107,7 +107,7 @@ Merging:
 - **`--auto`.** The server merges as you once CI settles with at least one passed check and none failing; failing checks or conflicts just wait. Cancelled by a new push, a retarget, a deleted source, a disallowed mode, the setting turned off or lost merge rights. A manual merge supersedes it (`auto=false`, no cancel event); a close cancels it (reason `closed`). JSON `auto_merge` is null unless pending.
 - **Mergeability.** `state` `up_to_date`, `behind` (`behind`, `behind_capped`; use squash/merge), `conflict` (`conflict_paths`, `conflict_paths_truncated`) or `checking`. JSON `mergeability` is null unless open.
 
-Verdicts: the latest per author counts. Approvals go stale on a new head; changes requested never do. Verdicts never block a merge. `^N` in notes refers to note N.
+Verdicts: the latest per author counts. Approvals go stale on a new head; changes requested never do. Verdicts never block a merge. `^N` in notes refers to note N; alone as the first paragraph of a quote (`> ^N`, `>`, `> text`) it shows who wrote it.
 
 JSON: `repo`, `url`, `number`, `title`, `description`, `source_branch`, `target_branch`, `state`, `author`, `created_at`, `updated_at`, `head_id`, `merged_commit_id`, `merge_mode`, `auto_merge`, `auto_merged`. `show` adds `commits`, `diff_base_id`, `stats`, `files` (+`hunks` with `--diff`), `comments`, `verdicts`, `issues`, `issue_events`, `last_read_id`, `last_read_lost`, `mergeability`. Comment: `id`, `author`, `path`, `line`, `start_line`, `side`, `commit_id`, `text`, `resolved`, `reply_to`, `verdict` (`""`, `approve`, `changes_requested`), `created_at`, `edited_at`, `deleted`.
 

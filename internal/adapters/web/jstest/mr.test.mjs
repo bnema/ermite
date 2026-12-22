@@ -1,12 +1,18 @@
 // Tests of the pure core of the merge request page (static/js/mr.js). Run with
 //   node --test 'internal/adapters/web/jstest/*.test.mjs'
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 globalThis.window = globalThis;
+globalThis.addEventListener = () => {};
 globalThis.document = { readyState: 'complete', querySelector: () => null, querySelectorAll: () => [] };
 await import('../static/js/lazy.js');
 await import('../static/js/comments.js');
+// mr.js normally follows ermite.js; only the shared live block is needed here.
+const ermite = readFileSync(new URL('../static/js/ermite.js', import.meta.url), 'utf8');
+const start = ermite.indexOf('window.ermiteLive = ');
+new Function(ermite.slice(start, ermite.indexOf('// Repository identity', start)))();
 await import('../static/js/mr.js');
 const C = window.ermiteMR.core;
 const railPrefs = new Map();
@@ -71,10 +77,10 @@ test('quote opens the thread reply and prefills and focuses its textarea', () =>
  const field={value:'',focus(){focused=true;},dispatchEvent(e){input=e.type==='input' && e.bubbles;}};
  const details={open:false,querySelector(){return field;}};
  const thread={querySelector(){return details;}, closest(){return null;}};
- const button={dataset:{quote:'> source\n\n^2 '},closest(selector){return selector === 'details.menu' ? null : {closest(){return thread;}};}};
+ const button={dataset:{quote:'> ^2\n>\n> source\n\n'},closest(selector){return selector === 'details.menu' ? null : {closest(){return thread;}};}};
  assert.equal(C.quote(button),true);
  assert.equal(details.open,true);
- assert.equal(field.value,'> source\n\n^2 ');
+ assert.equal(field.value,'> ^2\n>\n> source\n\n');
  assert.equal(focused,true);
  assert.equal(input,true);
 });
@@ -438,6 +444,26 @@ test('fetch failures and non-MR responses take the fallback, never apply', async
     for (const [k,v] of Object.entries(saved)) { if (v === undefined) delete globalThis[k]; else globalThis[k] = v; }
     c.restore();
   }
+});
+
+test('a terminal MR failure does not block a later explicit request', async () => {
+  const c = clock();
+  let calls = 0, fallbacks = 0, applied = 0;
+  const r = window.ermiteMR.refresher({
+    blocked: () => false,
+    fetchPage: async () => { if (++calls === 1) throw new Error('gone'); return 'page'; },
+    apply: () => applied++, notice() {}, failed: () => { fallbacks++; },
+  });
+  try {
+    r.request();
+    await c.tick();
+    assert.equal(fallbacks, 1);
+    assert.equal(r.pending(), false);
+    r.request();
+    await c.tick();
+    assert.equal(calls, 2);
+    assert.equal(applied, 1);
+  } finally { c.restore(); }
 });
 
 test('viewport probe finds a stable path/side/line and restores its offset without line scans', () => {

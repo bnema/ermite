@@ -51,6 +51,7 @@ function setup(phone = false, { wide = false, storage = new Map(), refused = fal
   const api = window.ermiteRailPanel;
   return { api, rail, trigger: header.children[0], closeButton: rail.children[0].children[0], main, document, media, mobile, body,
     refresh: () => observer(),
+    leave() { rail.isConnected = false; work.children = [main]; current = null; observer(); },
     replace() { const next = new Element('aside'); next.setAttribute('aria-label', 'Context'); work.children = [main, next]; next.parentElement = work; current = next; observer(); return next; } };
 }
 
@@ -105,6 +106,54 @@ for (const phone of [false, true]) test(`live refresh retains open and closed st
   assert.equal(next.children.length, 1, 'controls are not duplicated');
   s.api.close(false); s.replace();
   assert.equal(s.trigger.getAttribute('aria-expanded'), 'false');
+});
+
+test('an open phone sheet that goes away frees the page and comes back closed', () => {
+  const s = setup(true);
+  s.trigger.events.click();
+  s.leave();
+  assert.equal(s.body.classes.has('rail-modal'), false);
+  assert.equal(s.main.inert, false);
+  s.document.keydown({ key: 'Tab', preventDefault() { assert.fail('Tab is free'); } });
+  const next = s.replace();
+  assert.equal(s.trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(next.getAttribute('aria-modal'), undefined);
+});
+
+test('a tabs-only morph restores the toggle without duplicating it', () => {
+  const s = setup();
+  const tabs = s.trigger.parentElement;
+  tabs.children = [];
+  s.trigger.parentElement = null;
+  s.refresh();
+  assert.equal(tabs.children.filter((el) => el === s.trigger).length, 1);
+  s.refresh();
+  assert.equal(tabs.children.filter((el) => el === s.trigger).length, 1, 'observer re-entry settles');
+});
+
+test('a same-node rail morph restores controls and modal attributes without closing', () => {
+  const s = setup(true);
+  s.trigger.events.click();
+  const rail = s.rail;
+  const close = s.closeButton;
+  let animations = 0;
+  rail.addEventListener = (name, fn) => { if (name === 'animationend') animations++; rail.events[name] = fn; };
+  rail.children = [];
+  close.parentElement.parentElement = null; // the morph detached .rail-controls
+  rail.attrs = {};
+  rail.tabIndex = 0;
+  s.refresh();
+  assert.equal(rail.children[0].children[0], close, 'the existing close button is restored');
+  assert.equal(rail.id, 'context-rail');
+  assert.equal(rail.tabIndex, -1);
+  assert.equal(rail.getAttribute('aria-modal'), 'true');
+  assert.equal(rail.getAttribute('role'), 'dialog');
+  assert.equal(s.main.inert, true, 'the open phone sheet stays modal');
+  assert.equal(s.trigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(animations, 0, 'no second animationend listener on the same node');
+  s.refresh();
+  assert.equal(rail.children.filter((el) => el === close.parentElement).length, 1);
+  assert.equal(animations, 0);
 });
 
 test('phone Tab wraps within the panel controls', () => {

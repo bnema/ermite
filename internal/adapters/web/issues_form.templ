@@ -7,9 +7,7 @@ package web
 // so the form stays hidden until it runs, and the page says why without it.
 templ IssueForm(l Layout, p IssueFormPage) {
 	@Shell(l, issueFormRail()) {
-		<header class="show mr-h">
-			<h1>New issue</h1>
-		</header>
+		<h1 class="sr">New issue</h1>
 		<noscript>
 			<p class="lede">This form needs JavaScript: it runs a short proof of work so that bots cannot flood the tracker.</p>
 		</noscript>

@@ -446,7 +446,8 @@ func MRNotice(text, href string) templ.Component {
 // only once a connection stays lost for a few seconds (ermiteLive.lost): a
 // page that never connected, that is live, or whose stream comes back right
 // away (a proxy closing an idle stream) says nothing. The events of the stream are fragments that ermiteLive
-// (ermite.js) swaps in the page. A page without a stream renders nothing.
+// (ermite.js) swaps in the page. The content-free refresh signal makes the
+// page re-read and morph its live regions. A page without a stream renders nothing.
 //
 // hx-sse retries a lost connection for ever, with a growing delay. A refusal
 // that will not change (404: the repository is gone or hidden; 401) is handled
@@ -476,13 +477,13 @@ func Live(l Layout) templ.Component {
 			var templ_7745c5c3_Var23 string
 			templ_7745c5c3_Var23, templ_7745c5c3_Err = templruntime.NewAttributeExpression(l.LiveURL).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/adapters/web/fragments.templ`, Line: 99, Col: 29}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/adapters/web/fragments.templ`, Line: 100, Col: 29}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var23)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "\" hx-swap=\"none\" :text=\"data.state === 'offline' ? 'live updates paused' : ''\" hx-on=\"htmx:sse:after:connection -> ermiteLive.back();\n           htmx:sse:close, htmx:sse:error -> ermiteLive.lost();\n           htmx:sse:error -> ermiteLive.error(event.detail.status);\n           htmx:sse:before:connection -> ermiteLive.gate(event);\n           home-list, repo-last-push, refs-list, commits-head, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);\n           mr-head -> ermiteMR.headChanged();\n           gap -> ermiteLive.reload()\"></span>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "\" hx-swap=\"none\" :text=\"data.state === 'offline' ? 'live updates paused' : ''\" hx-on=\"htmx:sse:after:connection -> ermiteLive.back();\n           htmx:sse:close, htmx:sse:error -> ermiteLive.lost();\n           htmx:sse:error -> ermiteLive.error(event.detail.status);\n           htmx:sse:before:connection -> ermiteLive.gate(event);\n           home-list, repo-last-push, refs-list, commits-head, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);\n           refresh -> ermiteLive.refresh();\n           mr-head -> ermiteMR.headChanged();\n           gap -> ermiteLive.gap()\"></span>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

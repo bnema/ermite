@@ -85,7 +85,8 @@ templ MRNotice(text, href string) {
 // only once a connection stays lost for a few seconds (ermiteLive.lost): a
 // page that never connected, that is live, or whose stream comes back right
 // away (a proxy closing an idle stream) says nothing. The events of the stream are fragments that ermiteLive
-// (ermite.js) swaps in the page. A page without a stream renders nothing.
+// (ermite.js) swaps in the page. The content-free refresh signal makes the
+// page re-read and morph its live regions. A page without a stream renders nothing.
 //
 // hx-sse retries a lost connection for ever, with a growing delay. A refusal
 // that will not change (404: the repository is gone or hidden; 401) is handled
@@ -104,8 +105,9 @@ templ Live(l Layout) {
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
            home-list, repo-last-push, refs-list, commits-head, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           refresh -> ermiteLive.refresh();
            mr-head -> ermiteMR.headChanged();
-           gap -> ermiteLive.reload()"
+           gap -> ermiteLive.gap()"
 		></span>
 	}
 }

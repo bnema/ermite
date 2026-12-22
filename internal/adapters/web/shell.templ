@@ -22,12 +22,15 @@ templ Shell(l Layout, rail templ.Component) {
 			<link rel="preload" href={ templ.SafeURL(l.Assets.Font) } as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href={ templ.SafeURL(l.Assets.CSS) }/>
 			<meta name="htmx-config" content='{"history":false,"includeIndicatorCSS":false,"extensions":"sse, hx-live"}'/>
-			<script src={ l.Assets.HTMX } defer></script>
+			// Not deferred: htmx then starts at DOMContentLoaded, after the deferred
+			// scripts. Deferred, it starts on a timer that can fire before hx-sse is
+			// there, and the page would never open its stream.
+			<script src={ l.Assets.HTMX }></script>
 			<script src={ l.Assets.Live } defer></script>
 			<script src={ l.Assets.SSE } defer></script>
 			<script src={ l.Assets.Store }></script>
 			<script src={ l.Assets.App } defer></script>
-			if l.MR || (l.HasRail && rail != nil) {
+			if l.MR || l.LiveRegions || (l.HasRail && rail != nil) {
 				<script src={ l.Assets.Rail } defer></script>
 			}
 			if l.MDEditor {
@@ -62,6 +65,9 @@ templ Shell(l Layout, rail templ.Component) {
 		>
 			<a class="skip" href="#main">skip to content</a>
 			@Header(l)
+			if l.LiveRegions {
+				<div id="live-status" class="sr" role="status" aria-live="polite"></div>
+			}
 			<div class={ "work", templ.KV("has-rail", l.HasRail && rail != nil) }>
 				<main id="main" tabindex="-1">
 					<div id="action-status" aria-live="polite"></div>
@@ -167,7 +173,14 @@ templ Header(l Layout) {
 			@OwnerNavBar(*l.OwnerNav)
 		}
 		if len(l.Sections) > 0 {
-			<nav class="tabs" aria-label="Sections">
+			<nav
+				class="tabs"
+				aria-label="Sections"
+				if l.LiveRegions {
+					id="repo-tabs"
+					data-live-region
+				}
+			>
 				<ul>
 					for _, s := range l.Sections {
 						<li>

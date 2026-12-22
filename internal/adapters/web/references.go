@@ -15,7 +15,10 @@ func (s *Server) referenceResolver(ctx context.Context, repo string) refResolver
 	return refResolver{numbers: s.numberResolver(ctx, repo), commits: s.commitResolver(ctx, repo), mergeRequests: true}
 }
 
-const maxCommitLookups = 50
+// maxCommitLookups bounds the distinct commits one document resolves: each is
+// a Git lookup. Release notes list every commit of a release, so the bound
+// leaves room for long changelogs; the references past it stay text.
+const maxCommitLookups = 1000
 
 func (s *Server) commitResolver(ctx context.Context, repo string) func(string) (string, string, bool) {
 	name, err := domain.ParseRepoName(repo)
@@ -48,8 +51,16 @@ func (s *Server) commitResolver(ctx context.Context, repo string) func(string) (
 	}
 }
 
+// noteResolver resolves exactly the notes placeComments renders, including
+// deleted tombstones and notes of files a window has not loaded yet. Each
+// document gets its own: the lookups of a description do not use up those of the
+// comments, which then link the same on the page and in a fragment.
 func (s *Server) noteResolver(ctx context.Context, repo string, comments []domain.Comment) refResolver {
 	res := s.referenceResolver(ctx, repo)
-	res.notes = noteIDs(comments)
+	authors := noteAuthors(comments, s.who)
+	res.note = func(n int64) (string, bool) {
+		author, ok := authors[n]
+		return author, ok
+	}
 	return res
 }

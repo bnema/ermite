@@ -94,8 +94,9 @@ func (m *markdown) renderIssue(source []byte, repo, ref, idPrefix string, number
 
 // refResolver tells which references of a text are links.
 type refResolver struct {
-	// notes tells whether ^N names a note of the page (nil: no ^N links).
-	notes func(int64) bool
+	// note tells whether ^N names a note of the page and returns its shown
+	// author, for the source line of a quote (nil: no ^N links).
+	note func(int64) (author string, ok bool)
 	// commits resolves a hex prefix to a server-built commit href.
 	commits       func(string) (href, label string, ok bool)
 	mergeRequests bool
@@ -129,7 +130,7 @@ func (m *markdown) renderPolicy(source []byte, pol linkPolicy, res refResolver) 
 		res.commits = nil
 		res.mergeRequests = false
 	}
-	if res.notes != nil || res.numbers != nil || res.commits != nil {
+	if res.note != nil || res.numbers != nil || res.commits != nil {
 		_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 			if !entering {
 				return ast.WalkContinue, nil
@@ -144,6 +145,7 @@ func (m *markdown) renderPolicy(source []byte, pol linkPolicy, res refResolver) 
 		})
 	}
 	pol.apply(doc)
+	quoteSources(doc, source, res)
 	for _, t := range refs {
 		references(t, source, res)
 	}
@@ -469,6 +471,50 @@ func (altRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 // entities such as &#39; stay text.
 var referencePattern = regexp.MustCompile(`(^|[^0-9A-Za-z_^])\^([1-9][0-9]{0,5})\b|(^|[^0-9A-Za-z_&#])[#!]([1-9][0-9]{0,9})\b|(^|[^0-9A-Za-z_])([0-9A-Fa-f]{7,40})\b`)
 
+// quoteSource is the first paragraph of a quote that names the note it quotes.
+var quoteSource = regexp.MustCompile(`^\^([1-9][0-9]{0,5})$`)
+
+// quoteSources turns the first paragraph of a quote, when it is only ^N, into
+// the source line of the quote: a link to the note that says who wrote it.
+func quoteSources(doc ast.Node, source []byte, res refResolver) {
+	if res.note == nil {
+		return
+	}
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || n.Kind() != ast.KindBlockquote {
+			return ast.WalkContinue, nil
+		}
+		p, ok := n.FirstChild().(*ast.Paragraph)
+		if !ok || p.Lines().Len() != 1 {
+			return ast.WalkContinue, nil
+		}
+		line := p.Lines().At(0)
+		m := quoteSource.FindSubmatch(bytes.TrimSpace(line.Value(source)))
+		if m == nil {
+			return ast.WalkContinue, nil
+		}
+		id := string(m[1])
+		num, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return ast.WalkContinue, nil
+		}
+		author, ok := res.note(num)
+		if !ok {
+			return ast.WalkContinue, nil
+		}
+		link := ast.NewLink()
+		link.Destination = []byte("#c" + id)
+		link.Title = []byte("note " + id)
+		link.SetAttributeString("class", []byte("ref q-from"))
+		text := ast.NewString([]byte(author + " wrote"))
+		text.SetRaw(true)
+		link.AppendChild(link, text)
+		p.RemoveChildren(p)
+		p.AppendChild(p, link)
+		return ast.WalkContinue, nil
+	})
+}
+
 // references changes only text segments; code and link labels never enter
 // this function. New links deliberately bypass heading-prefix rewriting.
 func references(t *ast.Text, source []byte, res refResolver) {
@@ -489,7 +535,7 @@ func references(t *ast.Text, source []byte, res refResolver) {
 		} else {
 			from, to = match[8], match[9]
 		}
-		if (isCommit && res.commits == nil) || (isNote && res.notes == nil) || (!isNote && !isCommit && res.numbers == nil) {
+		if (isCommit && res.commits == nil) || (isNote && res.note == nil) || (!isNote && !isCommit && res.numbers == nil) {
 			continue
 		}
 		id := string(value[from:to])
@@ -529,7 +575,7 @@ func references(t *ast.Text, source []byte, res refResolver) {
 			link.Destination = []byte(href)
 			label = []byte(short)
 		} else if isNote {
-			if !res.notes(n) {
+			if _, ok := res.note(n); !ok {
 				continue
 			}
 			link.Destination = []byte("#c" + id)

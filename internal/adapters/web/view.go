@@ -60,6 +60,9 @@ type Layout struct {
 	Live bool
 	// LiveURL is the stream the page follows, with its query.
 	LiveURL string
+	// LiveRegions marks the repository tabs as refreshed with the page. Only
+	// pages whose other content uses the same whole-page refresh set it.
+	LiveRegions bool
 	// PathsURL is the list of the file paths of the commit the page shows
 	// (/{repo}/paths/{sha}) and BlobBase the URL its file links start with;
 	// both are "" when the page has no commit to search.

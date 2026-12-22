@@ -7,6 +7,7 @@
   const store = window.ermiteStore;
   let wideOpen = store?.get('ermite.rail.hidden') !== '1';
   let rail = null, open = narrow.matches ? false : wideOpen, inert = [], original = null;
+  let attached = null, refreshing = false;
   const make = (tag, cls) => {
     const el = document.createElement(tag);
     el.className = cls;
@@ -56,7 +57,8 @@
       rail.setAttribute('aria-modal', 'true');
       for (let node = rail; node.parentElement; node = node.parentElement) {
         for (const sibling of node.parentElement.children) {
-          if (sibling === node || sibling === backdrop) continue;
+          // the status region of the live updates still speaks
+          if (sibling === node || sibling === backdrop || sibling.id === 'live-status') continue;
           inert.push([sibling, sibling.inert]);
           sibling.inert = true;
         }
@@ -87,26 +89,45 @@
   // State belongs to this controller, not the aside: live refresh can replace
   // the entire rail. Reattach controls without closing or stealing focus.
   function refresh() {
-    const next = document.querySelector('.work > .rail');
-    // a region swap removes the old rail before it inserts the new one: keep
-    // the current state until the new rail is there
-    if (next === rail || (!next && rail && !rail.isConnected && document.querySelector('.work.has-rail'))) return;
-    release();
-    rail = next;
-    if (rail) {
-      original = { role: rail.getAttribute('role'), 'aria-label': rail.getAttribute('aria-label') };
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const next = document.querySelector('.work > .rail');
+      // A region swap can remove the old rail before inserting the new one:
+      // keep the current state until the new rail is there.
+      if (!next && rail && !rail.isConnected && document.querySelector('.work.has-rail')) return;
+      const tabs = document.querySelector('.hdr .tabs') ?? document.querySelector('.hdr-acts');
+      // The observer calls this on every change of the page: nothing to do while
+      // the rail, its controls and the toggle are in place.
+      if (next === rail && (!rail || (controls.parentElement === rail && trigger.parentElement === tabs))) return;
+      if (next !== rail) {
+        release();
+        rail = next;
+        attached = null;
+        original = null;
+      }
+      if (!rail) {
+        // a sheet that went away does not come back open by itself
+        open = narrow.matches ? false : wideOpen;
+        paint();
+        return;
+      }
+      original ??= { role: rail.getAttribute('role'), 'aria-label': rail.getAttribute('aria-label') };
       rail.id ||= 'context-rail';
       rail.tabIndex = -1;
       trigger.setAttribute('aria-controls', rail.id);
       closeButton.setAttribute('aria-controls', rail.id);
-      rail.prepend(controls);
-      rail.addEventListener('animationend', () => rail.classList.remove('rail-enter'));
+      // A morph keeps the aside but drops client-owned children and attributes.
+      // Put them back without closing the panel or registering listeners again.
+      if (controls.parentElement !== rail) rail.prepend(controls);
+      if (attached !== rail) {
+        rail.addEventListener('animationend', () => rail.classList.remove('rail-enter'));
+        attached = rail;
+      }
       if (!backdrop.parentElement) document.body.append(backdrop);
-      // the tabs row stays on screen when the page scrolls: the toggle lives
-      // at its right end, else at the end of the top row
-      (document.querySelector('.hdr .tabs') ?? document.querySelector('.hdr-acts'))?.append(trigger);
-    }
-    paint();
+      if (trigger.parentElement !== tabs) tabs?.append(trigger);
+      paint();
+    } finally { refreshing = false; }
   }
   trigger.addEventListener('click', () => toggle(!open));
   closeButton.addEventListener('click', () => toggle(false));

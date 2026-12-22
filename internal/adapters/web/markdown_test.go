@@ -174,6 +174,7 @@ func TestMarkdownUntrusted(t *testing.T) {
 		{"image is its alt text", "![pwn](https://evil.test/p.png)\n", []string{"<img", "evil.test"}, []string{`<span class="alt">[pwn]</span>`}},
 		{"reference link to javascript", "[x][r]\n\n[r]: javascript:alert(1)\n", []string{"javascript", "href"}, nil},
 		{"entity-encoded scheme", "[x](&#106;avascript:alert(1))\n", []string{"avascript:", "href"}, nil},
+		{"quote source is not a local note", "> ^2\n>\n> text\n", []string{"q-from", "#c2", "owner", " wrote"}, []string{"^2"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -221,19 +222,55 @@ func TestNoteMarkdown(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.source, func(t *testing.T) {
 			t.Parallel()
-			h, err := newMarkdown().renderNote([]byte(tt.source), "demo", "main", "c1-", refResolver{notes: func(n int64) bool { return n == 2 }})
+			h, err := newMarkdown().renderNote([]byte(tt.source), "demo", "main", "c1-", refResolver{note: func(n int64) (string, bool) { return "author", n == 2 }})
 			require.NoError(t, err)
 			assert.Equal(t, tt.links, strings.Count(string(h), `href="#c2"`), string(h))
 			assert.NotContains(t, string(h), `href="#c99"`)
 			assert.NotContains(t, string(h), "javascript:")
 		})
 	}
-	h, err := newMarkdown().renderNote([]byte("# Heading\n\n<script>alert(1)</script>\n\n**bold** ^2"), "demo", "main", "c1-", refResolver{notes: func(n int64) bool { return n == 2 }})
+	h, err := newMarkdown().renderNote([]byte("# Heading\n\n<script>alert(1)</script>\n\n**bold** ^2"), "demo", "main", "c1-", refResolver{note: func(n int64) (string, bool) { return "author", n == 2 }})
 	require.NoError(t, err)
 	assert.Contains(t, string(h), `id="c1-heading"`)
 	assert.Contains(t, string(h), "<strong>bold</strong>")
 	assert.NotContains(t, string(h), "<script")
 	assert.Contains(t, string(h), `title="note 2"`)
+}
+
+// A quote whose first paragraph is only ^N starts with a link to that note.
+func TestQuoteSource(t *testing.T) {
+	t.Parallel()
+	t.Run("author entities and escapes stay literal", func(t *testing.T) {
+		t.Parallel()
+		res := refResolver{note: func(int64) (string, bool) { return `a&amp;b\*c<d>`, true }}
+		h, err := newMarkdown().renderNote([]byte("> ^2\n>\n> text"), "demo", "main", "c1-", res)
+		require.NoError(t, err)
+		assert.Contains(t, string(h), `<a href="#c2" title="note 2" class="ref q-from">a&amp;amp;b\*c&lt;d&gt; wrote</a>`)
+	})
+	res := refResolver{note: func(n int64) (string, bool) { return "<alice>", n == 2 }}
+	const source = `<a href="#c2" title="note 2" class="ref q-from">&lt;alice&gt; wrote</a>`
+	tests := []struct {
+		name, md string
+		sources  int
+	}{
+		{"first paragraph", "> ^2\n>\n> text\n\nhello", 1},
+		{"nested quotes", "> ^2\n>\n> > ^2\n> >\n> > deep\n>\n> text", 2},
+		{"missing note", "> ^99\n>\n> text", 0},
+		{"with other text", "> ^2 text", 0},
+		{"same paragraph as the text", "> ^2\n> text", 0},
+		{"not first", "> text\n>\n> ^2", 0},
+		{"outside a quote", "^2\n\ntext", 0},
+		{"code", "> `^2`\n>\n> text", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, err := newMarkdown().renderNote([]byte(tt.md), "demo", "main", "c1-", res)
+			require.NoError(t, err)
+			assert.Equal(t, tt.sources, strings.Count(string(h), source), string(h))
+			assert.Equal(t, tt.sources, strings.Count(string(h), "q-from"), string(h))
+		})
+	}
 }
 
 func TestNumberReferences(t *testing.T) {
@@ -285,7 +322,7 @@ func TestNumberReferences(t *testing.T) {
 func TestNumberAndNoteReferencesTogether(t *testing.T) {
 	t.Parallel()
 	h, err := newMarkdown().renderNote([]byte("see ^2 and #3."), "demo", "main", "c1-", refResolver{
-		notes:   func(n int64) bool { return n == 2 },
+		note:    func(n int64) (string, bool) { return "author", n == 2 },
 		numbers: func(n int64) (string, domain.NumberKind, bool) { return "/demo/issues/3", domain.NumberIssue, n == 3 },
 	})
 	require.NoError(t, err)

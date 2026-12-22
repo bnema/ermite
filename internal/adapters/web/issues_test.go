@@ -302,50 +302,187 @@ func TestIssueNumberNoRedirectWithoutResolver(t *testing.T) {
 	assert.Equal(t, 404, r.do("GET", "/proj/merge-requests/1", false, nil).Code)
 }
 
-func TestIssueLiveNotices(t *testing.T) {
+func TestIssueLiveRefreshSignals(t *testing.T) {
 	t.Parallel()
-	r := newIssueRig(t, domain.IssuesOwner, false)
+	// No service is configured: rendering the content-free signal must not read
+	// a store or call a use case. A nil service would panic if one were called.
+	r := &issueRig{srv: &Server{}}
 	issue := testIssue(t, 5, domain.IssueStateOpen, "bug", "")
+	other := testIssue(t, 6, domain.IssueStateOpen, "other", "")
+	mr := domain.MergeRequest{Repo: issue.Repo, Number: 2, State: domain.MRStateOpen}
 	cases := []struct {
+		name string
 		ev   domain.Event
 		view string
 		n    string
-		want string // "" : nothing
+		want string // "refresh", "mr-notice", or "" for nothing
 	}{
-		{domain.IssueOpened{Issue: issue}, "issues", "", "issues changed"},
-		{domain.IssueClosed{Issue: issue}, "issues", "", "issues changed"},
-		{domain.IssueResolved{Issue: issue}, "issues", "", "issues changed"},
-		{domain.IssueResolved{Issue: issue}, "issue", "5", "this issue was resolved"},
-		{domain.IssueResolved{Issue: issue}, "issue", "6", ""},
-		{domain.IssueOpened{Issue: issue}, "issue", "5", "an issue was opened"},
-		{domain.IssueClosed{Issue: issue}, "issue", "5", "this issue was closed"},
-		{domain.IssueReopened{Issue: issue}, "issue", "5", "this issue was reopened"},
-		{domain.IssueCommented{Repo: issue.Repo, Number: 5, Comment: domain.IssueComment{ID: 1}}, "issue", "5", "a comment was added"},
-		{domain.IssueEdited{Issue: issue}, "issue", "5", "this issue was edited"},
-		{domain.MergeRequestEdited{MergeRequest: domain.MergeRequest{Repo: issue.Repo, Number: 5}}, "mr", "5", "this merge request was edited"},
-		{domain.IssueCommented{Repo: issue.Repo, Number: 6}, "issue", "5", ""},
-		{domain.IssueReferenced{Repo: issue.Repo, Issue: 5, MergeRequest: 2}, "issue", "5", "a merge request mentions this issue"},
-		{domain.IssueReferenced{Repo: issue.Repo, Issue: 6, MergeRequest: 2}, "issue", "5", ""},
-		{domain.IssueClosed{Issue: issue}, "mrs", "", ""},
-		{domain.IssueClosed{Issue: issue}, "summary", "", ""},
+		{"list opened", domain.IssueOpened{Issue: issue}, "issues", "", "refresh"},
+		{"list edited", domain.IssueEdited{Issue: issue, ChangedFields: []string{"body"}}, "issues", "", "refresh"},
+		{"list commented updates row time", domain.IssueCommented{Repo: issue.Repo, Number: 5}, "issues", "", "refresh"},
+		{"list closed", domain.IssueClosed{Issue: issue}, "issues", "", "refresh"},
+		{"list reopened", domain.IssueReopened{Issue: issue}, "issues", "", "refresh"},
+		{"list resolved", domain.IssueResolved{Issue: issue}, "issues", "", "refresh"},
+		{"list ignores reference", domain.IssueReferenced{Repo: issue.Repo, Issue: 5, MergeRequest: 2}, "issues", "", ""},
+		{"list MR opened changes tab", domain.MergeRequestOpened{MergeRequest: mr}, "issues", "", "refresh"},
+		{"list MR closed changes tab", domain.MergeRequestClosed{MergeRequest: mr}, "issues", "", "refresh"},
+		{"list MR merged changes tab", domain.MergeRequestMerged{MergeRequest: mr}, "issues", "", "refresh"},
+		{"list MR ready leaves list", domain.MergeRequestReady{MergeRequest: mr}, "issues", "", ""},
+		{"list push", domain.PushEvent{Repo: issue.Repo}, "issues", "", ""},
+		{"issue opened changes tab", domain.IssueOpened{Issue: other}, "issue", "5", "refresh"},
+		{"issue closed changes tab", domain.IssueClosed{Issue: other}, "issue", "5", "refresh"},
+		{"issue reopened changes tab", domain.IssueReopened{Issue: other}, "issue", "5", "refresh"},
+		{"issue resolved changes tab", domain.IssueResolved{Issue: other}, "issue", "5", "refresh"},
+		{"issue edited", domain.IssueEdited{Issue: issue}, "issue", "5", "refresh"},
+		{"issue edit of another", domain.IssueEdited{Issue: other}, "issue", "5", ""},
+		{"issue commented", domain.IssueCommented{Repo: issue.Repo, Number: 5}, "issue", "5", "refresh"},
+		{"issue comment of another", domain.IssueCommented{Repo: issue.Repo, Number: 6}, "issue", "5", ""},
+		{"issue referenced", domain.IssueReferenced{Repo: issue.Repo, Issue: 5, MergeRequest: 2}, "issue", "5", "refresh"},
+		{"issue reference of another", domain.IssueReferenced{Repo: issue.Repo, Issue: 6, MergeRequest: 2}, "issue", "5", ""},
+		{"issue MR opened changes tab", domain.MergeRequestOpened{MergeRequest: mr}, "issue", "5", "refresh"},
+		{"issue MR closed changes tab", domain.MergeRequestClosed{MergeRequest: mr}, "issue", "5", "refresh"},
+		{"issue MR merged changes tab", domain.MergeRequestMerged{MergeRequest: mr}, "issue", "5", "refresh"},
+		{"issue MR ready changes reference title", domain.MergeRequestReady{MergeRequest: mr}, "issue", "5", "refresh"},
+		{"issue MR edit changes reference title", domain.MergeRequestEdited{MergeRequest: mr, ChangedFields: []string{"title"}}, "issue", "5", "refresh"},
+		{"issue MR edit without fields refreshes", domain.MergeRequestEdited{MergeRequest: mr}, "issue", "5", "refresh"},
+		{"issue MR description edit leaves references", domain.MergeRequestEdited{MergeRequest: mr, ChangedFields: []string{"description"}}, "issue", "5", ""},
+		{"issue MR target edit leaves references", domain.MergeRequestEdited{MergeRequest: mr, ChangedFields: []string{"target_branch"}}, "issue", "5", ""},
+		{"list MR edit leaves list", domain.MergeRequestEdited{MergeRequest: mr}, "issues", "", ""},
+		{"issue push", domain.PushEvent{Repo: issue.Repo}, "issue", "5", ""},
+		{"MR edit keeps notice", domain.MergeRequestEdited{MergeRequest: mr}, "mr", "2", "mr-notice"},
+		{"MR list keeps notice", domain.MergeRequestClosed{MergeRequest: mr}, "mrs", "", "mr-notice"},
+		{"unrelated view", domain.IssueClosed{Issue: issue}, "summary", "", ""},
 	}
 	for _, c := range cases {
-		ev := ports.WatchEvent{Event: c.ev}
-		assert.True(t, liveEvent(ev), c.ev.EventKind())
-		got, err := (&liveStream{s: r.srv, repo: "proj", view: c.view, n: c.n}).render(t.Context(), ev)
-		require.NoError(t, err)
-		if c.want == "" {
-			assert.Empty(t, got, "%s on %s", c.ev.EventKind(), c.view)
-			continue
-		}
-		require.Len(t, got, 1, "%s on %s", c.ev.EventKind(), c.view)
-		assert.Equal(t, "mr-notice", got[0].event)
-		assert.Contains(t, got[0].html, c.want)
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ev := ports.WatchEvent{Event: c.ev}
+			assert.True(t, liveEvent(ev), c.ev.EventKind())
+			got, err := (&liveStream{s: r.srv, repo: "proj", view: c.view, n: c.n}).render(t.Context(), ev)
+			require.NoError(t, err)
+			if c.want == "" {
+				assert.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			assert.Equal(t, c.want, got[0].event)
+			if c.want == "refresh" {
+				assert.Equal(t, "refresh", got[0].html, "the signal has no HTML")
+			} else {
+				assert.Contains(t, got[0].html, "reload")
+			}
+		})
 	}
-	// MR events do not touch the issue pages.
-	got, err := (&liveStream{s: r.srv, repo: "proj", view: "issues"}).render(t.Context(), ports.WatchEvent{Event: domain.MergeRequestClosed{}})
-	require.NoError(t, err)
-	assert.Empty(t, got)
+}
+
+func TestIssueRepoUpdatedRefresh(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		view ports.RepoView
+		want string
+	}{
+		{name: "issues disabled", view: issueRepoView(t, domain.IssuesOff), want: "gap"},
+		{name: "default branch changed", view: func() ports.RepoView {
+			v := issueRepoView(t, domain.IssuesOwner)
+			v.DefaultBranch = "trunk"
+			return v
+		}(), want: "refresh"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := &Server{cfg: Config{Repos: reposServing(t, tc.view), Issues: mocks.NewIssueService(t)}}
+			for _, view := range []string{"issues", "issue"} {
+				got, err := (&liveStream{s: srv, repo: "proj", view: view, n: "5"}).render(t.Context(), ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}})
+				require.NoError(t, err)
+				require.Len(t, got, 1, view)
+				assert.Equal(t, tc.want, got[0].event, view)
+				assert.Equal(t, tc.want, got[0].html, view)
+			}
+		})
+	}
+}
+
+func TestIssueLiveRegions(t *testing.T) {
+	t.Parallel()
+	for _, rows := range []bool{false, true} {
+		t.Run("list rows="+boolText(rows), func(t *testing.T) {
+			t.Parallel()
+			r := newIssueRig(t, domain.IssuesOwner, false)
+			var issues []domain.Issue
+			if rows {
+				issues = []domain.Issue{testIssue(t, 3, domain.IssueStateOpen, "crash", "")}
+			}
+			r.issues.EXPECT().List(mock.Anything, mock.Anything, repoName(t, "proj"), ports.ListIssuesParams{State: domain.IssueStateOpen, PageSize: pageSize}).Return(ports.IssuePage{Issues: issues, NextPageToken: "next"}, nil)
+			body := r.do("GET", "/proj/issues", false, nil).Body.String()
+			assert.Contains(t, body, `<nav class="tabs" aria-label="Sections" id="repo-tabs" data-live-region>`)
+			assert.Contains(t, body, `<div id="issue-toolbar" class="list-toolbar" data-live-region>`)
+			assert.Contains(t, body, `<div id="issue-list" data-live-region><h2 class="rule-h">`)
+			assert.Contains(t, body, `<span class="count">`+map[bool]string{false: "0", true: "1"}[rows]+`</span></h2>`)
+			if rows {
+				assert.Contains(t, body, `<table class="list mrs"`)
+			} else {
+				assert.Contains(t, body, `<p class="lede dim">no open issues.</p>`)
+			}
+			assert.Contains(t, body, `<nav class="pager" aria-label="Pages">`)
+			filter := strings.Index(body, `id="issue-filter"`)
+			toolbar := strings.Index(body, `id="issue-toolbar"`)
+			toolbarEnd := strings.Index(body, `</nav></div><div class="filter">`)
+			list := strings.Index(body, `id="issue-list"`)
+			require.NotEqual(t, -1, filter, "the filter is present")
+			require.NotEqual(t, -1, toolbar, "the toolbar is present")
+			require.NotEqual(t, -1, toolbarEnd, "the toolbar closes before the filter")
+			require.NotEqual(t, -1, list, "the list is present")
+			assert.Less(t, filter, list, "the filter stays outside the region")
+			assert.Less(t, toolbar, list, "the toolbar stays outside the region")
+			assert.Less(t, toolbarEnd, filter, "the filter stays outside the toolbar")
+			assert.NotContains(t, body, `id="mr-notice"`)
+		})
+	}
+
+	t.Run("paginated list has no tabs region", func(t *testing.T) {
+		t.Parallel()
+		r := newIssueRig(t, domain.IssuesOwner, false)
+		r.issues.EXPECT().List(mock.Anything, mock.Anything, repoName(t, "proj"), ports.ListIssuesParams{State: domain.IssueStateOpen, PageSize: pageSize, PageToken: "next"}).Return(ports.IssuePage{}, nil)
+		body := r.do("GET", "/proj/issues?page=next", false, nil).Body.String()
+		assert.Contains(t, body, `<div id="issue-toolbar" class="list-toolbar" data-live-region>`)
+		assert.Contains(t, body, `<div id="issue-list" data-live-region>`)
+		assert.NotContains(t, body, `id="repo-tabs"`)
+		assert.NotContains(t, body, `class="hint-live"`)
+	})
+
+	for _, comments := range []bool{false, true} {
+		t.Run("issue comments="+boolText(comments), func(t *testing.T) {
+			t.Parallel()
+			r := newIssueRig(t, domain.IssuesOwner, false)
+			detail := ports.IssueDetail{Issue: testIssue(t, 5, domain.IssueStateOpen, "bug", "description")}
+			if comments {
+				text, err := domain.ParseIssueBody("hello")
+				require.NoError(t, err)
+				detail.Comments = []domain.IssueComment{{ID: 1, Text: text}}
+			}
+			r.issues.EXPECT().Get(mock.Anything, mock.Anything, repoName(t, "proj"), int64(5)).Return(detail, nil).Once()
+			body := r.do("GET", "/proj/issues/5", true, nil).Body.String()
+			assert.Contains(t, body, `<nav class="tabs" aria-label="Sections" id="repo-tabs" data-live-region>`)
+			assert.Contains(t, body, `<section id="issue-header" class="mr-card issue-card" data-live-region>`)
+			assert.Contains(t, body, `<div id="issue-comments" data-live-region><h2 class="rule-h" id="comments">`)
+			assert.Contains(t, body, `<ol id="issue-timeline"`)
+			if comments {
+				assert.Contains(t, body, `id="c1"`)
+				assert.NotContains(t, body, `id="issue-no-comments"`)
+				assert.Contains(t, body, `</ol></div><div id="form-cf-general">`, "the form is outside the closed comments region")
+			} else {
+				assert.Contains(t, body, `<p id="issue-no-comments" class="dim">no comments yet.</p></div><div id="form-cf-general">`)
+			}
+			assert.NotContains(t, body, `id="mr-notice"`)
+		})
+	}
+}
+
+func TestRepoTabsRegionOnlyOnLiveIssuePages(t *testing.T) {
+	t.Parallel()
+	withoutTabs := renderToString(t, Header(Layout{Sections: []Section{{Label: "Issues", Count: "2"}}}))
+	assert.NotContains(t, withoutTabs, `data-live-region`)
 }
 
 func TestIssueShowReferences(t *testing.T) {
@@ -437,8 +574,12 @@ func TestIssueResolvedTimeline(t *testing.T) {
 		assert.Contains(t, body, "resolved by")
 		assert.Contains(t, body, "!12 Fix login")
 		assert.Contains(t, body, `datetime="2026-01-02T12:00:00Z"`)
-		assert.Less(t, strings.Index(body, `id="e1"`), strings.Index(body, `id="c7"`))
-		assert.Less(t, strings.Index(body, `id="c7"`), strings.Index(body, `id="e2"`), "comment precedes event on exact timestamp tie")
+		e1, c7, e2 := strings.Index(body, `id="e1"`), strings.Index(body, `id="c7"`), strings.Index(body, `id="e2"`)
+		require.NotEqual(t, -1, e1, "the reference event is present")
+		require.NotEqual(t, -1, c7, "the comment is present")
+		require.NotEqual(t, -1, e2, "the resolution event is present")
+		assert.Less(t, e1, c7)
+		assert.Less(t, c7, e2, "comment precedes event on exact timestamp tie")
 		assert.NotContains(t, body, `/5/resolve`)
 		assert.NotContains(t, body, `/5/close`)
 		if owner {

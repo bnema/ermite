@@ -5,10 +5,7 @@ package web
 // IssueList is the list of the issues of a repository, open or closed.
 templ IssueList(l Layout, p IssueListPage) {
 	@Shell(l, nil) {
-		if p.Live {
-			@LiveSlot("mr-notice")
-		}
-		<div class="list-toolbar">
+		<div id="issue-toolbar" class="list-toolbar" data-live-region>
 			<nav class="since" aria-label="State">
 				<a
 					href={ templ.SafeURL(p.OpenHref) }
@@ -44,40 +41,42 @@ templ IssueList(l Layout, p IssueListPage) {
 				hx-on:input="ermite.filter(this)"
 			/>
 		</div>
-		<h2 class="rule-h">
-			if p.Resolved {
-				<span>Resolved</span>
-			} else if p.Closed {
-				<span>Closed</span>
-			} else {
-				<span>Open</span>
-			}
-			<span class="count">{ itoa(len(p.Rows)) }</span>
-		</h2>
-		@issueRows(p.Rows)
-		if len(p.Rows) == 0 {
-			if p.Resolved {
-				<p class="lede dim">no resolved issues.</p>
-			} else if p.Closed {
-				<p class="lede dim">no closed issues.</p>
-			} else {
-				<p class="lede dim">no open issues.</p>
-			}
-		}
-		if p.Older != "" || p.Newest != "" {
-			<nav class="pager" aria-label="Pages">
-				if p.Newest != "" {
-					<a class="btn" href={ templ.SafeURL(p.Newest) }>← Newest</a>
+		<div id="issue-list" data-live-region>
+			<h2 class="rule-h">
+				if p.Resolved {
+					<span>Resolved</span>
+				} else if p.Closed {
+					<span>Closed</span>
 				} else {
-					<span class="btn" aria-disabled="true">← Newest</span>
+					<span>Open</span>
 				}
-				if p.Older != "" {
-					<a class="btn" href={ templ.SafeURL(p.Older) } rel="next">Older →</a>
+				<span class="count">{ itoa(len(p.Rows)) }</span>
+			</h2>
+			@issueRows(p.Rows)
+			if len(p.Rows) == 0 {
+				if p.Resolved {
+					<p class="lede dim">no resolved issues.</p>
+				} else if p.Closed {
+					<p class="lede dim">no closed issues.</p>
 				} else {
-					<span class="btn" aria-disabled="true">Older →</span>
+					<p class="lede dim">no open issues.</p>
 				}
-			</nav>
-		}
+			}
+			if p.Older != "" || p.Newest != "" {
+				<nav class="pager" aria-label="Pages">
+					if p.Newest != "" {
+						<a class="btn" href={ templ.SafeURL(p.Newest) }>← Newest</a>
+					} else {
+						<span class="btn" aria-disabled="true">← Newest</span>
+					}
+					if p.Older != "" {
+						<a class="btn" href={ templ.SafeURL(p.Older) } rel="next">Older →</a>
+					} else {
+						<span class="btn" aria-disabled="true">Older →</span>
+					}
+				</nav>
+			}
+		</div>
 	}
 }
 
@@ -106,9 +105,7 @@ templ issueRows(rows []IssueRow) {
 // IssueNew is the form that opens an issue.
 templ IssueNew(l Layout, p IssueNewPage) {
 	@Shell(l, issueNewRail()) {
-		<header class="show mr-h">
-			<h1>New issue</h1>
-		</header>
+		<h1 class="sr">New issue</h1>
 		<form class="cform create" method="post" action={ templ.SafeURL(p.Action) }>
 			<label for="issue-title">title</label>
 			<input id="issue-title" name="title" type="text" maxlength="120" required autocomplete="off" autofocus/>
@@ -143,7 +140,7 @@ templ issueNewRail() {
 // owner, the form to comment and the button that closes or reopens it.
 templ IssueShow(l Layout, p IssuePage) {
 	@Shell(l, issueRail(p)) {
-		<section class="mr-card issue-card">
+		<section id="issue-header" class="mr-card issue-card" data-live-region>
 			<header class="show mr-h">
 				<div class="mr-title">
 					<h1><span class="mute">{ p.Number }</span> { p.Title }</h1>
@@ -175,24 +172,23 @@ templ IssueShow(l Layout, p IssuePage) {
 				</article>
 			}
 		</section>
-		if p.Live {
-			@LiveSlot("mr-notice")
-		}
-		<h2 class="rule-h" id="comments"><span>Comments</span><span id="issue-comment-count" class="count">{ itoa(len(p.Comments)) }</span></h2>
-		<ol id="issue-timeline" class="timeline" aria-label="Conversation history">
-			for _, item := range p.Timeline {
-				<li>
-					if item.Comment != nil {
-						@commentView(*item.Comment, "")
-					} else if item.Event != nil {
-						@issueEventRow(*item.Event)
-					}
-				</li>
+		<div id="issue-comments" data-live-region>
+			<h2 class="rule-h" id="comments"><span>Comments</span><span id="issue-comment-count" class="count">{ itoa(len(p.Comments)) }</span></h2>
+			<ol id="issue-timeline" class="timeline" aria-label="Conversation history">
+				for _, item := range p.Timeline {
+					<li>
+						if item.Comment != nil {
+							@commentView(*item.Comment, "")
+						} else if item.Event != nil {
+							@issueEventRow(*item.Event)
+						}
+					</li>
+				}
+			</ol>
+			if len(p.Comments) == 0 {
+				<p id="issue-no-comments" class="dim">no comments yet.</p>
 			}
-		</ol>
-		if len(p.Comments) == 0 {
-			<p id="issue-no-comments" class="dim">no comments yet.</p>
-		}
+		</div>
 		if p.Form != nil {
 			@commentForm(*p.Form, "")
 		}
