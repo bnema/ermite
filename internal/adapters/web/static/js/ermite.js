@@ -1484,7 +1484,13 @@ window.ermiteLive = (() => {
         reapplyFilters();
         restoreCursor(cursor);
         window.ermiteRailPanel?.refresh();
-        if (focus && !(focus.node.isConnected && shown(focus.node))) {
+        // The focus is lost when its element was replaced, and also when it was
+        // taken out and put back (the close button of the panel). A focus the
+        // reader moved meanwhile is left alone.
+        const now = document.activeElement;
+        const lost = !now || now === document.body || !now.isConnected;
+        if (focus && lost && focus.node.isConnected && shown(focus.node)) focus.node.focus({ preventScroll: true });
+        else if (focus && lost) {
           const owner = focus.owner?.isConnected && shown(focus.owner) ? focus.owner : document.getElementById(focus.owner?.id);
           const toggle = focus.rail && document.querySelector('.rail-context');
           if (owner) refocus(owner, focus.where);

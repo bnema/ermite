@@ -1016,6 +1016,19 @@ test('focus stays on a connected control and finds the nearest surviving comment
   assert.equal(p.document.activeElement, freshLink, 'the match is sought inside the surviving c2 owner, not c1 with the same link');
 });
 
+for (const moved of [false, true]) test(`a control taken out and put back ${moved ? 'does not steal a focus the reader moved' : 'gets its focus back'}`, async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML('new'))] });
+  const close = element('button', 'rail-close');
+  const other = element('input', 'other');
+  p.document.activeElement = close;
+  window.htmx.swap = async () => { close.isConnected = false; p.document.activeElement = moved ? other : p.document.body; };
+  window.ermiteRailPanel = { refresh() { close.isConnected = true; } };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.document.activeElement, moved ? other : close);
+});
+
 test('focus from a disappeared rail goes to its visible toggle or main', async (t) => {
   const p = refreshPage(t);
   const rail = element('aside');
