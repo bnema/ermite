@@ -42,7 +42,9 @@ func (c *ciHarness) buildThenFollow(runner *fakeRunner) (*pb.Run, *pb.Job) {
 	return run, runner.await()
 }
 
-// buildThenFollowRun is buildThenFollow without fetching the follow job.
+// buildThenFollowRun is buildThenFollow without fetching the follow job. The
+// run is planned when it returns: the server writes it no more until a runner
+// takes its job.
 func (c *ciHarness) buildThenFollowRun(runner *fakeRunner) *pb.Run {
 	c.t.Helper()
 	c.push("owner-br", map[string]string{".github/workflows/build.yml": workflowRunBuildWorkflow}, "")
@@ -50,7 +52,13 @@ func (c *ciHarness) buildThenFollowRun(runner *fakeRunner) *pb.Run {
 	require.True(c.t, c.runsOf("build")[0].GetTrusted(), "the owner's build run is trusted")
 	runner.runJob(runner.await(), pb.CiConclusion_CI_CONCLUSION_SUCCESS, nil, "ok")
 	c.waitFor("the follow run", func() bool { return len(c.runsOf("follow")) == 1 })
-	return c.runsOf("follow")[0]
+	run := c.runsOf("follow")[0]
+	c.waitFor("the follow job is ready", func() bool {
+		jobs, err := c.forge.store.CI().ListJobs(c.ctx, run.GetId(), 1)
+		require.NoError(c.t, err)
+		return len(jobs) == 1 && jobs[0].Phase == domain.CIPhaseReady
+	})
+	return run
 }
 
 // toOldTrustPolicy rewrites a stored run as one created before the trust

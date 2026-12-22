@@ -117,16 +117,79 @@ func codeName(err error) string {
 }
 
 // seed creates a repository through the use case as root and pushes one
-// commit per file to its main branch with git.
+// commit per file to its main branch with git. The event log holds the events
+// of both when it returns, so a watch started next does not receive them.
 func (h *harness) seed(name string, vis domain.Visibility, files ...string) {
 	h.t.Helper()
+	logged := h.watchLog()
+	defer logged.stop()
 	_, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name(name), Visibility: vis})
 	require.NoError(h.t, err)
+	logged.await(domain.RepoCreated{}.EventKind())
 	if len(files) == 0 {
 		return
 	}
 	wt := h.workTree("main", files...)
 	h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/"+name+".git"), "main")
+	logged.await(domain.PushEvent{}.EventKind())
+}
+
+// logWatch follows the event log from inside the server: publishing an event
+// returns before the log holds it.
+type logWatch struct {
+	t      *testing.T
+	ctx    context.Context
+	cancel context.CancelFunc
+	kinds  chan string // closed when the watch ends
+	err    error       // how it ended, once kinds is closed
+}
+
+func (h *harness) watchLog() *logWatch {
+	h.t.Helper()
+	ctx, cancel := waitContext(h.ctx, h.t)
+	w := &logWatch{t: h.t, ctx: ctx, cancel: cancel, kinds: make(chan string)}
+	ready := make(chan struct{})
+	go func() {
+		defer close(w.kinds)
+		w.err = h.forge.EventLog.Watch(ctx, domain.Root(), ports.WatchParams{Ready: func() { close(ready) }}, func(we ports.WatchEvent) error {
+			if we.Event == nil {
+				return nil
+			}
+			select {
+			case w.kinds <- we.Event.EventKind():
+			case <-ctx.Done():
+			}
+			return nil
+		})
+	}()
+	select {
+	case <-ready:
+	case _, ok := <-w.kinds: // an event comes after ready: only the end matters
+		if !ok {
+			cancel()
+			h.t.Fatalf("the watch of the event log did not start: %v", w.err)
+		}
+	}
+	return w
+}
+
+// await waits for the next event of a kind.
+func (w *logWatch) await(kind string) {
+	w.t.Helper()
+	for got := range w.kinds {
+		if got == kind {
+			return
+		}
+	}
+	w.t.Fatalf("no %s in the event log: %v", kind, errors.Join(w.err, w.ctx.Err()))
+}
+
+// stop ends the watch and waits until it is no longer counted.
+func (w *logWatch) stop() {
+	w.cancel()
+	for range w.kinds {
+		continue // until the watch returned
+	}
 }
 
 // writeFile commits a file with the given bytes to a work tree.
