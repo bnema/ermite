@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/a-h/templ"
 
@@ -279,7 +277,7 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 			return gap, nil // no longer visible
 		case err != nil:
 			return nil, err
-		case l.view == "summary", l.view == "refs":
+		case l.view == "summary":
 			return gap, nil // the description, the default branch
 		case l.issueView() && (l.s.cfg.Issues == nil || !view.EffectiveSettings().IssuesEnabled()):
 			return gap, nil // the re-read meets the same 404 as the stream setup
@@ -396,14 +394,10 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		switch l.view {
 		case "mr":
 			return l.mrPushed(ctx, ev)
+		case "commits", "refs":
+			return refresh, nil // rows, rail and tabs show the refs
 		case "mrs", "issues", "issue", "releases", "release":
 			return nil, nil
-		}
-		switch l.view {
-		case "refs":
-			return l.refs(ctx, we.ID)
-		case "commits":
-			return l.banner(ctx, ev)
 		}
 		return l.lastPush(ctx)
 	}
@@ -418,203 +412,6 @@ func (l *liveStream) lastPush(ctx context.Context) ([]fragment, error) {
 	}
 	f, err := renderFragment(ctx, "repo-last-push", FactValue(lastPushFact(view, l.s.cfg.Now())))
 	return []fragment{f}, err
-}
-
-// refs is the table of the refs page and the facts of its rail. The fragments
-// of one event are built once for all the watchers of the repository that
-// see the same things (see fanout); eventID names the event.
-func (l *liveStream) refs(ctx context.Context, eventID string) ([]fragment, error) {
-	key := fanKey{repo: l.repo, event: eventID, owner: SignedIn(ctx)}
-	return l.s.refsFan.do(ctx, key, func() ([]fragment, error) {
-		d, err := l.s.loadRepo(ctx, l.repo)
-		if err != nil {
-			return nil, err
-		}
-		p := l.s.refsPage(ctx, d)
-		body, err := renderFragment(ctx, "refs-list", RefsBody(p))
-		if err != nil {
-			return nil, err
-		}
-		kv, err := renderFragment(ctx, "refs-list", RefsKV(p))
-		return []fragment{body, kv}, err
-	})
-}
-
-const (
-	// fanTTL is how long the fragments of an event are kept for the watchers
-	// that are told of it a little later than the first.
-	fanTTL = 2 * time.Second
-	// fanMax bounds the events kept; past it an event is built for each
-	// watcher, as without sharing.
-	fanMax = 64
-)
-
-// fanKey says which watchers may share the fragments of an event: those of
-// the same repository, for the same event, and of the same class. The class
-// is anonymous or owner (a session is the owner's alone, ADR 0018): what is
-// built as the owner can show what an anonymous visitor may not see, so the
-// two never share an entry.
-type fanKey struct {
-	repo, event string
-	owner       bool
-}
-
-type fanEntry struct {
-	done  chan struct{} // closed once frags or err is set
-	frags []fragment
-	err   error
-	at    time.Time // when it was built; zero while it is
-}
-
-// fanout builds the fragments of an event once for the many watchers that
-// receive it: a push to a repository that 256 pages watch would otherwise
-// load the refs and the commits they designate 256 times. The zero value is
-// ready. A failure is never kept: the next watcher builds it again.
-type fanout struct {
-	mu sync.Mutex
-	m  map[fanKey]*fanEntry
-}
-
-// do returns the fragments of key, built by build when nobody has or is
-// building them. build runs with the context of the watcher that calls it,
-// which is of the class of the key; a watcher whose builder failed (its
-// request was cancelled, say) does not fail the others, they build again.
-func (f *fanout) do(ctx context.Context, key fanKey, build func() ([]fragment, error)) ([]fragment, error) {
-	if key.event == "" {
-		return build() // no event to share by
-	}
-	for range 3 {
-		f.mu.Lock()
-		now := time.Now()
-		for k, e := range f.m {
-			if !e.at.IsZero() && now.Sub(e.at) > fanTTL {
-				delete(f.m, k)
-			}
-		}
-		e, shared := f.m[key]
-		if !shared {
-			if len(f.m) >= fanMax {
-				f.mu.Unlock()
-				return build()
-			}
-			if f.m == nil {
-				f.m = make(map[fanKey]*fanEntry)
-			}
-			e = &fanEntry{done: make(chan struct{})}
-			f.m[key] = e
-		}
-		f.mu.Unlock()
-
-		if !shared {
-			return f.lead(key, e, build)
-		}
-		select {
-		case <-e.done:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		if e.err == nil {
-			return e.frags, nil
-		}
-	}
-	return build()
-}
-
-// lead builds the entry that the caller registered.
-func (f *fanout) lead(key fanKey, e *fanEntry, build func() ([]fragment, error)) (frags []fragment, err error) {
-	err = errors.New("web: fragments were not built") // a panic of build
-	defer func() {
-		f.mu.Lock()
-		e.frags, e.err, e.at = frags, err, time.Now()
-		if err != nil && f.m[key] == e {
-			delete(f.m, key)
-		}
-		f.mu.Unlock()
-		close(e.done)
-	}()
-	return build()
-}
-
-// banner tells the commits page how many commits its branch got since the
-// head it lists.
-//
-//hexcheck:ignore suspicious-business-logic-in-adapter picks the update of the listed branch from the push event; the count and rewrite come from MergeRequests.PushSummary
-func (l *liveStream) banner(ctx context.Context, p domain.PushEvent) ([]fragment, error) {
-	if l.ref == "" || !isFullID(l.head) {
-		return nil, nil
-	}
-	tip, touched := "", false
-	for _, u := range p.Updates {
-		if u.Ref == "refs/heads/"+l.ref {
-			tip, touched = u.New, true
-			if u.IsDelete() {
-				tip = ""
-			}
-		}
-	}
-	switch {
-	case !touched:
-		return nil, nil
-	case tip == "":
-		return gap, nil // the branch was deleted
-	}
-	text, err := l.bannerText(ctx, tip)
-	if err != nil {
-		return nil, err
-	}
-	c := LiveSlot("commits-head")
-	if text != "" {
-		c = CommitsBanner(text, repoHref(l.repo, "commits", l.ref))
-	}
-	f, err := renderFragment(ctx, "commits-head", c)
-	return []fragment{f}, err
-}
-
-func (l *liveStream) bannerText(ctx context.Context, tip string) (string, error) {
-	if tip == l.head {
-		return "", nil
-	}
-	if l.s.cfg.MergeRequests == nil {
-		// Without the merge request service there is no history summary: the
-		// banner only says the branch moved.
-		return "the branch moved — reload", nil
-	}
-	name, err := domain.ParseRepoName(l.repo)
-	if err != nil {
-		return "", err
-	}
-	oldHead, err := domain.ParseObjectID(l.head)
-	if err != nil {
-		return "", err
-	}
-	newTip, err := domain.ParseObjectID(tip)
-	if err != nil {
-		return "", err
-	}
-	res, err := l.s.cfg.MergeRequests.PushSummary(ctx, principal(ctx), name, oldHead, newTip)
-	if err != nil {
-		return "", err
-	}
-	return pushSummaryText(res), nil
-}
-
-func pushSummaryText(res ports.PushSummary) string {
-	switch {
-	case res.Rewritten:
-		return "the branch was rewritten — reload"
-	case res.More:
-		return newCommits(strconv.Itoa(res.Count)+"+", 2)
-	default:
-		return newCommits(strconv.Itoa(res.Count), res.Count)
-	}
-}
-
-// newCommits is the text of the banner: "1 new commit — reload".
-func newCommits(count string, n int) string {
-	if n == 1 {
-		return count + " new commit — reload"
-	}
-	return count + " new commits — reload"
 }
 
 // isFullID reports whether s is a full commit id.
@@ -648,7 +445,7 @@ func (l *liveStream) issueContentRefresh(number int64) ([]fragment, error) {
 // regionView reports the views that show the live repository tabs.
 func (l *liveStream) regionView() bool {
 	switch l.view {
-	case "issues", "issue", "mrs", "releases", "release":
+	case "issues", "issue", "mrs", "releases", "release", "commits", "refs":
 		return true
 	}
 	return false
@@ -753,6 +550,8 @@ func (l *liveStream) runEvent(ctx context.Context, ev domain.RunUpdated) ([]frag
 		return nil, nil
 	}
 	switch l.view {
+	case "commits":
+		return refresh, nil // its rows show the checks of their commit
 	case "actions":
 		f, err := renderFragment(ctx, "ci-run", RunListRow(l.s.runRow(l.repo, ev.Run, l.s.cfg.Now())))
 		if err != nil {

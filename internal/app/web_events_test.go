@@ -161,8 +161,8 @@ func TestWebEventsHome(t *testing.T) {
 	assert.Contains(t, ev.data, `<li id="repo-pub" data-gone`)
 }
 
-// AC5: the stream of a repository carries its last push; the refs page its
-// refs; the commits page the banner with the number of new commits.
+// AC5: the stream of a repository carries its last push; the refs and the
+// commits pages are told to refresh.
 func TestWebEventsRepoFragments(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	h.seed("x", domain.VisibilityPublic)
@@ -171,18 +171,18 @@ func TestWebEventsRepoFragments(t *testing.T) {
 	push()
 
 	summary := h.sse("topic=repo:x&view=summary", "")
-	refs := h.sse("topic=repo:x&view=refs", "")
-
-	_, _, page := h.get("/x/commits/main")
-	require.Contains(t, page, `<div id="commits-head" class="live-slot" role="status" data-slot>`, "the slot of the banner, a status region that stays in the page")
-	m := regexp.MustCompile(`hx-sse:connect="([^"]+)"`).FindStringSubmatch(page)
-	require.Len(t, m, 2, "the commits page is live")
-	url := html.UnescapeString(m[1])
-	require.True(t, strings.HasPrefix(url, "/-/events?"), url)
-	commits := h.sse(strings.TrimPrefix(url, "/-/events?"), "")
+	live := func(path string) *sseStream {
+		_, _, page := h.get(path)
+		m := regexp.MustCompile(`hx-sse:connect="([^"]+)"`).FindStringSubmatch(page)
+		require.Len(t, m, 2, "%s is live", path)
+		url := html.UnescapeString(m[1])
+		require.True(t, strings.HasPrefix(url, "/-/events?"), url)
+		return h.sse(strings.TrimPrefix(url, "/-/events?"), "")
+	}
+	refs := live("/x/refs")
+	commits := live("/x/commits/main")
 
 	h.writeFile(wt, "b.txt", []byte("b\n"))
-	h.writeFile(wt, "c.txt", []byte("c\n"))
 	start := time.Now()
 	push()
 
@@ -192,38 +192,18 @@ func TestWebEventsRepoFragments(t *testing.T) {
 	assert.Contains(t, ev.data, `<dd id="last-push-x">`)
 	assert.Contains(t, ev.data, "now")
 
-	ev = refs.next(t, watchWait)
-	assert.Equal(t, "refs-list", ev.name)
-	assert.Contains(t, ev.data, `<tbody id="ref-rows" data-rows>`)
-	assert.Contains(t, ev.data, `>main</a>`)
-	ev = refs.next(t, watchWait)
-	assert.Equal(t, "refs-list", ev.name)
-	assert.Contains(t, ev.data, `<dl class="kv" id="refs-kv">`)
+	for _, s := range []*sseStream{refs, commits} {
+		ev = s.next(t, watchWait)
+		assert.Equal(t, "refresh", ev.name)
+		assert.Equal(t, "refresh", ev.data)
+	}
 
-	ev = commits.next(t, watchWait)
-	assert.Equal(t, "commits-head", ev.name)
-	assert.Contains(t, ev.data, `id="commits-head"`)
-	assert.Contains(t, ev.data, "2 new commits — reload")
-	assert.Contains(t, ev.data, `href="/x/commits/main"`)
-
-	// One more commit: the count is since the head the page lists.
-	h.writeFile(wt, "d.txt", []byte("d\n"))
-	push()
-	assert.Contains(t, commits.next(t, watchWait).data, "3 new commits — reload")
-
-	// A push to another branch is not news for this page.
+	// A push to another branch changes the refs both pages show.
 	h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/x.git"), "main:refs/heads/side")
-	idOnly := commits.next(t, watchWait)
-	assert.NotEmpty(t, idOnly.id, "the event is acknowledged, so that a reconnection resumes after it")
-	assert.Empty(t, idOnly.name)
-	assert.Empty(t, idOnly.data)
-	h.writeFile(wt, "e.txt", []byte("e\n"))
-	push()
-	assert.Contains(t, commits.next(t, watchWait).data, "4 new commits — reload")
+	assert.Equal(t, "refresh", commits.next(t, watchWait).name)
 
-	// Pages that do not list the head of a branch do not announce anything.
+	// Only the first page of the head of a branch follows its pushes.
 	_, _, detached := h.get("/x/commits/main/a.txt")
-	assert.NotContains(t, detached, `id="commits-head"`)
 	assert.NotContains(t, detached, "hx-sse:connect")
 	_, _, old := h.get("/x/commits/main?page=nope")
 	assert.NotContains(t, old, "hx-sse:connect")

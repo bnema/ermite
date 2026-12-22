@@ -107,7 +107,7 @@ func TestRunUpdatedReplacesRecentActionsOnSummary(t *testing.T) {
 	assert.Contains(t, got[0].html, `aria-label="running"`)
 
 	// The other pages do not get the block.
-	for _, view := range []string{"refs", "commits", "mrs"} {
+	for _, view := range []string{"refs", "mrs"} {
 		got, err = (&liveStream{s: srv, repo: "proj", view: view}).render(t.Context(), ev)
 		require.NoError(t, err, view)
 		assert.Empty(t, got, view)

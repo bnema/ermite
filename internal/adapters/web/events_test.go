@@ -53,13 +53,6 @@ func TestLiveURL(t *testing.T) {
 	assert.Equal(t, "/-/events?topic=repo%3Ax&view=refs", liveURL("repo:x", "view=refs"))
 }
 
-func TestNewCommitsText(t *testing.T) {
-	t.Parallel()
-	assert.Equal(t, "1 new commit — reload", newCommits("1", 1))
-	assert.Equal(t, "3 new commits — reload", newCommits("3", 3))
-	assert.Equal(t, "100+ new commits — reload", newCommits("100+", 2))
-}
-
 // watchProbe drives the generated EventService mock: what the watch does, and
 // a record of the principal and the parameters of the watches it was asked for.
 type watchProbe struct {
@@ -315,22 +308,25 @@ func TestEventsOffWithoutEventService(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
-// A change of the repository (its default branch, say) makes the pages that
-// show it load themselves again: the summary and the refs page, whose rows
-// and marks depend on it. The commits page shows a branch, not the default.
-func TestRepoUpdatedReloadsSummaryAndRefs(t *testing.T) {
+// A change of the repository (its default branch, say) makes the summary load
+// itself again, and the commits and refs pages refresh in place; a repository
+// that is no longer visible reloads all of them.
+func TestRepoUpdatedOnSummaryCommitsAndRefs(t *testing.T) {
 	t.Parallel()
-	srv := newTestServer(t, Config{Repos: reposServing(t, publicRepo(t, "x")), Browse: mocks.NewBrowseService(t)})
-
 	ev := ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "x")}}
-	for view, wantGap := range map[string]bool{"summary": true, "refs": true, "commits": false} {
-		ls := &liveStream{s: srv, repo: "x", view: view}
-		got, err := ls.render(t.Context(), ev)
-		require.NoError(t, err, view)
-		if wantGap {
-			assert.Equal(t, gap, got, view)
-		} else {
-			assert.Empty(t, got, view)
+	for _, tt := range []struct {
+		name  string
+		repos []ports.RepoView
+		want  map[string][]fragment
+	}{
+		{"visible", []ports.RepoView{publicRepo(t, "x")}, map[string][]fragment{"summary": gap, "commits": refresh, "refs": refresh}},
+		{"no longer visible", nil, map[string][]fragment{"summary": gap, "commits": gap, "refs": gap}},
+	} {
+		srv := newTestServer(t, Config{Repos: reposServing(t, tt.repos...), Browse: mocks.NewBrowseService(t)})
+		for view, want := range tt.want {
+			got, err := (&liveStream{s: srv, repo: "x", view: view}).render(t.Context(), ev)
+			require.NoError(t, err, "%s %s", tt.name, view)
+			assert.Equal(t, want, got, "%s %s", tt.name, view)
 		}
 	}
 }
@@ -464,19 +460,6 @@ func TestEventsIssuesViewsAreDeniedLikeAMissingRepo(t *testing.T) {
 	t.Cleanup(ts.Close)
 	resp, _ := open(t, ts, "topic=repo:proj&view=issues", nil)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-}
-
-// Without the merge request service the commits page still gets a banner when
-// its branch moves; it only cannot count the new commits.
-func TestCommitsBannerWithoutMergeRequests(t *testing.T) {
-	t.Parallel()
-	srv := newTestServer(t, Config{Repos: mocks.NewRepoService(t), Browse: mocks.NewBrowseService(t)})
-	old, tip := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	ls := &liveStream{s: srv, repo: "x", view: "commits", ref: "main", head: old}
-	got, err := ls.banner(t.Context(), domain.PushEvent{Updates: []domain.RefUpdate{{Ref: "refs/heads/main", Old: old, New: tip}}})
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Contains(t, got[0].html, "the branch moved — reload")
 }
 
 func TestMRPushEventsKeepMergeability(t *testing.T) {

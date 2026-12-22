@@ -9,6 +9,7 @@ import (
 
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/ports/mocks"
 
 	"github.com/a-h/templ"
 	"github.com/stretchr/testify/assert"
@@ -34,10 +35,8 @@ func TestLiveSlotsAreStableStatusRegions(t *testing.T) {
 		id   string
 		text string
 	}{
-		{"empty commits slot", LiveSlot("commits-head"), "commits-head", ""},
 		{"empty mr slot", LiveSlot("mr-notice"), "mr-notice", ""},
 		{"mergeability slot, as sent by the stream", MRMergeabilityFragment(MergeabilityView{State: "up_to_date", Label: "Ready to merge", FFOk: true, MergeOk: true}), "mr-mergeability", "Ready to merge"},
-		{"commits banner", CommitsBanner("2 new commits — reload", "/x/commits/main"), "commits-head", "2 new commits — reload"},
 		{"mr notice", MRNotice("a comment was added — reload", "/x/merge-requests/1"), "mr-notice", "a comment was added — reload"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -137,6 +136,58 @@ func TestReleaseLiveUpdates(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, c.want, got, "%s on %s", ev.EventKind(), c.view)
 		}
+	}
+}
+
+// The commits and refs pages refresh in place, without any service: a push
+// reaches them without the merge request service.
+func TestCommitsAndRefsLiveUpdates(t *testing.T) {
+	refreshing := []domain.Event{
+		domain.PushEvent{Updates: []domain.RefUpdate{{Ref: "refs/heads/other"}}},
+		domain.MergeRequestOpened{}, domain.MergeRequestMerged{}, domain.MergeRequestClosed{},
+		domain.IssueOpened{}, domain.IssueClosed{}, domain.IssueResolved{}, domain.IssueReopened{},
+	}
+	unrelated := []domain.Event{
+		domain.ReleasePublished{}, domain.ReleaseUpdated{}, domain.ReleaseDeleted{}, domain.ReleaseUnpublished{},
+		domain.JobUpdated{}, domain.MergeRequestEdited{}, domain.CommentAdded{}, domain.IssueEdited{},
+	}
+	srv := &Server{cfg: Config{Runs: mocks.NewRunService(t)}}
+	for _, view := range []string{"commits", "refs"} {
+		cases := map[string]struct {
+			events []domain.Event
+			want   []fragment
+		}{"refreshing": {refreshing, refresh}, "unrelated": {unrelated, nil}}
+		for _, c := range cases {
+			for _, ev := range c.events {
+				got, err := (&liveStream{s: srv, repo: "proj", view: view}).render(t.Context(), ports.WatchEvent{Event: ev})
+				require.NoError(t, err)
+				assert.Equal(t, c.want, got, "%s on %s", ev.EventKind(), view)
+			}
+		}
+		got, err := (&liveStream{s: srv, repo: "proj", view: view}).render(t.Context(), ports.WatchEvent{Event: domain.RunUpdated{}})
+		require.NoError(t, err)
+		if view == "commits" {
+			assert.Equal(t, refresh, got)
+		} else {
+			assert.Empty(t, got)
+		}
+	}
+}
+
+// The region of each page is there also when it has no row, and the filter
+// stays outside it.
+func TestCommitsAndRefsLiveRegions(t *testing.T) {
+	for _, c := range []struct {
+		id, filter string
+		page       templ.Component
+	}{
+		{"commit-list", `id="commit-filter"`, Commits(Layout{}, CommitsPage{})},
+		{"ref-list", `id="ref-filter"`, Refs(Layout{}, RefsPage{})},
+	} {
+		got := renderToString(t, c.page)
+		region := `<div id="` + c.id + `" data-live-region>`
+		require.Contains(t, got, region)
+		assert.Less(t, strings.Index(got, c.filter), strings.Index(got, region))
 	}
 }
 

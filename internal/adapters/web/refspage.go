@@ -24,14 +24,14 @@ func (s *Server) refs(ctx context.Context, r *http.Request) (templ.Component, in
 	l := s.repoLayout(ctx, d, "refs")
 	l.Title = "refs · " + d.name() + " · " + s.instance
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=refs")
+	l.LiveRegions = true
 	l.Crumbs[0].Current = false
 	l.Crumbs = append(l.Crumbs, Crumb{Label: "refs", Current: true})
 	l.HasRail = true
 	return Refs(l, p), http.StatusOK, nil
 }
 
-// refsPage is the content of the refs page, which the live updates of the
-// page render again.
+// refsPage is the content of the refs page.
 func (s *Server) refsPage(ctx context.Context, d *repoData) RefsPage {
 	commits := s.commitsOf(ctx, d.repo.Name, d.allRefs())
 

@@ -163,9 +163,6 @@ type Server struct {
 	// ownerRepo is the owner login as a repository name, zero when it is not
 	// a valid one (then no repository can be named like the owner).
 	ownerRepo domain.RepoName
-	// refsFan shares the fragments of the refs page between the watchers of
-	// a push; entries are few and short-lived.
-	refsFan fanout
 	// pulses holds the activity curves of the home rows.
 	pulses pulseCache
 	// visitors holds the recent daily visitors of the home rows.

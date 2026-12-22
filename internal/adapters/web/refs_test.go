@@ -3,13 +3,18 @@
 package web
 
 import (
+	"context"
 	"crypto/sha1" // #nosec G505 -- ids for tests
 	"encoding/hex"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"bnema.dev/ermite/internal/domain"
+	"bnema.dev/ermite/internal/ports"
+	"bnema.dev/ermite/internal/ports/mocks"
 )
 
 // commitOf is a commit id derived from a name, so that two refs of one name
@@ -72,4 +77,33 @@ func TestRepoHref(t *testing.T) {
 	assert.Equal(t, "/demo", repoHref("demo"))
 	assert.Equal(t, "/demo/tree/feature/x/a%20b/c%23.go", repoHref("demo", "tree", "feature/x", "a b/c#.go"))
 	assert.Equal(t, "/demo/blob/main/%3Fq", repoHref("demo", "blob", "main", "", "?q"))
+}
+
+// refsMocks is a web server over mocks that expect one anonymous load of a
+// repository and its refs.
+func refsMocks(t *testing.T) *Server {
+	t.Helper()
+	const id = "0123456789abcdef0123456789abcdef01234567"
+	repos := mocks.NewRepoService(t)
+	browse := mocks.NewBrowseService(t)
+	p := domain.Anonymous()
+	repos.EXPECT().Get(mock.Anything, p, repoName(t, "x")).Return(publicRepo(t, "x").Repo, nil).Once()
+	browse.EXPECT().ListRefs(mock.Anything, p, repoName(t, "x"), mock.MatchedBy(func(params ports.ListRefsParams) bool {
+		return params.PageSize == maxRefs // the refs are asked in one page
+	})).Return(ports.RefPage{Refs: []domain.Ref{
+		{Name: "refs/heads/main", ShortName: "main", Kind: domain.RefKindBranch, CommitID: objectID(t, id)},
+		{Name: "refs/tags/v1", ShortName: "v1", Kind: domain.RefKindTag, CommitID: objectID(t, id)},
+	}}, nil).Once()
+	repos.EXPECT().View(mock.Anything, mock.Anything).Return(publicRepo(t, "x"), nil).Once()
+	return newTestServer(t, Config{Repos: repos, Browse: browse})
+}
+
+// The refs are asked in one page of up to maxRefs (the mock only answers that).
+func TestLoadRepoAsksTheRefsInOnePage(t *testing.T) {
+	t.Parallel()
+	s := refsMocks(t)
+	d, err := s.loadRepo(context.Background(), "x")
+	require.NoError(t, err)
+	assert.Len(t, d.branches, 1)
+	assert.Len(t, d.tags, 1)
 }

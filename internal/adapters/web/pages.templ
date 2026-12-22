@@ -157,16 +157,46 @@ templ Refs(l Layout, p RefsPage) {
 				hx-on:input="ermite.filter(this)"
 			/>
 		</div>
-		<table class="list refs" aria-label="Branches and tags">
-			<thead>
-				<tr><th class="c-kind">kind</th><th class="c-name">name</th><th class="c-sha">commit</th><th class="c-sub c-main">subject</th><th class="c-when">date</th></tr>
-			</thead>
-			@RefsBody(p)
-		</table>
-		if p.Note != "" {
-			<p class="note">{ p.Note }</p>
-		}
+		<div id="ref-list" data-live-region>
+			<table class="list refs" aria-label="Branches and tags">
+				<thead>
+					<tr><th class="c-kind">kind</th><th class="c-name">name</th><th class="c-sha">commit</th><th class="c-sub c-main">subject</th><th class="c-when">date</th></tr>
+				</thead>
+				@RefsBody(p)
+			</table>
+			if p.Note != "" {
+				<p class="note">{ p.Note }</p>
+			}
+		</div>
 	}
+}
+
+// RefsBody is the rows of the refs table.
+templ RefsBody(p RefsPage) {
+	<tbody id="ref-rows" data-rows>
+		for _, b := range p.Branches {
+			@refRow("branch", b)
+		}
+		for _, t := range p.Tags {
+			@refRow("tag", t)
+		}
+	</tbody>
+}
+
+// RefsKV is the facts of the rail of the refs page.
+templ RefsKV(p RefsPage) {
+	<dl class="kv">
+		<dt>default</dt>
+		<dd>{ p.Default }</dd>
+		<dt>branches</dt>
+		<dd>{ itoa(len(p.Branches)) }</dd>
+		<dt>tags</dt>
+		<dd>{ itoa(len(p.Tags)) }</dd>
+		if p.Latest != "" {
+			<dt>latest tag</dt>
+			<dd>{ p.Latest }</dd>
+		}
+	</dl>
 }
 
 templ refRow(kind string, r RefRow) {

@@ -29,7 +29,7 @@ import (
 //	GET /-/events?topic=home
 //	GET /-/events?topic=owner&view=inbox|work|activity|deps|insights[&range=][&sort=][&filter=]   (the signed-in owner only)
 //	GET /-/events?topic=repo:<name>&view=summary|refs
-//	GET /-/events?topic=repo:<name>&view=commits&ref=<branch>&head=<sha>
+//	GET /-/events?topic=repo:<name>&view=commits
 //	GET /-/events?topic=repo:<name>&view=mrs
 //	GET /-/events?topic=repo:<name>&view=mr&n=<number>&ref=<source branch>&head=<sha>&target=<target branch>
 //	GET /-/events?topic=repo:<name>&view=issues
@@ -40,12 +40,8 @@ import (
 //
 // topic is the Watch topic. view says which fragments of a repository the
 // page shows, so that the server renders only those (summary when absent).
-// On the commits page, ref is the branch it lists and head the commit it
-// lists first: the banner counts the commits between that head and the new
-// tip, so it stays right however many pushes came in and however often the
-// stream reconnected. A Last-Event-ID header resumes the stream
-// (resume_after). With no header, after=<event id> supplies the resume cursor
-// for a replacement stream. The header wins. Both use Watch's parseID
+// A Last-Event-ID header resumes the stream (resume_after). With no header,
+// after=<event id> supplies the resume cursor for a replacement stream. The header wins. Both use Watch's parseID
 // validation: an invalid or expired cursor produces a gap.
 //
 // Events, each with the id of the Watch event it comes from:
@@ -55,9 +51,6 @@ import (
 //	                Activity rows carry data-activity: push, MR lifecycle/comment,
 //	                or issue lifecycle/comment (never pending moderation or CI).
 //	repo-last-push  data: <dd id="last-push-<name>">…</dd>
-//	refs-list       data: <tbody id="ref-rows">…</tbody>, and again with
-//	                <dl id="refs-kv">…</dl>, the facts of the rail
-//	commits-head    data: <div id="commits-head">N new commits — reload</div>
 //	mr-mergeability data: <div id="mr-mergeability">…</div>, on the merge request pages:
 //	                the badge of the merge box (a slot like mr-notice), when the
 //	                mergeability of the request shown settles or a push moves its
@@ -69,9 +62,9 @@ import (
 //	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
 //	                something changed, with the link that reloads the page
 //	refresh         data: refresh, on the issue list, issue pages, merge request
-//	                list and release pages when an event changes something they display. The
-//	                content-free signal makes ermiteLive read the page again and morph its
-//	                live regions.
+//	                list, release, commits and refs pages when an event changes something they
+//	                display. The content-free signal makes ermiteLive read the page again and
+//	                morph its live regions.
 //	ci-run          data: <tr id="run-<id>">…</tr> (the list of runs),
 //	                <section id="recent-actions">…</section> (the rail of the summary) or
 //	                <div id="run-body">…</div> (one run)
@@ -83,9 +76,9 @@ import (
 //
 // Except for refresh, the data of an event is one fragment, a top-level element
 // with an id, one "data:" line per line of HTML; the page swaps the element that
-// has that id (ermiteLive.swap). The slots of the banners (commits-head,
-// mr-notice) are status regions that stay in the page: only their children are
-// replaced, so that a screen reader announces the banner. The pages of refresh use
+// has that id (ermiteLive.swap). The slot of a banner (mr-notice) is a
+// status region that stays in the page: only its children are replaced, so
+// that a screen reader announces the banner. The pages of refresh use
 // [id][data-live-region] wrappers instead: refresh re-reads their URL and morphs
 // only those regions and the optional rail, leaving forms and other content alone.
 // An event that changes nothing on the page is still sent as an id alone, so
