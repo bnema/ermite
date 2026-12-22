@@ -119,7 +119,7 @@ func TestReleaseLiveUpdates(t *testing.T) {
 	}{
 		{releases, "releases", refresh},
 		{releases, "release", refresh},
-		{releases, "summary", gap},
+		{releases, "summary", refresh},
 		{releases, "refs", nil},
 		{releases, "mr", nil},
 		{counts, "releases", refresh},
@@ -139,7 +139,7 @@ func TestReleaseLiveUpdates(t *testing.T) {
 	}
 }
 
-// The commits and refs pages refresh in place, without any service: a push
+// The summary, commits and refs pages refresh in place, without any service: a push
 // reaches them without the merge request service.
 func TestCommitsAndRefsLiveUpdates(t *testing.T) {
 	refreshing := []domain.Event{
@@ -148,11 +148,10 @@ func TestCommitsAndRefsLiveUpdates(t *testing.T) {
 		domain.IssueOpened{}, domain.IssueClosed{}, domain.IssueResolved{}, domain.IssueReopened{},
 	}
 	unrelated := []domain.Event{
-		domain.ReleasePublished{}, domain.ReleaseUpdated{}, domain.ReleaseDeleted{}, domain.ReleaseUnpublished{},
 		domain.JobUpdated{}, domain.MergeRequestEdited{}, domain.CommentAdded{}, domain.IssueEdited{},
 	}
 	srv := &Server{cfg: Config{Runs: mocks.NewRunService(t)}}
-	for _, view := range []string{"commits", "refs"} {
+	for _, view := range []string{"summary", "commits", "refs"} {
 		cases := map[string]struct {
 			events []domain.Event
 			want   []fragment
@@ -164,9 +163,18 @@ func TestCommitsAndRefsLiveUpdates(t *testing.T) {
 				assert.Equal(t, c.want, got, "%s on %s", ev.EventKind(), view)
 			}
 		}
+		for _, ev := range []domain.Event{domain.ReleasePublished{}, domain.ReleaseUpdated{}, domain.ReleaseDeleted{}, domain.ReleaseUnpublished{}} {
+			got, err := (&liveStream{s: srv, repo: "proj", view: view}).render(t.Context(), ports.WatchEvent{Event: ev})
+			require.NoError(t, err)
+			if view == "summary" {
+				assert.Equal(t, refresh, got)
+			} else {
+				assert.Empty(t, got)
+			}
+		}
 		got, err := (&liveStream{s: srv, repo: "proj", view: view}).render(t.Context(), ports.WatchEvent{Event: domain.RunUpdated{}})
 		require.NoError(t, err)
-		if view == "commits" {
+		if view != "refs" {
 			assert.Equal(t, refresh, got)
 		} else {
 			assert.Empty(t, got)
@@ -188,6 +196,16 @@ func TestCommitsAndRefsLiveRegions(t *testing.T) {
 		region := `<div id="` + c.id + `" data-live-region>`
 		require.Contains(t, got, region)
 		assert.Less(t, strings.Index(got, c.filter), strings.Index(got, region))
+	}
+}
+
+// The README region is there also without a README; the rail and its rename
+// form are refreshed as a whole.
+func TestSummaryLiveRegion(t *testing.T) {
+	for _, readme := range []*Readme{nil, {Name: "README.md", HTML: "<p>hello</p>"}} {
+		got := renderToString(t, Summary(Layout{LiveRegions: true}, SummaryPage{Readme: readme}))
+		assert.Contains(t, got, `<div id="summary-doc" data-live-region>`)
+		assert.Equal(t, readme != nil, strings.Contains(got, "<p>hello</p>"))
 	}
 }
 

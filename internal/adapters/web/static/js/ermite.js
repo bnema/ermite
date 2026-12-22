@@ -1102,7 +1102,8 @@
 // children of the fragment, so that screen readers announce the change. A
 // refresh signal (and a gap on a marked page) re-reads the page after a short
 // randomized delay and morphs only its [id][data-live-region] elements, plus
-// the optional rail; a page without marked regions reloads. A stream the
+// the optional rail, keeping the edited fields and syncing the ref of the
+// header; a page without marked regions reloads. A stream the
 // server refuses on reconnection (the repository is gone, the session ended)
 // makes the page reload.
 window.ermiteLive = (() => {
@@ -1406,6 +1407,62 @@ window.ermiteLive = (() => {
     status.textContent = 'page updated';
     setTimeout(() => { status.textContent = ''; }, 2000);
   };
+  // The fields of the refreshed parts, known by their id: what the reader typed
+  // or chose there stays, the others take the fresh value.
+  const FIELDS = 'input:not([type=hidden]):not([type=file]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]), select, textarea';
+  const toggles = (f) => f.type === 'checkbox' || f.type === 'radio';
+  const defaultOptions = (f) => {
+    const options = [...f.options];
+    const marked = options.some((o) => o.defaultSelected);
+    return options.map((o, i) => (marked || f.multiple ? o.defaultSelected : i === 0));
+  };
+  const fieldState = (f) => {
+    if (f.tagName === 'SELECT') {
+      const defaults = defaultOptions(f);
+      return { edited: [...f.options].some((o, i) => o.selected !== defaults[i]),
+        chosen: [...f.options].filter((o) => o.selected).map((o) => o.value) };
+    }
+    if (toggles(f)) return { edited: f.checked !== f.defaultChecked, checked: f.checked };
+    return { edited: f.value !== f.defaultValue, value: f.value };
+  };
+  const restoreField = (f, state) => {
+    if (f.tagName === 'SELECT') {
+      const defaults = defaultOptions(f);
+      const want = [...f.options].map((o, i) => (state.edited ? state.chosen.includes(o.value) : defaults[i]));
+      if (f.multiple) [...f.options].forEach((o, i) => { o.selected = want[i]; });
+      else if (want.includes(true)) f.selectedIndex = want.indexOf(true);
+    } else if (toggles(f)) f.checked = state.edited ? state.checked : f.defaultChecked;
+    else {
+      const value = state.edited ? state.value : f.defaultValue;
+      if (f.value !== value) f.value = value;
+    }
+  };
+  // The edited ones go last: checking a radio unchecks the others of its group.
+  const fieldsOf = (roots) => roots.flatMap((root) => [...root.querySelectorAll(FIELDS)])
+    .filter((f) => f.id)
+    .map((f) => ({ id: f.id, ...fieldState(f) }))
+    .sort((a, b) => a.edited - b.edited);
+  const restoreFields = (fields) => {
+    for (const state of fields) {
+      const f = document.getElementById(state.id);
+      if (f) restoreField(f, state);
+    }
+  };
+  // syncHead copies what a fresh page says of the ref shown and lies outside the
+  // regions: the data of the body, and the ref button of the header.
+  const syncHead = (page) => {
+    const data = document.body?.dataset, fresh = page.body?.dataset;
+    if (data && fresh) {
+      for (const key of ['ref', 'sha', 'paths', 'blob']) {
+        if (fresh[key] !== undefined) data[key] = fresh[key];
+        else delete data[key];
+      }
+    }
+    for (const sel of ['.hdr .ref .ref-name', '.hdr .ref .sha']) {
+      const old = document.querySelector(sel), next = page.querySelector(sel);
+      if (old && next) old.textContent = next.textContent;
+    }
+  };
   async function refreshPage(page, current) {
     const work = document.querySelector('.work');
     const oldRail = work?.querySelector(':scope > aside.rail');
@@ -1437,6 +1494,9 @@ window.ermiteLive = (() => {
     const filters = [...document.querySelectorAll('input[data-filter]')].map((input, index) => (
       { id: input.id, index, value: input.value }
     ));
+    const fields = fieldsOf(pairs.map(({ old }) => old));
+    const caret = active?.selectionStart != null && active.id ? { id: active.id,
+      start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection } : null;
     const cursor = cursorState();
     const scroller = pageScroller();
     const scroll = scroller && { left: scroller.scrollLeft, top: scroller.scrollTop };
@@ -1475,6 +1535,7 @@ window.ermiteLive = (() => {
       morphed ||= !!oldRail !== !!freshRail;
       if (!current()) return false;
       document.title = page.title;
+      syncHead(page);
     } finally {
       if (morphed) {
         const currentFilters = [...document.querySelectorAll('input[data-filter]')];
@@ -1482,6 +1543,7 @@ window.ermiteLive = (() => {
           const input = (f.id && document.getElementById(f.id)) || currentFilters[f.index];
           if (input) input.value = f.value;
         }
+        restoreFields(fields);
         reapplyFilters();
         restoreCursor(cursor);
         // From the page itself: an interrupted batch may have removed the rail.
@@ -1499,6 +1561,8 @@ window.ermiteLive = (() => {
           if (owner) refocus(owner, focus.where);
           else (toggle && shown(toggle) ? toggle : document.getElementById('main'))?.focus({ preventScroll: true });
         }
+        const typing = caret && document.getElementById(caret.id);
+        if (typing && document.activeElement === typing) typing.setSelectionRange?.(caret.start, caret.end, caret.direction);
         if (scroller && scroll) {
           scroller.scrollLeft = scroll.left;
           scroller.scrollTop = scroll.top;
@@ -1521,6 +1585,7 @@ window.ermiteLive = (() => {
   });
   return {
     refresher,
+    syncHead,
     // teardown runs remove, which deletes the stream element. hx-sse has no
     // public close API: its cleanup aborts the fetch, then calls
     // connection.reader.cancel() without catching the AbortError it rejects

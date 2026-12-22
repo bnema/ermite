@@ -5,14 +5,9 @@ package web
 // The fragments of the live updates (events.go). Each is a top-level element
 // with an id: the page swaps the element that has the same id.
 
-// FactValue is the value of a fact; its id, when it has one, is the target of
-// the live updates ("last push").
+// FactValue is the value of a fact.
 templ FactValue(f Fact) {
-	<dd
-		if f.ID != "" {
-			id={ f.ID }
-		}
-	>
+	<dd>
 		if f.Time != "" {
 			<time datetime={ f.Time }>{ f.Val }</time>
 		} else {
@@ -70,7 +65,7 @@ templ Live(l Layout) {
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           home-list, repo-last-push, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           home-list, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
            mr-head -> ermiteMR.headChanged();
            gap -> ermiteLive.gap()"

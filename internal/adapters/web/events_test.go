@@ -308,9 +308,9 @@ func TestEventsOffWithoutEventService(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
-// A change of the repository (its default branch, say) makes the summary load
-// itself again, and the commits and refs pages refresh in place; a repository
-// that is no longer visible reloads all of them.
+// A change of the repository (its default branch, say) makes the summary,
+// commits and refs pages refresh in place; a repository that is no longer
+// visible reloads all of them.
 func TestRepoUpdatedOnSummaryCommitsAndRefs(t *testing.T) {
 	t.Parallel()
 	ev := ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "x")}}
@@ -319,7 +319,7 @@ func TestRepoUpdatedOnSummaryCommitsAndRefs(t *testing.T) {
 		repos []ports.RepoView
 		want  map[string][]fragment
 	}{
-		{"visible", []ports.RepoView{publicRepo(t, "x")}, map[string][]fragment{"summary": gap, "commits": refresh, "refs": refresh}},
+		{"visible", []ports.RepoView{publicRepo(t, "x")}, map[string][]fragment{"summary": refresh, "commits": refresh, "refs": refresh}},
 		{"no longer visible", nil, map[string][]fragment{"summary": gap, "commits": gap, "refs": gap}},
 	} {
 		srv := newTestServer(t, Config{Repos: reposServing(t, tt.repos...), Browse: mocks.NewBrowseService(t)})

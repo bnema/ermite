@@ -1202,3 +1202,61 @@ test('a fatal answer cancels a refresh signalled while its fetch was in flight',
   assert.equal(p.reloads.length, 1);
   assert.equal(p.swaps.length, 0);
 });
+
+// field is a form field as refreshPage reads it.
+function field(id, props) {
+  return Object.assign(element('input', id), { type: 'text', value: '', defaultValue: '' }, props);
+}
+
+test('refresh keeps what was typed or chosen, and gives untouched fields the fresh value', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML())] });
+  const select = (chosen, marked) => {
+    const options = ['a', 'b'].map((value) => ({ value, selected: value === chosen, defaultSelected: value === marked }));
+    return Object.defineProperty(Object.assign(element('select', 'pick'), { options }), 'selectedIndex',
+      { set(n) { options.forEach((o, i) => { o.selected = i === n; }); } });
+  };
+  const caret = [];
+  const before = [
+    field('name', { value: 'typed', defaultValue: 'old', selectionStart: 1, selectionEnd: 3, selectionDirection: 'forward' }),
+    field('untouched', { value: 'old', defaultValue: 'old' }),
+    field('box', { type: 'checkbox', checked: true, defaultChecked: false }),
+    select('b', 'a'),
+    field('gone', { value: 'typed', defaultValue: '' }),
+  ];
+  // The same ids after the morph, as the fresh page has them.
+  const after = [
+    field('name', { value: 'new', defaultValue: 'new', setSelectionRange: (...range) => caret.push(range) }),
+    field('untouched', { value: 'old', defaultValue: 'new' }),
+    field('box', { type: 'checkbox', checked: false, defaultChecked: false }),
+    select('a', 'a'),
+  ];
+  p.old.querySelectorAll = (sel) => sel.startsWith('input:not') ? before : [];
+  p.old.contains = (node) => node === p.old || before.includes(node);
+  p.document.activeElement = before[0];
+  const found = p.document.getElementById;
+  p.document.getElementById = (id) => (p.swaps.length ? after.find((f) => f.id === id) : null) || (id === 'live' ? found(id) : null);
+  // The morph keeps the focused element.
+  after[0].isConnected = true;
+  window.htmx.swap = async (ctx) => { p.swaps.push(ctx); p.document.activeElement = after[0]; };
+  p.live.refresh(); t.mock.timers.tick(300);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.reloads.length, 0);
+  assert.equal(after[0].value, 'typed');
+  assert.equal(after[1].value, 'new');
+  assert.equal(after[2].checked, true);
+  assert.deepEqual(after[3].options.map((o) => o.selected), [false, true]);
+  assert.deepEqual(caret, [[1, 3, 'forward']]);
+});
+
+test('syncHead copies the ref of a fresh page to the body and the header', (t) => {
+  const { live } = setup(t);
+  const name = { textContent: 'main' }, sha = { textContent: 'aaaaaaa' };
+  const header = { '.hdr .ref .ref-name': name, '.hdr .ref .sha': sha };
+  const body = { dataset: { ref: 'main', sha: 'aaa', paths: '/p/aaa', blob: '/b', nav: 'kept' } };
+  globalThis.document = { body, querySelector: (sel) => header[sel] || null };
+  const fresh = { '.hdr .ref .ref-name': { textContent: 'trunk' }, '.hdr .ref .sha': { textContent: 'bbbbbbb' } };
+  live.syncHead({ body: { dataset: { ref: 'trunk', sha: 'bbb' } }, querySelector: (sel) => fresh[sel] });
+  assert.deepEqual(body.dataset, { ref: 'trunk', sha: 'bbb', nav: 'kept' });
+  assert.equal(name.textContent, 'trunk');
+  assert.equal(sha.textContent, 'bbbbbbb');
+});

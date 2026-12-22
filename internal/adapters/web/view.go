@@ -174,7 +174,7 @@ type HomePage struct {
 
 // Fact is one key/value row of the facts block.
 type Fact struct {
-	Key, Val, ID, Time string
+	Key, Val, Time string
 }
 
 // Clone is a block of copyable shell lines, one [copy] button per line.

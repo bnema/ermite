@@ -241,11 +241,10 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 	switch ev := we.Event.(type) {
 	case domain.ReleasePublished, domain.ReleaseUpdated, domain.ReleaseDeleted, domain.ReleaseUnpublished:
 		switch l.view {
-		case "releases", "release":
-			// Any release can move the "latest" mark, also on another's page.
+		case "releases", "release", "summary":
+			// Any release can move the "latest" mark, also on another's page,
+			// and the latest release of the summary.
 			return refresh, nil
-		case "summary":
-			return gap, nil // the latest release or its visibility changed: reload
 		}
 		return nil, nil
 	case domain.RunUpdated:
@@ -277,8 +276,6 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 			return gap, nil // no longer visible
 		case err != nil:
 			return nil, err
-		case l.view == "summary":
-			return gap, nil // the description, the default branch
 		case l.issueView() && (l.s.cfg.Issues == nil || !view.EffectiveSettings().IssuesEnabled()):
 			return gap, nil // the re-read meets the same 404 as the stream setup
 		case l.issueView():
@@ -394,24 +391,11 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		switch l.view {
 		case "mr":
 			return l.mrPushed(ctx, ev)
-		case "commits", "refs":
+		case "commits", "refs", "summary":
 			return refresh, nil // rows, rail and tabs show the refs
-		case "mrs", "issues", "issue", "releases", "release":
-			return nil, nil
 		}
-		return l.lastPush(ctx)
 	}
 	return nil, nil
-}
-
-// lastPush is the "last push" fact of the summary.
-func (l *liveStream) lastPush(ctx context.Context) ([]fragment, error) {
-	view, err := l.repoByName(ctx, l.repo)
-	if err != nil {
-		return nil, err
-	}
-	f, err := renderFragment(ctx, "repo-last-push", FactValue(lastPushFact(view, l.s.cfg.Now())))
-	return []fragment{f}, err
 }
 
 // isFullID reports whether s is a full commit id.
@@ -445,7 +429,7 @@ func (l *liveStream) issueContentRefresh(number int64) ([]fragment, error) {
 // regionView reports the views that show the live repository tabs.
 func (l *liveStream) regionView() bool {
 	switch l.view {
-	case "issues", "issue", "mrs", "releases", "release", "commits", "refs":
+	case "issues", "issue", "mrs", "releases", "release", "commits", "refs", "summary":
 		return true
 	}
 	return false
@@ -550,8 +534,8 @@ func (l *liveStream) runEvent(ctx context.Context, ev domain.RunUpdated) ([]frag
 		return nil, nil
 	}
 	switch l.view {
-	case "commits":
-		return refresh, nil // its rows show the checks of their commit
+	case "commits", "summary":
+		return refresh, nil // the checks of the commits, the recent actions
 	case "actions":
 		f, err := renderFragment(ctx, "ci-run", RunListRow(l.s.runRow(l.repo, ev.Run, l.s.cfg.Now())))
 		if err != nil {
@@ -561,8 +545,6 @@ func (l *liveStream) runEvent(ctx context.Context, ev domain.RunUpdated) ([]frag
 			f.html = strings.Replace(f.html, "<tr id=", "<tr data-new id=", 1)
 		}
 		return []fragment{f}, nil
-	case "summary":
-		return l.recentActions(ctx)
 	case "run":
 		if strconv.FormatInt(ev.Run.ID, 10) != l.n {
 			return nil, nil
@@ -652,25 +634,6 @@ func (l *liveStream) mrChecks(ctx context.Context) ([]fragment, error) {
 	}
 	l.mergeChecksHTML = controls.html
 	return []fragment{f, sum, controls}, nil
-}
-
-// recentActions is the "Recent actions" block of the summary rail, read again
-// as the principal of the stream: the newest runs change with every event, and
-// a viewer who cannot read CI any more gets the block hidden and empty.
-func (l *liveStream) recentActions(ctx context.Context) ([]fragment, error) {
-	name, err := domain.ParseRepoName(l.repo)
-	if err != nil {
-		return nil, nil
-	}
-	a, err := l.s.listRecentActions(ctx, name, l.s.cfg.Now())
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		a = RecentActions{AllHref: actionsBase(l.repo)}
-	case err != nil:
-		return nil, err
-	}
-	f, err := renderFragment(ctx, "ci-run", RecentActionsBlock(a))
-	return []fragment{f}, err
 }
 
 // jobEvent updates the body of the run page and the steps of the job page.

@@ -89,44 +89,6 @@ func TestSummaryRailRecentActionsHidden(t *testing.T) {
 	assert.Contains(t, renderRail(t, SummaryPage{Actions: a}), `id="recent-actions" aria-labelledby="r-actions" hidden`)
 }
 
-func TestRunUpdatedReplacesRecentActionsOnSummary(t *testing.T) {
-	t.Parallel()
-	repo := repoName(t, "proj")
-	runs := testRuns(repo, 3)
-	runs[0].Status, runs[0].Conclusion = domain.CIInProgress, ""
-	srv, _ := servingRuns(t, repo, runs, nil)
-
-	ev := ports.WatchEvent{Event: domain.RunUpdated{Run: runs[0]}}
-	ls := &liveStream{s: srv, repo: "proj", view: "summary"}
-	got, err := ls.render(t.Context(), ev)
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Equal(t, "ci-run", got[0].event)
-	assert.True(t, strings.HasPrefix(got[0].html, `<section id="recent-actions"`), got[0].html)
-	assert.Equal(t, 3, strings.Count(got[0].html, `class="rr-name"`))
-	assert.Contains(t, got[0].html, `aria-label="running"`)
-
-	// The other pages do not get the block.
-	for _, view := range []string{"refs", "mrs"} {
-		got, err = (&liveStream{s: srv, repo: "proj", view: view}).render(t.Context(), ev)
-		require.NoError(t, err, view)
-		assert.Empty(t, got, view)
-	}
-}
-
-func TestRunUpdatedOnSummaryWhenCIIsNotReadable(t *testing.T) {
-	t.Parallel()
-	repo := repoName(t, "proj")
-	srv, _ := servingRuns(t, repo, nil, domain.ErrNotFound)
-
-	ls := &liveStream{s: srv, repo: "proj", view: "summary"}
-	got, err := ls.render(t.Context(), ports.WatchEvent{Event: domain.RunUpdated{Run: testRuns(repo, 1)[0]}})
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Contains(t, got[0].html, "hidden", "the block empties and hides, no run leaks")
-	assert.NotContains(t, got[0].html, "rr-name")
-}
-
 func TestMRChecksLiveMergeControls(t *testing.T) {
 	t.Parallel()
 	repo := repoName(t, "proj")

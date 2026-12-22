@@ -67,8 +67,8 @@ templ RunListRow(r RunRow) {
 	</tr>
 }
 
-// RecentActionsBlock is the "Recent actions" section of the summary rail; its
-// id is the target of the live updates. Without a run it is hidden.
+// RecentActionsBlock is the "Recent actions" section of the summary rail.
+// Without a run it is hidden.
 templ RecentActionsBlock(a RecentActions) {
 	<section id="recent-actions" aria-labelledby="r-actions" hidden?={ len(a.Runs) == 0 }>
 		<h2 id="r-actions">Recent actions <a href={ templ.SafeURL(a.AllHref) }>View all</a></h2>

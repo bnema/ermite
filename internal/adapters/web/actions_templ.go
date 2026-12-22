@@ -514,8 +514,8 @@ func RunListRow(r RunRow) templ.Component {
 	})
 }
 
-// RecentActionsBlock is the "Recent actions" section of the summary rail; its
-// id is the target of the live updates. Without a run it is hidden.
+// RecentActionsBlock is the "Recent actions" section of the summary rail.
+// Without a run it is hidden.
 func RecentActionsBlock(a RecentActions) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

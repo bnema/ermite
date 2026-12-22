@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,7 +51,6 @@ import (
 //	                for a repository that is deleted or no longer visible
 //	                Activity rows carry data-activity: push, MR lifecycle/comment,
 //	                or issue lifecycle/comment (never pending moderation or CI).
-//	repo-last-push  data: <dd id="last-push-<name>">…</dd>
 //	mr-mergeability data: <div id="mr-mergeability">…</div>, on the merge request pages:
 //	                the badge of the merge box (a slot like mr-notice), when the
 //	                mergeability of the request shown settles or a push moves its
@@ -62,11 +62,10 @@ import (
 //	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
 //	                something changed, with the link that reloads the page
 //	refresh         data: refresh, on the issue list, issue pages, merge request
-//	                list, release, commits and refs pages when an event changes something they
-//	                display. The content-free signal makes ermiteLive read the page again and
+//	                list, release, commits, refs and summary pages when an event changes
+//	                something they display. The content-free signal makes ermiteLive read the page again and
 //	                morph its live regions.
 //	ci-run          data: <tr id="run-<id>">…</tr> (the list of runs),
-//	                <section id="recent-actions">…</section> (the rail of the summary) or
 //	                <div id="run-body">…</div> (one run)
 //	ci-job          data: <h2 id="job-head">…</h2> and <ol id="job-steps">…</ol>; the log
 //	                itself is never sent in this stream: the page follows it on its own
@@ -258,7 +257,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	st := &liveStream{s: s, repo: repo, view: q.Get("view"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job"), sha: sha}
+	st := &liveStream{s: s, repo: repo, view: cmp.Or(q.Get("view"), "summary"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job"), sha: sha}
 	st.homeNav = len(topics) > 1
 	if topic == ownerTopic {
 		st.forOwner, st.rng, st.sort, st.filter = true, q.Get("range"), q.Get("sort"), q.Get("filter")

@@ -161,8 +161,7 @@ func TestWebEventsHome(t *testing.T) {
 	assert.Contains(t, ev.data, `<li id="repo-pub" data-gone`)
 }
 
-// AC5: the stream of a repository carries its last push; the refs and the
-// commits pages are told to refresh.
+// AC5: the pages of a repository are told to refresh after a push.
 func TestWebEventsRepoFragments(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	h.seed("x", domain.VisibilityPublic)
@@ -170,7 +169,6 @@ func TestWebEventsRepoFragments(t *testing.T) {
 	push := func() { h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/x.git"), "main") }
 	push()
 
-	summary := h.sse("topic=repo:x&view=summary", "")
 	live := func(path string) *sseStream {
 		_, _, page := h.get(path)
 		m := regexp.MustCompile(`hx-sse:connect="([^"]+)"`).FindStringSubmatch(page)
@@ -179,6 +177,7 @@ func TestWebEventsRepoFragments(t *testing.T) {
 		require.True(t, strings.HasPrefix(url, "/-/events?"), url)
 		return h.sse(strings.TrimPrefix(url, "/-/events?"), "")
 	}
+	summary := live("/x")
 	refs := live("/x/refs")
 	commits := live("/x/commits/main")
 
@@ -188,9 +187,7 @@ func TestWebEventsRepoFragments(t *testing.T) {
 
 	ev := summary.next(t, time.Second)
 	assert.Less(t, time.Since(start), 2*time.Second)
-	assert.Equal(t, "repo-last-push", ev.name)
-	assert.Contains(t, ev.data, `<dd id="last-push-x">`)
-	assert.Contains(t, ev.data, "now")
+	assert.Equal(t, "refresh", ev.name)
 
 	for _, s := range []*sseStream{refs, commits} {
 		ev = s.next(t, watchWait)
@@ -402,4 +399,20 @@ func TestWebEventsClientDisconnect(t *testing.T) {
 	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 1 }, 5*time.Second, 5*time.Millisecond)
 	s.cancel()
 	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 0 }, 5*time.Second, 5*time.Millisecond)
+}
+
+// An empty repository opens a stream, so that the first push reloads it into
+// the summary: it has no live region.
+func TestWebEventsEmptyRepository(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	h.seed("x", domain.VisibilityPublic)
+	_, _, page := h.get("/x")
+	assert.NotContains(t, page, "data-live-region")
+	m := regexp.MustCompile(`hx-sse:connect="([^"]+)"`).FindStringSubmatch(page)
+	require.Len(t, m, 2, "the empty repository is live")
+	stream := h.sse(strings.TrimPrefix(html.UnescapeString(m[1]), "/-/events?"), "")
+
+	wt := h.workTree("main", "a.txt")
+	h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/x.git"), "main")
+	assert.Equal(t, "refresh", stream.next(t, watchWait).name)
 }

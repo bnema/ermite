@@ -351,7 +351,8 @@ func TestIssueLiveRefreshSignals(t *testing.T) {
 		{"issue push", domain.PushEvent{Repo: issue.Repo}, "issue", "5", ""},
 		{"MR edit keeps notice", domain.MergeRequestEdited{MergeRequest: mr}, "mr", "2", "mr-notice"},
 		{"MR list refreshes", domain.MergeRequestClosed{MergeRequest: mr}, "mrs", "", "refresh"},
-		{"unrelated view", domain.IssueClosed{Issue: issue}, "summary", "", ""},
+		{"summary tabs count issues", domain.IssueClosed{Issue: issue}, "summary", "", "refresh"},
+		{"unrelated view", domain.IssueClosed{Issue: issue}, "actions", "", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
