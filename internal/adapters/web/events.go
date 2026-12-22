@@ -68,8 +68,8 @@ import (
 //	                The replacement stream uses the new head for CI filtering.
 //	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
 //	                something changed, with the link that reloads the page
-//	refresh         data: refresh, on the issue list and issue pages when an event
-//	                changes something they display. The content-free signal makes
+//	refresh         data: refresh, on the issue list, issue pages and merge request
+//	                list when an event changes something they display. The content-free signal makes
 //	                ermiteLive read the page again and morph its live regions.
 //	ci-run          data: <tr id="run-<id>">…</tr> (the list of runs),
 //	                <section id="recent-actions">…</section> (the rail of the summary) or
@@ -84,7 +84,7 @@ import (
 // with an id, one "data:" line per line of HTML; the page swaps the element that
 // has that id (ermiteLive.swap). The slots of the banners (commits-head,
 // mr-notice) are status regions that stay in the page: only their children are
-// replaced, so that a screen reader announces the banner. The issue pages use
+// replaced, so that a screen reader announces the banner. The pages of refresh use
 // [id][data-live-region] wrappers instead: refresh re-reads their URL and morphs
 // only those regions and the optional rail, leaving forms and other content alone.
 // An event that changes nothing on the page is still sent as an id alone, so
@@ -264,7 +264,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	st := &liveStream{s: s, repo: repo, view: q.Get("view"), state: q.Get("state"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job"), sha: sha}
+	st := &liveStream{s: s, repo: repo, view: q.Get("view"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job"), sha: sha}
 	st.homeNav = len(topics) > 1
 	if topic == ownerTopic {
 		st.forOwner, st.rng, st.sort, st.filter = true, q.Get("range"), q.Get("sort"), q.Get("filter")

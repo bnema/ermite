@@ -575,9 +575,7 @@ func (s *Server) mrList(ctx context.Context, r *http.Request) (templ.Component, 
 	if token == "" {
 		p.Live = true
 		l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=mrs")
-		if p.DoneState {
-			l.LiveURL += "&state=done"
-		}
+		l.LiveRegions = true
 	}
 	l.HasRail = false
 	return MRList(l, p), http.StatusOK, nil

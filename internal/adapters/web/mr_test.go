@@ -422,8 +422,8 @@ func TestMRListTabs(t *testing.T) {
 			assert.Contains(t, body, `class="list-toolbar"`)
 			assert.NotContains(t, body, `<aside class="rail"`)
 			assert.Contains(t, body, `data-cursor`)
-			assert.Contains(t, body, `id="mr-notice"`)
-			assert.Contains(t, body, `id="mr-refresh-status"`)
+			assert.NotContains(t, body, `id="mr-notice"`)
+			assert.NotContains(t, body, `id="mr-refresh-status"`)
 			assert.Contains(t, body, `view=mrs`)
 			assert.Contains(t, body, `New merge request`)
 			assert.Contains(t, body, `there is no other branch to merge yet.`)
@@ -490,13 +490,75 @@ func TestMRListUnknownStateIsNotFound(t *testing.T) {
 	}
 }
 
-func TestMRListNoticeKeepsDoneTab(t *testing.T) {
+func TestMRListLiveEvents(t *testing.T) {
 	t.Parallel()
-	l := &liveStream{view: "mrs", repo: "proj", state: "done"}
-	fs, err := l.mrNotice(context.Background(), 1, "changed")
+	repo := repoName(t, "proj")
+	mr := domain.MergeRequest{Repo: repo, Number: 2, State: domain.MRStateOpen}
+	issue := testIssue(t, 5, domain.IssueStateOpen, "bug", "")
+	for _, tc := range []struct {
+		name string
+		ev   domain.Event
+		want []fragment
+	}{
+		{"MR opened", domain.MergeRequestOpened{MergeRequest: mr}, refresh},
+		{"MR edited", domain.MergeRequestEdited{MergeRequest: mr}, refresh},
+		{"MR merged", domain.MergeRequestMerged{MergeRequest: mr}, refresh},
+		{"MR closed", domain.MergeRequestClosed{MergeRequest: mr}, refresh},
+		{"MR ready", domain.MergeRequestReady{MergeRequest: mr}, refresh},
+		{"auto-merge enabled moves the row time", domain.MergeRequestAutoMergeEnabled{MergeRequest: mr}, refresh},
+		{"auto-merge cancelled moves the row time", domain.MergeRequestAutoMergeCancelled{MergeRequest: mr}, refresh},
+		{"comment added moves the row time", domain.CommentAdded{Repo: repo, Number: 2}, refresh},
+		{"comment edited moves the row time", domain.CommentEdited{Repo: repo, Number: 2}, refresh},
+		{"comment deleted moves the row time", domain.CommentDeleted{Repo: repo, Number: 2}, refresh},
+		{"thread resolved moves the row time", domain.CommentResolved{Repo: repo, Number: 2}, refresh},
+		{"issue opened", domain.IssueOpened{Issue: issue}, refresh},
+		{"issue closed", domain.IssueClosed{Issue: issue}, refresh},
+		{"issue resolved", domain.IssueResolved{Issue: issue}, refresh},
+		{"issue reopened", domain.IssueReopened{Issue: issue}, refresh},
+		{"mergeability", domain.MergeRequestMergeability{Repo: repo, Number: 2}, nil},
+		{"issue edited", domain.IssueEdited{Issue: issue}, nil},
+		{"issue commented", domain.IssueCommented{Repo: repo, Number: 5}, nil},
+		{"issue referenced", domain.IssueReferenced{Repo: repo, Issue: 5, MergeRequest: 2}, nil},
+		{"push", domain.PushEvent{Repo: repo}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := (&liveStream{repo: "proj", view: "mrs"}).render(t.Context(), ports.WatchEvent{Event: tc.ev})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestMRListRepoUpdated(t *testing.T) {
+	t.Parallel()
+	srv := &Server{cfg: Config{Repos: reposServing(t, issueRepoView(t, domain.IssuesOff))}}
+	got, err := (&liveStream{s: srv, repo: "proj", view: "mrs"}).render(t.Context(), ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}})
 	require.NoError(t, err)
-	require.Len(t, fs, 1)
-	assert.Contains(t, fs[0].html, `/proj/merge-requests?state=done`)
+	assert.Equal(t, refresh, got)
+}
+
+func TestMRListLiveRegions(t *testing.T) {
+	t.Parallel()
+	for name, p := range map[string]MRListPage{
+		"open":  {Open: []MRRow{{Number: "#1"}}},
+		"done":  {DoneState: true, Done: []MRRow{{Number: "#1"}}},
+		"empty": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p.Live = true
+			body := renderToString(t, MRList(Layout{Live: true, LiveRegions: true}, p))
+			toolbar := strings.Index(body, `<div id="mr-toolbar" class="list-toolbar" data-live-region>`)
+			filter := strings.Index(body, `<div class="filter">`)
+			list := strings.Index(body, `<div id="mr-list" data-live-region><h2 class="rule-h">`)
+			require.NotEqual(t, -1, toolbar)
+			require.NotEqual(t, -1, list)
+			assert.Less(t, toolbar, filter)
+			assert.Less(t, filter, list)
+			assert.NotContains(t, body, `id="mr-notice"`)
+		})
+	}
 }
 
 func TestMRUnresolvedCountState(t *testing.T) {

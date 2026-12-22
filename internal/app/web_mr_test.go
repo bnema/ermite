@@ -579,15 +579,14 @@ func TestWebMergeRequestEscapesText(t *testing.T) {
 }
 
 // The merge request pages learn of changes over the event stream: a fixed
-// sentence and a link, never the text of a comment or a title.
+// sentence and a link for one request, a bare signal for the list, never the
+// text of a comment or a title.
 func TestWebMergeRequestEvents(t *testing.T) {
 	r := newMRRepo(t, domain.VisibilityPublic)
 	list := r.sse("topic=repo:proj&view=mrs", "")
 	r.cli(t, adminToken, "mr", "create", "proj", "--source", "feat/search", "--title", "Secret <title>").ok(t)
-	ev := nextNamed(t, list, "mr-notice")
-	assert.Contains(t, ev.data, `<div id="mr-notice" class="live-slot" role="status" data-slot>`)
-	assert.Contains(t, ev.data, `href="/proj/merge-requests"`)
-	assert.NotContains(t, ev.data, "Secret")
+	ev := nextNamed(t, list, "refresh")
+	assert.Equal(t, "refresh", ev.data, "the signal has no content")
 
 	one := r.sse("topic=repo:proj&view=mr&n=1&ref=feat/search", "")
 	other := r.sse("topic=repo:proj&view=mr&n=2&ref=feat/other", "")
