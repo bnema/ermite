@@ -1179,9 +1179,9 @@ window.ermiteLive = (() => {
   });
   let reloadTimer = 0;
   let stopped = false;
-  // The page's own actions (htmx action forms) already show their result:
-  // the "… — reload" notice of the event they cause is dropped while one is
-  // in flight and for OWN_GRACE after it settles.
+  // The page's own actions (htmx action forms) already show their result: a
+  // refresh of the event they cause is not announced while one is in flight and
+  // for OWN_GRACE after it settles.
   const OWN_GRACE = 3000;
   let ownInFlight = 0;
   let ownUntil = 0;
@@ -1531,6 +1531,9 @@ window.ermiteLive = (() => {
   return {
     refresher,
     pageReads,
+    // keepDisclosures copies the open state of every details of old, menus
+    // included, onto fresh.
+    keepDisclosures: (old, fresh) => { copyOpen(old, fresh, true); },
     // teardown runs remove, which deletes the stream element. hx-sse has no
     // public close API: its cleanup aborts the fetch, then calls
     // connection.reader.cancel() without catching the AbortError it rejects

@@ -536,8 +536,19 @@ window.ermiteMR = (() => {
     }
   }
 
+  // The HX-Request header says this read is no visit (the traffic counts).
+  const readPage = async (url) =>
+    new DOMParser().parseFromString(await reads().read(url, { 'HX-Request': 'true' }), 'text/html');
+
+  // The regions a stream fragment or an action reply changed since the read of
+  // the page being applied started (null outside of that), and the elements a
+  // refresh removes itself.
+  let late = null;
+  const own = new WeakSet();
+
   async function fetchPage(url = location.href, mobileRetry = false) {
-    const page = new DOMParser().parseFromString(await reads().read(url), 'text/html');
+    late = new Set();
+    const page = await readPage(url);
     if (!$('#diffs[data-mr]', page) || !$('.mr-bar', page) || !$('.hint-live', page)) throw new Error('not an MR page');
     const unified = core.mobileURL(url, $('#diffs', page).dataset.view,
       !!window.matchMedia?.('(max-width: 720px)').matches);
@@ -547,8 +558,17 @@ window.ermiteMR = (() => {
 
   const replaceRegion = (old, fresh) => window.ermiteLive.replaceRegion(old, fresh);
 
+  const REGIONS = ['#mr-head-facts', '#mr-desc', '.mr-footer', '#mr-range', '.mr-bar', '#mr-diff-notices', '#diffs', '#mr-comments', '.hint-live'];
+  // syncTimes brings the words of the relative times of a region that stays.
+  function syncTimes(old, fresh) {
+    const times = $$('time', old), next = $$('time', fresh);
+    if (times.length !== next.length ||
+      times.some((t, i) => t.getAttribute('datetime') !== next[i].getAttribute('datetime'))) return;
+    times.forEach((t, i) => { if (t.textContent !== next[i].textContent) t.textContent = next[i].textContent; });
+  }
+
   async function refreshPage(page, current = () => true) {
-    const regions = ['#mr-head-facts', '#mr-desc', '.mr-footer', '#mr-range', '.mr-bar', '#mr-diff-notices', '#diffs', '#mr-comments', '.hint-live'];
+    const regions = REGIONS;
     for (const sel of regions) if (!$(sel) || !$(sel, page)) throw new Error('missing MR region');
     // What the server sent, read before anything below changes the fresh page.
     // A region it sends as it was applied last is left as it is.
@@ -569,7 +589,7 @@ window.ermiteMR = (() => {
     if (placeholder) {
       const d = nextDiffs.dataset;
       const url = placeholder.dataset.src + '&view=' + encodeURIComponent(d.diff || d.view || 'unified') + '&layouts=' + (d.diff ? 'both' : 'one');
-      let windowPage = new DOMParser().parseFromString(await reads().read(url), 'text/html');
+      let windowPage = await readPage(url);
       if (hasDraft() || !current()) return false;
       anchor = scrollAnchor();
       const windowFiles = $$('details.dfile', windowPage);
@@ -602,20 +622,27 @@ window.ermiteMR = (() => {
       freshFooter.setAttribute('data-panels', '');
       $$('[data-mr-panel]', freshFooter).forEach((p, i) => { p.hidden = i !== openPanel; });
     }
+    let outdated = false;
     for (const sel of regions) {
-      if (!changed.has(sel)) continue;
       const fresh = $(sel, page);
       const old = $(sel);
+      if (!changed.has(sel)) { syncTimes(old, fresh); continue; }
+      // A menu the reader opened stays open.
+      if (sel === '.mr-bar' || sel === '.mr-footer') window.ermiteLive.keepDisclosures(old, fresh);
       if (sel === '#mr-comments' || sel === '#diffs') {
         window.ermiteComments.preserveOpen(old, fresh);
       }
+      own.add(old);
       await replaceRegion(old, fresh);
-      applied.set(sel, sent.get(sel));
+      // A fragment that came after the read may be newer than what went in:
+      // do not remember this region, and read once more.
+      if (late?.has(sel)) outdated = true;
+      else applied.set(sel, sent.get(sel));
     }
     // Unlike the fixed regions, the rail exists only while the diff has files.
     const oldRail = $('.rail'), freshRail = $('.rail', page);
     const newRail = !!oldRail !== !!freshRail || (!!freshRail && applied.get('.rail') !== sent.get('.rail'));
-    if (!newRail) { /* as it is */ }
+    if (!newRail) { if (oldRail && freshRail) syncTimes(oldRail, freshRail); }
     else if (oldRail && freshRail) await replaceRegion(oldRail, freshRail);
     else if (oldRail) await window.htmx.swap({ sourceElement: oldRail, target: oldRail, text: '', swap: 'delete settle:0 transition:false' });
     else if (freshRail) {
@@ -657,6 +684,8 @@ window.ermiteMR = (() => {
       el?.focus({ preventScroll: true });
     }
     settleAnchor(anchor);
+    late = null;
+    if (outdated) headRefresh.request();
   }
 
   // The server HTML of each region as applied last; none before the first
@@ -694,12 +723,14 @@ window.ermiteMR = (() => {
     return changed;
   }
 
+  const DEFERRED = 'this page changed. it refreshes after your edit.';
   function refreshNotice(deferred) {
     const slot = $('#mr-refresh-status');
-    if (!slot) return;
+    // Filled again, a status is read out again: leave it while it says this.
+    if (!slot || (deferred && slot.textContent === DEFERRED)) return;
     slot.replaceChildren();
     if (deferred) {
-      slot.append('this page changed. it refreshes after your comment.');
+      slot.append(DEFERRED);
       return;
     }
     const announce = lastChanged && !ownChange;
@@ -720,7 +751,12 @@ window.ermiteMR = (() => {
   // touched: a stream fragment or an action reply changed el in place, so what
   // its region shows is no longer what was applied last.
   function touched(el) {
-    for (const sel of [...applied.keys()]) if ($(sel)?.contains(el)) applied.delete(sel);
+    if (own.has(el)) return; // the swap of this refresh
+    for (const sel of REGIONS) {
+      if (!$(sel)?.contains(el)) continue;
+      applied.delete(sel);
+      late?.add(sel);
+    }
   }
 
   function start() {
@@ -810,7 +846,7 @@ window.ermiteMR = (() => {
     });
   }
 
-  return { core, refresher, hasDraft, fetchPage, scrollAnchor, restoreAnchor, settleAnchor, refresh, forget, touched, refreshPage, panels, start, load, reveal, openMerge, menuKey, markRead, focusFiles, stepFiles, leaveFiles, foldFiles, openFile };
+  return { core, refresher, hasDraft, fetchPage, scrollAnchor, restoreAnchor, settleAnchor, refresh, forget, touched, refreshNotice, refreshPage, panels, start, load, reveal, openMerge, menuKey, markRead, focusFiles, stepFiles, leaveFiles, foldFiles, openFile };
 })();
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window.ermiteMR.start());
