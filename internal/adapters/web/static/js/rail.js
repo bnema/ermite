@@ -45,7 +45,7 @@
   }
   function paint() {
     release();
-    const modal = open && !!rail && narrow.matches && phone.matches;
+    const modal = open && narrow.matches && phone.matches;
     document.body.classList.toggle('rail-open', open && !!rail);
     document.documentElement.classList.toggle('rail-hidden', !wideOpen);
     document.body.classList.toggle('rail-modal', modal);
