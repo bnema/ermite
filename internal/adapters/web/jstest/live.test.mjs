@@ -739,12 +739,17 @@ test('gap with regions uses refresh rather than an immediate reload', async (t) 
   assert.equal(p.swaps.length, 1);
 });
 
-test('gap on the MR page keeps its existing reload behavior even with regions', async (t) => {
+test('refresh and gap on the MR page call its refresher and do not reload', async (t) => {
   const p = refreshPage(t);
   p.document.querySelector = (sel) => sel === '#diffs[data-mr]' ? {} : sel === '.work' ? p.work : null;
+  let calls = 0, forgotten = 0;
+  window.ermiteMR = { refresh() { calls++; }, forget() { forgotten++; } };
+  p.live.refresh();
   p.live.gap();
   t.mock.timers.tick(300);
-  assert.equal(p.reloads.length, 1);
+  assert.equal(calls, 2);
+  assert.equal(forgotten, 1, 'only a gap drops what was applied');
+  assert.equal(p.reloads.length, 0);
   assert.equal(p.fetches.length, 0);
 });
 

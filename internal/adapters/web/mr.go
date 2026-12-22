@@ -4,6 +4,8 @@ package web
 
 import (
 	"context"
+	"fmt"
+	"hash/fnv"
 	"html"
 	"html/template"
 	"io"
@@ -402,6 +404,21 @@ func stateName(s domain.MRState) string {
 		return "closed"
 	}
 	return "unknown"
+}
+
+// notesRev adds a thread to the revision of the notes of a file.
+func notesRev(rev string, v CommentView) string {
+	h := fnv.New64a()
+	var add func(CommentView)
+	add = func(c CommentView) {
+		_, _ = fmt.Fprintf(h, "%q %t %q %q;", c.ID, c.Resolved, c.Verdict, c.Body)
+		for _, r := range c.Replies {
+			add(r)
+		}
+	}
+	_, _ = h.Write([]byte(rev))
+	add(v)
+	return strconv.FormatUint(h.Sum64(), 36)
 }
 
 func modeName(m domain.MergeMode) string {
@@ -1109,6 +1126,9 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 		v := view(c, canWrite && !c.Deleted)
 		general := c.Path == ""
 		fi, listed := fileAt[c.Path]
+		if !general && listed {
+			p.Files[fi].NotesRev = notesRev(p.Files[fi].NotesRev, v)
+		}
 		if !general && listed && p.Files[fi].Lazy {
 			// Its file comes with its window, and the comment with it.
 			continue

@@ -603,3 +603,17 @@ func TestMRZeroFilesPresentation(t *testing.T) {
 	assert.NotNil(t, mrPageRail(p))
 	assert.Contains(t, renderToString(t, mrVerdictFact(p, false)), " hidden")
 }
+
+func TestMRNotesRev(t *testing.T) {
+	t.Parallel()
+	note := CommentView{ID: "1", Body: "a"}
+	rev := notesRev("", note)
+	assert.Equal(t, rev, notesRev("", note))
+	for name, changed := range map[string]CommentView{
+		"edited":   {ID: "1", Body: "b"},
+		"resolved": {ID: "1", Body: "a", Resolved: true},
+		"replied":  {ID: "1", Body: "a", Replies: []CommentView{{ID: "2"}}},
+	} {
+		assert.NotEqual(t, rev, notesRev("", changed), name)
+	}
+}

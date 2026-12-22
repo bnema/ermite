@@ -106,7 +106,7 @@ templ Live(l Layout) {
            htmx:sse:before:connection -> ermiteLive.gate(event);
            home-list, repo-last-push, refs-list, commits-head, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
-           mr-head -> ermiteMR.headChanged();
+           mr-head -> ermiteMR.refresh();
            gap -> ermiteLive.gap()"
 		></span>
 	}

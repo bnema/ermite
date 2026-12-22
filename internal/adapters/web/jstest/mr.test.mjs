@@ -572,7 +572,7 @@ test('intercepted Cancel resets the entire comment form', () => {
   globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
   try {
     window.ermiteMR.start();
-    window.ermiteMR.headChanged();
+    window.ermiteMR.refresh();
     handlers.click({ target: { closest: () => cancel }, preventDefault() { prevented = true; } });
     assert.equal(prevented, true);
     assert.equal(reset, 1);
@@ -673,4 +673,105 @@ test('an action completed during GET invalidates it even with no actions left in
     const fresh = c.tick(); resolve('fresh'); await fresh;
     assert.equal(applied, 1);
   } finally { c.restore(); }
+});
+
+// A merge request page as refreshPage sees it: one element a region, whose
+// server HTML and stream address the test chooses.
+function mrPageHarness() {
+  const selectors = ['#mr-head-facts', '#mr-desc', '.mr-footer', '#mr-range', '.mr-bar', '#mr-diff-notices', '#diffs', '#mr-comments', '.hint-live'];
+  const keys = ['document', 'ermiteLive', 'ermiteLazy', 'ermiteComments', 'ermite', 'ermiteRailPanel', 'scrollBy', 'scrollTo', 'innerWidth', 'innerHeight', 'scrollY', 'location', 'matchMedia'];
+  const saved = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
+  const node = (sel, html) => ({ sel, outerHTML: html, dataset: {}, classList: { toggle() {}, contains: () => false },
+    address: '/-/events?topic=repo:demo&head=a',
+    getAttribute(name) { return name === 'hx-sse:connect' ? this.address : null; },
+    querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, left: 0, width: 0, bottom: 0 }),
+    contains: () => false, setAttribute() {}, prepend() {}, addEventListener() {} });
+  const make = (html = {}) => {
+    const nodes = new Map(selectors.map((sel) => [sel, node(sel, html[sel] ?? sel)]));
+    return { nodes, body: { dataset: {} }, querySelector: (s) => nodes.get(s) ?? null, querySelectorAll: () => [] };
+  };
+  const live = make();
+  const replaced = [];
+  let resets = 0;
+  globalThis.document = { activeElement: null, body: live.body, querySelector: live.querySelector, querySelectorAll: () => [],
+    elementFromPoint: () => null, documentElement: { scrollHeight: 0 }, createElement: () => ({ setAttribute() {}, append() {}, addEventListener() {} }) };
+  globalThis.ermiteLive = { replaceRegion: async (old, fresh) => { replaced.push(old.sel); live.nodes.set(old.sel, fresh); } };
+  globalThis.ermiteLazy = { reset() { resets++; }, watch() {} };
+  globalThis.ermiteComments = { preserveOpen() {} };
+  globalThis.ermite = undefined; globalThis.ermiteRailPanel = undefined;
+  globalThis.scrollBy = globalThis.scrollTo = () => {};
+  globalThis.innerWidth = 1000; globalThis.innerHeight = 0; globalThis.scrollY = 0;
+  globalThis.location = { href: 'https://forge.test/demo/merge-requests/1' };
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+  return { make, replaced, get resets() { return resets; }, restore: () => Object.assign(globalThis, saved) };
+}
+
+test('a refresh replaces only what the server changed; header and description follow', async () => {
+  const h = mrPageHarness();
+  const time = (words) => `<time datetime="x">${words}</time>`;
+  try {
+    const apply = async (html, address) => {
+      const page = h.make(html);
+      if (address) page.nodes.get('.hint-live').address = address;
+      h.replaced.length = 0;
+      await window.ermiteMR.refreshPage(page);
+      return [...h.replaced];
+    };
+    // No baseline yet: everything but the stream, whose address is the same.
+    const first = await apply({ '#mr-comments': time('1 min ago') });
+    assert.ok(first.includes('#diffs') && first.includes('#mr-head-facts') && first.includes('#mr-desc'));
+    assert.ok(!first.includes('.hint-live'));
+    assert.equal(h.resets, 1);
+    assert.deepEqual(await apply({ '#mr-comments': time('2 min ago') }, '/-/events?topic=repo:demo&head=a&after=9'), [],
+      'the same page, older words and a cursor: nothing to do');
+    assert.equal(h.resets, 1, 'the lazy windows stay');
+    // A stream fragment changed the comments in place: they are replaced again.
+    const comments = document.querySelector('#mr-comments'), inside = {};
+    comments.contains = (el) => el === inside;
+    window.ermiteMR.touched(inside);
+    assert.deepEqual(await apply({ '#mr-comments': time('2 min ago') }), ['#mr-comments']);
+    assert.deepEqual(await apply({ '#mr-comments': time('2 min ago'), '#mr-head-facts': 'retitled', '#mr-desc': 'rewritten' }),
+      ['#mr-head-facts', '#mr-desc']);
+    assert.equal(h.resets, 1);
+    const moved = await apply({ '#mr-comments': time('2 min ago'), '#mr-head-facts': 'retitled', '#mr-desc': 'rewritten', '#diffs': 'new diff' },
+      '/-/events?topic=repo:demo&head=b');
+    assert.deepEqual(moved, ['#diffs', '.hint-live']);
+    assert.equal(h.resets, 2);
+    window.ermiteMR.forget();
+    const all = await apply({ '#diffs': 'new diff' }, '/-/events?topic=repo:demo&head=b');
+    assert.ok(all.includes('#mr-comments') && all.includes('#diffs'), 'after a gap everything is replaced');
+    // The open count of a tab follows, the tab itself stays.
+    const count = { textContent: '1 open', replaceWith(next) { this.textContent = next.textContent; } };
+    const tab = (c) => ({ getAttribute: () => 'g m', querySelector: () => c });
+    const page = h.make({ '#diffs': 'new diff' });
+    page.nodes.get('.hint-live').address = '/-/events?topic=repo:demo&head=b';
+    page.querySelectorAll = (s) => s === '.hdr .tabs a[data-key]' ? [tab({ textContent: '2 open' })] : [];
+    document.querySelectorAll = (s) => s === '.hdr .tabs a[data-key]' ? [tab(count)] : [];
+    document.importNode = (n) => n;
+    await window.ermiteMR.refreshPage(page);
+    assert.equal(count.textContent, '2 open');
+  } finally { h.restore(); }
+});
+
+test('an open draft holds the refresh of the page and loses nothing', async () => {
+  const saved = globalThis.document, c = clock();
+  const text = { value: 'unsent', defaultValue: '' };
+  const slot = [];
+  const status = { replaceChildren() { slot.length = 0; }, append: (v) => slot.push(v) };
+  const shared = window.ermiteMR;
+  // A fresh instance: the scheduler of the shared one holds earlier timers. It
+  // is loaded on a page without a diff, so that it does not start.
+  globalThis.document = { readyState: 'complete', querySelector: () => null };
+  new Function(readFileSync(new URL('../static/js/mr.js', import.meta.url), 'utf8'))();
+  globalThis.document = { activeElement: null,
+    querySelector: (s) => s === '#diffs[data-mr]' ? {} : s === '#mr-refresh-status' ? status : null,
+    querySelectorAll: () => [text] };
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async () => assert.fail('no read during a draft');
+  try {
+    window.ermiteMR.refresh();
+    await c.tick();
+    assert.deepEqual(slot, ['this page changed. it refreshes after your comment.']);
+    assert.equal(text.value, 'unsent');
+  } finally { globalThis.fetch = savedFetch; globalThis.document = saved; window.ermiteMR = shared; c.restore(); }
 });

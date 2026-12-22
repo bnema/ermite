@@ -1584,6 +1584,7 @@ window.ermiteLive = (() => {
           }, 60000);
         }
         const old = el.id && document.getElementById(el.id);
+        if (old) window.ermiteMR?.touched?.(old);
         const had = old ? where(old) : null; // the focus is inside what is replaced
         if (el.hasAttribute('data-gone')) {
           const after = old?.nextElementSibling, before = old?.previousElementSibling;
@@ -1642,14 +1643,20 @@ window.ermiteLive = (() => {
     },
     // refresh handles a content-free change signal. It re-reads this URL and
     // morphs only marked regions; pages without any keep the full reload.
+    // The merge request page has its own refresher (ermiteMR), which keeps
+    // drafts, lazy windows and the scroll.
     refresh() {
+      if (document.querySelector('#diffs[data-mr]') && window.ermiteMR) return window.ermiteMR.refresh();
       if (!regions().length) return this.reload();
       pageRefresh.request();
     },
-    // A gap reloads pages that still use fragment swaps and the MR page, which
-    // has its own refresh scheduler. Other marked pages use the whole-page read.
+    // A gap reloads pages that still use fragment swaps. The MR page and the
+    // marked pages read themselves again.
     gap() {
-      if (regions().length && !document.querySelector('#diffs[data-mr]')) this.refresh();
+      const mr = !!document.querySelector('#diffs[data-mr]');
+      // Fragments may be lost: nothing shown on the MR page can be trusted.
+      if (mr) window.ermiteMR?.forget?.();
+      if (mr || regions().length) this.refresh();
       else this.reload();
     },
     // It never interrupts an action of the page: one that starts cancels the

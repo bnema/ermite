@@ -140,7 +140,7 @@ func TestWebMergeRequestPagesRender(t *testing.T) {
 	assert.Contains(t, mr.body, "fast-forward, squash")
 	// The description is Markdown, rendered as a README: no raw HTML, no
 	// script URL; its heading ids keep apart from the ids of the page.
-	assert.Contains(t, mr.body, `<article class="mr-desc prose" aria-label="description" hx-ignore>`)
+	assert.Contains(t, mr.body, `<article id="mr-desc" class="mr-desc prose" aria-label="description" hx-ignore>`)
 	assert.Contains(t, mr.body, `<h2 id="mr-desc-summary">Summary</h2>`)
 	assert.Contains(t, mr.body, `<strong>things</strong>`)
 	assert.Contains(t, mr.body, `<code>Find()</code>`)
