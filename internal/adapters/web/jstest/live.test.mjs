@@ -929,6 +929,22 @@ test('a second swap rejection still restores state after the first morph', async
   assert.equal(p.reloads.length, 1, 'the later failure still takes the fatal path');
 });
 
+test('an action shorter than the reload delay also replaces the reload of a failed read', async (t) => {
+  const p = refreshPage(t, { responses: [response('', { status: 500 }), response(pageHTML())] });
+  const ctx = { sourceElement: { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' } };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(50);
+  emit(p.listeners, 'htmx:before:request', { detail: { ctx } });
+  t.mock.timers.tick(100);
+  emit(p.listeners, 'htmx:finally:request', { detail: { ctx } });
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.fetches.length, 2);
+  assert.equal(p.reloads.length, 0);
+});
+
 test('a reload waits for an action on a page without regions too', async (t) => {
   const p = refreshPage(t, { marked: false });
   const ctx = { sourceElement: { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' } };

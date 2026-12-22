@@ -1177,7 +1177,7 @@ window.ermiteLive = (() => {
   window.addEventListener?.('htmx:sse:after:connection', (event) => {
     if (event.target.matches?.('.hint-live')) connection = event.detail.connection;
   });
-  let reloading = false;
+  let reloadTimer = 0;
   let stopped = false;
   // The page's own actions (htmx action forms) already show their result:
   // the "… — reload" notice of the event they cause is dropped while one is
@@ -1195,6 +1195,8 @@ window.ermiteLive = (() => {
     const ctx = event.detail?.ctx;
     if (!isAction(ctx) || pageRefresh?.active(ctx)) return;
     ownInFlight++;
+    clearTimeout(reloadTimer);
+    reloadTimer = 0;
     pageRefresh.actionStarted(ctx, regions().length > 0 || pageRefresh.active());
   });
   window.addEventListener?.('htmx:finally:request', (event) => {
@@ -1650,16 +1652,14 @@ window.ermiteLive = (() => {
       if (regions().length && !document.querySelector('#diffs[data-mr]')) this.refresh();
       else this.reload();
     },
-    // It never interrupts an action of the page: it waits for it to settle. With
-    // replaceable (a failed page read), the read that follows an action takes
-    // its place.
+    // It never interrupts an action of the page: one that starts cancels the
+    // timer, and the reload comes back once it settles. With replaceable (a
+    // failed page read), the read that follows the action takes its place.
     reload(replaceable = false) {
       if (!replaceable) reloadDue = true;
-      if (reloading || ownInFlight) return;
-      reloading = true;
-      setTimeout(() => {
-        reloading = false;
-        if (ownInFlight) return;
+      if (reloadTimer || ownInFlight) return;
+      reloadTimer = setTimeout(() => {
+        reloadTimer = 0;
         reloadDue = false;
         if (window.ermiteLive.canReload?.() !== false) location.reload();
       }, 300);
