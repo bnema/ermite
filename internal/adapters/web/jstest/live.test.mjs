@@ -10,7 +10,20 @@ const src = readFileSync(new URL('../static/js/ermite.js', import.meta.url), 'ut
 const start = src.indexOf('window.ermiteLive = ');
 const liveSource = src.slice(start, src.indexOf('// Repository identity', start));
 
+// keepGlobals puts back, after the test, the globals a fake replaces.
+function keepGlobals(t) {
+  const names = ['window', 'document', 'location', 'fetch', 'DOMParser', 'getComputedStyle', 'AbortSignal'];
+  const saved = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  t.after(() => {
+    for (const [name, value] of saved) {
+      if (value) Object.defineProperty(globalThis, name, value);
+      else delete globalThis[name];
+    }
+  });
+}
+
 function setup(t) {
+  keepGlobals(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const hint = { dataset: { state: 'connecting' } };
   const listeners = {};
@@ -276,6 +289,7 @@ test('fresh home rows expire after a minute; later swaps still prepend and get a
 });
 
 test('the notice of an event caused by the page\'s own action is dropped', (t) => {
+  keepGlobals(t);
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const listeners = {};
   globalThis.window = { addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); } };
@@ -340,14 +354,7 @@ test('replaceRegion keeps the stream across a live swap and deletes other region
 function refreshPage(t, { marked = true, responses = [] } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(Math, 'random', () => 0);
-  const names = ['window', 'document', 'location', 'fetch', 'DOMParser', 'getComputedStyle', 'AbortSignal'];
-  const saved = Object.fromEntries(names.map((name) => [name, globalThis[name]]));
-  t.after(() => {
-    for (const [name, value] of Object.entries(saved)) {
-      if (value === undefined) delete globalThis[name];
-      else globalThis[name] = value;
-    }
-  });
+  keepGlobals(t);
   const listeners = {};
   const old = element('section', 'live', marked);
   const draft = element('textarea', 'draft');
@@ -384,7 +391,7 @@ function refreshPage(t, { marked = true, responses = [] } = {}) {
           ctx.target.isConnected = true;
         } else if (ctx.swap.startsWith('delete')) {
           ctx.target.removed = true;
-          ctx.target.isConnected = false;
+          ctx.target.remove();
         }
       },
       process() {},
@@ -429,11 +436,11 @@ function element(tag, id = '', live = false) {
       return null;
     },
     querySelectorAll(sel) {
-      if (sel === '.rail-controls, .rail-context, .rail-backdrop') {
+      if (sel === '.rail-context') {
         const out = [];
         const walk = (node) => {
           for (const child of node.children) {
-            if (/(?:^|\s)(?:rail-controls|rail-context|rail-backdrop)(?:\s|$)/.test(child.className)) out.push(child);
+            if (child.className.split(' ').includes('rail-context')) out.push(child);
             walk(child);
           }
         };
@@ -442,7 +449,7 @@ function element(tag, id = '', live = false) {
       }
       return [];
     },
-    append(child) { this.children.push(child); child.parentElement = this; },
+    append(...els) { for (const child of els) { this.children.push(child); child.parentElement = this; } },
     remove() {
       if (!this.parentElement) return;
       this.parentElement.children = this.parentElement.children.filter((child) => child !== this);
@@ -462,7 +469,7 @@ function element(tag, id = '', live = false) {
     focus() { document.activeElement = this; },
     get outerHTML() {
       const at = [...attrs].map(([k, v]) => ` ${k}="${v}"`).join('');
-      return `<${tag}${at}>${this.text || ''}</${tag}>`;
+      return `<${tag}${at}>${this.text || ''}${this.children.map((c) => c.outerHTML).join('')}</${tag}>`;
     },
   };
 }
@@ -665,9 +672,9 @@ test('a reload veto is preserved without forcing a region read', async (t) => {
   assert.equal(p.fetches.length, 1, 'an explicit refresh remains allowed');
 });
 
-test('a scheduled reload waits for an action and re-reads first', async (t) => {
+test('the reload of a failed read gives way to the read that follows an action', async (t) => {
   const p = refreshPage(t, { responses: [response(pageHTML())] });
-  p.live.reload();
+  p.live.reload(true);
   const form = { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' };
   const event = { detail: { ctx: { sourceElement: form } } };
   emit(p.listeners, 'htmx:before:request', event);
@@ -687,7 +694,7 @@ test('a changed action form still finishes its recorded context', async (t) => {
   const event = { detail: { ctx: { sourceElement: form } } };
   emit(p.listeners, 'htmx:before:request', event);
   form.matches = () => false;
-  p.live.reload();
+  p.live.reload(true);
   t.mock.timers.tick(300);
   assert.equal(p.reloads.length, 0, 'reload waits for the own action');
   emit(p.listeners, 'htmx:finally:request', event);
@@ -822,6 +829,7 @@ test('full disclosure preservation enumerates each side once', async (t) => {
   const freshOwner = element('div', 'owner');
   const oldDetails = details(oldOwner);
   const freshDetails = details(freshOwner);
+  freshDetails[3].removeAttribute('open');
   p.old.querySelectorAll = (sel) => { if (sel === 'details') { oldReads++; return oldDetails; } return []; };
   const fresh = element('section', 'live', true);
   fresh.querySelectorAll = (sel) => { if (sel === 'details') { freshReads++; return freshDetails; } return []; };
@@ -861,10 +869,7 @@ for (const mode of ['add', 'morph', 'remove']) test(`refresh ${mode} rail`, asyn
     const toggles = [];
     let panel = 0;
     p.work.classList.toggle = (name, on) => toggles.push([name, on]);
-    p.work.querySelector = (sel) => sel === ':scope > aside.rail'
-      ? (mode === 'add' ? null : rail) : null;
     if (mode !== 'add') p.work.append(rail);
-    if (mode === 'add') p.work.querySelector = () => null;
     window.ermiteRailPanel = { refresh() { panel++; } };
     const html = pageHTML() + (mode === 'remove' ? '' : '<div class="work"><aside class="rail">rail</aside></div>');
     globalThis.fetch = async () => response(html);
@@ -897,10 +902,14 @@ test('a second swap rejection still restores state after the first morph', async
   };
   p.document.querySelector = (sel) => sel === '[data-rows] > [data-cursor]' ? rows[0] : sel === '.work' ? p.work : null;
   window.ermite.hide = () => {};
+  const status = element('div', 'live-status');
+  p.document.getElementById = (id) => id === 'live-status' ? status : id === 'filter' ? filter : null;
   let calls = 0;
   window.htmx.swap = async (ctx) => {
     p.swaps.push(ctx);
     if (++calls === 2) throw new Error('second failed');
+    p.document.scrollingElement.scrollTop = 0;
+    filter.value = '';
     ctx.target.text = 'changed';
     ctx.target.isConnected = true;
   };
@@ -912,11 +921,89 @@ test('a second swap rejection still restores state after the first morph', async
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(p.swaps.length, 2);
   assert.equal(p.document.scrollingElement.scrollTop, 80, 'scroll is restored in finally');
+  assert.equal(status.textContent, '', 'a page left half updated is not announced');
   assert.equal(filter.value, 'needle', 'the filter is restored in finally');
   assert.equal(rows[0].hasAttribute('data-cursor'), false, 'the hidden cursor is repaired in finally');
   assert.equal(rows[1].hasAttribute('data-cursor'), true, 'the first visible row gets the cursor');
   t.mock.timers.tick(300);
   assert.equal(p.reloads.length, 1, 'the later failure still takes the fatal path');
+});
+
+test('a reload waits for an action on a page without regions too', async (t) => {
+  const p = refreshPage(t, { marked: false });
+  const ctx = { sourceElement: { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' } };
+  p.live.reload();
+  emit(p.listeners, 'htmx:before:request', { detail: { ctx } });
+  t.mock.timers.tick(300);
+  assert.equal(p.reloads.length, 0);
+  emit(p.listeners, 'htmx:finally:request', { detail: { ctx } });
+  t.mock.timers.tick(300);
+  assert.equal(p.reloads.length, 1);
+});
+
+test('the wait asked by the server holds for a read that an action superseded', async (t) => {
+  const p = refreshPage(t, { responses: [response('', { status: 429, retryAfter: '5' }), response(pageHTML())] });
+  const ctx = { sourceElement: { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' } };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  emit(p.listeners, 'htmx:before:request', { detail: { ctx } });
+  await new Promise((resolve) => setImmediate(resolve));
+  emit(p.listeners, 'htmx:finally:request', { detail: { ctx } });
+  t.mock.timers.tick(4999);
+  assert.equal(p.fetches.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(p.fetches.length, 2);
+});
+
+test('a refused stream still reloads the page after the action it waited for', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML())] });
+  const ctx = { sourceElement: { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' } };
+  emit(p.listeners, 'htmx:before:request', { detail: { ctx } });
+  p.live.error(401);
+  t.mock.timers.tick(5000);
+  assert.equal(p.reloads.length, 0, 'the action is not interrupted');
+  emit(p.listeners, 'htmx:finally:request', { detail: { ctx } });
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.reloads.length, 1, 'a page read cannot replace this reload');
+});
+
+test('a change of the rail alone is announced', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML('') + '<div class="work"><aside class="rail">refs</aside></div>')] });
+  const rail = element('aside');
+  rail.className = 'rail';
+  const section = element('section');
+  section.text = 'old title';
+  rail.append(section);
+  p.work.append(rail);
+  const swap = window.htmx.swap;
+  window.htmx.swap = async (ctx) => { if (ctx.target === rail) section.text = 'new title'; else await swap(ctx); };
+  const status = element('div', 'live-status');
+  p.document.getElementById = (id) => id === 'live-status' ? status : null;
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(status.textContent, 'page updated');
+});
+
+test('an action during the removal of the rail leaves no trace of the rail', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML())] });
+  const rail = element('aside');
+  rail.className = 'rail';
+  p.work.append(rail);
+  const toggles = [];
+  p.work.classList.toggle = (name, on) => toggles.push([name, on]);
+  const swap = window.htmx.swap;
+  window.htmx.swap = async (ctx) => {
+    await swap(ctx);
+    if (ctx.target !== rail) return;
+    const source = { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' };
+    emit(p.listeners, 'htmx:before:request', { detail: { ctx: { sourceElement: source } } });
+  };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(toggles, [['has-rail', false]]);
 });
 
 test('preflight rejects a later bad region before the first swap', async (t) => {

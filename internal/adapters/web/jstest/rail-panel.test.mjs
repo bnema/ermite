@@ -51,6 +51,7 @@ function setup(phone = false, { wide = false, storage = new Map(), refused = fal
   const api = window.ermiteRailPanel;
   return { api, rail, trigger: header.children[0], closeButton: rail.children[0].children[0], main, document, media, mobile, body,
     refresh: () => observer(),
+    leave() { rail.isConnected = false; work.children = [main]; current = null; observer(); },
     replace() { const next = new Element('aside'); next.setAttribute('aria-label', 'Context'); work.children = [main, next]; next.parentElement = work; current = next; observer(); return next; } };
 }
 
@@ -105,6 +106,18 @@ for (const phone of [false, true]) test(`live refresh retains open and closed st
   assert.equal(next.children.length, 1, 'controls are not duplicated');
   s.api.close(false); s.replace();
   assert.equal(s.trigger.getAttribute('aria-expanded'), 'false');
+});
+
+test('an open phone sheet that goes away frees the page and comes back closed', () => {
+  const s = setup(true);
+  s.trigger.events.click();
+  s.leave();
+  assert.equal(s.body.classes.has('rail-modal'), false);
+  assert.equal(s.main.inert, false);
+  s.document.keydown({ key: 'Tab', preventDefault() { assert.fail('Tab is free'); } });
+  const next = s.replace();
+  assert.equal(s.trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(next.getAttribute('aria-modal'), undefined);
 });
 
 test('a tabs-only morph restores the toggle without duplicating it', () => {

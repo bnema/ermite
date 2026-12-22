@@ -45,7 +45,7 @@
   }
   function paint() {
     release();
-    const modal = open && narrow.matches && phone.matches;
+    const modal = open && !!rail && narrow.matches && phone.matches;
     document.body.classList.toggle('rail-open', open && !!rail);
     document.documentElement.classList.toggle('rail-hidden', !wideOpen);
     document.body.classList.toggle('rail-modal', modal);
@@ -57,7 +57,8 @@
       rail.setAttribute('aria-modal', 'true');
       for (let node = rail; node.parentElement; node = node.parentElement) {
         for (const sibling of node.parentElement.children) {
-          if (sibling === node || sibling === backdrop) continue;
+          // the status region of the live updates still speaks
+          if (sibling === node || sibling === backdrop || sibling.id === 'live-status') continue;
           inert.push([sibling, sibling.inert]);
           sibling.inert = true;
         }
@@ -105,7 +106,12 @@
         attached = null;
         original = null;
       }
-      if (!rail) { paint(); return; }
+      if (!rail) {
+        // a sheet that went away does not come back open by itself
+        open = narrow.matches ? false : wideOpen;
+        paint();
+        return;
+      }
       original ??= { role: rail.getAttribute('role'), 'aria-label': rail.getAttribute('aria-label') };
       rail.id ||= 'context-rail';
       rail.tabIndex = -1;

@@ -1189,7 +1189,8 @@ window.ermiteLive = (() => {
   // MR has its own scheduler and action hooks. The scheduler's map is the one
   // membership record; finishing never re-reads the form's attributes.
   let pageRefresh;
-  let reloadWaiting = false;
+  // A reload that must happen, once the page's own actions have settled.
+  let reloadDue = false;
   window.addEventListener?.('htmx:before:request', (event) => {
     const ctx = event.detail?.ctx;
     if (!isAction(ctx) || pageRefresh?.active(ctx)) return;
@@ -1201,13 +1202,8 @@ window.ermiteLive = (() => {
     if (!pageRefresh?.active(ctx)) return;
     ownInFlight = Math.max(0, ownInFlight - 1);
     ownUntil = Date.now() + OWN_GRACE;
-    if (!pageRefresh?.actionFinished(ctx)) return;
-    if (reloadWaiting && !pageRefresh.active()) {
-      reloadWaiting = false;
-      if (window.ermiteLive.canReload?.() === false) return;
-      if (regions().length) pageRefresh.request();
-      else window.ermiteLive.reload();
-    }
+    pageRefresh.actionFinished(ctx);
+    if (reloadDue && !ownInFlight) window.ermiteLive.reload();
   });
   const ownAction = () => ownInFlight > 0 || Date.now() < ownUntil;
   const ownNotice = (el) => el.id === 'mr-notice' && ownAction();
@@ -1359,7 +1355,8 @@ window.ermiteLive = (() => {
     }
   };
   // A retryable failure asks the scheduler for another turn; all other
-  // failures mean that this URL no longer represents the same page.
+  // failures mean that this URL no longer represents the same page. The wait the
+  // server asked for also holds for a read that an action has superseded.
   let retryDelay = 0;
   let failures = 0;
   const retry = (header) => {
@@ -1442,7 +1439,10 @@ window.ermiteLive = (() => {
     const scroller = pageScroller();
     const scroll = scroller && { left: scroller.scrollLeft, top: scroller.scrollTop };
     const railScroll = oldRail?.scrollTop;
-    const before = currentRegions.map(regionHTML);
+    // What the reader sees: the regions, and the rail without its controls.
+    const content = () => [...currentRegions, ...(work?.querySelector(':scope > aside.rail')?.children || [])]
+      .filter((el) => !el.matches('.rail-controls')).map(regionHTML).join('');
+    const before = content();
     for (const { old, fresh } of pairs) {
       copyOpen(old, fresh, true);
       if (fresh.hasAttribute('autofocus')) fresh.removeAttribute('autofocus');
@@ -1472,7 +1472,6 @@ window.ermiteLive = (() => {
       }
       morphed ||= !!oldRail !== !!freshRail;
       if (!current()) return false;
-      work?.classList.toggle('has-rail', !!freshRail);
       document.title = page.title;
     } finally {
       if (morphed) {
@@ -1483,6 +1482,8 @@ window.ermiteLive = (() => {
         }
         reapplyFilters();
         restoreCursor(cursor);
+        // From the page itself: an interrupted batch may have removed the rail.
+        work?.classList.toggle('has-rail', !!work.querySelector(':scope > aside.rail'));
         window.ermiteRailPanel?.refresh();
         // The focus is lost when its element was replaced, and also when it was
         // taken out and put back (the close button of the panel). A focus the
@@ -1502,16 +1503,16 @@ window.ermiteLive = (() => {
         }
         const rail = work?.querySelector(':scope > aside.rail');
         if (rail && railScroll != null) rail.scrollTop = railScroll;
-        if (!ownAction() && currentRegions.some((old, i) => regionHTML(old) !== before[i])) announce();
-        failures = 0;
-        retryDelay = 0;
       }
     }
+    // Only a batch applied whole gets here.
+    failures = 0;
+    if (!ownAction() && content() !== before) announce();
   }
   pageRefresh = refresher({ fetchPage, apply: refreshPage,
     failed: (error) => {
       if (error?.retry) return true;
-      window.ermiteLive.reload();
+      window.ermiteLive.reload(true);
       return false;
     },
     delay: () => retryDelay || 300 + Math.floor(Math.random() * 701),
@@ -1649,13 +1650,17 @@ window.ermiteLive = (() => {
       if (regions().length && !document.querySelector('#diffs[data-mr]')) this.refresh();
       else this.reload();
     },
-    reload() {
-      if (reloading) return;
-      if (pageRefresh?.active()) { reloadWaiting = true; return; }
+    // It never interrupts an action of the page: it waits for it to settle. With
+    // replaceable (a failed page read), the read that follows an action takes
+    // its place.
+    reload(replaceable = false) {
+      if (!replaceable) reloadDue = true;
+      if (reloading || ownInFlight) return;
       reloading = true;
       setTimeout(() => {
         reloading = false;
-        if (pageRefresh?.active()) { reloadWaiting = true; return; }
+        if (ownInFlight) return;
+        reloadDue = false;
         if (window.ermiteLive.canReload?.() !== false) location.reload();
       }, 300);
     },
