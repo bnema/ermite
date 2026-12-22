@@ -93,6 +93,7 @@ func (s *Server) releaseList(ctx context.Context, r *http.Request) (templ.Compon
 	}
 	l := s.repoLayout(ctx, d, "releases")
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=releases")
+	l.LiveRegions = true
 	l.Title = "Releases · " + d.name()
 	l.Crumbs = append(l.Crumbs, Crumb{Label: "releases", Current: true})
 	return Releases(l, p), http.StatusOK, nil
@@ -131,6 +132,7 @@ func (s *Server) releaseShow(ctx context.Context, r *http.Request) (templ.Compon
 	}
 	l := s.repoLayout(ctx, d, "releases")
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=release")
+	l.LiveRegions = true
 	l.Title = rel.Tag + " · " + d.name()
 	l.Crumbs = append(l.Crumbs, Crumb{Label: "releases", Href: releasesBase(d.name())}, Crumb{Label: rel.Tag, Current: true})
 	return ReleaseDetail(l, p), http.StatusOK, nil

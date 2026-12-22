@@ -68,9 +68,10 @@ import (
 //	                The replacement stream uses the new head for CI filtering.
 //	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
 //	                something changed, with the link that reloads the page
-//	refresh         data: refresh, on the issue list, issue pages and merge request
-//	                list when an event changes something they display. The content-free signal makes
-//	                ermiteLive read the page again and morph its live regions.
+//	refresh         data: refresh, on the issue list, issue pages, merge request
+//	                list and release pages when an event changes something they display. The
+//	                content-free signal makes ermiteLive read the page again and morph its
+//	                live regions.
 //	ci-run          data: <tr id="run-<id>">…</tr> (the list of runs),
 //	                <section id="recent-actions">…</section> (the rail of the summary) or
 //	                <div id="run-body">…</div> (one run)

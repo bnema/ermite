@@ -16,62 +16,66 @@ templ ReleaseBadges(r ReleaseRow) {
 templ Releases(l Layout, p ReleaseListPage) {
 	@Shell(l, nil) {
 		<h1>Releases</h1>
-		if len(p.Rows) == 0 {
-			<p class="dim">no releases yet.</p>
-		} else {
-			<table class="list" aria-label="Releases">
-				<thead><tr><th>tag</th><th class="c-main">title</th><th>published</th><th>assets</th></tr></thead>
-				<tbody>
-					for _, r := range p.Rows {
-						<tr>
-							<td><a href={ templ.SafeURL(r.Href) }>{ r.Tag }</a></td>
-							<td class="c-main">{ r.Title } @ReleaseBadges(r)</td>
-							<td>{ r.Published }</td><td>{ itoa(r.AssetCount) }</td>
-						</tr>
-					}
-				</tbody>
-			</table>
-		}
-		if p.Older != "" {
-			<p class="more"><a href={ templ.SafeURL(p.Older) } rel="next">older releases</a></p>
-		}
+		<div id="release-list" data-live-region>
+			if len(p.Rows) == 0 {
+				<p class="dim">no releases yet.</p>
+			} else {
+				<table class="list" aria-label="Releases">
+					<thead><tr><th>tag</th><th class="c-main">title</th><th>published</th><th>assets</th></tr></thead>
+					<tbody>
+						for _, r := range p.Rows {
+							<tr>
+								<td><a href={ templ.SafeURL(r.Href) }>{ r.Tag }</a></td>
+								<td class="c-main">{ r.Title } @ReleaseBadges(r)</td>
+								<td>{ r.Published }</td><td>{ itoa(r.AssetCount) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+			if p.Older != "" {
+				<p class="more"><a href={ templ.SafeURL(p.Older) } rel="next">older releases</a></p>
+			}
+		</div>
 	}
 }
 
 templ ReleaseDetail(l Layout, p ReleaseDetailPage) {
 	@Shell(l, nil) {
-		<section class="mr-card">
-			<header class="show mr-h">
-				<h1>{ p.Title }</h1>
-				<dl class="kv show-kv">
-					<dt>tag</dt>
-					<dd><span class="pill">{ p.Tag }</span> @ReleaseBadges(p.ReleaseRow)</dd>
-					if p.SHA != "" {
-						<dt>commit</dt>
-						<dd><a href={ templ.SafeURL(p.CommitHref) }><code>{ p.SHA }</code></a></dd>
-					} else if p.Target != "" {
-						<dt>target</dt>
-						<dd><code>{ p.Target }</code></dd>
-					}
-					<dt>published</dt>
-					<dd>{ p.Published }</dd>
-				</dl>
-			</header>
-			<article class="mr-desc prose">@templ.Raw(string(p.Notes))</article>
-		</section>
-		<h2>Assets</h2>
-		if len(p.Assets) == 0 {
-			<p class="dim">no assets.</p>
-		} else {
-			<table class="list" aria-label="Release assets">
-				<thead><tr><th class="c-main">name</th><th>size</th><th>content type</th></tr></thead>
-				<tbody>
-					for _, a := range p.Assets {
-						<tr><td class="c-main"><a href={ templ.SafeURL(a.Href) } download>{ a.Name }</a></td><td>{ a.Size }</td><td>{ a.ContentType }</td></tr>
-					}
-				</tbody>
-			</table>
-		}
-		<p><a href={ templ.SafeURL(p.SourceHref) }>Source</a></p>
+		<div id="release" data-live-region>
+			<section class="mr-card">
+				<header class="show mr-h">
+					<h1>{ p.Title }</h1>
+					<dl class="kv show-kv">
+						<dt>tag</dt>
+						<dd><span class="pill">{ p.Tag }</span> @ReleaseBadges(p.ReleaseRow)</dd>
+						if p.SHA != "" {
+							<dt>commit</dt>
+							<dd><a href={ templ.SafeURL(p.CommitHref) }><code>{ p.SHA }</code></a></dd>
+						} else if p.Target != "" {
+							<dt>target</dt>
+							<dd><code>{ p.Target }</code></dd>
+						}
+						<dt>published</dt>
+						<dd>{ p.Published }</dd>
+					</dl>
+				</header>
+				<article class="mr-desc prose">@templ.Raw(string(p.Notes))</article>
+			</section>
+			<h2>Assets</h2>
+			if len(p.Assets) == 0 {
+				<p class="dim">no assets.</p>
+			} else {
+				<table class="list" aria-label="Release assets">
+					<thead><tr><th class="c-main">name</th><th>size</th><th>content type</th></tr></thead>
+					<tbody>
+						for _, a := range p.Assets {
+							<tr><td class="c-main"><a href={ templ.SafeURL(a.Href) } download>{ a.Name }</a></td><td>{ a.Size }</td><td>{ a.ContentType }</td></tr>
+						}
+					</tbody>
+				</table>
+			}
+			<p><a href={ templ.SafeURL(p.SourceHref) }>Source</a></p>
+		</div>
 	}
 }

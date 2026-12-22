@@ -101,21 +101,41 @@ func TestMRPushedHeadSignal(t *testing.T) {
 	}
 }
 
-// Release lifecycle events invalidate release pages and the summary's release
-// fact without putting notes or asset metadata in SSE payloads.
+// Release pages refresh in place, and the summary reloads for its release fact,
+// without putting notes or asset metadata in SSE payloads.
 func TestReleaseLiveUpdates(t *testing.T) {
-	for _, ev := range []domain.Event{domain.ReleasePublished{}, domain.ReleaseUpdated{}, domain.ReleaseDeleted{}, domain.ReleaseUnpublished{}} {
-		we := ports.WatchEvent{Event: ev}
-		require.True(t, liveEvent(we), ev.EventKind())
-		for _, view := range []string{"releases", "release", "summary", "refs", "mr"} {
-			st := &liveStream{repo: "proj", view: view}
+	releases := []domain.Event{domain.ReleasePublished{}, domain.ReleaseUpdated{}, domain.ReleaseDeleted{}, domain.ReleaseUnpublished{}}
+	counts := []domain.Event{
+		domain.MergeRequestOpened{}, domain.MergeRequestMerged{}, domain.MergeRequestClosed{},
+		domain.IssueOpened{}, domain.IssueClosed{}, domain.IssueResolved{}, domain.IssueReopened{},
+	}
+	unrelated := []domain.Event{
+		domain.PushEvent{}, domain.MergeRequestEdited{}, domain.MergeRequestReady{},
+		domain.CommentAdded{}, domain.IssueEdited{}, domain.IssueCommented{},
+	}
+	cases := []struct {
+		events []domain.Event
+		view   string
+		want   []fragment
+	}{
+		{releases, "releases", refresh},
+		{releases, "release", refresh},
+		{releases, "summary", gap},
+		{releases, "refs", nil},
+		{releases, "mr", nil},
+		{counts, "releases", refresh},
+		{counts, "release", refresh},
+		{unrelated, "releases", nil},
+		{unrelated, "release", nil},
+	}
+	for _, c := range cases {
+		for _, ev := range c.events {
+			we := ports.WatchEvent{Event: ev}
+			require.True(t, liveEvent(we), ev.EventKind())
+			st := &liveStream{repo: "proj", view: c.view}
 			got, err := st.render(t.Context(), we)
 			require.NoError(t, err)
-			if view == "release" || view == "releases" || view == "summary" {
-				assert.Equal(t, gap, got)
-			} else {
-				assert.Empty(t, got)
-			}
+			assert.Equal(t, c.want, got, "%s on %s", ev.EventKind(), c.view)
 		}
 	}
 }

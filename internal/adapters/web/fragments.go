@@ -242,8 +242,12 @@ func (l *liveStream) gone(ctx context.Context, name string) ([]fragment, error) 
 func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragment, error) {
 	switch ev := we.Event.(type) {
 	case domain.ReleasePublished, domain.ReleaseUpdated, domain.ReleaseDeleted, domain.ReleaseUnpublished:
-		if l.view == "releases" || l.view == "release" || l.view == "summary" {
-			return gap, nil // notes, assets, latest or visibility changed: reload
+		switch l.view {
+		case "releases", "release":
+			// Any release can move the "latest" mark, also on another's page.
+			return refresh, nil
+		case "summary":
+			return gap, nil // the latest release or its visibility changed: reload
 		}
 		return nil, nil
 	case domain.RunUpdated:
@@ -275,14 +279,14 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 			return gap, nil // no longer visible
 		case err != nil:
 			return nil, err
-		case l.view == "summary", l.view == "refs", l.view == "releases", l.view == "release":
+		case l.view == "summary", l.view == "refs":
 			return gap, nil // the description, the default branch
 		case l.issueView() && (l.s.cfg.Issues == nil || !view.EffectiveSettings().IssuesEnabled()):
 			return gap, nil // the re-read meets the same 404 as the stream setup
 		case l.issueView():
 			return refresh, nil // the default branch and the issue controls
-		case l.view == "mrs":
-			return refresh, nil // the default branch and the new request controls
+		case l.regionView():
+			return refresh, nil // the default branch, the tabs and the page controls
 		}
 		return nil, nil
 	case domain.MergeRequestEdited:
@@ -294,7 +298,7 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was edited — reload")
 	case domain.MergeRequestOpened:
-		if l.issueView() || l.view == "mrs" {
+		if l.regionView() {
 			return refresh, nil // the tabs count open merge requests
 		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "a merge request was opened — reload")
@@ -313,12 +317,12 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 			f, err := renderFragment(ctx, "mr-mergeability", c)
 			return []fragment{f}, err
 		}
-		if l.issueView() || l.view == "mrs" {
+		if l.regionView() {
 			return refresh, nil // the tabs count open merge requests
 		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was merged — reload")
 	case domain.MergeRequestClosed:
-		if l.issueView() || l.view == "mrs" {
+		if l.regionView() {
 			return refresh, nil // the tabs count open merge requests
 		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was closed — reload")
@@ -392,7 +396,7 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		switch l.view {
 		case "mr":
 			return l.mrPushed(ctx, ev)
-		case "mrs", "issues", "issue":
+		case "mrs", "issues", "issue", "releases", "release":
 			return nil, nil
 		}
 		switch l.view {
@@ -641,10 +645,19 @@ func (l *liveStream) issueContentRefresh(number int64) ([]fragment, error) {
 	return refresh, nil
 }
 
-// Lifecycle changes also move the open counts, so every issue page and the
-// merge request list refresh.
+// regionView reports the views that show the live repository tabs.
+func (l *liveStream) regionView() bool {
+	switch l.view {
+	case "issues", "issue", "mrs", "releases", "release":
+		return true
+	}
+	return false
+}
+
+// Lifecycle changes also move the open counts, so every page with live tabs
+// refreshes.
 func (l *liveStream) issueLifecycleRefresh() ([]fragment, error) {
-	if !l.issueView() && l.view != "mrs" {
+	if !l.regionView() {
 		return nil, nil
 	}
 	return refresh, nil
