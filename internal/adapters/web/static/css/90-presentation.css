@@ -212,7 +212,7 @@
   .repo-meta {
     font-variant-numeric: tabular-nums;
   }
-  #repo-rows:not([data-layout="list"]) .repo-meta {
+  html:not(.repo-list) #repo-rows .repo-meta {
     max-width: none;
   }
   .repo-meta {
@@ -490,7 +490,7 @@
   .repo-desc {
     align-self: start;
   }
-  #repo-rows[data-layout="list"] {
+  html.repo-list #repo-rows {
     display: block;
     .repo {
       border: 0;

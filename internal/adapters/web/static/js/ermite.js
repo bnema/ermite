@@ -1798,7 +1798,7 @@ window.ermiteLive = (() => {
   if (!list || !picker) return;
   const layout = window.ermiteStore.pref('repository-layout', { values: ['grid', 'list'], fallback: 'grid' });
   function select(value) {
-    list.dataset.layout = value;
+    document.documentElement.classList.toggle('repo-list', value === 'list');
     for (const button of picker.children) button.setAttribute('aria-pressed', button.value === value);
   }
   for (const button of picker.children) {

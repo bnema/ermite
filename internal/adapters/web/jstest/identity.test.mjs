@@ -8,9 +8,12 @@ const src = readFileSync(new URL('../static/js/ermite.js', import.meta.url), 'ut
 const block = src.slice(src.indexOf('// Repository identity'));
 
 // run executes the identity block on a page with a breadcrumb `crumb` and,
-// when `rows` is given, a home list of repository rows named after it.
-function run({ crumb, rows }) {
+// when `rows` is given, a home list of repository rows named after it, shown
+// in the stored `layout`.
+function run({ crumb, rows, layout = 'grid' }) {
   const doc = installDom();
+  const classes = new Set();
+  doc.documentElement = { classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) } };
   doc.createElementNS = (namespace, tag) => Object.assign(new El(tag), { namespaceURI: namespace });
   const prependable = (node) => Object.assign(node, { prepend: (child) => node.nodes.unshift(child) });
   const row = (name) => {
@@ -25,10 +28,16 @@ function run({ crumb, rows }) {
   if (link) link.textContent = crumb;
   const list = rows && el('ul', { id: 'repo-rows' }, ...rows.map(row));
   const count = el('span', { cls: 'count' });
-  const picker = el('div', { cls: 'layout-switch' });
+  const buttons = ['grid', 'list'].map((value) => {
+    const button = el('button', { value });
+    button.addEventListener = (type, fn) => { if (type === 'click') button.click = fn; };
+    return button;
+  });
+  const picker = el('div', { cls: 'layout-switch' }, ...buttons);
+  const saved = [];
   const found = { '.crumbs li:first-child a': link, '#repo-rows': list, '.layout-switch': picker, '.index-title .count': count };
   doc.querySelector = (sel) => found[sel] ?? null;
-  globalThis.ermiteStore = { pref: () => ({ get: () => 'grid', set() {} }) };
+  globalThis.ermiteStore = { pref: () => ({ get: () => layout, set: (value) => saved.push(value) }) };
   let observe;
   globalThis.MutationObserver = class {
     constructor(fn) { this.fn = fn; }
@@ -44,7 +53,7 @@ function run({ crumb, rows }) {
     list.append(node);
     observe([{ addedNodes: [node] }]);
   };
-  return { body: doc.body, link, list, row, swap };
+  return { body: doc.body, link, list, row, swap, classes, buttons, saved };
 }
 
 const signatureOf = (name) => run({ crumb: name });
@@ -106,6 +115,20 @@ test('signatures stay inside their ranges and use all of them', () => {
   assert.deepEqual([...spins].sort(), [-1, 1]);
   assert.ok(zigzag > 30 && zigzag < 120, `${zigzag} zigzags`);
   assert.ok(drifting > 120 && drifting < 280, `${drifting} drifting signatures`);
+});
+
+test('the layout switch shows the stored layout, then applies and stores the choice', () => {
+  const { classes, buttons, saved } = run({ rows: ['zut'], layout: 'list' });
+  const [grid, list] = buttons;
+  const pressed = () => buttons.map((b) => b.getAttribute('aria-pressed'));
+  assert.ok(classes.has('repo-list'));
+  assert.deepEqual(pressed(), ['false', 'true']);
+  grid.click();
+  assert.ok(!classes.has('repo-list'));
+  assert.deepEqual(pressed(), ['true', 'false']);
+  list.click();
+  assert.ok(classes.has('repo-list'));
+  assert.deepEqual(saved, ['grid', 'list']);
 });
 
 test('home rows get the signature of their breadcrumb, once, also after a swap', () => {
