@@ -106,9 +106,7 @@ templ issueRows(rows []IssueRow) {
 // IssueNew is the form that opens an issue.
 templ IssueNew(l Layout, p IssueNewPage) {
 	@Shell(l, issueNewRail()) {
-		<header class="show mr-h">
-			<h1>New issue</h1>
-		</header>
+		<h1 class="sr">New issue</h1>
 		<form class="cform create" method="post" action={ templ.SafeURL(p.Action) }>
 			<label for="issue-title">title</label>
 			<input id="issue-title" name="title" type="text" maxlength="120" required autocomplete="off" autofocus/>
