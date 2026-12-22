@@ -650,8 +650,7 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 	}
 	collapseFiles(p.Files, res.Diff.Files, fileLinks{src: src, from: from, repo: d.name(), rev: head})
 	ctx = s.withDiscussionImages(ctx, d.repo.ID)
-	resolver := s.noteResolver(ctx, d.name(), res.Comments)
-	if err := s.mrFacts(ctx, r, d, &p, res, resolver); err != nil {
+	if err := s.mrFacts(ctx, r, d, &p, res); err != nil {
 		return nil, 0, err
 	}
 
@@ -671,7 +670,7 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 	if canWrite {
 		on = parseOn(r.URL.Query().Get("on"))
 	}
-	s.placeComments(ctx, &p, d.name(), n, res.Comments, head, !since, canWrite, on, resolver)
+	s.placeComments(ctx, &p, d.name(), n, res.Comments, head, !since, canWrite, on)
 	p.Timeline = s.issueTimeline(d.name(), p.General, res.IssueEvents, true)
 	// Event DTOs carry MR titles, not issue titles. Enrich from current links
 	// when available; removed references still retain a numbered history link.
@@ -765,7 +764,7 @@ func autoMergeView(now time.Time, am *domain.AutoMerge) *AutoMergeView {
 }
 
 // mrFacts formats the description, metadata, branch links and checks.
-func (s *Server) mrFacts(ctx context.Context, r *http.Request, d *repoData, p *MRPage, res ports.MergeRequestDetail, refs refResolver) error {
+func (s *Server) mrFacts(ctx context.Context, r *http.Request, d *repoData, p *MRPage, res ports.MergeRequestDetail) error {
 	m := res.MergeRequest
 	head := m.HeadID.String()
 	signed := SignedIn(ctx)
@@ -775,7 +774,7 @@ func (s *Server) mrFacts(ctx context.Context, r *http.Request, d *repoData, p *M
 		// Relative links point into the source branch as it is now (its head
 		// commit); the heading ids carry their own prefix, apart from the
 		// ids of the diff.
-		h, err := s.md.renderDiscussion([]byte(desc), d.name(), head, "mr-desc-", refs, discussionImages(ctx))
+		h, err := s.md.renderDiscussion([]byte(desc), d.name(), head, "mr-desc-", s.noteResolver(ctx, d.name(), res.Comments), discussionImages(ctx))
 		if err != nil {
 			return err
 		}
@@ -1005,7 +1004,7 @@ func parseOn(s string) *lineRef {
 // as links to the form of their line; on designates the line whose form shows.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter places comments under the lines of the diff shown; display only
-func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n int64, comments []domain.Comment, head string, inline, canWrite bool, on *lineRef, refs refResolver) {
+func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n int64, comments []domain.Comment, head string, inline, canWrite bool, on *lineRef) {
 	now := s.cfg.Now()
 	self := mrHref(repo, n)
 	resolveAction := func(id string) string { return mrHref(repo, n, "comments", id, "resolve") }
@@ -1053,6 +1052,7 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 		return index[lineKey{path, side, line}]
 	}
 
+	refs := s.noteResolver(ctx, repo, comments)
 	children, roots := commentThreads(comments)
 	for _, c := range comments {
 		if !c.Deleted {

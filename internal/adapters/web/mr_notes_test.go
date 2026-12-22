@@ -45,7 +45,7 @@ func TestNoteThreads(t *testing.T) {
 	}
 	p := MRPage{NoteAuthor: "alice"}
 	refs := s.noteResolver(t.Context(), "demo", comments)
-	s.placeComments(t.Context(), &p, "demo", 1, comments, "", true, true, nil, refs)
+	s.placeComments(t.Context(), &p, "demo", 1, comments, "", true, true, nil)
 	require.Len(t, p.General, 3)
 	assert.Equal(t, 4, p.NComments)
 	assert.Equal(t, 1, p.NUnresolved)
@@ -175,7 +175,7 @@ func TestDeletedNoteRendering(t *testing.T) {
 		{ID: 4, Deleted: true},
 		{ID: 5, ReplyTo: 4, Text: text},
 	}
-	s.placeComments(t.Context(), &p, "demo", 1, comments, "", true, true, nil, s.noteResolver(t.Context(), "demo", comments))
+	s.placeComments(t.Context(), &p, "demo", 1, comments, "", true, true, nil)
 	require.Len(t, p.General, 2)
 	assert.Equal(t, "1", p.General[0].ID)
 	assert.Equal(t, "4", p.General[1].ID)
@@ -199,7 +199,7 @@ func TestInlineNoteHeadingIDs(t *testing.T) {
 	require.NoError(t, err)
 	s := &Server{cfg: Config{Now: time.Now}, md: newMarkdown()}
 	p := MRPage{Files: []DiffFile{{Key: "a", ID: "f1", Hunks: []DiffHunk{{Lines: []DiffLine{{Kind: "add", newN: 1}}}}}}}
-	s.placeComments(t.Context(), &p, "demo", 1, []domain.Comment{{ID: 12, Path: "a", Side: domain.SideNew, Line: 1, Text: text}}, "", true, true, nil, refResolver{})
+	s.placeComments(t.Context(), &p, "demo", 1, []domain.Comment{{ID: 12, Path: "a", Side: domain.SideNew, Line: 1, Text: text}}, "", true, true, nil)
 	notes := p.Files[0].Hunks[0].Lines[0].Notes
 	require.Len(t, notes, 1)
 	var b bytes.Buffer

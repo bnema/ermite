@@ -52,7 +52,9 @@ func (s *Server) commitResolver(ctx context.Context, repo string) func(string) (
 }
 
 // noteResolver resolves exactly the notes placeComments renders, including
-// deleted tombstones and notes of files a window has not loaded yet.
+// deleted tombstones and notes of files a window has not loaded yet. Each
+// document gets its own: the lookups of a description do not use up those of the
+// comments, which then link the same on the page and in a fragment.
 func (s *Server) noteResolver(ctx context.Context, repo string, comments []domain.Comment) refResolver {
 	res := s.referenceResolver(ctx, repo)
 	authors := noteAuthors(comments, s.who)
