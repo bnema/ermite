@@ -752,7 +752,7 @@ window.ermiteMR = (() => {
   // its region shows is no longer what was applied last.
   function touched(el) {
     if (own.has(el)) return; // the swap of this refresh
-    for (const sel of REGIONS) {
+    for (const sel of [...REGIONS, '.rail']) {
       if (!$(sel)?.contains(el)) continue;
       applied.delete(sel);
       late?.add(sel);
