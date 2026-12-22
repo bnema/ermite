@@ -25,7 +25,7 @@ import (
 // Live updates. A page that can change under the eyes of its reader opens
 // GET /-/events (the Live component of the hint badge). The handler follows
 // EventService.Watch as the principal of the request and turns each event into
-// the HTML fragments the page shows, sent as Server-Sent Events:
+// what the page needs, sent as Server-Sent Events:
 //
 //	GET /-/events?topic=home
 //	GET /-/events?topic=owner&view=inbox|work|activity|deps|insights   (the signed-in owner only)

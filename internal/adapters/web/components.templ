@@ -2,16 +2,6 @@
 
 package web
 
-// Facts is a key/value block on an 11ch key column.
-templ Facts(facts []Fact) {
-	<dl class="kv">
-		for _, f := range facts {
-			<dt>{ f.Key }</dt>
-			@FactValue(f)
-		}
-	</dl>
-}
-
 // CloneBlock is a block of copyable shell lines; each has its own [copy]
 // button, whose label says "copied" for 1.5 s.
 templ CloneBlock(c Clone) {

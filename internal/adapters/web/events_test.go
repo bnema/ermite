@@ -26,8 +26,8 @@ import (
 
 func TestFormatEvent(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "event: home-list\nid: b-1\ndata: <tr id=\"x\">\ndata:   <td>1</td>\ndata: </tr>\n\n",
-		formatEvent("b-1", "home-list", "<tr id=\"x\">\n  <td>1</td>\n</tr>", true), "one data line per line")
+	assert.Equal(t, "event: ci-run\nid: b-1\ndata: <tr id=\"x\">\ndata:   <td>1</td>\ndata: </tr>\n\n",
+		formatEvent("b-1", "ci-run", "<tr id=\"x\">\n  <td>1</td>\n</tr>", true), "one data line per line")
 	assert.Equal(t, "event: gap\ndata: gap\n\n", formatEvent("", "gap", "gap", true))
 	assert.Equal(t, "id: b-2\n\n", formatEvent("b-2", "", "", false), "an id alone")
 	assert.Equal(t, "event: e\ndata: a\ndata: b\ndata: c\n\n", formatEvent("", "e", "a\r\nb\rc", true), "no line break escapes the field")

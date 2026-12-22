@@ -620,7 +620,7 @@ test('live refresh preserves the open button panel even when the hash points els
     let preserved = 0;
     const refresh = new Function('$', '$$', 'scrollAnchor', 'hasDraft', 'replaceRegion', 'panels', 'watchBar', 'restoreMergePrefs', 'foldFiles', 'touchComments', 'settleAnchor', 'stopSettling', 'keepHeights', 'window', 'document', 'REGIONS', 'late', 'own', 'syncTimes', 'headRefresh',
       'let revealGen = 0; ' + src.slice(start, end) + '; return refreshPage;')(
-      $, $$, () => ({}), () => false, async () => {}, (i) => { selected = i; }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, { ermiteLive: { keepDisclosures() {} }, ermiteLazy: lazy, ermiteComments: { preserveOpen(old, fresh) { assert.ok(old); assert.ok(fresh); preserved++; } }, ermiteRailPanel: { refresh() { attached++; } } }, doc,
+      $, $$, () => ({}), () => false, async () => {}, (i) => { selected = i; }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, { ermiteLive: { keepDisclosures() {}, syncHead() {} }, ermiteLazy: lazy, ermiteComments: { preserveOpen(old, fresh) { assert.ok(old); assert.ok(fresh); preserved++; } }, ermiteRailPanel: { refresh() { attached++; } } }, doc,
       ['#mr-head-facts', '#mr-desc', '.mr-footer', '#mr-range', '.mr-bar', '#mr-diff-notices', '#diffs', '#mr-comments', '.hint-live'], null, new WeakSet(), () => {}, { request() {} });
     await refresh(page);
     assert.equal(attached, 1, 'the shared rail controller is refreshed');
@@ -712,6 +712,7 @@ function mrPageHarness() {
   const kept = [], hooks = {};
   globalThis.ermiteLive = { pageReads: saved.ermiteLive.pageReads, refresher: saved.ermiteLive.refresher,
     keepDisclosures: (old) => kept.push(old.sel),
+    syncHead() {},
     replaceRegion: async (old, fresh) => {
       window.ermiteMR.touched(old); // as htmx:before:swap of its delete does
       hooks.during?.(old.sel);

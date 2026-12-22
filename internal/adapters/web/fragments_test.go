@@ -23,32 +23,14 @@ func renderToString(t *testing.T, c templ.Component) string {
 	return b.String()
 }
 
-// A live banner is the content of a status region that stays in the page: the
-// empty slot of the page and the fragment of the stream are the same element
-// (same id, role and marker), so that ermiteLive can replace the children and
-// leave the region where a screen reader watches it.
-func TestLiveSlotsAreStableStatusRegions(t *testing.T) {
+// The mergeability badge is a status region: the stream sends the whole slot, so
+// that ermiteLive replaces its children and leaves the region where a screen
+// reader watches it.
+func TestMergeabilitySlotIsAStatusRegion(t *testing.T) {
 	t.Parallel()
-	for _, tt := range []struct {
-		name string
-		c    templ.Component
-		id   string
-		text string
-	}{
-		{"mergeability slot, as sent by the stream", MRMergeabilityFragment(MergeabilityView{State: "up_to_date", Label: "Ready to merge", FFOk: true, MergeOk: true}), "mr-mergeability", "Ready to merge"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := renderToString(t, tt.c)
-			assert.True(t, strings.HasPrefix(got, `<div id="`+tt.id+`" class="live-slot" role="status" data-slot>`), got)
-			if tt.text == "" {
-				assert.True(t, strings.HasSuffix(got, "data-slot></div>"), "an empty slot has no child: %s", got)
-			} else {
-				assert.Contains(t, got, tt.text)
-			}
-			assert.True(t, strings.HasSuffix(got, "</div>"), got)
-		})
-	}
+	got := renderToString(t, MRMergeabilityFragment(MergeabilityView{State: "up_to_date", Label: "Ready to merge", FFOk: true, MergeOk: true}))
+	assert.True(t, strings.HasPrefix(got, `<div id="mr-mergeability" role="status" data-slot>`), got)
+	assert.Contains(t, got, "Ready to merge")
 }
 
 // The header's refs button is a link to the refs page, which the script turns
@@ -200,7 +182,6 @@ func TestCILiveRegions(t *testing.T) {
 		body, outputs, found := strings.Cut(body, `<div id="run-outputs" data-live-region>`)
 		require.True(t, found)
 		assert.NotContains(t, got, "hx-swap-oob")
-		assert.NotContains(t, got, "run-notice")
 		assert.Equal(t, p.WorkflowDisabled, strings.Contains(body, "this workflow is disabled"))
 		assert.Equal(t, p.Artifacts != nil, strings.Contains(outputs, `id="run-artifacts"`))
 		assert.Equal(t, p.Artifacts != nil, strings.Contains(outputs, "summed"))
@@ -221,7 +202,6 @@ func TestJobLiveRegion(t *testing.T) {
 		assert.Equal(t, note != "", strings.Contains(state, "the job wrote no log."))
 		assert.NotContains(t, log, "data-live-region")
 		assert.NotContains(t, log, "the job wrote no log.")
-		assert.NotContains(t, got, "job-notice")
 		assert.NotContains(t, got, "hx-swap-oob")
 	}
 }

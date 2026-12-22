@@ -66,8 +66,8 @@ func Deps(l Layout, p DepsPage) templ.Component {
 // DepsTable is Bernard's table: one collapsible row per repository, its patch
 // and minor batch first, then its major families, each with its status and
 // actions. With nothing to show it says so, in the same live region.
-// data-keep-open: the live swap keeps the open rows open, and closed ones
-// closed.
+// data-keep-open: the morph of an action reply keeps the open rows open, and
+// closed ones closed.
 func DepsTable(p DepsPage) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

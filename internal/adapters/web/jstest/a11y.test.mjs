@@ -255,66 +255,32 @@ function depsSection(open = {}) {
   return el('section', { id: 'deps', attrs: { 'data-keep-open': '' } }, el('ul', {}, row('deps-a'), row('deps-b')));
 }
 
-test('a swap keeps the details of the rows that were open, and not their menus', () => {
-  dom.body.replaceChildren(depsSection({ 'deps-b': true, 'deps-b-menu': true }));
+// morph is what an action reply does before htmx morphs the section.
+const morph = (old, fresh) => {
+  dom.body.replaceChildren(old);
+  for (const fn of listeners['htmx:before:swap']) fn({ detail: { tasks: [{ target: old, fragment: { children: [fresh] } }] } });
+};
+
+test('an action morph keeps the details of the rows that were open, and not their menus', () => {
   const fresh = depsSection();
-  swapWith('k1', fresh);
+  morph(depsSection({ 'deps-b': true, 'deps-b-menu': true }), fresh);
   const [a, b] = fresh.querySelectorAll('li');
   assert.equal(a.children[0].hasAttribute('open'), false, 'a row that was closed stays closed');
   assert.equal(b.children[0].hasAttribute('open'), true, 'a row that was open stays open');
   assert.equal(b.querySelector('.menu').hasAttribute('open'), false, 'the menu is closed');
 });
 
-test('a swap that closes the menu holding the focus puts it on the ⋯ of the same row', () => {
-  const old = depsSection({ 'deps-b-menu': true });
-  dom.body.replaceChildren(old);
-  active = old.querySelector('#deps-b-ignore');
-  assert.ok(active, 'the button of the open menu');
-  dom.focused = [];
-  const fresh = depsSection();
-  swapWith('k4', fresh);
-  assert.equal(active, fresh.querySelector('#deps-b-more'), 'the ⋯ of deps-b, not of deps-a');
-  assert.equal(dom.focused.at(-1).opts.preventScroll, true);
-});
-
-test('a swap with the focus in a closed menu or elsewhere in the section does not use the ⋯', () => {
-  const old = depsSection({ 'deps-a-menu': true });
-  dom.body.replaceChildren(old);
-  active = old.querySelector('#deps-b-more'); // another row, its menu closed
-  const fresh = depsSection();
-  swapWith('k5', fresh);
-  assert.equal(active, fresh.querySelector('#deps-b-more'), 'the focus follows its own control');
-});
-
-test('a swap that removes the ⋯ holding the focus puts it on the summary of the same row', () => {
-  // A row whose run starts loses its menu: the focus stays in the row.
-  const row = (id, menu) => el('li', { id },
-    el('details', { cls: 'deps-main' }, el('summary', { id: id + '-sum' })),
-    el('span', { cls: 'deps-act' }, ...(menu ? [el('details', { cls: 'menu deps-menu' }, el('summary', { id: id + '-more' }))] : [])));
-  const section = (menuB) => el('section', { id: 'deps', attrs: { 'data-keep-open': '' } },
-    el('ul', {}, row('deps-a', true), row('deps-b', menuB)));
-  const old = section(true);
-  dom.body.replaceChildren(old);
-  active = old.querySelector('#deps-b-more');
-  dom.focused = [];
-  const fresh = section(false);
-  swapWith('k6', fresh);
-  assert.equal(active, fresh.querySelector('#deps-b-sum'), 'deps-b-sum, not the ⋯ of deps-a');
-});
-
-test('a swap does not open a row that left, and ignores a section without data-keep-open', () => {
-  dom.body.replaceChildren(depsSection({ 'deps-a': true, 'deps-b': true }));
+test('an action morph does not open a row that left, and ignores a section without data-keep-open', () => {
   const fresh = depsSection();
   fresh.querySelector('ul').children[0].remove(); // deps-a is gone
-  swapWith('k2', fresh);
+  morph(depsSection({ 'deps-a': true, 'deps-b': true }), fresh);
   assert.equal(fresh.querySelector('ul').children.length, 1);
   assert.equal(fresh.querySelectorAll('li')[0].children[0].hasAttribute('open'), true, 'deps-b');
 
   const plain = depsSection({ 'deps-a': true });
   plain.attrs.delete('data-keep-open');
-  dom.body.replaceChildren(plain);
   const next = depsSection();
-  swapWith('k3', next);
+  morph(plain, next);
   assert.equal(next.querySelectorAll('li')[0].children[0].hasAttribute('open'), false);
 });
 
@@ -487,15 +453,4 @@ test('listbox result wrappers have no links; Enter and delegated clicks navigate
   f.q.value = '';
   F.input(f.q);
   assert.equal(doc.getElementById('finder-status').textContent, '');
-});
-
-test('a live swap keeps focus on the expanded dependency log link and the details open', () => {
-  const old = depsSection({ 'deps-b': true });
-  dom.body.replaceChildren(old);
-  active = old.querySelector('#deps-b-log');
-  const fresh = depsSection();
-  swapWith('deps-log-focus', fresh);
-  assert.equal(active, fresh.querySelector('#deps-b-log'));
-  assert.equal(fresh.querySelector('#deps-b').children[0].hasAttribute('open'), true);
-  assert.equal(fresh.querySelector('#deps-a').children[0].hasAttribute('open'), false);
 });

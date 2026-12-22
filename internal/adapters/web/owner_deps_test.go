@@ -875,13 +875,11 @@ func TestInboxDepsActionRefreshesTheTable(t *testing.T) {
 }
 
 // The page script keeps the disclosures through an htmx morph of a
-// [data-keep-open] element as it does for the live swap.
+// [data-keep-open] element.
 func TestInboxDepsKeepOpenOnActionSwap(t *testing.T) {
 	t.Parallel()
 	js := staticJS(t, "ermite.js")
-	assert.Contains(t, js, "const keepOpen = (old, el) =>")
-	assert.Regexp(t, `addEventListener\('htmx:before:swap'[\s\S]*?\[data-keep-open\][\s\S]*?keepOpen\(target, incoming\)`, js)
-	assert.Contains(t, js, "menuOf = keepOpen(old, el)", "the live swap uses the same logic")
+	assert.Regexp(t, `addEventListener\('htmx:before:swap'[\s\S]*?\[data-keep-open\][\s\S]*?copyOpen\(target, incoming\)`, js)
 }
 
 func TestDepsPageForTheOwner(t *testing.T) {

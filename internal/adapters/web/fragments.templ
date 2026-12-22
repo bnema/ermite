@@ -2,9 +2,6 @@
 
 package web
 
-// The fragments of the live updates (events.go). Each is a top-level element
-// with an id: the page swaps the element that has the same id.
-
 // FactValue is the value of a fact.
 templ FactValue(f Fact) {
 	<dd>
@@ -19,9 +16,8 @@ templ FactValue(f Fact) {
 // Live is the connection to the event stream, in the hint badge. It shows
 // only once a connection stays lost for a few seconds (ermiteLive.lost): a
 // page that never connected, that is live, or whose stream comes back right
-// away (a proxy closing an idle stream) says nothing. The events of the stream are fragments that ermiteLive
-// (ermite.js) swaps in the page. The content-free refresh signal makes the
-// page re-read and morph its live regions. A page without a stream renders nothing.
+// away (a proxy closing an idle stream) says nothing. ermiteLive (ermite.js)
+// handles the events of the stream. A page without a stream renders nothing.
 //
 // hx-sse retries a lost connection for ever, with a growing delay. A refusal
 // that will not change (404: the repository is gone or hidden; 401) is handled

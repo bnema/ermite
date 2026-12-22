@@ -416,7 +416,6 @@ func TestMRListTabs(t *testing.T) {
 			assert.Contains(t, body, `class="list-toolbar"`)
 			assert.NotContains(t, body, `<aside class="rail"`)
 			assert.Contains(t, body, `data-cursor`)
-			assert.NotContains(t, body, `id="mr-notice"`)
 			assert.NotContains(t, body, `id="mr-refresh-status"`)
 			assert.Contains(t, body, `view=mrs`)
 			assert.Contains(t, body, `New merge request`)
@@ -446,7 +445,6 @@ func TestMRListDonePager(t *testing.T) {
 	body := rec.Body.String()
 	assert.Contains(t, body, `href="/proj/merge-requests?state=done&amp;page=third"`)
 	assert.Contains(t, body, `href="/proj/merge-requests?state=done">← Newest`)
-	assert.NotContains(t, body, `id="mr-notice"`)
 	assert.NotContains(t, body, `view=mrs`)
 }
 
@@ -561,7 +559,6 @@ func TestMRListLiveRegions(t *testing.T) {
 			require.NotEqual(t, -1, list)
 			assert.Less(t, toolbar, filter)
 			assert.Less(t, filter, list)
-			assert.NotContains(t, body, `id="mr-notice"`)
 		})
 	}
 }

@@ -433,7 +433,6 @@ func TestIssueLiveRegions(t *testing.T) {
 			assert.Less(t, filter, list, "the filter stays outside the region")
 			assert.Less(t, toolbar, list, "the toolbar stays outside the region")
 			assert.Less(t, toolbarEnd, filter, "the filter stays outside the toolbar")
-			assert.NotContains(t, body, `id="mr-notice"`)
 		})
 	}
 
@@ -471,7 +470,6 @@ func TestIssueLiveRegions(t *testing.T) {
 			} else {
 				assert.Contains(t, body, `<p id="issue-no-comments" class="dim">no comments yet.</p></div><div id="form-cf-general">`)
 			}
-			assert.NotContains(t, body, `id="mr-notice"`)
 		})
 	}
 }

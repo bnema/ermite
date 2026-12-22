@@ -7,8 +7,8 @@
 //     window.ermite below, which does the work: row cursor, dialogs, filters,
 //     diff layout, permalink.
 //  2. Clicks on [data-fire] elements fire the same events (header buttons).
-//  3. ermiteLive applies the fragments of the event stream (see events.go),
-//     and refreshes the marked regions after a content-free change signal.
+//  3. ermiteLive follows the event stream (see events.go): it refreshes the
+//     marked regions after a content-free change signal.
 //  4. The file of the diff in view is marked in the table of contents.
 //  5. A handler that fails is shown in the hint badge.
 //  6. The lines a diff hides load in place (ermiteGaps; e and E).
@@ -1093,18 +1093,19 @@
   window.addEventListener('resize', hide);
 })();
 
-// ermiteLive applies the fragments of the event stream (/-/events, see
-// internal/adapters/web/events.go). A fragment is a top-level element with an
-// id: it replaces the element of the page that has the same id. A slot
-// (data-slot: the place of a banner, a persistent status region) keeps its element and only gets the
-// children of the fragment, so that screen readers announce the change. A
-// refresh signal (and a gap on a marked page) re-reads the page after a short
-// randomized delay and morphs only its [id][data-live-region] elements, plus
-// the optional rail, keeping the edited fields and syncing the ref of the
-// header; a page without marked regions reloads. After a re-read, the home rows
-// with newer activity are marked for a minute. A stream the
-// server refuses on reconnection (the repository is gone, the session ended)
-// makes the page reload.
+// ermiteLive follows the event stream (/-/events, see
+// internal/adapters/web/events.go). A refresh signal re-reads the page after a
+// short randomized delay and morphs its [id][data-live-region] elements and the
+// optional rail, keeping open details, edited fields, filters, the cursor, the
+// focus and the scroll, and syncing the ref of the header; home rows with newer
+// activity are marked for a minute. A page without regions reloads. The merge
+// request page has its own refresher (ermiteMR in mr.js), built on the
+// refresher and the page reads of this module, and is the only one that gets
+// HTML fragments (swap): each replaces the element that has its id, or only the
+// children of a slot (data-slot, a status region), so that screen readers
+// announce the change. A gap re-reads or reloads the page. A stream the server
+// refuses on reconnection (the repository is gone, the session ended) makes the
+// page reload.
 window.ermiteLive = (() => {
   // A refresh scheduler has one request in flight and a dirty bit for signals
   // received during that request. A signal rides a timer already waiting:
@@ -1221,15 +1222,12 @@ window.ermiteLive = (() => {
   // shown: not inside a hidden element (a filtered row, a folded block); the
   // browser refuses the focus there.
   const shown = (e) => !e.closest('[hidden]') && (!e.checkVisibility || e.checkVisibility());
-  // keepOpen copies the disclosure state of old onto el, its fresh copy. An
+  // copyOpen copies the disclosure state of old onto el, its fresh copy. An
   // open details keeps its state when it has an id or has an ancestor with an
   // id; the key is that ancestor's id plus the details' index among its
-  // details children. Fragment swaps keep their existing rule that menus
-  // (details.menu) are not kept; a whole-page refresh keys every details. The
-  // return value is the id of the "more" summary (<li id>-more) of the row
-  // whose open menu held the focus, or ''.
+  // details children. With all, every details is keyed, menus (details.menu)
+  // included; without it, menus are not kept.
   const copyOpen = (old, el, all = false) => {
-    let menuOf = '';
     if (all) {
       // Enumerate each side once. A details is keyed by its id, or by its
       // nearest identified ancestor and its ordinal among that owner's details.
@@ -1255,7 +1253,7 @@ window.ermiteLive = (() => {
         if (d.hasAttribute('open')) same.setAttribute('open', '');
         else same.removeAttribute('open');
       }
-      return menuOf;
+      return;
     }
     const items = [...el.querySelectorAll('li')];
     if (el.tagName === 'LI') items.push(el);
@@ -1280,27 +1278,18 @@ window.ermiteLive = (() => {
       if (d.hasAttribute('open')) same.setAttribute('open', '');
       else same.removeAttribute('open');
     }
-    for (const open of old.querySelectorAll('details.menu[open]')) {
-      const row = open.closest('li');
-      if (row?.id && open.contains(document.activeElement)) menuOf = row.id + '-more';
-    }
-    return menuOf;
   };
-  // Fragment swaps and action morphs keep their original two-argument hook.
-  const keepOpen = (old, el) => copyOpen(old, el);
   // An action answered with a morph of a [data-keep-open] element keeps its
-  // disclosures as the live swap does.
+  // disclosures, menus excepted.
   window.addEventListener('htmx:before:swap', (e) => {
     for (const task of e.detail.tasks || []) {
       const target = typeof task.target === 'string' ? document.querySelector(task.target) : task.target;
       if (!target?.id || !target.matches?.('[data-keep-open]')) continue;
       const incoming = [...(task.fragment?.children || [])].find((n) => n.id === target.id);
-      if (incoming) keepOpen(target, incoming);
+      if (incoming) copyOpen(target, incoming);
     }
   });
   const focusables = (root) => [...root.querySelectorAll(FOCUSABLE)].filter(shown);
-  // take focuses e and says whether the focus is there now.
-  const take = (e) => { e.focus({ preventScroll: true }); return document.activeElement === e; };
   const where = (root) => {
     const a = document.activeElement;
     if (!a || a === document.body || !root.contains(a)) return null;
@@ -1322,8 +1311,6 @@ window.ermiteLive = (() => {
     else if (root.hasAttribute('tabindex')) root.focus({ preventScroll: true });
   };
   const setState = (s) => { const el = document.querySelector('.hint-live'); if (el) el.dataset.state = s; };
-  // fitIn lays out the one-line chip lists of a fragment now in the page.
-  const fitIn = (el) => { for (const ul of el.querySelectorAll('[data-fit]')) window.ermiteFit?.fit(ul); };
   // The row cursor is identified by its row id, else by its first link.
   const cursorState = () => {
     const cursor = document.querySelector('[data-rows] > [data-cursor]');
@@ -1675,18 +1662,16 @@ window.ermiteLive = (() => {
     swap(html) {
       const t = document.createElement('template');
       t.innerHTML = html;
-      const cursorKey = cursorState();
       for (const el of [...t.content.children]) {
         const old = el.id && document.getElementById(el.id);
-        if (old) window.ermiteMR?.touched?.(old);
-        const had = old ? where(old) : null; // the focus is inside what is replaced
         if (!old) continue;
+        window.ermiteMR?.touched?.(old);
+        const had = where(old); // the focus is inside what is replaced
         if (old.hasAttribute('data-slot')) {
           old.replaceChildren(...el.childNodes);
           if (had) refocus(old, had);
           continue;
         }
-        if (old.hasAttribute('data-cursor')) el.setAttribute('data-cursor', '');
         // data-keep-checks: the checkboxes the user ticked stay ticked.
         if (old.hasAttribute('data-keep-checks')) {
           for (const box of old.querySelectorAll('input[type=checkbox][name]:checked')) {
@@ -1694,33 +1679,10 @@ window.ermiteLive = (() => {
             if (same) same.checked = true;
           }
         }
-        // data-keep-open: the rows (li with an id) whose details were open stay
-        // open. The menus (details.menu) are not kept; the focus that was in
-        // one goes to the "more" summary of the same row (<li id>-more).
-        let menuOf = '';
-        // rowOf: the row (li with an id) holding the focus, for a control that
-        // leaves it (the ⋯ of a row whose run starts).
-        const rowOf = old.hasAttribute('data-keep-open') && had ? document.activeElement?.closest?.('li')?.id || '' : '';
-        if (old.hasAttribute('data-keep-open')) menuOf = keepOpen(old, el);
         old.replaceWith(el);
         window.htmx?.process(el);
-        fitIn(el);
-        const more = menuOf && focusables(el).find((e) => e.id === menuOf);
-        if (more) take(more);
-        else if (had) {
-          // A control that left its row hands the focus to the first control of
-          // the same row, not to the control at the same index of another one.
-          const all = focusables(el);
-          const kept = had.id && all.some((e) => e.id === had.id);
-          const same = rowOf && !kept && all.find((e) => e.closest('li')?.id === rowOf);
-          if (same) take(same);
-          else refocus(el, had);
-        }
+        if (had) refocus(el, had);
       }
-      // The rows may have changed under an active filter: apply it again and
-      // keep the cursor on its row while that row is still shown.
-      reapplyFilters();
-      if (cursorKey) restoreCursor(cursorKey);
     },
     // refresh handles a content-free change signal. It re-reads this URL and
     // morphs only marked regions; pages without any keep the full reload.
@@ -1731,8 +1693,8 @@ window.ermiteLive = (() => {
       if (!regions().length) return this.reload();
       pageRefresh.request();
     },
-    // A gap reloads pages that still use fragment swaps. The MR page and the
-    // marked pages read themselves again.
+    // A gap means events were lost: the MR page and the pages with regions
+    // read themselves again, the others reload.
     gap() {
       const mr = !!document.querySelector('#diffs[data-mr]');
       // Fragments may be lost: nothing shown on the MR page can be trusted.
