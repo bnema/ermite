@@ -13,10 +13,11 @@ templ Activity(l Layout, p ActivityPage) {
 	}
 }
 
-// ActivityRuns stays as an empty fragment when CI is disabled.
+// ActivityRuns stays as an empty, hidden region when CI is disabled.
 templ ActivityRuns(p ActivityPage) {
 	<section
 		id="activity-runs"
+		data-live-region
 		hidden?={ !p.RunsEnabled }
 		if p.RunsEnabled {
 			aria-labelledby="activity-runs-h"
@@ -52,7 +53,7 @@ templ ActivityRuns(p ActivityPage) {
 // Plain lines and a plain table, like the other sections.
 templ ActivityJournal(p ActivityPage) {
 	{{ j := p.Journal }}
-	<section id="activity-journal" class="journal" aria-labelledby="activity-journal-h">
+	<section id="activity-journal" class="journal" aria-labelledby="activity-journal-h" data-live-region>
 		<div class="journal-head">
 			<h2 id="activity-journal-h" class="rule-h"><span>Activity</span><span class="journal-count">{ itoa(len(j.Rows)) }</span></h2>
 			<nav class="journal-range" aria-label="Activity range">

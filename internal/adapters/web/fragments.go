@@ -22,9 +22,6 @@ type liveStream struct {
 	repo     string // "" on the home page
 	forOwner bool   // the owner topic: view is one of the owner pages
 	homeNav  bool   // the owner's home: it also follows the owner navigation
-	rng      string // owner: the range of the view (?range=), "" for the default
-	sort     string // owner: the order of the deps rows (?sort=), "" for the default
-	filter   string // owner: the filter of the deps rows (?filter=), "" for all
 	view     string // "summary", "refs" or "commits"
 	ref      string // commits: the branch listed
 	head     string // commits: the commit listed first
@@ -92,7 +89,7 @@ func (l *liveStream) render(ctx context.Context, we ports.WatchEvent) ([]fragmen
 		return nil, nil
 	}
 	if l.forOwner {
-		return l.owner(ctx, we)
+		return l.owner(ctx, we.Event), nil
 	}
 	if l.repo == "" {
 		frags, err := l.home(ctx, we)

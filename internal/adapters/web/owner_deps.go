@@ -596,7 +596,7 @@ func (s *Server) deps(ctx context.Context, r *http.Request) (templ.Component, in
 	if err != nil {
 		return nil, 0, err
 	}
-	return Deps(s.ownerLayout(ctx, "deps", "Dependencies", dq.encode()), p), http.StatusOK, nil
+	return Deps(s.ownerLayout(ctx, "deps", "Dependencies"), p), http.StatusOK, nil
 }
 
 // depsPage reads the table with the sort and filter of dq.

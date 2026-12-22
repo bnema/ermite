@@ -28,7 +28,7 @@ import (
 // the HTML fragments the page shows, sent as Server-Sent Events:
 //
 //	GET /-/events?topic=home
-//	GET /-/events?topic=owner&view=inbox|work|activity|deps|insights[&range=][&sort=][&filter=]   (the signed-in owner only)
+//	GET /-/events?topic=owner&view=inbox|work|activity|deps|insights   (the signed-in owner only)
 //	GET /-/events?topic=repo:<name>&view=summary|refs
 //	GET /-/events?topic=repo:<name>&view=commits
 //	GET /-/events?topic=repo:<name>&view=mrs
@@ -62,9 +62,12 @@ import (
 //	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
 //	                something changed, with the link that reloads the page
 //	refresh         data: refresh, on the issue list, issue pages, merge request
-//	                list, release, commits, refs, summary, actions and run pages when
-//	                an event changes something they display. The content-free signal
-//	                makes ermiteLive read the page again and morph its live regions.
+//	                list, release, commits, refs, summary, actions, run and owner pages
+//	                when an event changes something they display. The content-free
+//	                signal makes ermiteLive read the page again and morph its live
+//	                regions.
+//	owner           data: <nav id="owner-nav">…</nav>, on the home page of the owner:
+//	                the counts of the owner navigation
 //	ci-run          data: <section id="mr-checks">…</section>, <a id="mr-ck">…</a>
 //	                and, for the owner, <div id="mr-merge-checks">…</div>, on the
 //	                merge request pages: the checks of the head shown
@@ -261,7 +264,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	st := &liveStream{s: s, repo: repo, view: cmp.Or(q.Get("view"), "summary"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job"), sha: sha}
 	st.homeNav = len(topics) > 1
 	if topic == ownerTopic {
-		st.forOwner, st.rng, st.sort, st.filter = true, q.Get("range"), q.Get("sort"), q.Get("filter")
+		st.forOwner = true
 	}
 	handle := func(m recvd) bool {
 		if m.err != nil {

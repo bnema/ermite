@@ -45,7 +45,7 @@ func (s *Server) work(ctx context.Context, r *http.Request) (templ.Component, in
 	if err != nil {
 		return nil, 0, err
 	}
-	return Work(s.ownerLayout(ctx, "work", "Work", ""), p), http.StatusOK, nil
+	return Work(s.ownerLayout(ctx, "work", "Work"), p), http.StatusOK, nil
 }
 
 // workPage reads the open merge requests and issues into their rows.

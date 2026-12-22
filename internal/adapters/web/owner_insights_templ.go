@@ -81,7 +81,7 @@ func InsightsTraffic(v InsightsView) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<section id=\"insights\" class=\"journal\" aria-labelledby=\"insights-h\"><div class=\"journal-head\"><h2 id=\"insights-h\" class=\"rule-h\"><span>Traffic</span></h2><nav class=\"journal-range\" aria-label=\"Traffic range\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<section id=\"insights\" class=\"journal\" aria-labelledby=\"insights-h\" data-live-region><div class=\"journal-head\"><h2 id=\"insights-h\" class=\"rule-h\"><span>Traffic</span></h2><nav class=\"journal-range\" aria-label=\"Traffic range\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

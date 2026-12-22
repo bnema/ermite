@@ -90,11 +90,13 @@ type Layout struct {
 // OwnerNav is the navigation between the owner's spaces. Current is the key of
 // the shown space (home, inbox, work, activity, deps, insights). Attention and
 // Work are negative when they could not be read. Deps and Insights tell
-// whether those spaces exist.
+// whether those spaces exist. Live makes the navigation a live region of its
+// page.
 type OwnerNav struct {
 	Current         string
 	Attention, Work int
 	Deps, Insights  bool
+	Live            bool
 }
 
 // Link is a plain label + href pair.

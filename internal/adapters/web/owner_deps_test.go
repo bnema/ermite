@@ -206,7 +206,7 @@ func TestDepsPageWithoutUpdates(t *testing.T) {
 	svc := mocks.NewInboxService(t)
 	expectPage(svc, inboxOverview(t), "deps")
 	body := inboxGet(depsServer(t, svc, mocks.NewDepsService(t)), "/-/deps", true).Body.String()
-	assert.Contains(t, body, `<section id="deps" data-keep-open aria-label="Dependency updates"><p class="lede dim">no dependency updates.</p></section>`)
+	assert.Contains(t, body, `<section id="deps" data-keep-open data-live-region aria-label="Dependency updates"><p class="lede dim">no dependency updates.</p></section>`)
 	assert.NotContains(t, body, "Dependency updates<")
 }
 
