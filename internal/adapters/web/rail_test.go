@@ -36,6 +36,23 @@ func TestShellRailOnlyWithLayoutAndComponent(t *testing.T) {
 	}
 }
 
+// htmx starts at DOMContentLoaded only when its script runs while the page is
+// parsed. Deferred, it can start before the deferred hx-sse is registered, and
+// the page then never opens its event stream.
+func TestShellStartsHTMXAfterItsExtensions(t *testing.T) {
+	assets, err := loadAssets()
+	require.NoError(t, err)
+	html := renderToString(t, Shell(Layout{Assets: assets.urls}, nil))
+	config := strings.Index(html, `<meta name="htmx-config"`)
+	core := strings.Index(html, `<script src="`+assets.urls.HTMX+`"></script>`)
+	require.NotEqual(t, -1, config)
+	require.NotEqual(t, -1, core, "the core is not deferred")
+	assert.Less(t, config, core, "the core reads its configuration when it runs")
+	for _, extension := range []string{assets.urls.SSE, assets.urls.Live} {
+		assert.Contains(t, html[core:], `<script src="`+extension+`" defer></script>`)
+	}
+}
+
 func TestShellLiveRegionsLoadRailAndStatus(t *testing.T) {
 	assets, err := loadAssets()
 	require.NoError(t, err)

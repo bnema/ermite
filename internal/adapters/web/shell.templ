@@ -22,7 +22,10 @@ templ Shell(l Layout, rail templ.Component) {
 			<link rel="preload" href={ templ.SafeURL(l.Assets.Font) } as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href={ templ.SafeURL(l.Assets.CSS) }/>
 			<meta name="htmx-config" content='{"history":false,"includeIndicatorCSS":false,"extensions":"sse, hx-live"}'/>
-			<script src={ l.Assets.HTMX } defer></script>
+			// Not deferred: htmx then starts at DOMContentLoaded, after the deferred
+			// scripts. Deferred, it starts on a timer that can fire before hx-sse is
+			// there, and the page would never open its stream.
+			<script src={ l.Assets.HTMX }></script>
 			<script src={ l.Assets.Live } defer></script>
 			<script src={ l.Assets.SSE } defer></script>
 			<script src={ l.Assets.Store }></script>
