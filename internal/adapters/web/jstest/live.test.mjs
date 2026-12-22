@@ -58,6 +58,113 @@ test('signals ride a waiting timer while resume restarts it', async (t) => {
   assert.equal(calls, 2);
 });
 
+test('staggered signals never postpone the first timer', async (t) => {
+  const { live } = setup(t);
+  let calls = 0;
+  const r = live.refresher({ fetchPage: async () => { calls++; return 'page'; }, apply() {},
+    failed() { assert.fail('unexpected failure'); }, delay: () => 100 });
+  for (let i = 0; i < 5; i++) {
+    r.request();
+    t.mock.timers.tick(20);
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 1, 'signals at 0, 20, 40, 60 and 80 ms share the first timer');
+});
+
+test('a stale fetch rejection is dropped until the action settles', async (t) => {
+  const { live } = setup(t);
+  let reject, failed = 0, applied = 0, calls = 0;
+  const r = live.refresher({
+    fetchPage: () => ++calls === 1 ? new Promise((_, no) => { reject = no; }) : Promise.resolve('fresh'),
+    apply: () => applied++, failed: () => { failed++; return false; }, delay: () => 100,
+  });
+  const action = {};
+  r.request();
+  t.mock.timers.tick(100);
+  r.actionStarted(action);
+  reject(new Error('old 500'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(failed, 0, 'the stale error does not trigger the fatal fallback');
+  assert.equal(applied, 0);
+  r.actionFinished(action);
+  t.mock.timers.tick(100);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(applied, 1);
+});
+
+test('a stale apply rejection is dropped until the action settles', async (t) => {
+  const { live } = setup(t);
+  let failed = 0, reject;
+  const r = live.refresher({
+    fetchPage: async () => 'page',
+    apply: () => new Promise((_, no) => { reject = no; }),
+    failed: () => { failed++; return false; }, delay: () => 100,
+  });
+  const action = {};
+  r.request();
+  t.mock.timers.tick(100);
+  await new Promise((resolve) => setImmediate(resolve));
+  r.actionStarted(action);
+  reject(new Error('old apply'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(failed, 0);
+  r.actionFinished(action);
+});
+
+test('a terminal failure clears dirty work but allows an explicit later request', async (t) => {
+  const { live } = setup(t);
+  let reject, failed = 0, calls = 0;
+  const r = live.refresher({
+    fetchPage: () => { calls++; return new Promise((_, no) => { reject = no; }); },
+    failed: () => { failed++; return false; }, delay: () => 100,
+  });
+  r.request();
+  t.mock.timers.tick(100);
+  r.request();
+  reject(new Error('404'));
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(10000);
+  assert.equal(calls, 1, 'the signal during the failed fetch does not cause another request');
+  assert.equal(failed, 1);
+  assert.equal(r.pending(), false);
+  r.request();
+  t.mock.timers.tick(100);
+  assert.equal(calls, 2, 'terminal is not a permanent lock');
+});
+
+test('a terminal failure cancels a timer scheduled while it was in flight', async (t) => {
+  const { live } = setup(t);
+  let reject, calls = 0;
+  const r = live.refresher({
+    fetchPage: () => { calls++; return new Promise((_, no) => { reject = no; }); },
+    apply() {}, failed: () => false, delay: () => 100,
+  });
+  r.request();
+  t.mock.timers.tick(100);
+  r.request(); // a signal during the fetch arms a trailing timer
+  reject(new Error('404'));
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  assert.equal(calls, 1);
+  assert.equal(r.pending(), false);
+});
+
+test('a retryable failure keeps retrying', async (t) => {
+  const { live } = setup(t);
+  let calls = 0;
+  const r = live.refresher({
+    fetchPage: async () => { if (++calls === 1) throw new Error('offline'); return 'page'; },
+    apply() {}, failed: () => true, delay: () => 100,
+  });
+  r.request();
+  t.mock.timers.tick(100);
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(100);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 2);
+});
+
 test('a drop shorter than the delay says nothing', (t) => {
   const { live, hint } = setup(t);
   live.back();
@@ -233,6 +340,14 @@ test('replaceRegion keeps the stream across a live swap and deletes other region
 function refreshPage(t, { marked = true, responses = [] } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(Math, 'random', () => 0);
+  const names = ['window', 'document', 'location', 'fetch', 'DOMParser', 'getComputedStyle', 'AbortSignal'];
+  const saved = Object.fromEntries(names.map((name) => [name, globalThis[name]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+    }
+  });
   const listeners = {};
   const old = element('section', 'live', marked);
   const draft = element('textarea', 'draft');
@@ -425,43 +540,137 @@ test('a missing region falls back to reload', async (t) => {
   assert.equal(p.swaps.length, 0);
 });
 
-test('429 honours Retry-After, does not reload, and retries later', async (t) => {
-  const p = refreshPage(t, { responses: [response('', { status: 429, retryAfter: '2' }), response(pageHTML())] });
-  p.live.refresh(); t.mock.timers.tick(300);
+for (const tc of [
+  { name: 'numeric Retry-After and a signal riding the wait', retryAfter: '2', delays: [2000] },
+  { name: 'missing Retry-After uses bounded backoff', retryAfter: null, delays: [1000, 2000, 4000, 8000, 16000, 30000, 30000] },
+  { name: 'invalid Retry-After uses bounded backoff', retryAfter: 'Wed, 21 Oct 2015 07:28:00 GMT', delays: [1000, 2000] },
+]) test(`retry table: ${tc.name}`, async (t) => {
+  const failures = tc.delays.map((_, i) => response('', { status: i % 2 ? 503 : 429, retryAfter: tc.retryAfter }));
+  const p = refreshPage(t, { responses: [...failures, response(pageHTML())] });
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  for (let i = 0; i < tc.delays.length; i++) {
+    await new Promise((r) => setImmediate(r));
+    assert.equal(p.fetches.length, i + 1);
+    assert.equal(p.reloads.length, 0);
+    if (i === 0) p.live.refresh(); // a signal rides, rather than restarts, the wait
+    t.mock.timers.tick(tc.delays[i] - 1);
+    assert.equal(p.fetches.length, i + 1, 'no early retry');
+    t.mock.timers.tick(1);
+  }
   await new Promise((r) => setImmediate(r));
-  t.mock.timers.tick(1999);
-  assert.equal(p.fetches.length, 1);
+  assert.equal(p.fetches.length, tc.delays.length + 1);
+  assert.equal(p.swaps.length, 1);
   assert.equal(p.reloads.length, 0);
-  t.mock.timers.tick(1);
-  await new Promise((r) => setImmediate(r));
-  assert.equal(p.fetches.length, 2);
-  assert.equal(p.reloads.length, 0);
-});
 
-test('a signal during Retry-After rides the existing wait', async (t) => {
-  const p = refreshPage(t, { responses: [response('', { status: 429, retryAfter: '2' }), response(pageHTML())] });
+  // A success resets the backoff: the next network error waits 1 s, not the cap.
+  let offline = true;
+  globalThis.fetch = async (url, options) => {
+    p.fetches.push({ url, options });
+    if (offline) { offline = false; throw new Error('offline'); }
+    return response(pageHTML('after retry'));
+  };
   p.live.refresh();
   t.mock.timers.tick(300);
   await new Promise((r) => setImmediate(r));
-  p.live.refresh();
-  t.mock.timers.tick(1900);
-  assert.equal(p.fetches.length, 1, 'the new signal does not restart Retry-After');
-  t.mock.timers.tick(100);
+  const beforeWait = p.fetches.length;
+  t.mock.timers.tick(999);
+  assert.equal(p.fetches.length, beforeWait, 'the reset backoff is one second');
+  t.mock.timers.tick(1);
   await new Promise((r) => setImmediate(r));
-  assert.equal(p.fetches.length, 2);
+  assert.equal(p.fetches.length, beforeWait + 1);
+});
+
+test('retry table: a redirected retryable status reloads', async (t) => {
+  const p = refreshPage(t, { responses: [response('', { status: 429, redirected: true, retryAfter: '20' })] });
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(300);
+  assert.equal(p.reloads.length, 1);
+  t.mock.timers.tick(30000);
+  assert.equal(p.fetches.length, 1);
+});
+
+test('a stalled page read times out and retries with the abort signal', async (t) => {
+  const p = refreshPage(t);
+  let options, rejectBody;
+  const timeout = new Error('timeout');
+  globalThis.AbortSignal = { timeout(ms) { assert.equal(ms, 30000); return timeout; } };
+  globalThis.fetch = async (url, opts) => {
+    p.fetches.push({ url, options: opts });
+    options = opts;
+    return { ok: true, status: 200, redirected: false, text: () => new Promise((_, no) => { rejectBody = no; }) };
+  };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(options.signal, timeout);
+  rejectBody(Object.assign(new Error('aborted'), { name: 'TimeoutError' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.reloads.length, 0);
+  assert.equal(p.fetches.length, 1);
+  globalThis.fetch = async (url, opts) => { p.fetches.push({ url, options: opts }); return response(pageHTML()); };
+  t.mock.timers.tick(1000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.fetches.length, 2, 'the timeout is retryable, not fatal');
+});
+
+test('a reload veto is preserved without forcing a region read', async (t) => {
+  const p = refreshPage(t);
+  window.ermiteLive.canReload = () => false;
+  p.live.reload();
+  t.mock.timers.tick(300);
+  assert.equal(p.reloads.length, 0);
+  assert.equal(p.fetches.length, 0);
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.fetches.length, 1, 'an explicit refresh remains allowed');
+});
+
+test('a scheduled reload waits for an action and re-reads first', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML())] });
+  p.live.reload();
+  const form = { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' };
+  const event = { detail: { ctx: { sourceElement: form } } };
+  emit(p.listeners, 'htmx:before:request', event);
+  t.mock.timers.tick(300);
+  assert.equal(p.reloads.length, 0, 'the pending reload does not fire during the action');
+  emit(p.listeners, 'htmx:finally:request', event);
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.fetches.length, 1);
+  assert.equal(p.reloads.length, 0);
+  assert.equal(p.swaps.length, 1);
+});
+
+test('a changed action form still finishes its recorded context', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML())] });
+  const form = { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' };
+  const event = { detail: { ctx: { sourceElement: form } } };
+  emit(p.listeners, 'htmx:before:request', event);
+  form.matches = () => false;
+  p.live.reload();
+  t.mock.timers.tick(300);
+  assert.equal(p.reloads.length, 0, 'reload waits for the own action');
+  emit(p.listeners, 'htmx:finally:request', event);
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.fetches.length, 1, 'settling re-reads regions instead of reloading');
   assert.equal(p.reloads.length, 0);
 });
 
-test('a network error backs off without reloading', async (t) => {
-  const p = refreshPage(t, { responses: [new Error('offline'), response(pageHTML())] });
-  p.live.refresh(); t.mock.timers.tick(300);
-  await new Promise((r) => setImmediate(r));
-  t.mock.timers.tick(999);
-  assert.equal(p.fetches.length, 1);
+test('an action on a page without regions settles without scheduling a read', async (t) => {
+  const p = refreshPage(t, { marked: false });
+  const form = { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' };
+  const event = { detail: { ctx: { sourceElement: form } } };
+  emit(p.listeners, 'htmx:before:request', event);
+  form.matches = () => false;
+  emit(p.listeners, 'htmx:finally:request', event);
+  t.mock.timers.tick(1000);
+  assert.equal(p.fetches.length, 0);
   assert.equal(p.reloads.length, 0);
-  t.mock.timers.tick(1);
-  await new Promise((r) => setImmediate(r));
-  assert.equal(p.fetches.length, 2);
 });
 
 test('a page without regions keeps full reload for refresh and gap', async (t) => {
@@ -562,6 +771,34 @@ test('refresh preserves details, unfolded comments, filter, cursor, focus and sc
   assert.equal(p.document.activeElement, freshControl);
   assert.equal(p.document.scrollingElement.scrollTop, 120);
   assert.equal(p.document.scrollingElement.scrollLeft, 3);
+});
+
+test('full disclosure preservation enumerates each side once', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML())] });
+  let oldReads = 0, freshReads = 0;
+  const details = (owner) => Array.from({ length: 20 }, (_, i) => {
+    const d = element('details');
+    d.parentElement = owner;
+    if (i === 3) d.setAttribute('open', '');
+    return d;
+  });
+  const oldOwner = element('div', 'owner');
+  const freshOwner = element('div', 'owner');
+  const oldDetails = details(oldOwner);
+  const freshDetails = details(freshOwner);
+  p.old.querySelectorAll = (sel) => { if (sel === 'details') { oldReads++; return oldDetails; } return []; };
+  const fresh = element('section', 'live', true);
+  fresh.querySelectorAll = (sel) => { if (sel === 'details') { freshReads++; return freshDetails; } return []; };
+  globalThis.DOMParser = class { parseFromString() {
+    return { title: 'New title', getElementById: () => fresh, querySelector: () => null };
+  } };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(oldReads, 1);
+  assert.equal(freshReads, 1);
+  assert.equal(freshDetails[3].hasAttribute('open'), true, 'anonymous details keep their owner ordinal');
+  assert.equal(freshDetails[0].hasAttribute('open'), false);
 });
 
 test('refresh reapplies the active filter to newly arrived rows', async (t) => {

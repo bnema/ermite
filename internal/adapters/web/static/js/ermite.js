@@ -1106,14 +1106,20 @@
 // server refuses on reconnection (the repository is gone, the session ended)
 // makes the page reload.
 window.ermiteLive = (() => {
-  // A refresh scheduler has one request in flight, a trailing debounce, and
-  // a dirty bit for signals received during that request. Drafts are checked
-  // again after the fetch: typing while the network is slow is safe too.
+  // A refresh scheduler has one request in flight and a dirty bit for signals
+  // received during that request. A signal rides a timer already waiting:
+  // restarting it would let a steady flow starve the refresh on every page,
+  // MR included. resume() (typing) does restart it. Drafts are checked again
+  // after the fetch: typing while the network is slow is safe too.
   // delay may be a number or a function, for jitter and retry backoff.
+  // failed() returns true to retry; anything else stops the current dirty run.
   function refresher({ blocked = () => false, fetchPage, apply, notice = () => {}, failed, delay = 300 }) {
     let timer = 0, busy = false, pending = false, generation = 0;
-    const actions = new Set();
-    const stale = (started) => actions.size > 0 || generation !== started;
+    const actions = new Map();
+    const active = (request) => request === undefined
+      ? [...actions.values()].some(Boolean)
+      : actions.has(request);
+    const stale = (started) => active() || generation !== started;
     const schedule = (restart = true) => {
       if (timer && !restart) return;
       clearTimeout(timer);
@@ -1121,34 +1127,49 @@ window.ermiteLive = (() => {
     };
     async function run() {
       timer = 0;
-      if (busy || !pending || actions.size) return;
+      if (busy || !pending || active()) return;
       if (blocked()) { notice(true); return; }
       busy = true;
       pending = false;
+      const started = generation;
       try {
-        const started = generation;
         const page = await fetchPage();
         if (stale(started)) { pending = true; return; }
         if (blocked()) { pending = true; notice(true); return; }
         if (await apply(page, () => !stale(started)) === false) { pending = true; notice(true); }
         else notice(false);
-      } catch { if (blocked()) { pending = true; notice(true); } else failed(); }
+      } catch (error) {
+        if (stale(started)) pending = true;
+        else if (blocked()) { pending = true; notice(true); }
+        else if (failed(error) === true) pending = true;
+        else { pending = false; clearTimeout(timer); timer = 0; }
+      }
       finally {
         busy = false;
-        if (pending && !blocked() && !actions.size) schedule();
+        if (pending && !blocked() && !active()) schedule();
       }
     }
     return {
-      actionStarted(request) { actions.add(request); generation++; pending = true; clearTimeout(timer); timer = 0; },
+      actionStarted(request, refresh = true) {
+        actions.set(request, refresh ? 1 : 0);
+        if (refresh) { generation++; pending = true; }
+        clearTimeout(timer); timer = 0;
+      },
       actionFinished(request) {
-        if (!actions.delete(request)) return;
-        generation++;
-        pending = true;
-        if (!actions.size) schedule();
+        if (!actions.has(request)) return false;
+        const refresh = actions.get(request);
+        actions.delete(request);
+        if (refresh) {
+          generation++;
+          pending = true;
+          if (!active()) schedule();
+        }
+        return true;
       },
       request() { pending = true; schedule(false); },
       resume() { if (pending) schedule(); },
       pending() { return pending || busy; },
+      active,
     };
   }
 
@@ -1165,25 +1186,28 @@ window.ermiteLive = (() => {
   let ownInFlight = 0;
   let ownUntil = 0;
   const isAction = (ctx) => ctx?.sourceElement?.matches?.('form[hx-post][hx-swap="none"]');
-  // MR has its own scheduler and action hooks. A tracked action stays tracked
-  // to the end even if it removes the page's regions.
-  const pageActions = new Set();
+  // MR has its own scheduler and action hooks. The scheduler's map is the one
+  // membership record; finishing never re-reads the form's attributes.
   let pageRefresh;
+  let reloadWaiting = false;
   window.addEventListener?.('htmx:before:request', (event) => {
     const ctx = event.detail?.ctx;
-    if (!isAction(ctx)) return;
+    if (!isAction(ctx) || pageRefresh?.active(ctx)) return;
     ownInFlight++;
-    if (pageRefresh && (regions().length || pageActions.size) && !pageActions.has(ctx)) {
-      pageActions.add(ctx);
-      pageRefresh.actionStarted(ctx);
-    }
+    pageRefresh.actionStarted(ctx, regions().length > 0 || pageRefresh.active());
   });
   window.addEventListener?.('htmx:finally:request', (event) => {
     const ctx = event.detail?.ctx;
-    if (!isAction(ctx)) return;
+    if (!pageRefresh?.active(ctx)) return;
     ownInFlight = Math.max(0, ownInFlight - 1);
     ownUntil = Date.now() + OWN_GRACE;
-    if (pageActions.delete(ctx)) pageRefresh.actionFinished(ctx);
+    if (!pageRefresh?.actionFinished(ctx)) return;
+    if (reloadWaiting && !pageRefresh.active()) {
+      reloadWaiting = false;
+      if (window.ermiteLive.canReload?.() === false) return;
+      if (regions().length) pageRefresh.request();
+      else window.ermiteLive.reload();
+    }
   });
   const ownNotice = (el) => el.id === 'mr-notice' && (ownInFlight > 0 || Date.now() < ownUntil);
   const regions = (root = document) => [...root.querySelectorAll('[id][data-live-region]')].filter((el) => el.id);
@@ -1209,28 +1233,26 @@ window.ermiteLive = (() => {
   const copyOpen = (old, el, all = false) => {
     let menuOf = '';
     if (all) {
-      // A full region also keeps details without their own id. The nearest
-      // identified ancestor and the details' order under that owner key them.
-      const ownerOf = (d) => {
-        let owner = d.parentElement;
-        while (owner && !owner.id) owner = owner.parentElement;
-        return owner;
+      // Enumerate each side once. A details is keyed by its id, or by its
+      // nearest identified ancestor and its ordinal among that owner's details.
+      const keyed = (root) => {
+        const nodes = [...root.querySelectorAll('details')];
+        if (root.tagName === 'DETAILS') nodes.unshift(root);
+        const out = new Map(), ordinals = new Map();
+        for (const d of nodes) {
+          if (d.id) { out.set('id:' + d.id, d); continue; }
+          let owner = d.parentElement;
+          while (owner && !owner.id) owner = owner.parentElement;
+          if (!owner) continue;
+          const ordinal = ordinals.get(owner.id) || 0;
+          ordinals.set(owner.id, ordinal + 1);
+          out.set('owner:' + owner.id + ':' + ordinal, d);
+        }
+        return out;
       };
-      const key = (d, root) => {
-        if (d.id) return 'id:' + d.id;
-        const owner = ownerOf(d);
-        if (!owner) return '';
-        const all = [...root.querySelectorAll('details')];
-        if (root.tagName === 'DETAILS') all.unshift(root);
-        const owned = all.filter((e) => ownerOf(e)?.id === owner.id);
-        return 'owner:' + owner.id + ':' + owned.indexOf(d);
-      };
-      const previous = [...old.querySelectorAll('details')];
-      if (old.tagName === 'DETAILS') previous.unshift(old);
-      const fresh = [...el.querySelectorAll('details')];
-      if (el.tagName === 'DETAILS') fresh.unshift(el);
-      for (const d of previous) {
-        const same = fresh.find((e) => key(e, el) === key(d, old));
+      const fresh = keyed(el);
+      for (const [key, d] of keyed(old)) {
+        const same = fresh.get(key);
         if (!same) continue;
         if (d.hasAttribute('open')) same.setAttribute('open', '');
         else same.removeAttribute('open');
@@ -1337,31 +1359,27 @@ window.ermiteLive = (() => {
   // failures mean that this URL no longer represents the same page.
   let retryDelay = 0;
   let failures = 0;
-  let retrying = false;
-  const retry = (error, header) => {
-    retrying = true;
-    const seconds = Number(header);
-    retryDelay = header != null && Number.isFinite(seconds) && seconds >= 0
+  const retry = (header) => {
+    const seconds = typeof header === 'string' && /^\d+$/.test(header) ? Number(header) : NaN;
+    retryDelay = Number.isFinite(seconds)
       ? Math.min(2000000000, Math.max(1000, seconds * 1000))
       : Math.min(30000, 1000 * 2 ** failures++);
-    throw error;
+    throw Object.assign(new Error('live refresh retry'), { retry: true });
   };
   const fetchPage = async () => {
     retryDelay = 0;
-    retrying = false;
     const url = new URL(location.href);
     url.hash = '';
     let res;
     try {
-      res = await fetch(url.href, { credentials: 'same-origin',
+      res = await fetch(url.href, { credentials: 'same-origin', signal: AbortSignal.timeout(30000),
         headers: { Accept: 'text/html', 'HX-Request': 'true' } });
-    } catch (error) { retry(error); }
-    if (res.status === 429 || res.status === 503) {
-      retry(new Error('live refresh retry'), res.headers?.get?.('Retry-After'));
-    }
-    if (!res.ok || res.redirected) throw new Error('live refresh refused');
+    } catch { retry(); }
+    if (res.redirected) throw new Error('live refresh redirected');
+    if (res.status === 429 || res.status === 503) retry(res.headers?.get?.('Retry-After'));
+    if (!res.ok) throw new Error('live refresh refused');
     let html;
-    try { html = await res.text(); } catch (error) { retry(error); }
+    try { html = await res.text(); } catch { retry(); }
     return new DOMParser().parseFromString(html, 'text/html');
   };
   const pageScroller = () => {
@@ -1454,9 +1472,10 @@ window.ermiteLive = (() => {
     retryDelay = 0;
   }
   pageRefresh = refresher({ fetchPage, apply: refreshPage,
-    failed: () => {
-      if (retrying) pageRefresh.request();
-      else window.ermiteLive.reload();
+    failed: (error) => {
+      if (error?.retry) return true;
+      window.ermiteLive.reload();
+      return false;
     },
     delay: () => retryDelay || 300 + Math.floor(Math.random() * 701),
   });
@@ -1595,9 +1614,11 @@ window.ermiteLive = (() => {
     },
     reload() {
       if (reloading) return;
+      if (pageRefresh?.active()) { reloadWaiting = true; return; }
       reloading = true;
       setTimeout(() => {
         reloading = false;
+        if (pageRefresh?.active()) { reloadWaiting = true; return; }
         if (window.ermiteLive.canReload?.() !== false) location.reload();
       }, 300);
     },

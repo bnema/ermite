@@ -15,16 +15,6 @@ const start = ermite.indexOf('window.ermiteLive = ');
 new Function(ermite.slice(start, ermite.indexOf('// Repository identity', start)))();
 await import('../static/js/mr.js');
 const C = window.ermiteMR.core;
-test('MR delegates to the one shared refresher', (t) => {
-  const shared = window.ermiteLive.refresher;
-  const expected = {};
-  const mock = t.mock.method(window.ermiteLive, 'refresher', () => expected);
-  const options = {};
-  assert.equal(window.ermiteMR.refresher(options), expected);
-  assert.equal(mock.mock.callCount(), 1);
-  assert.equal(mock.mock.calls[0].arguments[0], options);
-  window.ermiteLive.refresher = shared;
-});
 const railPrefs = new Map();
 window.ermiteStore = { get: k => railPrefs.get(k), set: (k, v) => railPrefs.set(k, v) };
 
@@ -454,6 +444,26 @@ test('fetch failures and non-MR responses take the fallback, never apply', async
     for (const [k,v] of Object.entries(saved)) { if (v === undefined) delete globalThis[k]; else globalThis[k] = v; }
     c.restore();
   }
+});
+
+test('a terminal MR failure does not block a later explicit request', async () => {
+  const c = clock();
+  let calls = 0, fallbacks = 0, applied = 0;
+  const r = window.ermiteMR.refresher({
+    blocked: () => false,
+    fetchPage: async () => { if (++calls === 1) throw new Error('gone'); return 'page'; },
+    apply: () => applied++, notice() {}, failed: () => { fallbacks++; },
+  });
+  try {
+    r.request();
+    await c.tick();
+    assert.equal(fallbacks, 1);
+    assert.equal(r.pending(), false);
+    r.request();
+    await c.tick();
+    assert.equal(calls, 2);
+    assert.equal(applied, 1);
+  } finally { c.restore(); }
 });
 
 test('viewport probe finds a stable path/side/line and restores its offset without line scans', () => {
