@@ -1209,7 +1209,8 @@ window.ermiteLive = (() => {
       else window.ermiteLive.reload();
     }
   });
-  const ownNotice = (el) => el.id === 'mr-notice' && (ownInFlight > 0 || Date.now() < ownUntil);
+  const ownAction = () => ownInFlight > 0 || Date.now() < ownUntil;
+  const ownNotice = (el) => el.id === 'mr-notice' && ownAction();
   const regions = (root = document) => [...root.querySelectorAll('[id][data-live-region]')].filter((el) => el.id);
   // A stream that drops and comes back within LOST_AFTER (a proxy or the
   // server closing it, a network hiccup) is not worth a message.
@@ -1344,11 +1345,13 @@ window.ermiteLive = (() => {
     const cursor = document.querySelector('[data-rows] > [data-cursor]');
     return cursor?.id || cursor?.querySelector('a')?.getAttribute('href');
   };
+  // restoreCursor puts the cursor back on its row, else on the first row shown:
+  // a cursor on a hidden row would open what the reader does not see.
   const restoreCursor = (key) => {
-    if (!key) return;
-    const rows = [...document.querySelectorAll('[data-rows] > *')];
-    const back = rows.find((r) => !r.hidden && (r.id === key || r.querySelector('a')?.getAttribute('href') === key));
-    if (back) for (const r of rows) r.toggleAttribute('data-cursor', r === back);
+    const rows = [...document.querySelectorAll('[data-rows] > *')].filter((r) => !r.closest('.rail'));
+    const visible = rows.filter((r) => !r.hidden);
+    const back = (key && visible.find((r) => r.id === key || r.querySelector('a')?.getAttribute('href') === key)) || visible[0];
+    for (const r of rows) r.toggleAttribute('data-cursor', r === back);
   };
   const reapplyFilters = () => {
     for (const input of document.querySelectorAll('input[data-filter]')) {
@@ -1387,25 +1390,51 @@ window.ermiteLive = (() => {
     const overflow = main && globalThis.getComputedStyle?.(main).overflowY;
     return overflow === 'auto' || overflow === 'scroll' ? main : document.scrollingElement;
   };
+  // regionHTML is what a region shows, without what the scripts add to it (the
+  // panel toggle in the tabs, the marks of htmx).
+  const regionHTML = (el) => {
+    const copy = el.cloneNode(true);
+    for (const node of copy.querySelectorAll('.rail-context')) node.remove();
+    return copy.outerHTML
+      .replace(/\sdata-htmx-powered="[^"]*"/g, '')
+      .replace(/\shtmx-(?:added|swapping|settling)(?=\s|"|$)/g, '');
+  };
+  // announce tells a screen reader that the page changed. The text goes away
+  // again, so that the next change is announced too.
+  const announce = () => {
+    const status = document.getElementById('live-status');
+    if (!status || status.textContent) return;
+    status.textContent = 'page updated';
+    setTimeout(() => { status.textContent = ''; }, 2000);
+  };
   async function refreshPage(page, current) {
     const work = document.querySelector('.work');
     const oldRail = work?.querySelector(':scope > aside.rail');
     const freshRail = page.querySelector('.work > aside.rail');
-    // The rail is optional; every other marked region must have the same
-    // marked element in the fresh document.
     const currentRegions = regions().filter((old) => old !== oldRail);
     const pairs = currentRegions.map((old) => ({ old, fresh: page.getElementById(old.id) }));
+    // A public swap also honours out-of-band directives in its text: they could
+    // name an element outside the region being refreshed.
+    const oob = '[hx-swap-oob], [data-hx-swap-oob], [hx-preserve], [data-hx-preserve], hx-oob, hx-partial, template[hx]';
+    // Nothing may throw after the first morph for a reason that was knowable
+    // before it: validate the complete fresh page first. The optional rail is
+    // deliberately not a marked region.
     if (pairs.some(({ fresh }) => !fresh || !fresh.hasAttribute('data-live-region'))) {
       throw new Error('live refresh region missing');
     }
-    if (!current()) return false;
     if (freshRail && !work) throw new Error('live refresh rail has no work container');
     if (oldRail && freshRail) pairs.push({ old: oldRail, fresh: freshRail });
-    let focus = null;
-    for (const pair of pairs) {
-      if (!pair.old.contains(document.activeElement)) continue;
-      focus = { id: pair.old.id, rail: pair.old === oldRail, where: where(pair.old) };
+    if (pairs.some(({ fresh }) => fresh.matches(oob) || fresh.querySelector(oob))) {
+      throw new Error('live refresh region has an out-of-band target');
     }
+    if (!current()) return false;
+    const active = document.activeElement;
+    const focus = active && active !== document.body ? {
+      node: active,
+      owner: active.parentElement?.closest?.('[id]') || (active.id ? active : null),
+      where: where(active.parentElement?.closest?.('[id]') || active),
+      rail: oldRail?.contains(active),
+    } : null;
     const filters = [...document.querySelectorAll('input[data-filter]')].map((input, index) => (
       { id: input.id, index, value: input.value }
     ));
@@ -1413,9 +1442,9 @@ window.ermiteLive = (() => {
     const scroller = pageScroller();
     const scroll = scroller && { left: scroller.scrollLeft, top: scroller.scrollTop };
     const railScroll = oldRail?.scrollTop;
+    const before = currentRegions.map(regionHTML);
     for (const { old, fresh } of pairs) {
       copyOpen(old, fresh, true);
-      // The fresh root can carry autofocus too, not only its descendants.
       if (fresh.hasAttribute('autofocus')) fresh.removeAttribute('autofocus');
       window.ermiteComments?.preserveOpen(old, fresh);
       for (const el of fresh.querySelectorAll('[autofocus]')) el.removeAttribute('autofocus');
@@ -1424,52 +1453,54 @@ window.ermiteLive = (() => {
       if (freshRail.hasAttribute('autofocus')) freshRail.removeAttribute('autofocus');
       for (const el of freshRail.querySelectorAll('[autofocus]')) el.removeAttribute('autofocus');
     }
-    const morph = ({ old, fresh }) => {
-      // A public swap also honours OOB and partial directives in its text.
-      // They could name another element, outside the region being refreshed.
-      const oob = '[hx-swap-oob], [data-hx-swap-oob], [hx-preserve], [data-hx-preserve], hx-oob, hx-partial, template[hx]';
-      if (fresh.matches(oob) || fresh.querySelector(oob)) {
-        throw new Error('live refresh region has an out-of-band target');
+    let morphed = false;
+    try {
+      for (const pair of pairs) {
+        if (!current()) return false;
+        await window.htmx.swap({ sourceElement: pair.old, target: pair.old,
+          text: pair.fresh.outerHTML, swap: 'outerMorph settle:0 transition:false',
+          push: false, replace: false, transition: false });
+        morphed = true;
       }
-      return window.htmx.swap({ sourceElement: old, target: old,
-        text: fresh.outerHTML, swap: 'outerMorph settle:0 transition:false',
-        push: false, replace: false, transition: false });
-    };
-    for (const pair of pairs) {
       if (!current()) return false;
-      await morph(pair);
+      if (oldRail && !freshRail) await window.htmx.swap({ sourceElement: oldRail, target: oldRail,
+        text: '', swap: 'delete settle:0 transition:false', push: false, replace: false, transition: false });
+      else if (!oldRail && freshRail) {
+        const rail = document.adoptNode(freshRail);
+        work?.append(rail);
+        window.htmx.process(rail);
+      }
+      morphed ||= !!oldRail !== !!freshRail;
+      if (!current()) return false;
+      work?.classList.toggle('has-rail', !!freshRail);
+      document.title = page.title;
+    } finally {
+      if (morphed) {
+        const currentFilters = [...document.querySelectorAll('input[data-filter]')];
+        for (const f of filters) {
+          const input = (f.id && document.getElementById(f.id)) || currentFilters[f.index];
+          if (input) input.value = f.value;
+        }
+        reapplyFilters();
+        restoreCursor(cursor);
+        window.ermiteRailPanel?.refresh();
+        if (focus && !(focus.node.isConnected && shown(focus.node))) {
+          const owner = focus.owner?.isConnected && shown(focus.owner) ? focus.owner : document.getElementById(focus.owner?.id);
+          const toggle = focus.rail && document.querySelector('.rail-context');
+          if (owner) refocus(owner, focus.where);
+          else (toggle && shown(toggle) ? toggle : document.getElementById('main'))?.focus({ preventScroll: true });
+        }
+        if (scroller && scroll) {
+          scroller.scrollLeft = scroll.left;
+          scroller.scrollTop = scroll.top;
+        }
+        const rail = work?.querySelector(':scope > aside.rail');
+        if (rail && railScroll != null) rail.scrollTop = railScroll;
+        if (!ownAction() && currentRegions.some((old, i) => regionHTML(old) !== before[i])) announce();
+        failures = 0;
+        retryDelay = 0;
+      }
     }
-    if (!current()) return false;
-    if (oldRail && !freshRail) await window.htmx.swap({ sourceElement: oldRail, target: oldRail,
-      text: '', swap: 'delete settle:0 transition:false', push: false, replace: false, transition: false });
-    else if (!oldRail && freshRail) {
-      const rail = document.adoptNode(freshRail);
-      work?.append(rail);
-      window.htmx.process(rail);
-    }
-    if (!current()) return false;
-    work?.classList.toggle('has-rail', !!freshRail);
-    document.title = page.title;
-    const currentFilters = [...document.querySelectorAll('input[data-filter]')];
-    for (const f of filters) {
-      const input = (f.id && document.getElementById(f.id)) || currentFilters[f.index];
-      if (input) input.value = f.value;
-    }
-    reapplyFilters();
-    restoreCursor(cursor);
-    if (focus) {
-      const root = focus.rail ? work?.querySelector(':scope > aside.rail') : document.getElementById(focus.id);
-      if (root) refocus(root, focus.where);
-    }
-    if (scroller && scroll) {
-      scroller.scrollLeft = scroll.left;
-      scroller.scrollTop = scroll.top;
-    }
-    const rail = work?.querySelector(':scope > aside.rail');
-    if (rail && railScroll != null) rail.scrollTop = railScroll;
-    window.ermiteRailPanel?.refresh();
-    failures = 0;
-    retryDelay = 0;
   }
   pageRefresh = refresher({ fetchPage, apply: refreshPage,
     failed: (error) => {
@@ -1598,7 +1629,7 @@ window.ermiteLive = (() => {
       // The rows may have changed under an active filter: apply it again and
       // keep the cursor on its row while that row is still shown.
       reapplyFilters();
-      restoreCursor(cursorKey);
+      if (cursorKey) restoreCursor(cursorKey);
     },
     // refresh handles a content-free change signal. It re-reads this URL and
     // morphs only marked regions; pages without any keep the full reload.

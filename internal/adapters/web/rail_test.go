@@ -36,6 +36,18 @@ func TestShellRailOnlyWithLayoutAndComponent(t *testing.T) {
 	}
 }
 
+func TestShellLiveRegionsLoadRailAndStatus(t *testing.T) {
+	assets, err := loadAssets()
+	require.NoError(t, err)
+	html := renderToString(t, Shell(Layout{Assets: assets.urls, LiveRegions: true}, nil))
+	assert.Contains(t, html, `<script src="`+assets.urls.Rail+`" defer></script>`)
+	assert.Contains(t, html, `<div id="live-status" class="sr" role="status" aria-live="polite"></div>`)
+	assert.NotContains(t, html, `<aside class="rail"`)
+	without := renderToString(t, Shell(Layout{Assets: assets.urls}, nil))
+	assert.NotContains(t, without, `id="live-status"`)
+	assert.NotContains(t, without, `<script src="`+assets.urls.Rail+`"`)
+}
+
 func TestCommitsRailStats(t *testing.T) {
 	for _, tc := range []struct {
 		name string

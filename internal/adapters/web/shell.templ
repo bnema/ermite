@@ -27,7 +27,7 @@ templ Shell(l Layout, rail templ.Component) {
 			<script src={ l.Assets.SSE } defer></script>
 			<script src={ l.Assets.Store }></script>
 			<script src={ l.Assets.App } defer></script>
-			if l.MR || (l.HasRail && rail != nil) {
+			if l.MR || l.LiveRegions || (l.HasRail && rail != nil) {
 				<script src={ l.Assets.Rail } defer></script>
 			}
 			if l.MDEditor {
@@ -62,6 +62,9 @@ templ Shell(l Layout, rail templ.Component) {
 		>
 			<a class="skip" href="#main">skip to content</a>
 			@Header(l)
+			if l.LiveRegions {
+				<div id="live-status" class="sr" role="status" aria-live="polite"></div>
+			}
 			<div class={ "work", templ.KV("has-rail", l.HasRail && rail != nil) }>
 				<main id="main" tabindex="-1">
 					<div id="action-status" aria-live="polite"></div>
