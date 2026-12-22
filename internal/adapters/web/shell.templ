@@ -170,7 +170,14 @@ templ Header(l Layout) {
 			@OwnerNavBar(*l.OwnerNav)
 		}
 		if len(l.Sections) > 0 {
-			<nav class="tabs" aria-label="Sections">
+			<nav
+				class="tabs"
+				aria-label="Sections"
+				if l.LiveRegions {
+					id="repo-tabs"
+					data-live-region
+				}
+			>
 				<ul>
 					for _, s := range l.Sections {
 						<li>

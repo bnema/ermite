@@ -59,7 +59,6 @@ type IssueListPage struct {
 	OpenHref, ClosedHref, ResolvedHref string
 	Older, Newest                      string
 	NewHref                            string // the form that opens an issue; "" unless the owner
-	Live                               bool
 }
 
 // IssueActions are the buttons of the owner on an issue.
@@ -83,7 +82,6 @@ type IssuePage struct {
 	Timeline   []TimelineItem
 	Form       *CommentForm
 	Transition *IssueActions
-	Live       bool
 	// ResolvedBy is the merge request whose merge resolved the issue.
 	ResolvedBy *Link
 	// References are the merge requests naming the issue.
@@ -243,8 +241,8 @@ func (s *Server) issueList(ctx context.Context, r *http.Request) (templ.Componen
 	l.Crumbs[0].Current = false
 	l.Crumbs = append(l.Crumbs, Crumb{Label: "issues", Current: true})
 	if token == "" {
-		p.Live = true
 		l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=issues")
+		l.LiveRegions = true
 	}
 	l.HasRail = false
 	return IssueList(l, p), http.StatusOK, nil
@@ -327,8 +325,8 @@ func (s *Server) issueShow(ctx context.Context, r *http.Request) (templ.Componen
 		Crumb{Label: "issues", Href: issuesBase(d.name())},
 		Crumb{Label: p.Number, Href: self, Current: true},
 	)
-	p.Live = true
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=issue&n="+strconv.FormatInt(n, 10))
+	l.LiveRegions = true
 	// The rail holds the merge requests naming the issue; without them the
 	// discussion takes the whole width.
 	l.HasRail = len(p.References) > 0

@@ -37,6 +37,27 @@ test('the shared scheduler supports an injectable delay', async (t) => {
   assert.equal(calls, 1);
 });
 
+test('signals ride a waiting timer while resume restarts it', async (t) => {
+  const { live } = setup(t);
+  let calls = 0;
+  const r = live.refresher({ fetchPage: async () => { calls++; return 'page'; }, apply() {},
+    failed() { assert.fail('unexpected failure'); }, delay: () => 100 });
+  r.request();
+  t.mock.timers.tick(60);
+  r.request();
+  t.mock.timers.tick(60);
+  assert.equal(calls, 1, 'a later signal does not postpone the first timer');
+  await new Promise((resolve) => setImmediate(resolve));
+  r.request();
+  t.mock.timers.tick(60);
+  r.resume();
+  t.mock.timers.tick(60);
+  assert.equal(calls, 1, 'resume restarts the pending delay');
+  t.mock.timers.tick(40);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 2);
+});
+
 test('a drop shorter than the delay says nothing', (t) => {
   const { live, hint } = setup(t);
   live.back();
@@ -412,6 +433,20 @@ test('429 honours Retry-After, does not reload, and retries later', async (t) =>
   assert.equal(p.fetches.length, 1);
   assert.equal(p.reloads.length, 0);
   t.mock.timers.tick(1);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.fetches.length, 2);
+  assert.equal(p.reloads.length, 0);
+});
+
+test('a signal during Retry-After rides the existing wait', async (t) => {
+  const p = refreshPage(t, { responses: [response('', { status: 429, retryAfter: '2' }), response(pageHTML())] });
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((r) => setImmediate(r));
+  p.live.refresh();
+  t.mock.timers.tick(1900);
+  assert.equal(p.fetches.length, 1, 'the new signal does not restart Retry-After');
+  t.mock.timers.tick(100);
   await new Promise((r) => setImmediate(r));
   assert.equal(p.fetches.length, 2);
   assert.equal(p.reloads.length, 0);

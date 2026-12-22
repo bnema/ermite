@@ -62,6 +62,10 @@ func renderFragment(ctx context.Context, event string, c templ.Component) (fragm
 
 var gap = []fragment{{event: "gap", html: "gap"}}
 
+// refresh asks a page with live regions to read itself again. It is constant:
+// rendering the signal reads no store and calls no use case.
+var refresh = []fragment{{event: "refresh", html: "refresh"}}
+
 // liveEvent reports whether the event of a watch is one the pages follow: a
 // gap, or one of the events of the forge. The use case may send others, which
 // no page shows and no stream carries, not even their id.
@@ -274,8 +278,14 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		}
 		return nil, nil
 	case domain.MergeRequestEdited:
+		if l.view == "issue" {
+			return refresh, nil // the references rail shows its title
+		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was edited — reload")
 	case domain.MergeRequestOpened:
+		if l.issueView() {
+			return refresh, nil // the tabs count open merge requests
+		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "a merge request was opened — reload")
 	case domain.MergeRequestMerged:
 		if l.view == "mr" && strconv.FormatInt(ev.MergeRequest.Number, 10) == l.n {
@@ -292,10 +302,19 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 			f, err := renderFragment(ctx, "mr-mergeability", c)
 			return []fragment{f}, err
 		}
+		if l.issueView() {
+			return refresh, nil // the tabs count open merge requests
+		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was merged — reload")
 	case domain.MergeRequestClosed:
+		if l.issueView() {
+			return refresh, nil // the tabs count open merge requests
+		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was closed — reload")
 	case domain.MergeRequestReady:
+		if l.view == "issue" {
+			return refresh, nil // the references rail shows the title without its draft prefix
+		}
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request is ready for review — reload")
 	case domain.MergeRequestAutoMergeEnabled:
 		return l.mrNotice(ctx, ev.MergeRequest.Number, "auto-merge was enabled — reload")
@@ -315,33 +334,33 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 	case domain.CommentAdded:
 		return l.mrNotice(ctx, ev.Number, "a comment was added — reload")
 	case domain.IssueEdited:
-		return l.issueNotice(ctx, ev.Issue.Number, "this issue was edited — reload")
+		return l.issueRefresh(ev.Issue.Number, true, true)
 	case domain.IssueOpened:
-		return l.issueNotice(ctx, ev.Issue.Number, "an issue was opened — reload")
+		return l.issueRefresh(ev.Issue.Number, true, false)
 	case domain.IssueResolved:
 		if l.view == "mr" {
 			return l.issuesChanged(ctx)
 		}
-		return l.issueNotice(ctx, ev.Issue.Number, "this issue was resolved — reload")
+		return l.issueRefresh(ev.Issue.Number, true, false)
 	case domain.IssueClosed:
 		if l.view == "mr" {
 			return l.issuesChanged(ctx)
 		}
-		return l.issueNotice(ctx, ev.Issue.Number, "this issue was closed — reload")
+		return l.issueRefresh(ev.Issue.Number, true, false)
 	case domain.IssueReopened:
 		if l.view == "mr" {
 			return l.issuesChanged(ctx)
 		}
-		return l.issueNotice(ctx, ev.Issue.Number, "this issue was reopened — reload")
+		return l.issueRefresh(ev.Issue.Number, true, false)
 	case domain.IssueCommented:
-		return l.issueNotice(ctx, ev.Number, "a comment was added — reload")
+		return l.issueRefresh(ev.Number, true, true)
 	case domain.IssueReferenced:
-		return l.issueNotice(ctx, ev.Issue, "a merge request mentions this issue — reload")
+		return l.issueRefresh(ev.Issue, false, true)
 	case domain.PushEvent:
 		switch l.view {
 		case "mr":
 			return l.mrPushed(ctx, ev)
-		case "mrs":
+		case "mrs", "issues", "issue":
 			return nil, nil
 		}
 		switch l.view {
@@ -586,20 +605,21 @@ func (l *liveStream) mrNotice(ctx context.Context, number int64, text string) ([
 	return nil, nil
 }
 
-// issueNotice tells an issue page that something happened to the issue it
-// shows, or the list that its content changed. Like mrNotice it sends a fixed
-// sentence only, in the same slot.
-func (l *liveStream) issueNotice(ctx context.Context, number int64, text string) ([]fragment, error) {
-	switch l.view {
-	case "issues":
-		return l.notice(ctx, "issues changed — reload", issuesBase(l.repo))
-	case "issue":
-		if strconv.FormatInt(number, 10) != l.n {
-			return nil, nil
-		}
-		return l.notice(ctx, text, issueHref(l.repo, number))
+// An event refreshes a view when it changes something that view displays.
+// The list shows issue rows and both open counts; one issue also shows its
+// header, discussion and references. Only edits, comments and references use
+// the issue number to select the page: lifecycle events also change a tab
+// count, so they refresh every issue view. References do not change a list row.
+func (l *liveStream) issueView() bool { return l.view == "issues" || l.view == "issue" }
+
+func (l *liveStream) issueRefresh(number int64, list, matching bool) ([]fragment, error) {
+	if !l.issueView() || l.view == "issues" && !list {
+		return nil, nil
 	}
-	return nil, nil
+	if l.view == "issue" && matching && strconv.FormatInt(number, 10) != l.n {
+		return nil, nil
+	}
+	return refresh, nil
 }
 
 // mrPushed announces a push to the source branch of the merge request shown,

@@ -1111,14 +1111,16 @@ window.ermiteLive = (() => {
   // again after the fetch: typing while the network is slow is safe too.
   // delay may be a number or a function, for jitter and retry backoff.
   function refresher({ blocked = () => false, fetchPage, apply, notice = () => {}, failed, delay = 300 }) {
-    let timer, busy = false, pending = false, generation = 0;
+    let timer = 0, busy = false, pending = false, generation = 0;
     const actions = new Set();
     const stale = (started) => actions.size > 0 || generation !== started;
-    const schedule = () => {
+    const schedule = (restart = true) => {
+      if (timer && !restart) return;
       clearTimeout(timer);
       timer = setTimeout(run, typeof delay === 'function' ? delay() : delay);
     };
     async function run() {
+      timer = 0;
       if (busy || !pending || actions.size) return;
       if (blocked()) { notice(true); return; }
       busy = true;
@@ -1137,14 +1139,14 @@ window.ermiteLive = (() => {
       }
     }
     return {
-      actionStarted(request) { actions.add(request); generation++; pending = true; clearTimeout(timer); },
+      actionStarted(request) { actions.add(request); generation++; pending = true; clearTimeout(timer); timer = 0; },
       actionFinished(request) {
         if (!actions.delete(request)) return;
         generation++;
         pending = true;
         if (!actions.size) schedule();
       },
-      request() { pending = true; schedule(); },
+      request() { pending = true; schedule(false); },
       resume() { if (pending) schedule(); },
       pending() { return pending || busy; },
     };
@@ -1163,6 +1165,8 @@ window.ermiteLive = (() => {
   let ownInFlight = 0;
   let ownUntil = 0;
   const isAction = (ctx) => ctx?.sourceElement?.matches?.('form[hx-post][hx-swap="none"]');
+  // MR has its own scheduler and action hooks. A tracked action stays tracked
+  // to the end even if it removes the page's regions.
   const pageActions = new Set();
   let pageRefresh;
   window.addEventListener?.('htmx:before:request', (event) => {
@@ -1183,8 +1187,6 @@ window.ermiteLive = (() => {
   });
   const ownNotice = (el) => el.id === 'mr-notice' && (ownInFlight > 0 || Date.now() < ownUntil);
   const regions = (root = document) => [...root.querySelectorAll('[id][data-live-region]')].filter((el) => el.id);
-  // MR has its own scheduler and action hooks. A tracked action stays tracked
-  // to the end even if it removes the page's regions.
   // A stream that drops and comes back within LOST_AFTER (a proxy or the
   // server closing it, a network hiccup) is not worth a message.
   const LOST_AFTER = 5000;
