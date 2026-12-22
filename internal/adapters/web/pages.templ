@@ -97,7 +97,12 @@ templ summaryRail(l Layout, p SummaryPage) {
 			<p>Run <code>{ p.Mirror.Command }</code></p>
 		</section>
 	}
-
+	if p.Description != "" {
+		<section aria-labelledby="r-desc">
+			<h2 id="r-desc">Description</h2>
+			<p class="r-desc">{ p.Description }</p>
+		</section>
+	}
 	<section aria-labelledby="r-clone"><h2 id="r-clone">Clone</h2>@CloneBlock(p.Clone)
 </section>
 	<section aria-labelledby="r-facts">

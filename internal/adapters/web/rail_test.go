@@ -84,5 +84,6 @@ func TestRailDrawerAsset(t *testing.T) {
 	assert.Contains(t, html, `<script src="`+url+`" defer></script>`)
 	assert.Contains(t, html, `<aside class="rail" aria-label="Context">`)
 	assert.Contains(t, html, `aria-labelledby="r-clone"`)
+	assert.NotContains(t, html, `aria-labelledby="r-desc"`, "no section without a description")
 	assert.NotContains(t, renderToString(t, Shell(layout, nil)), `<script src="`+url+`"`)
 }
