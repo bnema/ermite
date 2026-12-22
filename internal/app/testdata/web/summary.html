@@ -248,8 +248,9 @@
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
            home-list, repo-last-push, refs-list, commits-head, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           refresh -> ermiteLive.refresh();
            mr-head -> ermiteMR.headChanged();
-           gap -> ermiteLive.reload()">
+           gap -> ermiteLive.gap()">
 </span>
 </div>
 <dialog id="panel-help" class="panel modal" aria-label="Keyboard shortcuts" hx-on:keydown="event.key === 'Escape' && (event.preventDefault(), this.close())" hx-on:click="event.target === this && this.close()">
