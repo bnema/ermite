@@ -164,7 +164,6 @@ templ MergeRequest(l Layout, p MRPage) {
 		if p.MergeError != "" {
 			<p class="d-err" role="alert">{ p.MergeError }</p>
 		}
-		@LiveSlot("mr-notice")
 		<div id="mr-refresh-status" role="status" aria-live="polite"></div>
 		<div id="mr-range" hidden?={ p.Since == nil && p.SinceNote == "" }>
 			if p.Since != nil {

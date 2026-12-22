@@ -58,19 +58,13 @@ import (
 //	refs-list       data: <tbody id="ref-rows">…</tbody>, and again with
 //	                <dl id="refs-kv">…</dl>, the facts of the rail
 //	commits-head    data: <div id="commits-head">N new commits — reload</div>
-//	mr-mergeability data: <div id="mr-mergeability">…</div>, on the merge request pages:
-//	                the badge of the merge box (a slot like mr-notice), when the
-//	                mergeability of the request shown settles or a push moves its
-//	                source or target
-//	mr-head         data: <div id="mr-head"></div>; the source branch moved.
-//	                ermiteMR fetches the current page and refreshes its head-dependent
-//	                regions in place, preserving the reader's position and drafts.
-//	                The replacement stream uses the new head for CI filtering.
-//	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
-//	                something changed, with the link that reloads the page
-//	refresh         data: refresh, on the issue list, issue pages and merge request
-//	                list when an event changes something they display. The content-free signal makes
-//	                ermiteLive read the page again and morph its live regions.
+//	mr-mergeability data: <div id="mr-mergeability">…</div>, on the merge request page:
+//	                the badge of the merge box, when the mergeability of the
+//	                request shown settles or a push moves only its target
+//	refresh         data: refresh, on the issue list, the issue pages, the merge
+//	                request list and the merge request page when an event changes
+//	                something they display. The content-free signal makes the page
+//	                read itself again.
 //	ci-run          data: <tr id="run-<id>">…</tr> (the list of runs),
 //	                <section id="recent-actions">…</section> (the rail of the summary) or
 //	                <div id="run-body">…</div> (one run)
@@ -82,11 +76,20 @@ import (
 //
 // Except for refresh, the data of an event is one fragment, a top-level element
 // with an id, one "data:" line per line of HTML; the page swaps the element that
-// has that id (ermiteLive.swap). The slots of the banners (commits-head,
-// mr-notice) are status regions that stay in the page: only their children are
-// replaced, so that a screen reader announces the banner. The pages of refresh use
-// [id][data-live-region] wrappers instead: refresh re-reads their URL and morphs
-// only those regions and the optional rail, leaving forms and other content alone.
+// has that id (ermiteLive.swap). The slot of a banner (commits-head) is a status
+// region that stays in the page: only its children are replaced, so that a
+// screen reader announces the banner. The issue pages and the merge request list
+// use [id][data-live-region] wrappers instead: refresh re-reads their URL and
+// morphs only those regions and the optional rail, leaving forms and other
+// content alone.
+//
+// The merge request page is never told to ask for a reload. refresh makes it
+// read itself again (ermiteMR in mr.js), which keeps drafts and the reader's
+// position: an event about the request shown, a push to its source branch, an
+// update of the repository, and the events that move a tab count or a linked
+// issue. Two parts change often, and the whole page can weigh over 100 KB, so
+// they come as small fragments: mr-mergeability (the badge), and ci-run and
+// ci-job (the checks of the head).
 // An event that changes nothing on the page is still sent as an id alone, so
 // that a reconnection resumes after it.
 

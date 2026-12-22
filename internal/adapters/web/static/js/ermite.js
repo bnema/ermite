@@ -1208,7 +1208,6 @@ window.ermiteLive = (() => {
     if (reloadDue && !ownInFlight) window.ermiteLive.reload();
   });
   const ownAction = () => ownInFlight > 0 || Date.now() < ownUntil;
-  const ownNotice = (el) => el.id === 'mr-notice' && ownAction();
   const regions = (root = document) => [...root.querySelectorAll('[id][data-live-region]')].filter((el) => el.id);
   // A stream that drops and comes back within LOST_AFTER (a proxy or the
   // server closing it, a network hiccup) is not worth a message.
@@ -1574,7 +1573,6 @@ window.ermiteLive = (() => {
       t.innerHTML = html;
       const cursorKey = cursorState();
       for (const el of [...t.content.children]) {
-        if (ownNotice(el)) continue;
         // Each fresh fragment owns its timer; an older swap cannot expire it.
         // No animation, including for visitors who prefer reduced motion.
         if (el.id.startsWith('repo-') && el.hasAttribute('data-activity')) {

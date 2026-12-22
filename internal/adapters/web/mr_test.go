@@ -324,12 +324,6 @@ func TestAutoMergeHandlers(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
-func TestAutoMergeLiveEvents(t *testing.T) {
-	t.Parallel()
-	assert.True(t, liveEvent(watchOf(domain.MergeRequestAutoMergeEnabled{})))
-	assert.True(t, liveEvent(watchOf(domain.MergeRequestAutoMergeCancelled{})))
-}
-
 func TestMergeIgnoreChecks(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"bad", "running", "ok", ""} {
@@ -616,4 +610,96 @@ func TestMRNotesRev(t *testing.T) {
 	} {
 		assert.NotEqual(t, rev, notesRev("", changed), name)
 	}
+}
+
+// The merge request page reads itself again for what concerns the request it
+// shows or a count it displays; only the badge comes as a fragment. The push
+// and CI routes have their own tests.
+func TestMRPageLiveEvents(t *testing.T) {
+	t.Parallel()
+	repo := repoName(t, "proj")
+	mr := func(n int64) domain.MergeRequest { return domain.MergeRequest{Repo: repo, Number: n} }
+	issue := domain.Issue{Repo: repo, Number: 5}
+	resolvedBy := func(n int64) domain.Issue { return domain.Issue{Repo: repo, Number: 5, ClosedByMergeRequest: n} }
+	const same, other = int64(2), int64(3)
+	type row struct {
+		name string
+		ev   domain.Event
+		want string // "refresh", "mr-mergeability", or "" for nothing
+	}
+	var rows []row
+	// Events about one request: its page only.
+	for _, n := range []int64{same, other} {
+		want := func(event string) string {
+			if n == same {
+				return event
+			}
+			return ""
+		}
+		for _, ev := range []domain.Event{
+			domain.MergeRequestEdited{MergeRequest: mr(n)},
+			domain.MergeRequestReady{MergeRequest: mr(n)},
+			domain.MergeRequestAutoMergeEnabled{MergeRequest: mr(n)},
+			domain.MergeRequestAutoMergeCancelled{MergeRequest: mr(n)},
+			domain.CommentAdded{Repo: repo, Number: n},
+			domain.CommentEdited{Repo: repo, Number: n},
+			domain.CommentDeleted{Repo: repo, Number: n},
+			domain.CommentResolved{Repo: repo, Number: n},
+			domain.IssueReferenced{Repo: repo, Issue: 5, MergeRequest: n},
+			domain.IssueEdited{Issue: resolvedBy(n), ChangedFields: []string{"title"}},
+		} {
+			rows = append(rows, row{ev.EventKind() + " !" + itoa(int(n)), ev, want("refresh")})
+		}
+		rows = append(rows, row{"mergeability !" + itoa(int(n)), domain.MergeRequestMergeability{Repo: repo, Number: n}, want("mr-mergeability")})
+		// These move a tab count or the linked issues: every page.
+		for _, ev := range []domain.Event{
+			domain.MergeRequestOpened{MergeRequest: mr(n)},
+			domain.MergeRequestMerged{MergeRequest: mr(n)},
+			domain.MergeRequestClosed{MergeRequest: mr(n)},
+		} {
+			rows = append(rows, row{ev.EventKind() + " !" + itoa(int(n)), ev, "refresh"})
+		}
+	}
+	for _, ev := range []domain.Event{
+		domain.IssueOpened{Issue: issue}, domain.IssueClosed{Issue: issue},
+		domain.IssueResolved{Issue: issue}, domain.IssueReopened{Issue: issue},
+	} {
+		rows = append(rows, row{ev.EventKind(), ev, "refresh"})
+	}
+	rows = append(rows,
+		row{"issue body edit", domain.IssueEdited{Issue: resolvedBy(same), ChangedFields: []string{"body"}}, ""},
+		row{"issue title edit, link unknown", domain.IssueEdited{Issue: issue, ChangedFields: []string{"title"}}, ""},
+		row{"issue comment", domain.IssueCommented{Repo: repo, Number: same}, ""},
+	)
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc := mocks.NewMergeRequestService(t)
+			if tc.want == "mr-mergeability" {
+				svc.EXPECT().Mergeability(mock.Anything, mock.Anything, mock.Anything, same).
+					Return(domain.Mergeability{State: domain.MergeabilityBehind, Behind: 3}, nil).Once()
+			}
+			l := liveStream{s: &Server{cfg: Config{MergeRequests: svc}}, repo: "proj", view: "mr", n: "2", target: "main"}
+			ctx := context.WithValue(t.Context(), signedInKey{}, struct{}{})
+			ev := ports.WatchEvent{Event: tc.ev}
+			assert.True(t, liveEvent(ev))
+			got, err := l.render(ctx, ev)
+			require.NoError(t, err)
+			if tc.want == "" {
+				assert.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			assert.Equal(t, tc.want, got[0].event)
+		})
+	}
+}
+
+func TestMRPageRepoUpdated(t *testing.T) {
+	t.Parallel()
+	ev := ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}}
+	srv := &Server{cfg: Config{Repos: reposServing(t, issueRepoView(t, domain.IssuesOff))}}
+	got, err := (&liveStream{s: srv, repo: "proj", view: "mr", n: "2"}).render(t.Context(), ev)
+	require.NoError(t, err)
+	assert.Equal(t, refresh, got)
 }

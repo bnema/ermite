@@ -75,12 +75,6 @@ templ CommitsBanner(text, href string) {
 	@liveBanner("commits-head", text, href)
 }
 
-// MRNotice tells a merge request page that it is out of date, or the list that
-// its content changed.
-templ MRNotice(text, href string) {
-	@liveBanner("mr-notice", text, href)
-}
-
 // Live is the connection to the event stream, in the hint badge. It shows
 // only once a connection stays lost for a few seconds (ermiteLive.lost): a
 // page that never connected, that is live, or whose stream comes back right
@@ -104,9 +98,8 @@ templ Live(l Layout) {
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           home-list, repo-last-push, refs-list, commits-head, mr-notice, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           home-list, repo-last-push, refs-list, commits-head, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
-           mr-head -> ermiteMR.refresh();
            gap -> ermiteLive.gap()"
 		></span>
 	}

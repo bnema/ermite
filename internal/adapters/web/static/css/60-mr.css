@@ -498,7 +498,6 @@
     & tr[data-state="merged"] .c-state::before { content: "✓ "; color: var(--green); }
     & tr[data-state="closed"] .c-state::before { content: "✗ "; color: var(--red); }
   }
-  #mr-notice:empty { display: none; }
 
   /* the journal of Activity and Insights: a heading with the range toggle, warnings as lines,
      then a bare table (no box: hairlines between rows only) */

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,9 +42,6 @@ type liveStream struct {
 	headRuns map[int64]bool
 	// mergeChecksHTML is the last merge-form part sent, not sent again unchanged.
 	mergeChecksHTML string
-	// issuesNoticeSent says the "issues changed" notice of a merge request
-	// page was sent: a merge resolving several issues sends it once.
-	issuesNoticeSent bool
 }
 
 // maxHeadRuns bounds headRuns: past it the map starts again.
@@ -240,6 +236,9 @@ func (l *liveStream) gone(ctx context.Context, name string) ([]fragment, error) 
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter routes repository events to the fragments of the page they change; display only
 func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragment, error) {
+	if l.view == "mr" && l.mrChanged(we.Event) {
+		return refresh, nil
+	}
 	switch ev := we.Event.(type) {
 	case domain.ReleasePublished, domain.ReleaseUpdated, domain.ReleaseDeleted, domain.ReleaseUnpublished:
 		if l.view == "releases" || l.view == "release" || l.view == "summary" {
@@ -283,106 +282,50 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 			return refresh, nil // the default branch and the issue controls
 		case l.view == "mrs":
 			return refresh, nil // the default branch and the new request controls
+		case l.view == "mr":
+			return refresh, nil // the merge modes, auto-merge, the default branch
 		}
 		return nil, nil
 	case domain.MergeRequestEdited:
 		if l.view == "mrs" {
 			return refresh, nil // the title and the branches of its row
 		}
-		if l.view == "issue" && (len(ev.ChangedFields) == 0 || slices.Contains(ev.ChangedFields, "title")) {
+		if l.view == "issue" && titleChanged(ev.ChangedFields) {
 			return refresh, nil // the references rail shows its title
 		}
-		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was edited — reload")
-	case domain.MergeRequestOpened:
+		return nil, nil
+	case domain.MergeRequestOpened, domain.MergeRequestMerged, domain.MergeRequestClosed:
 		if l.issueView() || l.view == "mrs" {
 			return refresh, nil // the tabs count open merge requests
 		}
-		return l.mrNotice(ctx, ev.MergeRequest.Number, "a merge request was opened — reload")
-	case domain.MergeRequestMerged:
-		if l.view == "mr" && strconv.FormatInt(ev.MergeRequest.Number, 10) == l.n {
-			r, err := http.NewRequestWithContext(ctx, http.MethodGet, mrHref(l.repo, ev.MergeRequest.Number), nil)
-			if err != nil {
-				return nil, err
-			}
-			r.SetPathValue("repo", l.repo)
-			r.SetPathValue("n", l.n)
-			c, _, err := l.s.mrPageView(ctx, r, false, true)
-			if err != nil {
-				return nil, err
-			}
-			f, err := renderFragment(ctx, "mr-mergeability", c)
-			return []fragment{f}, err
-		}
-		if l.issueView() || l.view == "mrs" {
-			return refresh, nil // the tabs count open merge requests
-		}
-		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was merged — reload")
-	case domain.MergeRequestClosed:
-		if l.issueView() || l.view == "mrs" {
-			return refresh, nil // the tabs count open merge requests
-		}
-		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request was closed — reload")
+		return nil, nil
 	case domain.MergeRequestReady:
-		if l.view == "mrs" {
-			return refresh, nil // the title and the state of its row
+		if l.view == "mrs" || l.view == "issue" {
+			// The title and the state of its row; the references rail shows the
+			// title without its draft prefix.
+			return refresh, nil
 		}
-		if l.view == "issue" {
-			return refresh, nil // the references rail shows the title without its draft prefix
-		}
-		return l.mrNotice(ctx, ev.MergeRequest.Number, "this merge request is ready for review — reload")
-	case domain.MergeRequestAutoMergeEnabled:
-		if l.view == "mrs" {
-			return refresh, nil // the time of its row
-		}
-		return l.mrNotice(ctx, ev.MergeRequest.Number, "auto-merge was enabled — reload")
-	case domain.MergeRequestAutoMergeCancelled:
-		if l.view == "mrs" {
-			return refresh, nil // the time of its row
-		}
-		return l.mrNotice(ctx, ev.MergeRequest.Number, "auto-merge was cancelled — reload")
+		return nil, nil
 	case domain.MergeRequestMergeability:
 		if l.view != "mr" || strconv.FormatInt(ev.Number, 10) != l.n {
 			return nil, nil
 		}
 		return l.mrMergeability(ctx)
-	case domain.CommentEdited:
+	case domain.MergeRequestAutoMergeEnabled, domain.MergeRequestAutoMergeCancelled,
+		domain.CommentAdded, domain.CommentEdited, domain.CommentDeleted, domain.CommentResolved:
 		if l.view == "mrs" {
 			return refresh, nil // the time of its row
 		}
-		return l.mrNotice(ctx, ev.Number, "a note was edited — reload")
-	case domain.CommentDeleted:
-		if l.view == "mrs" {
-			return refresh, nil // the time of its row
-		}
-		return l.mrNotice(ctx, ev.Number, "a note was deleted — reload")
-	case domain.CommentResolved:
-		if l.view == "mrs" {
-			return refresh, nil // the time of its row
-		}
-		return l.mrNotice(ctx, ev.Number, "a thread was resolved — reload")
-	case domain.CommentAdded:
-		if l.view == "mrs" {
-			return refresh, nil // the time of its row
-		}
-		return l.mrNotice(ctx, ev.Number, "a comment was added — reload")
+		return nil, nil
 	case domain.IssueEdited:
 		return l.issueContentRefresh(ev.Issue.Number)
 	case domain.IssueOpened:
 		return l.issueLifecycleRefresh()
 	case domain.IssueResolved:
-		if l.view == "mr" {
-			return l.issuesChanged(ctx)
-		}
 		return l.issueLifecycleRefresh()
 	case domain.IssueClosed:
-		if l.view == "mr" {
-			return l.issuesChanged(ctx)
-		}
 		return l.issueLifecycleRefresh()
 	case domain.IssueReopened:
-		if l.view == "mr" {
-			return l.issuesChanged(ctx)
-		}
 		return l.issueLifecycleRefresh()
 	case domain.IssueCommented:
 		return l.issueContentRefresh(ev.Number)
@@ -616,14 +559,45 @@ func newCommits(count string, n int) string {
 // isFullID reports whether s is a full commit id.
 func isFullID(s string) bool { return len(s) == 40 && isCommitID(s) }
 
-// mrNotice tells a merge request page that something happened to the request
-// it shows. Only a fixed sentence is sent: the text of a comment or a title
-// never leaves through the stream.
-func (l *liveStream) mrNotice(ctx context.Context, number int64, text string) ([]fragment, error) {
-	if l.view != "mr" || strconv.FormatInt(number, 10) != l.n {
-		return nil, nil
+// mrChanged reports whether an event has the merge request page read itself
+// again. A push and the small fragments are routed by repoPage.
+func (l *liveStream) mrChanged(event domain.Event) bool {
+	var number int64 // the request the event is about, 0 for none
+	switch ev := event.(type) {
+	case domain.MergeRequestOpened, domain.MergeRequestMerged, domain.MergeRequestClosed,
+		domain.IssueOpened, domain.IssueClosed, domain.IssueResolved, domain.IssueReopened:
+		return true // whichever it is: the tab counts, the linked issues
+	case domain.MergeRequestEdited:
+		number = ev.MergeRequest.Number
+	case domain.MergeRequestReady:
+		number = ev.MergeRequest.Number
+	case domain.MergeRequestAutoMergeEnabled:
+		number = ev.MergeRequest.Number
+	case domain.MergeRequestAutoMergeCancelled:
+		number = ev.MergeRequest.Number
+	case domain.CommentAdded:
+		number = ev.Number
+	case domain.CommentEdited:
+		number = ev.Number
+	case domain.CommentDeleted:
+		number = ev.Number
+	case domain.CommentResolved:
+		number = ev.Number
+	case domain.IssueReferenced:
+		number = ev.MergeRequest
+	case domain.IssueEdited:
+		// An edit does not say which requests link to the issue, only which one
+		// resolved it.
+		if titleChanged(ev.ChangedFields) {
+			number = ev.Issue.ClosedByMergeRequest
+		}
 	}
-	return l.notice(ctx, text, mrHref(l.repo, number))
+	return number != 0 && strconv.FormatInt(number, 10) == l.n
+}
+
+// titleChanged reports whether an edit may have changed the title.
+func titleChanged(fields []string) bool {
+	return len(fields) == 0 || slices.Contains(fields, "title")
 }
 
 // An event refreshes a view when it changes something that view displays.
@@ -658,31 +632,23 @@ func (l *liveStream) issueReferenceRefresh(number int64) ([]fragment, error) {
 	return refresh, nil
 }
 
-// mrPushed announces a push to the source branch of the merge request shown,
-// and has the badge follow a push to its source or its target.
+// mrPushed follows a push on a merge request page: the page reads itself again
+// when its source branch moved (the read has the new badge), and gets the badge
+// alone when only its target did.
 func (l *liveStream) mrPushed(ctx context.Context, p domain.PushEvent) ([]fragment, error) {
 	if _, err := strconv.ParseInt(l.n, 10, 64); err != nil {
 		return nil, nil
 	}
-	var out []fragment
-	moved := false
-	for _, u := range p.Updates {
-		switch {
-		case l.ref != "" && u.Ref == "refs/heads/"+l.ref:
-			out = append(out, fragment{event: "mr-head", html: `<div id="mr-head"></div>`})
-			moved = true
-		case l.target != "" && u.Ref == "refs/heads/"+l.target:
-			moved = true
-		}
-		if moved && len(out) > 0 {
-			break
-		}
+	moved := func(branch string) bool {
+		return branch != "" && slices.ContainsFunc(p.Updates, func(u domain.RefUpdate) bool { return u.Ref == "refs/heads/"+branch })
 	}
-	if !moved {
-		return nil, nil
+	switch {
+	case moved(l.ref):
+		return refresh, nil
+	case moved(l.target):
+		return l.mrMergeability(ctx)
 	}
-	badge, err := l.mrMergeability(ctx)
-	return append(out, badge...), err
+	return nil, nil
 }
 
 // mrMergeability is the badge of the merge box, read again: the result for the
@@ -711,21 +677,6 @@ func (l *liveStream) mrMergeability(ctx context.Context) ([]fragment, error) {
 		return nil, nil
 	}
 	f, err := renderFragment(ctx, "mr-mergeability", MRMergeabilityFragment(mergeabilityView(m, l.target)))
-	return []fragment{f}, err
-}
-
-// issuesChanged tells a merge request page that its issues changed, once per
-// stream: the notice already asks for a reload.
-func (l *liveStream) issuesChanged(ctx context.Context) ([]fragment, error) {
-	if l.issuesNoticeSent {
-		return nil, nil
-	}
-	l.issuesNoticeSent = true
-	return l.notice(ctx, "issues changed — reload", mrBase(l.repo)+"/"+l.n)
-}
-
-func (l *liveStream) notice(ctx context.Context, text, href string) ([]fragment, error) {
-	f, err := renderFragment(ctx, "mr-notice", MRNotice(text, href))
 	return []fragment{f}, err
 }
 
