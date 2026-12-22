@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/a-h/templ"
 
@@ -429,7 +428,7 @@ func (l *liveStream) issueContentRefresh(number int64) ([]fragment, error) {
 // regionView reports the views that show the live repository tabs.
 func (l *liveStream) regionView() bool {
 	switch l.view {
-	case "issues", "issue", "mrs", "releases", "release", "commits", "refs", "summary":
+	case "issues", "issue", "mrs", "releases", "release", "commits", "refs", "summary", "actions", "run":
 		return true
 	}
 	return false
@@ -523,10 +522,10 @@ func (l *liveStream) notice(ctx context.Context, text, href string) ([]fragment,
 	return []fragment{f}, err
 }
 
-// runEvent updates the pages of CI that a RunUpdated changes: the row of the
-// list of runs, the recent actions of the summary, or the body of the run page
-// shown. Only a state is sent: the
-// events carry no log and no text of the workflow.
+// runEvent updates the pages of CI that a RunUpdated changes: the list of
+// runs, the recent actions of the summary, the run page shown, the checks. Only
+// a state or a signal is sent: the events carry no log and no text of the
+// workflow.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter routes a run event to the fragments of the page it changes
 func (l *liveStream) runEvent(ctx context.Context, ev domain.RunUpdated) ([]fragment, error) {
@@ -537,19 +536,12 @@ func (l *liveStream) runEvent(ctx context.Context, ev domain.RunUpdated) ([]frag
 	case "commits", "summary":
 		return refresh, nil // the checks of the commits, the recent actions
 	case "actions":
-		f, err := renderFragment(ctx, "ci-run", RunListRow(l.s.runRow(l.repo, ev.Run, l.s.cfg.Now())))
-		if err != nil {
-			return nil, err
-		}
-		if ev.Run.Status == domain.CIQueued {
-			f.html = strings.Replace(f.html, "<tr id=", "<tr data-new id=", 1)
-		}
-		return []fragment{f}, nil
+		return refresh, nil // the rows, and a new run
 	case "run":
 		if strconv.FormatInt(ev.Run.ID, 10) != l.n {
 			return nil, nil
 		}
-		return l.runBody(ctx)
+		return refresh, nil
 	case "mr":
 		ofHead := ev.Run.CheckSha() == l.head
 		l.rememberRun(ev.Run.ID, ofHead)
@@ -636,7 +628,7 @@ func (l *liveStream) mrChecks(ctx context.Context) ([]fragment, error) {
 	return []fragment{f, sum, controls}, nil
 }
 
-// jobEvent updates the body of the run page and the steps of the job page.
+// jobEvent updates the run page, the steps of the job page and the checks.
 func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]fragment, error) {
 	if l.s.cfg.Runs == nil {
 		return nil, nil
@@ -646,7 +638,7 @@ func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]frag
 		if strconv.FormatInt(ev.Job.RunID, 10) != l.n {
 			return nil, nil
 		}
-		return l.runBody(ctx)
+		return refresh, nil
 	case "job":
 		if ev.Job.ID != l.job {
 			return nil, nil
@@ -663,32 +655,6 @@ func (l *liveStream) jobEvent(ctx context.Context, ev domain.JobUpdated) ([]frag
 		return l.mrChecks(ctx)
 	}
 	return nil, nil
-}
-
-// runBody renders again the jobs of the run page.
-func (l *liveStream) runBody(ctx context.Context) ([]fragment, error) {
-	id, err := strconv.ParseInt(l.n, 10, 64)
-	if err != nil {
-		return nil, nil
-	}
-	d, err := l.s.loadRepo(ctx, l.repo)
-	if err != nil {
-		return nil, err
-	}
-	p, err := l.s.runPage(ctx, d, id, 0)
-	if err != nil {
-		return nil, err
-	}
-	body, err := renderFragment(ctx, "ci-run", runBodyFragment(p))
-	if err != nil {
-		return nil, err
-	}
-	// The buttons depend on the state: the page fetches itself again when the
-	// run completed, so that the owner gets the right ones.
-	if !p.Active {
-		return []fragment{body, {event: "gap", html: "gap"}}, nil
-	}
-	return []fragment{body}, nil
 }
 
 // jobState tells the job page that its state or its steps changed: the page

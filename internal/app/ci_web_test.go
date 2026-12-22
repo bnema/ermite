@@ -132,8 +132,8 @@ func TestWebActionsPages(t *testing.T) {
 	assert.Equal(t, 409, b.form("/proj/actions/runs/1/cancel", token, url.Values{}).status, "a completed run cannot be cancelled")
 }
 
-// The live updates of the pages: the run page gets the body of the run when a
-// job changes, the job page its state, never a line of the log, and the page
+// The live updates of the pages: the run page and the list of runs get the
+// refresh signal when a job changes, the job page its state, never a line of the log, and the page
 // of a merge request the checks of the head it shows (and only of that head).
 func TestWebActionsLiveFragments(t *testing.T) {
 	ci := newCIHarness(t, nil)
@@ -165,10 +165,10 @@ func TestWebActionsLiveFragments(t *testing.T) {
 	for !sawRun || !sawList || !sawJob || !sawChecks {
 		select {
 		case ev := <-run.events:
-			sawRun = sawRun || (ev.name == "ci-run" && strings.Contains(ev.data, `id="run-body"`))
+			sawRun = sawRun || (ev.name == "refresh" && ev.data == "refresh")
 			assert.NotContains(t, ev.data, "a secret value in the log")
 		case ev := <-list.events:
-			sawList = sawList || (ev.name == "ci-run" && strings.Contains(ev.data, `id="run-1"`))
+			sawList = sawList || (ev.name == "refresh" && ev.data == "refresh")
 		case ev := <-jobStream.events:
 			sawJob = sawJob || (ev.name == "ci-job" && strings.Contains(ev.data, `id="job-head"`))
 			assert.NotContains(t, ev.data, "a secret value in the log", "the stream of states never carries the log")

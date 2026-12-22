@@ -62,11 +62,12 @@ import (
 //	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
 //	                something changed, with the link that reloads the page
 //	refresh         data: refresh, on the issue list, issue pages, merge request
-//	                list, release, commits, refs and summary pages when an event changes
-//	                something they display. The content-free signal makes ermiteLive read the page again and
-//	                morph its live regions.
-//	ci-run          data: <tr id="run-<id>">…</tr> (the list of runs),
-//	                <div id="run-body">…</div> (one run)
+//	                list, release, commits, refs, summary, actions and run pages when
+//	                an event changes something they display. The content-free signal
+//	                makes ermiteLive read the page again and morph its live regions.
+//	ci-run          data: <section id="mr-checks">…</section>, <a id="mr-ck">…</a>
+//	                and, for the owner, <div id="mr-merge-checks">…</div>, on the
+//	                merge request pages: the checks of the head shown
 //	ci-job          data: <h2 id="job-head">…</h2> and <ol id="job-steps">…</ol>; the log
 //	                itself is never sent in this stream: the page follows it on its own
 //	                feed, /<repo>/actions/runs/<id>/job/<job>/stream?from=<line>

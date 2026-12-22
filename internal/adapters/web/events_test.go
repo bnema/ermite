@@ -331,6 +331,37 @@ func TestRepoUpdatedOnSummaryCommitsAndRefs(t *testing.T) {
 	}
 }
 
+// A run or job event refreshes the list of runs and the page of that run; the
+// page of another run gets nothing, and neither view follows a push.
+func TestCIViewEvents(t *testing.T) {
+	t.Parallel()
+	repo := repoName(t, "x")
+	srv := newTestServer(t, Config{Repos: reposServing(t, publicRepo(t, "x")), Browse: mocks.NewBrowseService(t), Runs: mocks.NewRunService(t)})
+	gone := newTestServer(t, Config{Repos: reposServing(t), Browse: mocks.NewBrowseService(t)})
+	for _, tt := range []struct {
+		name  string
+		srv   *Server
+		event domain.Event
+		list  []fragment
+		run   []fragment
+	}{
+		{"this run", srv, domain.RunUpdated{Run: domain.CIRun{Repo: repo, ID: 1}}, refresh, refresh},
+		{"other run", srv, domain.RunUpdated{Run: domain.CIRun{Repo: repo, ID: 2}}, refresh, nil},
+		{"job of this run", srv, domain.JobUpdated{Job: domain.CIJob{Repo: repo, RunID: 1}}, nil, refresh},
+		{"job of another run", srv, domain.JobUpdated{Job: domain.CIJob{Repo: repo, RunID: 2}}, nil, nil},
+		{"push", srv, domain.PushEvent{Repo: repo}, nil, nil},
+		{"tab count", srv, domain.IssueOpened{}, refresh, refresh},
+		{"repository updated", srv, domain.RepoUpdated{Repo: repo}, refresh, refresh},
+		{"repository hidden", gone, domain.RepoUpdated{Repo: repo}, gap, gap},
+	} {
+		for view, want := range map[string][]fragment{"actions": tt.list, "run": tt.run} {
+			got, err := (&liveStream{s: tt.srv, repo: "x", view: view, n: "1"}).render(t.Context(), ports.WatchEvent{Event: tt.event})
+			require.NoError(t, err, "%s %s", tt.name, view)
+			assert.Equal(t, want, got, "%s %s", tt.name, view)
+		}
+	}
+}
+
 func limiterFor(sess ports.WebSessionService) ports.FailureLimiter {
 	if sess == nil {
 		return nil

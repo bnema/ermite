@@ -29,7 +29,6 @@
     .list.runs .c-name { width: auto; max-width: 0; }
   }
   .runs .c-dur, .runs .c-who { white-space: nowrap; }
-  .runs tr[data-new] { background: var(--bg-raised); }
 
   .run-h { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s4); }
   .run-err, .job-err {

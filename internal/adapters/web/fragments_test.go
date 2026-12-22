@@ -199,6 +199,36 @@ func TestCommitsAndRefsLiveRegions(t *testing.T) {
 	}
 }
 
+// The regions of the CI pages are there also when empty, carry no out-of-band
+// directive, and hold the notes, the pager and the outputs of their page.
+func TestCILiveRegions(t *testing.T) {
+	for _, p := range []ActionsPage{{}, {Disabled: []string{"wf.yml"}, Runs: []RunRow{{ID: "1"}}, More: "?page=x"}} {
+		got := renderToString(t, Actions(Layout{LiveRegions: true}, p))
+		_, region, found := strings.Cut(got, `<div id="run-list" data-live-region>`)
+		require.True(t, found)
+		assert.NotContains(t, got, "hx-swap-oob")
+		if len(p.Runs) == 0 {
+			assert.Contains(t, region, "no runs yet")
+			continue
+		}
+		for _, want := range []string{"wf.yml", `id="run-1"`, "older runs"} {
+			assert.Contains(t, region, want)
+		}
+	}
+	for _, p := range []RunPage{{}, {WorkflowDisabled: true, Summaries: []JobSummaries{{Job: "summed"}}, Artifacts: &ArtifactsView{}}} {
+		got := renderToString(t, RunDetail(Layout{LiveRegions: true, HasRail: true}, p))
+		_, body, found := strings.Cut(got, `<div id="run-body" data-live-region>`)
+		require.True(t, found)
+		body, outputs, found := strings.Cut(body, `<div id="run-outputs" data-live-region>`)
+		require.True(t, found)
+		assert.NotContains(t, got, "hx-swap-oob")
+		assert.NotContains(t, got, "run-notice")
+		assert.Equal(t, p.WorkflowDisabled, strings.Contains(body, "this workflow is disabled"))
+		assert.Equal(t, p.Artifacts != nil, strings.Contains(outputs, `id="run-artifacts"`))
+		assert.Equal(t, p.Artifacts != nil, strings.Contains(outputs, "summed"))
+	}
+}
+
 // The README region is there also without a README; the rail and its rename
 // form are refreshed as a whole.
 func TestSummaryLiveRegion(t *testing.T) {
