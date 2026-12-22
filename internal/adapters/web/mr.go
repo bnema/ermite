@@ -650,7 +650,8 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 	}
 	collapseFiles(p.Files, res.Diff.Files, fileLinks{src: src, from: from, repo: d.name(), rev: head})
 	ctx = s.withDiscussionImages(ctx, d.repo.ID)
-	if err := s.mrFacts(ctx, r, d, &p, res); err != nil {
+	resolver := s.noteResolver(ctx, d.name(), res.Comments)
+	if err := s.mrFacts(ctx, r, d, &p, res, resolver); err != nil {
 		return nil, 0, err
 	}
 
@@ -670,7 +671,7 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 	if canWrite {
 		on = parseOn(r.URL.Query().Get("on"))
 	}
-	s.placeComments(ctx, &p, d.name(), n, res.Comments, head, !since, canWrite, on)
+	s.placeComments(ctx, &p, d.name(), n, res.Comments, head, !since, canWrite, on, resolver)
 	p.Timeline = s.issueTimeline(d.name(), p.General, res.IssueEvents, true)
 	// Event DTOs carry MR titles, not issue titles. Enrich from current links
 	// when available; removed references still retain a numbered history link.
@@ -764,7 +765,7 @@ func autoMergeView(now time.Time, am *domain.AutoMerge) *AutoMergeView {
 }
 
 // mrFacts formats the description, metadata, branch links and checks.
-func (s *Server) mrFacts(ctx context.Context, r *http.Request, d *repoData, p *MRPage, res ports.MergeRequestDetail) error {
+func (s *Server) mrFacts(ctx context.Context, r *http.Request, d *repoData, p *MRPage, res ports.MergeRequestDetail, refs refResolver) error {
 	m := res.MergeRequest
 	head := m.HeadID.String()
 	signed := SignedIn(ctx)
@@ -774,7 +775,7 @@ func (s *Server) mrFacts(ctx context.Context, r *http.Request, d *repoData, p *M
 		// Relative links point into the source branch as it is now (its head
 		// commit); the heading ids carry their own prefix, apart from the
 		// ids of the diff.
-		h, err := s.md.renderDiscussion([]byte(desc), d.name(), head, "mr-desc-", s.noteResolver(ctx, d.name(), res.Comments), discussionImages(ctx))
+		h, err := s.md.renderDiscussion([]byte(desc), d.name(), head, "mr-desc-", refs, discussionImages(ctx))
 		if err != nil {
 			return err
 		}
@@ -1004,7 +1005,7 @@ func parseOn(s string) *lineRef {
 // as links to the form of their line; on designates the line whose form shows.
 //
 //hexcheck:ignore suspicious-business-logic-in-adapter places comments under the lines of the diff shown; display only
-func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n int64, comments []domain.Comment, head string, inline, canWrite bool, on *lineRef) {
+func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n int64, comments []domain.Comment, head string, inline, canWrite bool, on *lineRef, refs refResolver) {
 	now := s.cfg.Now()
 	self := mrHref(repo, n)
 	resolveAction := func(id string) string { return mrHref(repo, n, "comments", id, "resolve") }
@@ -1052,12 +1053,8 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 		return index[lineKey{path, side, line}]
 	}
 
-	exists := s.noteResolver(ctx, repo, comments)
-	children := map[int64][]domain.Comment{}
+	children, roots := commentThreads(comments)
 	for _, c := range comments {
-		if c.ReplyTo != 0 && !c.Deleted {
-			children[c.ReplyTo] = append(children[c.ReplyTo], c)
-		}
 		if !c.Deleted {
 			p.NComments++
 		}
@@ -1069,11 +1066,11 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 	view = func(c domain.Comment, replyable bool) CommentView {
 		cid := strconv.FormatInt(c.ID, 10)
 		images := discussionImages(ctx)
-		body, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"-", exists, images)
+		body, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"-", refs, images)
 		if err != nil {
 			body = ""
 		}
-		bodySplit, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"s-", exists, images)
+		bodySplit, err := s.md.renderDiscussion([]byte(c.Text.String()), repo, head, "c"+cid+"s-", refs, images)
 		if err != nil {
 			bodySplit = ""
 		}
@@ -1109,10 +1106,7 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 		}
 		return v
 	}
-	for _, c := range comments {
-		if c.ReplyTo != 0 || c.Deleted && c.Verdict == domain.VerdictNone && len(children[c.ID]) == 0 {
-			continue
-		}
+	for _, c := range roots {
 		cid := strconv.FormatInt(c.ID, 10)
 		v := view(c, canWrite && !c.Deleted)
 		general := c.Path == ""
@@ -1201,12 +1195,37 @@ func userText(parts []TextPart) templ.Component {
 	})
 }
 
-func noteIDs(comments []domain.Comment) func(int64) bool {
-	ids := make(map[int64]bool, len(comments))
+// commentThreads returns the visible replies by root and the roots placeComments
+// renders. A deleted root remains only with a live reply or a verdict; deleted
+// replies and deleted roots without either have no element.
+func commentThreads(comments []domain.Comment) (children map[int64][]domain.Comment, roots []domain.Comment) {
+	children = map[int64][]domain.Comment{}
 	for _, c := range comments {
-		ids[c.ID] = true
+		if c.ReplyTo != 0 && !c.Deleted {
+			children[c.ReplyTo] = append(children[c.ReplyTo], c)
+		}
 	}
-	return func(n int64) bool { return ids[n] }
+	for _, c := range comments {
+		if c.ReplyTo == 0 && (!c.Deleted || c.Verdict != domain.VerdictNone || len(children[c.ID]) > 0) {
+			roots = append(roots, c)
+		}
+	}
+	return children, roots
+}
+
+// noteAuthors maps each rendered note to its displayed author once per document.
+func noteAuthors(comments []domain.Comment, who func(string) string) map[int64]string {
+	children, roots := commentThreads(comments)
+	authors := make(map[int64]string, len(comments))
+	var add func([]domain.Comment)
+	add = func(notes []domain.Comment) {
+		for _, c := range notes {
+			authors[c.ID] = who(c.Author)
+			add(children[c.ID])
+		}
+	}
+	add(roots)
+	return authors
 }
 func optionalLine(n int) string {
 	if n == 0 {

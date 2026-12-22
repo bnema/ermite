@@ -80,7 +80,7 @@ func TestAttachmentImagesInDiscussionViews(t *testing.T) {
 	body, err := domain.ParseIssueBody(src)
 	require.NoError(t, err)
 	var p MRPage
-	require.NoError(t, s.mrFacts(ctx, httptest.NewRequest("GET", "/", nil), d, &p, ports.MergeRequestDetail{MergeRequest: domain.MergeRequest{Description: text}}))
+	require.NoError(t, s.mrFacts(ctx, httptest.NewRequest("GET", "/", nil), d, &p, ports.MergeRequestDetail{MergeRequest: domain.MergeRequest{Description: text}}, refResolver{}))
 	assert.Contains(t, string(p.Desc), img)
 	h, err := s.issueBody(ctx, d, domain.Issue{Body: body})
 	require.NoError(t, err)
@@ -91,7 +91,7 @@ func TestAttachmentImagesInDiscussionViews(t *testing.T) {
 	comments := s.issueCommentViews(ctx, d, []domain.IssueComment{{ID: 1, Text: body}})
 	require.Len(t, comments, 1)
 	assert.Contains(t, string(comments[0].Body), img)
-	s.placeComments(s.withDiscussionImages(ctx, d.repo.ID), &p, d.name(), 1, []domain.Comment{{ID: 1, Text: text}}, "", false, false, nil)
+	s.placeComments(s.withDiscussionImages(ctx, d.repo.ID), &p, d.name(), 1, []domain.Comment{{ID: 1, Text: text}}, "", false, false, nil, refResolver{})
 	require.Len(t, p.General, 1)
 	assert.Contains(t, string(p.General[0].Body), img)
 	assert.Contains(t, string(p.General[0].BodySplit), img)
@@ -165,7 +165,7 @@ func assertMRAttachmentBudget(t *testing.T, s *Server, ctx context.Context, d *r
 	desc, err := domain.ParsePlainText(docs[0])
 	require.NoError(t, err)
 	var p MRPage
-	require.NoError(t, s.mrFacts(ctx, httptest.NewRequest("GET", "/", nil), d, &p, ports.MergeRequestDetail{MergeRequest: domain.MergeRequest{Description: desc}}))
+	require.NoError(t, s.mrFacts(ctx, httptest.NewRequest("GET", "/", nil), d, &p, ports.MergeRequestDetail{MergeRequest: domain.MergeRequest{Description: desc}}, refResolver{}))
 	assert.Equal(t, 20, strings.Count(string(p.Desc), "<img "))
 	var comments []domain.Comment
 	for i, doc := range docs[1:] {
@@ -173,7 +173,7 @@ func assertMRAttachmentBudget(t *testing.T, s *Server, ctx context.Context, d *r
 		require.NoError(t, err)
 		comments = append(comments, domain.Comment{ID: int64(i + 1), Text: text})
 	}
-	s.placeComments(ctx, &p, d.name(), 1, comments, "", false, false, nil)
+	s.placeComments(ctx, &p, d.name(), 1, comments, "", false, false, nil, refResolver{})
 	require.Len(t, p.General, 3)
 	for i, want := range []int{20, 10, 0} {
 		assert.Equal(t, want, strings.Count(string(p.General[i].Body), "<img "))

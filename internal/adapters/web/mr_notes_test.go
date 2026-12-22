@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,8 @@ func TestNoteThreads(t *testing.T) {
 		{ID: 6, Author: "alice", Text: text, Verdict: domain.VerdictApprove, Resolved: true},
 	}
 	p := MRPage{NoteAuthor: "alice"}
-	s.placeComments(t.Context(), &p, "demo", 1, comments, "", true, true, nil)
+	refs := s.noteResolver(t.Context(), "demo", comments)
+	s.placeComments(t.Context(), &p, "demo", 1, comments, "", true, true, nil, refs)
 	require.Len(t, p.General, 3)
 	assert.Equal(t, 4, p.NComments)
 	assert.Equal(t, 1, p.NUnresolved)
@@ -59,11 +61,56 @@ func TestNoteThreads(t *testing.T) {
 	assert.Contains(t, b.String(), `name="reply_to" value="1"`)
 	assert.Contains(t, b.String(), `data-js data-quote=`)
 	assert.Equal(t, "> ^1\n>\n> **hello** ^2\n\n", p.General[0].Quote)
-	quoted, err := s.md.renderNote([]byte(p.General[0].Replies[0].Quote+"ok"), "demo", "main", "c9-", s.noteResolver(t.Context(), "demo", comments))
+	quoted, err := s.md.renderNote([]byte(p.General[0].Replies[0].Quote+"ok"), "demo", "main", "c9-", refs)
 	require.NoError(t, err)
 	assert.Contains(t, string(quoted), `<a href="#c2" title="note 2" class="ref q-from">owner wrote</a>`)
 	assert.Contains(t, b.String(), `/comments/1/edit`)
 	assert.NotContains(t, b.String(), `/comments/2/edit`)
+}
+
+func TestNoteReferencesOnlyRenderedThreads(t *testing.T) {
+	t.Parallel()
+	text, err := domain.ParsePlainText("text")
+	require.NoError(t, err)
+	comments := []domain.Comment{
+		{ID: 1, Author: "owner", Text: text},
+		{ID: 2, Author: "owner", ReplyTo: 1, Deleted: true},
+		{ID: 3, Author: "owner", Deleted: true},
+		{ID: 4, Author: "owner", Deleted: true},
+		{ID: 5, Author: "owner", ReplyTo: 4, Text: text},
+		{ID: 6, Author: "owner", Deleted: true, Verdict: domain.VerdictApprove},
+		{ID: 7, Author: "github-actions[bot]", Path: "not-loaded.go", Side: domain.SideNew, Line: 1, Text: text},
+	}
+	refs := (&Server{cfg: Config{Owner: "repository owner"}}).noteResolver(t.Context(), "demo", comments)
+	for _, tc := range []struct {
+		name   string
+		id     int64
+		author string
+	}{
+		{name: "missing note", id: 99},
+		{name: "deleted reply", id: 2},
+		{name: "vanished deleted root", id: 3},
+		{name: "deleted root with live reply", id: 4, author: "repository owner"},
+		{name: "deleted verdict tombstone", id: 6, author: "repository owner"},
+		{name: "note on a file not loaded", id: 7, author: "github-actions[bot]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := []byte("^" + strconv.FormatInt(tc.id, 10) + "\n\n> ^" + strconv.FormatInt(tc.id, 10) + "\n>\n> text")
+			h, err := newMarkdown().renderNote(source, "demo", "main", "c1-", refs)
+			require.NoError(t, err)
+			id := strconv.FormatInt(tc.id, 10)
+			if tc.author == "" {
+				assert.NotContains(t, string(h), "q-from")
+				assert.NotContains(t, string(h), `href="#c`+id+`"`)
+				assert.NotContains(t, string(h), "owner wrote")
+				assert.Contains(t, string(h), "^"+id)
+				return
+			}
+			assert.Contains(t, string(h), `<a href="#c`+id+`" title="note `+id+`" class="ref">^`+id+`</a>`)
+			assert.Contains(t, string(h), `<a href="#c`+id+`" title="note `+id+`" class="ref q-from">`+tc.author+` wrote</a>`)
+		})
+	}
 }
 
 func TestNoteLiveEvents(t *testing.T) {
@@ -121,13 +168,14 @@ func TestDeletedNoteRendering(t *testing.T) {
 	require.NoError(t, err)
 	s := &Server{cfg: Config{Now: time.Now}, md: newMarkdown()}
 	p := MRPage{}
-	s.placeComments(t.Context(), &p, "demo", 1, []domain.Comment{
+	comments := []domain.Comment{
 		{ID: 1, Author: "reviewer", Deleted: true, Verdict: domain.VerdictApprove},
 		{ID: 2, Deleted: true},
 		{ID: 3, ReplyTo: 2, Deleted: true},
 		{ID: 4, Deleted: true},
 		{ID: 5, ReplyTo: 4, Text: text},
-	}, "", true, true, nil)
+	}
+	s.placeComments(t.Context(), &p, "demo", 1, comments, "", true, true, nil, s.noteResolver(t.Context(), "demo", comments))
 	require.Len(t, p.General, 2)
 	assert.Equal(t, "1", p.General[0].ID)
 	assert.Equal(t, "4", p.General[1].ID)
@@ -151,7 +199,7 @@ func TestInlineNoteHeadingIDs(t *testing.T) {
 	require.NoError(t, err)
 	s := &Server{cfg: Config{Now: time.Now}, md: newMarkdown()}
 	p := MRPage{Files: []DiffFile{{Key: "a", ID: "f1", Hunks: []DiffHunk{{Lines: []DiffLine{{Kind: "add", newN: 1}}}}}}}
-	s.placeComments(t.Context(), &p, "demo", 1, []domain.Comment{{ID: 12, Path: "a", Side: domain.SideNew, Line: 1, Text: text}}, "", true, true, nil)
+	s.placeComments(t.Context(), &p, "demo", 1, []domain.Comment{{ID: 12, Path: "a", Side: domain.SideNew, Line: 1, Text: text}}, "", true, true, nil, refResolver{})
 	notes := p.Files[0].Hunks[0].Lines[0].Notes
 	require.Len(t, notes, 1)
 	var b bytes.Buffer

@@ -30,16 +30,16 @@ func TestCommitResolverCacheAndCap(t *testing.T) {
 	}
 }
 
-// The notes of a large release link every commit they list.
+// A long changelog links up to the commit cap; later distinct commits stay text.
 func TestCommitResolverLongChangelog(t *testing.T) {
 	t.Parallel()
-	const commits = 300
+	const commits = 1001
 	browse := mocks.NewBrowseService(t)
 	browse.EXPECT().ResolveRevision(mock.Anything, domain.Anonymous(), repoName(t, "demo"), mock.Anything).
 		RunAndReturn(func(_ context.Context, _ domain.Principal, _ domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error) {
 			id, err := domain.ParseObjectID(rev.String())
 			return domain.ResolvedRevision{CommitID: id}, err
-		}).Times(commits)
+		}).Times(1000)
 	srv := &Server{cfg: Config{Browse: browse}}
 	var notes strings.Builder
 	for i := range commits {
@@ -47,7 +47,7 @@ func TestCommitResolverLongChangelog(t *testing.T) {
 	}
 	h, err := newMarkdown().renderNote([]byte(notes.String()), "demo", "main", "r-", srv.referenceResolver(t.Context(), "demo"))
 	require.NoError(t, err)
-	assert.Equal(t, commits, strings.Count(string(h), `href="/demo/commit/`))
+	assert.Equal(t, 1000, strings.Count(string(h), `href="/demo/commit/`))
 }
 
 func TestCommitResolverCanonicalLink(t *testing.T) {

@@ -5,7 +5,7 @@ package web
 // IssueList is the list of the issues of a repository, open or closed.
 templ IssueList(l Layout, p IssueListPage) {
 	@Shell(l, nil) {
-		<div class="list-toolbar">
+		<div id="issue-toolbar" class="list-toolbar" data-live-region>
 			<nav class="since" aria-label="State">
 				<a
 					href={ templ.SafeURL(p.OpenHref) }

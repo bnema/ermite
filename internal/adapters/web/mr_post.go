@@ -607,7 +607,7 @@ func (s *Server) mrCommentResult(ctx context.Context, r *http.Request, changed d
 			record = current
 		}
 	}
-	s.placeComments(s.withDiscussionImages(ctx, record.ID), &p, name.String(), n, detail.Comments, detail.MergeRequest.HeadID.String(), false, true, nil)
+	s.placeComments(s.withDiscussionImages(ctx, record.ID), &p, name.String(), n, detail.Comments, detail.MergeRequest.HeadID.String(), false, true, nil, s.noteResolver(ctx, name.String(), detail.Comments))
 	var find func([]CommentView) *CommentView
 	find = func(cs []CommentView) *CommentView {
 		for i := range cs {

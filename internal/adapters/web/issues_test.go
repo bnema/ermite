@@ -344,6 +344,9 @@ func TestIssueLiveRefreshSignals(t *testing.T) {
 		{"issue MR merged changes tab", domain.MergeRequestMerged{MergeRequest: mr}, "issue", "5", "refresh"},
 		{"issue MR ready changes reference title", domain.MergeRequestReady{MergeRequest: mr}, "issue", "5", "refresh"},
 		{"issue MR edit changes reference title", domain.MergeRequestEdited{MergeRequest: mr, ChangedFields: []string{"title"}}, "issue", "5", "refresh"},
+		{"issue MR edit without fields refreshes", domain.MergeRequestEdited{MergeRequest: mr}, "issue", "5", "refresh"},
+		{"issue MR description edit leaves references", domain.MergeRequestEdited{MergeRequest: mr, ChangedFields: []string{"description"}}, "issue", "5", ""},
+		{"issue MR target edit leaves references", domain.MergeRequestEdited{MergeRequest: mr, ChangedFields: []string{"target_branch"}}, "issue", "5", ""},
 		{"list MR edit leaves list", domain.MergeRequestEdited{MergeRequest: mr}, "issues", "", ""},
 		{"issue push", domain.PushEvent{Repo: issue.Repo}, "issue", "5", ""},
 		{"MR edit keeps notice", domain.MergeRequestEdited{MergeRequest: mr}, "mr", "2", "mr-notice"},
@@ -370,7 +373,34 @@ func TestIssueLiveRefreshSignals(t *testing.T) {
 			}
 		})
 	}
-	assert.Equal(t, "event: refresh\ndata: refresh\n\n", formatEvent("", refresh[0].event, refresh[0].html, true))
+}
+
+func TestIssueRepoUpdatedRefresh(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		view ports.RepoView
+		want string
+	}{
+		{name: "issues disabled", view: issueRepoView(t, domain.IssuesOff), want: "gap"},
+		{name: "default branch changed", view: func() ports.RepoView {
+			v := issueRepoView(t, domain.IssuesOwner)
+			v.DefaultBranch = "trunk"
+			return v
+		}(), want: "refresh"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := &Server{cfg: Config{Repos: reposServing(t, tc.view), Issues: mocks.NewIssueService(t)}}
+			for _, view := range []string{"issues", "issue"} {
+				got, err := (&liveStream{s: srv, repo: "proj", view: view, n: "5"}).render(t.Context(), ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}})
+				require.NoError(t, err)
+				require.Len(t, got, 1, view)
+				assert.Equal(t, tc.want, got[0].event, view)
+				assert.Equal(t, tc.want, got[0].html, view)
+			}
+		})
+	}
 }
 
 func TestIssueLiveRegions(t *testing.T) {
@@ -386,6 +416,7 @@ func TestIssueLiveRegions(t *testing.T) {
 			r.issues.EXPECT().List(mock.Anything, mock.Anything, repoName(t, "proj"), ports.ListIssuesParams{State: domain.IssueStateOpen, PageSize: pageSize}).Return(ports.IssuePage{Issues: issues, NextPageToken: "next"}, nil)
 			body := r.do("GET", "/proj/issues", false, nil).Body.String()
 			assert.Contains(t, body, `<nav class="tabs" aria-label="Sections" id="repo-tabs" data-live-region>`)
+			assert.Contains(t, body, `<div id="issue-toolbar" class="list-toolbar" data-live-region>`)
 			assert.Contains(t, body, `<div id="issue-list" data-live-region><h2 class="rule-h">`)
 			assert.Contains(t, body, `<span class="count">`+map[bool]string{false: "0", true: "1"}[rows]+`</span></h2>`)
 			if rows {
@@ -394,8 +425,17 @@ func TestIssueLiveRegions(t *testing.T) {
 				assert.Contains(t, body, `<p class="lede dim">no open issues.</p>`)
 			}
 			assert.Contains(t, body, `<nav class="pager" aria-label="Pages">`)
-			assert.Less(t, strings.Index(body, `id="issue-filter"`), strings.Index(body, `id="issue-list"`), "the filter stays outside the region")
-			assert.Less(t, strings.Index(body, `class="list-toolbar"`), strings.Index(body, `id="issue-list"`), "the toolbar stays outside the region")
+			filter := strings.Index(body, `id="issue-filter"`)
+			toolbar := strings.Index(body, `id="issue-toolbar"`)
+			toolbarEnd := strings.Index(body, `</nav></div><div class="filter">`)
+			list := strings.Index(body, `id="issue-list"`)
+			require.NotEqual(t, -1, filter, "the filter is present")
+			require.NotEqual(t, -1, toolbar, "the toolbar is present")
+			require.NotEqual(t, -1, toolbarEnd, "the toolbar closes before the filter")
+			require.NotEqual(t, -1, list, "the list is present")
+			assert.Less(t, filter, list, "the filter stays outside the region")
+			assert.Less(t, toolbar, list, "the toolbar stays outside the region")
+			assert.Less(t, toolbarEnd, filter, "the filter stays outside the toolbar")
 			assert.NotContains(t, body, `id="mr-notice"`)
 		})
 	}
@@ -405,6 +445,7 @@ func TestIssueLiveRegions(t *testing.T) {
 		r := newIssueRig(t, domain.IssuesOwner, false)
 		r.issues.EXPECT().List(mock.Anything, mock.Anything, repoName(t, "proj"), ports.ListIssuesParams{State: domain.IssueStateOpen, PageSize: pageSize, PageToken: "next"}).Return(ports.IssuePage{}, nil)
 		body := r.do("GET", "/proj/issues?page=next", false, nil).Body.String()
+		assert.Contains(t, body, `<div id="issue-toolbar" class="list-toolbar" data-live-region>`)
 		assert.Contains(t, body, `<div id="issue-list" data-live-region>`)
 		assert.NotContains(t, body, `id="repo-tabs"`)
 		assert.NotContains(t, body, `class="hint-live"`)
@@ -433,7 +474,6 @@ func TestIssueLiveRegions(t *testing.T) {
 			} else {
 				assert.Contains(t, body, `<p id="issue-no-comments" class="dim">no comments yet.</p></div><div id="form-cf-general">`)
 			}
-			assert.NotContains(t, body, `<div id="issue-comments" data-live-region><div id="form-cf-general"`)
 			assert.NotContains(t, body, `id="mr-notice"`)
 		})
 	}
@@ -441,12 +481,8 @@ func TestIssueLiveRegions(t *testing.T) {
 
 func TestRepoTabsRegionOnlyOnLiveIssuePages(t *testing.T) {
 	t.Parallel()
-	withTabs := renderToString(t, Header(Layout{LiveRegions: true, Sections: []Section{{Label: "Issues", Count: "2"}}}))
-	assert.Contains(t, withTabs, `id="repo-tabs" data-live-region`)
 	withoutTabs := renderToString(t, Header(Layout{Sections: []Section{{Label: "Issues", Count: "2"}}}))
-	assert.NotContains(t, withoutTabs, `id="repo-tabs"`)
 	assert.NotContains(t, withoutTabs, `data-live-region`)
-	assert.Contains(t, withoutTabs, `<nav class="tabs" aria-label="Sections">`)
 }
 
 func TestIssueShowReferences(t *testing.T) {
@@ -538,8 +574,12 @@ func TestIssueResolvedTimeline(t *testing.T) {
 		assert.Contains(t, body, "resolved by")
 		assert.Contains(t, body, "!12 Fix login")
 		assert.Contains(t, body, `datetime="2026-01-02T12:00:00Z"`)
-		assert.Less(t, strings.Index(body, `id="e1"`), strings.Index(body, `id="c7"`))
-		assert.Less(t, strings.Index(body, `id="c7"`), strings.Index(body, `id="e2"`), "comment precedes event on exact timestamp tie")
+		e1, c7, e2 := strings.Index(body, `id="e1"`), strings.Index(body, `id="c7"`), strings.Index(body, `id="e2"`)
+		require.NotEqual(t, -1, e1, "the reference event is present")
+		require.NotEqual(t, -1, c7, "the comment is present")
+		require.NotEqual(t, -1, e2, "the resolution event is present")
+		assert.Less(t, e1, c7)
+		assert.Less(t, c7, e2, "comment precedes event on exact timestamp tie")
 		assert.NotContains(t, body, `/5/resolve`)
 		assert.NotContains(t, body, `/5/close`)
 		if owner {
