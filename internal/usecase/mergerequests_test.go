@@ -272,43 +272,6 @@ func TestCompare(t *testing.T) {
 	}
 }
 
-func TestPushSummary(t *testing.T) {
-	for _, tc := range []struct {
-		name                  string
-		ancestor, more        bool
-		ancestorErr, rangeErr error
-	}{
-		{name: "linear", ancestor: true}, {name: "bounded", ancestor: true, more: true},
-		{name: "unrelated histories"}, {name: "ancestor error", ancestorErr: domain.ErrInvalid},
-		{name: "range error", ancestor: true, rangeErr: domain.ErrInvalid},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			u := newMRUnit(t)
-			old, tip := someID(t), oidFrom(t, "2222222222222222222222222222222222222222")
-			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
-			u.git.EXPECT().IsAncestor(mock.Anything, u.repo.ID, old, tip).Return(tc.ancestor, tc.ancestorErr)
-			if tc.ancestor && tc.ancestorErr == nil {
-				u.git.EXPECT().ListRange(mock.Anything, u.repo.ID, old, tip, ports.MaxPushSummaryCommits).Return([]domain.Commit{{ID: tip}}, tc.more, tc.rangeErr)
-			}
-			got, err := u.mrs.PushSummary(context.Background(), domain.Root(), u.repo.Name, old, tip)
-			if tc.ancestorErr != nil {
-				require.ErrorIs(t, err, tc.ancestorErr)
-				return
-			}
-			if tc.rangeErr != nil {
-				require.ErrorIs(t, err, tc.rangeErr)
-				return
-			}
-			require.NoError(t, err)
-			want := ports.PushSummary{Rewritten: !tc.ancestor}
-			if tc.ancestor {
-				want.Count, want.More = 1, tc.more
-			}
-			assert.Equal(t, want, got)
-		})
-	}
-}
-
 func TestReadTrackingSharedPosition(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -358,19 +321,12 @@ func TestHistoryAuthorizationAndEqualTips(t *testing.T) {
 			if allowed {
 				u.repo.Visibility = domain.VisibilityPublic
 			}
-			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil).Twice()
+			u.meta.EXPECT().Get(mock.Anything, u.repo.Name).Return(u.repo, nil)
 			id := someID(t)
 			comparison, err := u.mrs.Compare(context.Background(), domain.Anonymous(), u.repo.Name, id, id)
 			if allowed {
 				require.NoError(t, err)
 				assert.True(t, comparison.Exact)
-			} else {
-				require.ErrorIs(t, err, domain.ErrNotFound)
-			}
-			summary, err := u.mrs.PushSummary(context.Background(), domain.Anonymous(), u.repo.Name, id, id)
-			if allowed {
-				require.NoError(t, err)
-				assert.Zero(t, summary)
 			} else {
 				require.ErrorIs(t, err, domain.ErrNotFound)
 			}

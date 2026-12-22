@@ -1718,30 +1718,6 @@ func (m *MergeRequests) Compare(ctx context.Context, p domain.Principal, repo do
 	return ports.CompareResult{Ahead: commits, Behind: !ancestor, Exact: !more}, nil
 }
 
-// PushSummary detects rewrites by ancestry, not log ordering, and counts at
-// most ports.MaxPushSummaryCommits new commits. More distinguishes a longer range from a rewrite.
-func (m *MergeRequests) PushSummary(ctx context.Context, p domain.Principal, repo domain.RepoName, oldHead, newTip domain.ObjectID) (ports.PushSummary, error) {
-	r, err := m.readable(ctx, p, repo)
-	if err != nil {
-		return ports.PushSummary{}, err
-	}
-	if oldHead == newTip {
-		return ports.PushSummary{}, nil
-	}
-	ancestor, err := m.git.IsAncestor(ctx, r.ID, oldHead, newTip)
-	if err != nil {
-		return ports.PushSummary{}, err
-	}
-	if !ancestor {
-		return ports.PushSummary{Rewritten: true}, nil
-	}
-	commits, more, err := m.git.ListRange(ctx, r.ID, oldHead, newTip, ports.MaxPushSummaryCommits)
-	if err != nil {
-		return ports.PushSummary{}, err
-	}
-	return ports.PushSummary{Count: len(commits), More: more}, nil
-}
-
 // WithMergeLock serializes fn with the merges and closes of the repository of
 // ID id.
 func (m *MergeRequests) WithMergeLock(ctx context.Context, id domain.RepoID, fn func() error) error {

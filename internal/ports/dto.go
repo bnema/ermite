@@ -292,13 +292,6 @@ type CompareResult struct {
 	Exact  bool
 }
 
-// PushSummary counts a bounded range; More means additional commits exist.
-type PushSummary struct {
-	Count     int
-	More      bool
-	Rewritten bool
-}
-
 // MergeRequestDetail is a merge request with its review data.
 type MergeRequestDetail struct {
 	// Issues are current links ascending by number, at most 100; empty when issues are off.
@@ -568,8 +561,6 @@ const (
 	MaxMergeRequestCommits = 100
 	// MaxCompareCommits bounds a repository comparison.
 	MaxCompareCommits = 500
-	// MaxPushSummaryCommits bounds the commits counted in a push summary.
-	MaxPushSummaryCommits = 100
 )
 
 // ReferenceEvent says who and when a reference was recorded.
