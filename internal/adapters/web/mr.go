@@ -100,8 +100,6 @@ type MRListPage struct {
 	AllBranches string
 	Default     string
 	CLI         Clone
-	// Live is true when the page announces changes.
-	Live bool
 }
 
 // CommentView is a comment of a merge request, ready to show.
@@ -330,8 +328,6 @@ type MRPage struct {
 	ChecksSum ChecksSummary
 
 	Box *MergeBox
-	// Live is true when the page announces changes.
-	Live bool
 	// From is the first file of the window the page read the hunks of (?from=).
 	From int
 }
@@ -590,7 +586,6 @@ func (s *Server) mrList(ctx context.Context, r *http.Request) (templ.Component, 
 	l.Crumbs[0].Current = false
 	l.Crumbs = append(l.Crumbs, Crumb{Label: "merge requests", Current: true})
 	if token == "" {
-		p.Live = true
 		l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=mrs")
 		l.LiveRegions = true
 	}
@@ -749,7 +744,6 @@ func (s *Server) mrPageView(ctx context.Context, r *http.Request, since, fragmen
 	if since {
 		l.Crumbs = append(l.Crumbs, Crumb{Label: "since", Current: true})
 	}
-	p.Live = true
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=mr&n="+strconv.FormatInt(n, 10)+"&ref="+url.QueryEscape(m.Source)+"&head="+url.QueryEscape(head)+"&target="+url.QueryEscape(m.Target))
 	l.HasRail = p.NFiles > 0
 	l.MR, l.Lazy = true, true

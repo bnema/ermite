@@ -335,7 +335,12 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		switch l.view {
 		case "mr":
 			return l.mrPushed(ctx, ev)
-		case "mrs", "issues", "issue":
+		case "mrs":
+			if branchesChanged(ev) {
+				return refresh, nil // the New merge request menu lists them
+			}
+			return nil, nil
+		case "issues", "issue":
 			return nil, nil
 		}
 		switch l.view {
@@ -347,6 +352,13 @@ func (l *liveStream) repoPage(ctx context.Context, we ports.WatchEvent) ([]fragm
 		return l.lastPush(ctx)
 	}
 	return nil, nil
+}
+
+// branchesChanged reports whether a push created or deleted a branch.
+func branchesChanged(p domain.PushEvent) bool {
+	return slices.ContainsFunc(p.Updates, func(u domain.RefUpdate) bool {
+		return strings.HasPrefix(u.Ref, "refs/heads/") && (u.IsCreate() || u.IsDelete())
+	})
 }
 
 // lastPush is the "last push" fact of the summary.

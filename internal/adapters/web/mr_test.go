@@ -526,10 +526,22 @@ func TestMRListLiveEvents(t *testing.T) {
 
 func TestMRListRepoUpdated(t *testing.T) {
 	t.Parallel()
-	srv := &Server{cfg: Config{Repos: reposServing(t, issueRepoView(t, domain.IssuesOff))}}
-	got, err := (&liveStream{s: srv, repo: "proj", view: "mrs"}).render(t.Context(), ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}})
-	require.NoError(t, err)
-	assert.Equal(t, refresh, got)
+	for _, tc := range []struct {
+		name  string
+		repos []ports.RepoView
+		want  []fragment
+	}{
+		{"visible", []ports.RepoView{issueRepoView(t, domain.IssuesOff)}, refresh},
+		{"no longer visible", nil, gap},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := &Server{cfg: Config{Repos: reposServing(t, tc.repos...)}}
+			got, err := (&liveStream{s: srv, repo: "proj", view: "mrs"}).render(t.Context(), ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestMRListLiveRegions(t *testing.T) {
@@ -541,7 +553,6 @@ func TestMRListLiveRegions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p.Live = true
 			body := renderToString(t, MRList(Layout{Live: true, LiveRegions: true}, p))
 			toolbar := strings.Index(body, `<div id="mr-toolbar" class="list-toolbar" data-live-region>`)
 			filter := strings.Index(body, `<div class="filter">`)
@@ -697,9 +708,43 @@ func TestMRPageLiveEvents(t *testing.T) {
 
 func TestMRPageRepoUpdated(t *testing.T) {
 	t.Parallel()
-	ev := ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}}
-	srv := &Server{cfg: Config{Repos: reposServing(t, issueRepoView(t, domain.IssuesOff))}}
-	got, err := (&liveStream{s: srv, repo: "proj", view: "mr", n: "2"}).render(t.Context(), ev)
-	require.NoError(t, err)
-	assert.Equal(t, refresh, got)
+	for _, tc := range []struct {
+		name  string
+		repos []ports.RepoView
+		want  []fragment
+	}{
+		{"visible", []ports.RepoView{issueRepoView(t, domain.IssuesOff)}, refresh},
+		{"no longer visible", nil, gap},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := &Server{cfg: Config{Repos: reposServing(t, tc.repos...)}}
+			got, err := (&liveStream{s: srv, repo: "proj", view: "mr", n: "2"}).render(t.Context(), ports.WatchEvent{Event: domain.RepoUpdated{Repo: repoName(t, "proj")}})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestMRListPushLiveEvents(t *testing.T) {
+	t.Parallel()
+	const id = "1111111111111111111111111111111111111111"
+	for _, tc := range []struct {
+		name   string
+		update domain.RefUpdate
+		want   []fragment
+	}{
+		{"branch created", domain.RefUpdate{Ref: "refs/heads/new", Old: domain.ZeroOID, New: id}, refresh},
+		{"branch deleted", domain.RefUpdate{Ref: "refs/heads/old", Old: id, New: domain.ZeroOID}, refresh},
+		{"branch moved", domain.RefUpdate{Ref: "refs/heads/main", Old: id, New: id}, nil},
+		{"tag created", domain.RefUpdate{Ref: "refs/tags/v1", Old: domain.ZeroOID, New: id}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ev := domain.PushEvent{Repo: repoName(t, "proj"), Updates: []domain.RefUpdate{tc.update}}
+			got, err := (&liveStream{repo: "proj", view: "mrs"}).render(t.Context(), ports.WatchEvent{Event: ev})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
