@@ -107,6 +107,42 @@ for (const phone of [false, true]) test(`live refresh retains open and closed st
   assert.equal(s.trigger.getAttribute('aria-expanded'), 'false');
 });
 
+test('a tabs-only morph restores the toggle without duplicating it', () => {
+  const s = setup();
+  const tabs = s.trigger.parentElement;
+  tabs.children = [];
+  s.trigger.parentElement = null;
+  s.refresh();
+  assert.equal(tabs.children.filter((el) => el === s.trigger).length, 1);
+  s.refresh();
+  assert.equal(tabs.children.filter((el) => el === s.trigger).length, 1, 'observer re-entry settles');
+});
+
+test('a same-node rail morph restores controls and modal attributes without closing', () => {
+  const s = setup(true);
+  s.trigger.events.click();
+  const rail = s.rail;
+  const close = s.closeButton;
+  let animations = 0;
+  rail.addEventListener = (name, fn) => { if (name === 'animationend') animations++; rail.events[name] = fn; };
+  rail.children = [];
+  close.parentElement.parentElement = null; // the morph detached .rail-controls
+  rail.attrs = {};
+  rail.tabIndex = 0;
+  s.refresh();
+  assert.equal(rail.children[0].children[0], close, 'the existing close button is restored');
+  assert.equal(rail.id, 'context-rail');
+  assert.equal(rail.tabIndex, -1);
+  assert.equal(rail.getAttribute('aria-modal'), 'true');
+  assert.equal(rail.getAttribute('role'), 'dialog');
+  assert.equal(s.main.inert, true, 'the open phone sheet stays modal');
+  assert.equal(s.trigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(animations, 0, 'no second animationend listener on the same node');
+  s.refresh();
+  assert.equal(rail.children.filter((el) => el === close.parentElement).length, 1);
+  assert.equal(animations, 0);
+});
+
 test('phone Tab wraps within the panel controls', () => {
   const s = setup(true);
   const last = { focus() { s.document.activeElement = last; }, getClientRects: () => [1], closest: () => null };

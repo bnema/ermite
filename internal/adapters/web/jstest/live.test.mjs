@@ -378,8 +378,14 @@ function refreshPage(t, { marked = true, responses = [] } = {}) {
     htmx: {
       async swap(ctx) {
         swaps.push(ctx);
-        if (ctx.swap.startsWith('outerMorph')) ctx.target.morphed = ctx.text;
-        else if (ctx.swap.startsWith('delete')) ctx.target.removed = true;
+        if (ctx.swap.startsWith('outerMorph')) {
+          ctx.target.morphed = ctx.text;
+          ctx.target.text = ctx.text.replace(/<[^>]*>/g, '');
+          ctx.target.isConnected = true;
+        } else if (ctx.swap.startsWith('delete')) {
+          ctx.target.removed = true;
+          ctx.target.isConnected = false;
+        }
       },
       process() {},
     },
@@ -407,22 +413,52 @@ function element(tag, id = '', live = false) {
   if (id) attrs.set('id', id);
   if (live) attrs.set('data-live-region', '');
   return {
-    tagName: tag.toUpperCase(), id, live, parentElement: null, children: [], hidden: false,
-    value: '', scrollTop: 0, scrollLeft: 0,
+    tagName: tag.toUpperCase(), id, live, parentElement: null, children: [], hidden: false, className: '',
+    value: '', scrollTop: 0, scrollLeft: 0, isConnected: true, textContent: '',
     classList: { toggle() {} },
     setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') this.id = String(v); },
     getAttribute(k) { return attrs.get(k) ?? null; },
     hasAttribute(k) { return attrs.has(k); },
     removeAttribute(k) { attrs.delete(k); },
     toggleAttribute(k, on) { if (on) attrs.set(k, ''); else attrs.delete(k); },
-    matches(sel) { return sel === '[data-live-region]' ? this.live : false; },
-    closest() { return null; }, contains(node) { return node === this; },
+    matches(sel) { return sel === '[data-live-region]' ? this.live : sel === '.rail' ? this.className.split(/\s+/).includes('rail') : false; },
+    closest(sel) { return sel === '[id]' && this.id ? this : this.parentElement?.closest(sel) || null; },
+    contains(node) { return node === this || this.children.some((child) => child.contains(node)); },
     querySelector(sel) {
       if (sel === ':scope > aside.rail') return this.children.find((e) => e.tagName === 'ASIDE' && e.className.split(/\s+/).includes('rail')) || null;
       return null;
     },
-    querySelectorAll() { return []; },
+    querySelectorAll(sel) {
+      if (sel === '.rail-controls, .rail-context, .rail-backdrop') {
+        const out = [];
+        const walk = (node) => {
+          for (const child of node.children) {
+            if (/(?:^|\s)(?:rail-controls|rail-context|rail-backdrop)(?:\s|$)/.test(child.className)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      }
+      return [];
+    },
     append(child) { this.children.push(child); child.parentElement = this; },
+    remove() {
+      if (!this.parentElement) return;
+      this.parentElement.children = this.parentElement.children.filter((child) => child !== this);
+      this.parentElement = null;
+      this.isConnected = false;
+    },
+    cloneNode() {
+      const copy = element(this.tagName.toLowerCase(), this.id, this.live);
+      copy.attrs = new Map(attrs);
+      copy.className = this.className;
+      copy.text = this.text;
+      copy.textContent = this.textContent;
+      copy.children = this.children.map((child) => child.cloneNode());
+      for (const child of copy.children) child.parentElement = copy;
+      return copy;
+    },
     focus() { document.activeElement = this; },
     get outerHTML() {
       const at = [...attrs].map(([k, v]) => ` ${k}="${v}"`).join('');
@@ -768,7 +804,7 @@ test('refresh preserves details, unfolded comments, filter, cursor, focus and sc
   assert.equal(currentFilter.value, 'needle', 'the post-morph input receives the old value');
   assert.equal(newRows[0].hasAttribute('data-cursor'), true);
   assert.equal(newRows[1].hasAttribute('data-cursor'), false);
-  assert.equal(p.document.activeElement, freshControl);
+  assert.equal(p.document.activeElement, control, 'a connected visible control keeps focus');
   assert.equal(p.document.scrollingElement.scrollTop, 120);
   assert.equal(p.document.scrollingElement.scrollLeft, 3);
 });
@@ -840,6 +876,202 @@ for (const mode of ['add', 'morph', 'remove']) test(`refresh ${mode} rail`, asyn
     if (mode === 'morph') assert.equal(p.swaps.some((s) => s.target === rail && s.swap.startsWith('outerMorph')), true);
     if (mode === 'remove') assert.equal(p.swaps.some((s) => s.target === rail && s.swap.startsWith('delete')), true);
   }
+});
+
+test('a second swap rejection still restores state after the first morph', async (t) => {
+  const p = refreshPage(t);
+  const second = element('section', 'second', true);
+  p.current.push(second);
+  p.document.querySelectorAll = (sel) => sel === '[id][data-live-region]' ? [p.old, second] : [];
+  p.document.scrollingElement = { scrollTop: 80, scrollLeft: 0 };
+  const filter = element('input', 'filter');
+  filter.value = 'needle';
+  const rows = [element('tr', 'one'), element('tr', 'two')];
+  rows[0].setAttribute('data-cursor', '');
+  rows[0].hidden = true;
+  p.document.querySelectorAll = (sel) => {
+    if (sel === '[id][data-live-region]') return [p.old, second];
+    if (sel === 'input[data-filter]') return [filter];
+    if (sel === '[data-rows] > *') return rows;
+    return [];
+  };
+  p.document.querySelector = (sel) => sel === '[data-rows] > [data-cursor]' ? rows[0] : sel === '.work' ? p.work : null;
+  window.ermite.hide = () => {};
+  let calls = 0;
+  window.htmx.swap = async (ctx) => {
+    p.swaps.push(ctx);
+    if (++calls === 2) throw new Error('second failed');
+    ctx.target.text = 'changed';
+    ctx.target.isConnected = true;
+  };
+  globalThis.DOMParser = class { parseFromString() {
+    return { title: 'New title', getElementById: (id) => id === 'live' ? element('section', 'live', true) : element('section', 'second', true), querySelector: () => null };
+  } };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.swaps.length, 2);
+  assert.equal(p.document.scrollingElement.scrollTop, 80, 'scroll is restored in finally');
+  assert.equal(filter.value, 'needle', 'the filter is restored in finally');
+  assert.equal(rows[0].hasAttribute('data-cursor'), false, 'the hidden cursor is repaired in finally');
+  assert.equal(rows[1].hasAttribute('data-cursor'), true, 'the first visible row gets the cursor');
+  t.mock.timers.tick(300);
+  assert.equal(p.reloads.length, 1, 'the later failure still takes the fatal path');
+});
+
+test('preflight rejects a later bad region before the first swap', async (t) => {
+  const p = refreshPage(t);
+  const second = element('section', 'second', true);
+  p.current.push(second);
+  p.document.querySelectorAll = (sel) => sel === '[id][data-live-region]' ? [p.old, second] : [];
+  globalThis.DOMParser = class { parseFromString() {
+    return { title: 'New title', getElementById: (id) => id === 'live' ? element('section', 'live', true) : null, querySelector: () => null };
+  } };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.swaps.length, 0, 'no region is touched when any pair is invalid');
+});
+
+test('an action between swaps restores once and does not announce', async (t) => {
+  const p = refreshPage(t);
+  const second = element('section', 'second', true);
+  p.current.push(second);
+  p.document.querySelectorAll = (sel) => sel === '[id][data-live-region]' ? [p.old, second] : [];
+  const status = element('div', 'live-status');
+  p.document.getElementById = (id) => id === 'live-status' ? status : p.current.find((e) => e.id === id) || null;
+  let calls = 0, restored = 0;
+  window.ermiteRailPanel = { refresh() { restored++; } };
+  window.htmx.swap = async (ctx) => {
+    p.swaps.push(ctx);
+    ctx.target.text = 'changed';
+    if (++calls === 1) {
+      const form = { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' };
+      emit(p.listeners, 'htmx:before:request', { detail: { ctx: { sourceElement: form } } });
+    }
+  };
+  globalThis.DOMParser = class { parseFromString() {
+    return { title: 'New title', getElementById: (id) => element('section', id, true), querySelector: () => null };
+  } };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(restored, 1, 'rail/controller restoration runs once in finally');
+  assert.equal(status.textContent, '', 'an own action refresh is silent');
+});
+
+for (const matches of [true, false]) test(`cursor ${matches ? 'moves to the first visible row' : 'clears when none match'}`, async (t) => {
+    const p = refreshPage(t, { responses: [response(pageHTML())] });
+    const filter = element('input', 'filter');
+    filter.value = 'needle';
+    const rows = [element('tr', 'gone'), element('tr', 'shown')];
+    rows[0].setAttribute('data-cursor', '');
+    rows[0].hidden = true;
+    rows[1].hidden = !matches;
+    p.document.querySelectorAll = (sel) => {
+      if (sel === '[id][data-live-region]') return [p.old];
+      if (sel === 'input[data-filter]') return [filter];
+      if (sel === '[data-rows] > *') return rows;
+      return [];
+    };
+    p.document.querySelector = (sel) => sel === '[data-rows] > [data-cursor]' ? rows[0] : sel === '.work' ? p.work : null;
+    window.ermite.hide = () => {};
+    p.live.refresh();
+    t.mock.timers.tick(300);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(rows[0].hasAttribute('data-cursor'), false, 'the hidden old cursor is removed');
+    assert.equal(rows[1].hasAttribute('data-cursor'), matches, matches ? 'first visible row gets the cursor' : 'no visible row means no cursor');
+});
+
+test('focus stays on a connected control and finds the nearest surviving comment owner', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML())] });
+  const first = element('article', 'c1');
+  const second = element('article', 'c2');
+  const link1 = element('a');
+  const link2 = element('a');
+  link1.setAttribute('href', '/same');
+  link2.setAttribute('href', '/same');
+  first.append(link1); second.append(link2);
+  p.old.append(first, second);
+  p.document.activeElement = link2;
+  const freshFirst = element('article', 'c1');
+  const freshSecond = element('article', 'c2');
+  const freshLink = element('a');
+  freshLink.setAttribute('href', '/same');
+  freshSecond.append(freshLink);
+  const fresh = element('section', 'live', true);
+  fresh.append(freshFirst, freshSecond);
+  freshFirst.isConnected = freshSecond.isConnected = freshLink.isConnected = true;
+  first.isConnected = second.isConnected = link2.isConnected = false;
+  globalThis.DOMParser = class { parseFromString() {
+    return { title: 'New title', getElementById: (id) => id === 'live' ? fresh : id === 'c2' ? freshSecond : null, querySelector: () => null };
+  } };
+  p.document.getElementById = (id) => id === 'live' ? fresh : id === 'c2' ? freshSecond : null;
+  freshSecond.querySelectorAll = (sel) => sel.startsWith('a[href], button') ? [freshLink] : [];
+  freshLink.closest = () => null;
+  freshLink.focus = () => { p.document.activeElement = freshLink; };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.document.activeElement, freshLink, 'the match is sought inside the surviving c2 owner, not c1 with the same link');
+});
+
+test('focus from a disappeared rail goes to its visible toggle or main', async (t) => {
+  const p = refreshPage(t);
+  const rail = element('aside');
+  rail.className = 'rail';
+  const control = element('button', 'rail-action');
+  rail.append(control);
+  p.work.append(rail);
+  p.work.querySelector = () => rail;
+  p.document.activeElement = control;
+  control.isConnected = false;
+  const toggle = element('button', 'rail-toggle');
+  toggle.className = 'rail-context';
+  p.document.querySelector = (sel) => sel === '.rail-context' ? toggle : sel === '.work' ? p.work : null;
+  p.document.getElementById = (id) => id === 'main' ? p.document.main : null;
+  p.document.main = element('main', 'main');
+  globalThis.DOMParser = class { parseFromString() {
+    return { title: 'New title', getElementById: () => element('section', 'live', true), querySelector: () => null };
+  } };
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.document.activeElement, toggle);
+});
+
+for (const changed of [true, false]) test(`announcement ${changed ? 'reports a visible change' : 'stays silent when nothing changed'}`, async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML(changed ? 'new' : ''))] });
+  const status = element('div', 'live-status');
+  p.document.getElementById = (id) => id === 'live-status' ? status : p.current.find((e) => e.id === id) || null;
+  p.old.text = '';
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(status.textContent, changed ? 'page updated' : '');
+});
+
+test('the re-read after an own action is silent; the next change is announced, then the text goes', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML('mine')), response(pageHTML('theirs'))] });
+  t.mock.method(Date, 'now', () => clock);
+  let clock = 10000;
+  const status = element('div', 'live-status');
+  p.document.getElementById = (id) => id === 'live-status' ? status : p.current.find((e) => e.id === id) || null;
+  const ctx = { sourceElement: { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' } };
+  emit(p.listeners, 'htmx:before:request', { detail: { ctx } });
+  emit(p.listeners, 'htmx:finally:request', { detail: { ctx } });
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.swaps.length, 1, 'the page was re-read after the action');
+  assert.equal(status.textContent, '', 'the action already showed its result');
+  clock += 5000;
+  p.live.refresh();
+  t.mock.timers.tick(300);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(p.swaps.length, 2);
+  assert.equal(status.textContent, 'page updated');
+  t.mock.timers.tick(2000);
+  assert.equal(status.textContent, '', 'cleared, so that the next change is announced');
 });
 
 test('a fatal answer cancels a refresh signalled while its fetch was in flight', async (t) => {
