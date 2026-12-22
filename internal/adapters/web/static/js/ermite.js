@@ -1387,7 +1387,7 @@ window.ermiteLive = (() => {
     // The home rows: their signature, pulse hints, chip button and marks.
     for (const node of copy.querySelectorAll('.signature, .repo-pulse > .sr, [data-fit] > li.more')) node.remove();
     for (const node of copy.querySelectorAll('.repos, .repo, .repo *')) {
-      for (const name of ['data-identity', 'data-activity', 'data-layout', 'data-js', 'data-open', 'data-cursor',
+      for (const name of ['data-identity', 'data-activity', 'data-js', 'data-open', 'data-cursor',
         'style', 'tabindex', 'aria-describedby', 'hidden']) node.removeAttribute(name);
     }
     return copy.outerHTML
@@ -1836,7 +1836,7 @@ window.ermiteLive = (() => {
   if (!list || !picker) return;
   const layout = window.ermiteStore.pref('repository-layout', { values: ['grid', 'list'], fallback: 'grid' });
   function select(value) {
-    document.querySelector('#repo-rows').dataset.layout = value;
+    document.documentElement.classList.toggle('repo-list', value === 'list');
     for (const button of picker.children) button.setAttribute('aria-pressed', button.value === value);
   }
   for (const button of picker.children) {
@@ -1856,8 +1856,7 @@ window.ermiteLive = (() => {
     const tag = row.querySelector('.repo-tag');
     if (tag && release) tag.hidden = tag.textContent.trim() === release.textContent.trim();
   }
-  // Also called after a live refresh: the morph drops the layout and the
-  // signatures.
+  // Also called after a live refresh: the morph drops the signatures.
   window.ermiteHomeRows = () => {
     const rows = document.querySelector('#repo-rows');
     if (!rows) return;

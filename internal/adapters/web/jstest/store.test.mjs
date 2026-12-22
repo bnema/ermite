@@ -182,7 +182,7 @@ test('pref.watch gives validated values', () => {
   assert.equal(seen.length, 3);
 });
 
-test('hidden side panel preference is applied before first paint', () => {
+test('stored page preferences are applied before first paint', () => {
   const old = globalThis.document;
   const classes = new Set();
   globalThis.document = {
@@ -190,9 +190,16 @@ test('hidden side panel preference is applied before first paint', () => {
     querySelector: () => null, querySelectorAll: () => [],
   };
   try {
-    const storage = fakeStorage();
-    storage.setItem('ermite.rail.hidden', '1');
-    load(storage);
-    assert.ok(classes.has('rail-hidden'));
+    for (const [key, value, cls, on] of [
+      ['ermite.rail.hidden', '1', 'rail-hidden', true],
+      ['repository-layout', 'list', 'repo-list', true],
+      ['repository-layout', 'grid', 'repo-list', false],
+    ]) {
+      classes.clear();
+      const storage = fakeStorage();
+      storage.setItem(key, value);
+      load(storage);
+      assert.equal(classes.has(cls), on, `${key}=${value}`);
+    }
   } finally { globalThis.document = old; }
 });

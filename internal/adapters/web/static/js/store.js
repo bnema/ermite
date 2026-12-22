@@ -21,7 +21,8 @@
 // Self-contained: jstest/store.test.mjs evaluates this file alone.
 //
 // It also sets, before the first paint, what the stored preferences change on
-// <html>: the wide mode and the theme (window.ermiteTheme, below).
+// <html>: the wide mode, the list layout of the home, the side panel and the
+// theme (window.ermiteTheme, below).
 window.ermiteStore = (() => {
   // What storage could not keep, by key. A key mapped to null is removed for
   // this page although storage would not say so.
@@ -82,6 +83,9 @@ window.ermiteStore = (() => {
 // shell.templ loads this file without defer, so a wide page never draws narrow
 // first.
 if (window.ermiteStore.get('wide') === '1') document?.documentElement?.classList?.add('wide');
+
+// The home layout (the grid by default; the switch is in ermite.js).
+if (window.ermiteStore.get('repository-layout') === 'list') document?.documentElement?.classList?.add('repo-list');
 
 // The side panel: rail-js marks that rail.js will drive it (without scripts it
 // stays stacked below the content); the wide-screen collapse is the one

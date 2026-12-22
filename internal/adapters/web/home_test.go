@@ -437,7 +437,6 @@ func TestHomeLoadsTheStoreFirst(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	assert.NotContains(t, body, "data-layout")
 	assert.Contains(t, body, `class="layout-switch" role="group" aria-label="Repository layout"`)
 	assert.Contains(t, body, `value="grid" aria-label="Grid view" title="Grid view" aria-pressed="true"`)
 	assert.Contains(t, body, `value="list" aria-label="List view" title="List view" aria-pressed="false"`)
@@ -445,6 +444,7 @@ func TestHomeLoadsTheStoreFirst(t *testing.T) {
 	app := strings.Index(body, "/js/ermite.")
 	require.NotEqual(t, -1, store)
 	assert.Less(t, store, app, "the store loads before the app script")
+	assert.Regexp(t, `<script src="[^"]*/js/store\.[^"]*"></script>`, body, "not deferred: it sets the layout before the first paint")
 }
 
 func TestHomeActivityOrderAndFallback(t *testing.T) {

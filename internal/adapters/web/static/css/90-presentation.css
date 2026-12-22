@@ -212,7 +212,7 @@
   .repo-meta {
     font-variant-numeric: tabular-nums;
   }
-  #repo-rows:not([data-layout="list"]) .repo-meta {
+  html:not(.repo-list) #repo-rows .repo-meta {
     max-width: none;
   }
   .repo-meta {
@@ -490,19 +490,21 @@
   .repo-desc {
     align-self: start;
   }
-  #repo-rows[data-layout="list"] {
+  html.repo-list #repo-rows {
     display: block;
-    border-top: 1px solid var(--border);
     .repo {
       border: 0;
       border-radius: 0;
-      border-bottom: 1px solid var(--border);
       background: transparent;
       padding: 13px 10px;
       gap: 4px 16px;
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-rows: auto;
       grid-template-areas: "name state" "desc desc" "topics meta";
+    }
+    /* Hairlines only between visible rows, also under an active filter. */
+    .repo:not([hidden]) ~ .repo {
+      border-top: 1px solid var(--border);
     }
     .repo[data-cursor],
     .repo:hover {

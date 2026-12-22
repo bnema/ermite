@@ -147,8 +147,6 @@
       & .repo-meta { gap: 2px var(--s3); }
     }
   }
-  /* a filter that leaves no row hides the list and its top hairline */
-  .home .repos:not(:has(> .repo:not([hidden]))) { display: none; }
   .list.passkeys {
     & .c-name { font-weight: 600; }
     & .c-when { font-size: var(--fs-s); }
