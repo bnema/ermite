@@ -113,20 +113,6 @@ func TestNoteReferencesOnlyRenderedThreads(t *testing.T) {
 	}
 }
 
-func TestNoteLiveEvents(t *testing.T) {
-	t.Parallel()
-	l := liveStream{view: "mr", n: "1"}
-	events := []domain.Event{domain.CommentEdited{Number: 1}, domain.CommentDeleted{Number: 1}, domain.CommentResolved{Number: 1}}
-	for _, ev := range events {
-		we := ports.WatchEvent{Event: ev}
-		assert.True(t, liveEvent(we))
-		fs, err := l.repoPage(context.Background(), we)
-		require.NoError(t, err)
-		require.Len(t, fs, 1)
-		assert.Contains(t, fs[0].html, "reload")
-	}
-}
-
 func TestNotePosts(t *testing.T) {
 	t.Parallel()
 	svc := mocks.NewMergeRequestService(t)

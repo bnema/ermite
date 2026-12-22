@@ -47,36 +47,37 @@ import (
 //
 // Events, each with the id of the Watch event it comes from:
 //
-//	mr-mergeability data: <div id="mr-mergeability">…</div>, on the merge request pages:
-//	                the badge of the merge box (a slot like mr-notice), when the
-//	                mergeability of the request shown settles or a push moves its
-//	                source or target
-//	mr-head         data: <div id="mr-head"></div>; the source branch moved.
-//	                ermiteMR fetches the current page and refreshes its head-dependent
-//	                regions in place, preserving the reader's position and drafts.
-//	                The replacement stream uses the new head for CI filtering.
-//	mr-notice       data: <div id="mr-notice">…</div>, on the merge request pages:
-//	                something changed, with the link that reloads the page
-//	refresh         data: refresh, on the issue list, issue pages, merge request
-//	                list, release, commits, refs, summary, actions, run, job, home and owner
-//	                pages when an event changes something they display. The content-free
-//	                signal makes ermiteLive read the page again and morph its live
-//	                regions. The log of a job page is never sent in this stream: the page
-//	                follows it on its own feed,
-//	                /<repo>/actions/runs/<id>/job/<job>/stream?from=<line>
+//	mr-mergeability data: <div id="mr-mergeability">…</div>, on the merge request page:
+//	                the badge of the merge box, when the mergeability of the
+//	                request shown settles or a push moves only its target
 //	ci-run          data: <section id="mr-checks">…</section>, <a id="mr-ck">…</a>
 //	                and, for the owner, <div id="mr-merge-checks">…</div>, on the
-//	                merge request pages: the checks of the head shown
+//	                merge request page: the checks of the head shown
+//	refresh         data: refresh, on the home, owner and repository pages when
+//	                an event changes something they display. The content-free
+//	                signal makes the page read itself again.
 //	gap             data: gap; events were lost, or what the page shows is gone or
 //	                changed: the page fetches itself again (ermiteLive in ermite.js)
 //
-// Except for refresh, the data of an event is one fragment, a top-level element
+// The data of mr-mergeability and ci-run is one fragment, a top-level element
 // with an id, one "data:" line per line of HTML; the page swaps the element that
-// has that id (ermiteLive.swap). The slot of a banner (mr-notice) is a
-// status region that stays in the page: only its children are replaced, so
-// that a screen reader announces the banner. The pages of refresh use
-// [id][data-live-region] wrappers instead: refresh re-reads their URL and morphs
-// only those regions and the optional rail, leaving forms and other content alone.
+// has that id (ermiteLive.swap), and only the children of a slot (data-slot), a
+// status region that a screen reader announces. refresh carries no HTML:
+// ermiteLive reads the URL of the page again and morphs its
+// [id][data-live-region] elements and the optional rail, leaving forms and
+// other content alone.
+//
+// The merge request page reads itself again with its own refresher (ermiteMR in
+// mr.js), which keeps drafts and the reader's position: for an event about the
+// request shown, a push to its source branch, an update of the repository, and
+// the events that move a tab count or a linked issue. Two parts change often,
+// and the whole page can weigh over 100 KB, so only that page gets them as
+// small fragments: mr-mergeability (the badge) and ci-run (the checks of the
+// head).
+//
+// The log of a job page is never sent in this stream: the page follows it on
+// its own feed, /<repo>/actions/runs/<id>/job/<job>/stream?from=<line>
+//
 // An event that changes nothing on the page is still sent as an id alone, so
 // that a reconnection resumes after it.
 

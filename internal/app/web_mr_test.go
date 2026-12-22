@@ -140,7 +140,7 @@ func TestWebMergeRequestPagesRender(t *testing.T) {
 	assert.Contains(t, mr.body, "fast-forward, squash")
 	// The description is Markdown, rendered as a README: no raw HTML, no
 	// script URL; its heading ids keep apart from the ids of the page.
-	assert.Contains(t, mr.body, `<article class="mr-desc prose" aria-label="description" hx-ignore>`)
+	assert.Contains(t, mr.body, `<article id="mr-desc" class="mr-desc prose" aria-label="description" hx-ignore>`)
 	assert.Contains(t, mr.body, `<h2 id="mr-desc-summary">Summary</h2>`)
 	assert.Contains(t, mr.body, `<strong>things</strong>`)
 	assert.Contains(t, mr.body, `<code>Find()</code>`)
@@ -579,8 +579,7 @@ func TestWebMergeRequestEscapesText(t *testing.T) {
 }
 
 // The merge request pages learn of changes over the event stream: a fixed
-// sentence and a link for one request, a bare signal for the list, never the
-// text of a comment or a title.
+// signal, never the text of a comment or a title.
 func TestWebMergeRequestEvents(t *testing.T) {
 	r := newMRRepo(t, domain.VisibilityPublic)
 	list := r.sse("topic=repo:proj&view=mrs", "")
@@ -591,21 +590,19 @@ func TestWebMergeRequestEvents(t *testing.T) {
 	one := r.sse("topic=repo:proj&view=mr&n=1&ref=feat/search", "")
 	other := r.sse("topic=repo:proj&view=mr&n=2&ref=feat/other", "")
 	r.cli(t, adminToken, "mr", "comment", "proj", "1", "-m", "private words").ok(t)
-	ev = nextNamed(t, one, "mr-notice")
-	assert.Contains(t, ev.data, "a comment was added")
-	assert.Contains(t, ev.data, `href="/proj/merge-requests/1"`)
-	assert.NotContains(t, ev.data, "private words")
+	ev = nextNamed(t, one, "refresh")
+	assert.Equal(t, "refresh", ev.data, "the signal has no content")
 
 	r.writeFile(r.wt, "more.txt", []byte("more\n"))
 	r.mustGit(r.wt, "push", "-q", r.url, "feat/search")
-	ev = nextNamed(t, one, "mr-head")
-	assert.Equal(t, `<div id="mr-head"></div>`, ev.data)
-	assert.NotContains(t, ev.data, "the branch changed")
+	assert.Equal(t, "refresh", nextNamed(t, one, "refresh").data, "the source branch moved")
 
 	r.cli(t, adminToken, "mr", "close", "proj", "1").ok(t)
-	assert.Contains(t, nextNamed(t, one, "mr-notice").data, "was closed")
+	assert.Equal(t, "refresh", nextNamed(t, one, "refresh").data, "the request was closed")
 
-	// A page of another request hears nothing of this one.
+	// A page of another request hears nothing of this one, but for the count of
+	// the tabs.
+	assert.Equal(t, "refresh", nextNamed(t, other, "refresh").data)
 	for drained := false; !drained; {
 		select {
 		case ev := <-other.events:

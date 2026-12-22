@@ -163,9 +163,8 @@
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           mr-notice, mr-mergeability, ci-run -> ermiteLive.swap(event.detail.data);
+           mr-mergeability, ci-run -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
-           mr-head -> ermiteMR.headChanged();
            gap -> ermiteLive.gap()">
 </span>
 </div>

@@ -127,7 +127,7 @@ templ mrRows(rows []MRRow, label string) {
 templ MergeRequest(l Layout, p MRPage) {
 	@Shell(l, mrPageRail(p)) {
 		<section class={ "mr-card", templ.KV("narrow", p.NFiles == 0) }>
-			<header class="show mr-h">
+			<header id="mr-head-facts" class="show mr-h">
 				<h1 id="mr-title"><span class="mute">{ p.Number }</span> { p.Title }</h1>
 				<dl class="kv show-kv">
 					<dt>state</dt>
@@ -153,11 +153,9 @@ templ MergeRequest(l Layout, p MRPage) {
 					@mrIssueFact(p, false)
 				</dl>
 			</header>
-			if p.Desc != "" {
-				<article class="mr-desc prose" aria-label="description" hx-ignore>
-					@templ.Raw(string(p.Desc))
-				</article>
-			}
+			<article id="mr-desc" class="mr-desc prose" aria-label="description" hidden?={ p.Desc == "" } hx-ignore>
+				@templ.Raw(string(p.Desc))
+			</article>
 			@mrFooter(p)
 		</section>
 		if p.Deleting != "" {
@@ -166,7 +164,6 @@ templ MergeRequest(l Layout, p MRPage) {
 		if p.MergeError != "" {
 			<p class="d-err" role="alert">{ p.MergeError }</p>
 		}
-		@LiveSlot("mr-notice")
 		<div id="mr-refresh-status" role="status" aria-live="polite"></div>
 		<div id="mr-range" hidden?={ p.Since == nil && p.SinceNote == "" }>
 			if p.Since != nil {

@@ -16,26 +16,6 @@ templ FactValue(f Fact) {
 	</dd>
 }
 
-// LiveSlot is the place of a live banner, empty: a status region that stays
-// in the page. The live updates (ermiteLive in ermite.js) replace its children,
-// never the element, so that a screen reader announces the new banner (a
-// region that is inserted with its content is not announced).
-templ LiveSlot(id string) {
-	<div id={ id } class="live-slot" role="status" data-slot></div>
-}
-
-// liveBanner is the slot with its banner: a link that reloads or opens the
-// page. Only the children of the element reach the page that has the slot.
-templ liveBanner(id, text, href string) {
-	<div id={ id } class="live-slot" role="status" data-slot><a href={ templ.SafeURL(href) }>{ text }</a></div>
-}
-
-// MRNotice tells a merge request page that it is out of date, or the list that
-// its content changed.
-templ MRNotice(text, href string) {
-	@liveBanner("mr-notice", text, href)
-}
-
 // Live is the connection to the event stream, in the hint badge. It shows
 // only once a connection stays lost for a few seconds (ermiteLive.lost): a
 // page that never connected, that is live, or whose stream comes back right
@@ -59,9 +39,8 @@ templ Live(l Layout) {
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           mr-notice, mr-mergeability, ci-run -> ermiteLive.swap(event.detail.data);
+           mr-mergeability, ci-run -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
-           mr-head -> ermiteMR.headChanged();
            gap -> ermiteLive.gap()"
 		></span>
 	}

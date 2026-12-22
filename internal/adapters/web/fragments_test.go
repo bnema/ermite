@@ -35,9 +35,7 @@ func TestLiveSlotsAreStableStatusRegions(t *testing.T) {
 		id   string
 		text string
 	}{
-		{"empty mr slot", LiveSlot("mr-notice"), "mr-notice", ""},
 		{"mergeability slot, as sent by the stream", MRMergeabilityFragment(MergeabilityView{State: "up_to_date", Label: "Ready to merge", FFOk: true, MergeOk: true}), "mr-mergeability", "Ready to merge"},
-		{"mr notice", MRNotice("a comment was added — reload", "/x/merge-requests/1"), "mr-notice", "a comment was added — reload"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -78,26 +76,6 @@ func TestDiffControlsPassDataThroughAttributes(t *testing.T) {
 	assert.Contains(t, link, `data-fire="split"`)
 	assert.Contains(t, link, `this.dataset.view`)
 	assert.NotContains(t, link, "=== 'split'")
-}
-
-// The push signal is intentionally constant-sized: diff work belongs to the
-// subsequent windowed page request, not to each subscriber's event handler.
-func TestMRPushedHeadSignal(t *testing.T) {
-	t.Parallel()
-	l := liveStream{s: &Server{}, repo: "demo", view: "mr", n: "1", ref: "feature", target: "main"}
-	for _, tt := range []struct {
-		ref  string
-		want int
-	}{{"refs/heads/feature", 1}, {"refs/heads/main", 0}, {"refs/heads/other", 0}} {
-		fs, err := l.mrPushed(t.Context(), domain.PushEvent{Updates: []domain.RefUpdate{{Ref: tt.ref}}})
-		require.NoError(t, err)
-		require.Len(t, fs, tt.want)
-		if tt.want > 0 {
-			assert.Equal(t, "mr-head", fs[0].event)
-			assert.Equal(t, `<div id="mr-head"></div>`, fs[0].html)
-			assert.NotContains(t, fs[0].html, "the branch changed")
-		}
-	}
 }
 
 // Release pages refresh in place, and the summary reloads for its release fact,
@@ -270,29 +248,4 @@ func TestSummaryLiveRegion(t *testing.T) {
 		assert.Contains(t, got, `<div id="summary-doc" data-live-region>`)
 		assert.Equal(t, readme != nil, strings.Contains(got, "<p>hello</p>"))
 	}
-}
-
-func TestIssueTransitionsRefreshMRRail(t *testing.T) {
-	for _, ev := range []domain.Event{domain.IssueClosed{}, domain.IssueReopened{}, domain.IssueResolved{}} {
-		t.Run(ev.EventKind(), func(t *testing.T) {
-			l := liveStream{repo: "demo", view: "mr", n: "7"}
-			fs, err := l.repoPage(t.Context(), ports.WatchEvent{Event: ev})
-			require.NoError(t, err)
-			require.Len(t, fs, 1)
-			assert.Equal(t, "mr-notice", fs[0].event)
-			assert.Contains(t, fs[0].html, "issues changed — reload")
-			assert.Contains(t, fs[0].html, `/demo/merge-requests/7`)
-		})
-	}
-}
-
-func TestIssueTransitionsNoticeMROnce(t *testing.T) {
-	l := liveStream{repo: "demo", view: "mr", n: "7"}
-	var notices int
-	for _, ev := range []domain.Event{domain.IssueResolved{}, domain.IssueResolved{}, domain.IssueReopened{}} {
-		fs, err := l.repoPage(t.Context(), ports.WatchEvent{Event: ev})
-		require.NoError(t, err)
-		notices += len(fs)
-	}
-	assert.Equal(t, 1, notices)
 }

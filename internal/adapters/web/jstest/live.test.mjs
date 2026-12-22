@@ -239,43 +239,6 @@ test('replacement stream URL carries the last connection id, including id-only e
   } finally { globalThis.location = saved; }
 });
 
-test('the notice of an event caused by the page\'s own action is dropped', (t) => {
-  keepGlobals(t);
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const listeners = {};
-  globalThis.window = { addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); } };
-  const slot = { id: 'mr-notice', hasAttribute: (n) => n === 'data-slot', filled: 0,
-    replaceChildren() { this.filled++; } };
-  const notice = { id: 'mr-notice', childNodes: [], hasAttribute: () => false };
-  globalThis.document = {
-    querySelector: () => null,
-    createElement: () => ({ set innerHTML(_) {}, content: { get children() { return [notice]; } } }),
-    getElementById: (id) => (id === 'mr-notice' ? slot : null),
-    querySelectorAll: () => [],
-    activeElement: null,
-  };
-  new Function(liveSource)();
-  const ermiteLive = globalThis.window.ermiteLive;
-  const form = { matches: (sel) => sel === 'form[hx-post][hx-swap="none"]' };
-  const ev = { detail: { ctx: { sourceElement: form } } };
-
-  emit(listeners, 'htmx:before:request', ev);
-  ermiteLive.swap('during');
-  assert.equal(slot.filled, 0, 'no notice while the action runs');
-  emit(listeners, 'htmx:finally:request', ev);
-  ermiteLive.swap('just after');
-  assert.equal(slot.filled, 0, 'no notice for the event of the action just done');
-  t.mock.timers.tick(3001);
-  ermiteLive.swap('someone else');
-  assert.equal(slot.filled, 1, 'a later change from elsewhere still shows');
-
-  const other = { detail: { ctx: { sourceElement: { matches: () => false } } } };
-  t.mock.timers.tick(10000);
-  emit(listeners, 'htmx:before:request', other);
-  ermiteLive.swap('unrelated request');
-  assert.equal(slot.filled, 2, 'other htmx requests do not hide notices');
-});
-
 test('replaceRegion keeps the stream across a live swap and deletes other regions directly', async (t) => {
   const { live } = setup(t);
   const calls = [];
@@ -690,12 +653,17 @@ test('gap with regions uses refresh rather than an immediate reload', async (t) 
   assert.equal(p.swaps.length, 1);
 });
 
-test('gap on the MR page keeps its existing reload behavior even with regions', async (t) => {
+test('refresh and gap on the MR page call its refresher and do not reload', async (t) => {
   const p = refreshPage(t);
   p.document.querySelector = (sel) => sel === '#diffs[data-mr]' ? {} : sel === '.work' ? p.work : null;
+  let calls = 0, forgotten = 0;
+  window.ermiteMR = { refresh() { calls++; }, forget() { forgotten++; } };
+  p.live.refresh();
   p.live.gap();
   t.mock.timers.tick(300);
-  assert.equal(p.reloads.length, 1);
+  assert.equal(calls, 2);
+  assert.equal(forgotten, 1, 'only a gap drops what was applied');
+  assert.equal(p.reloads.length, 0);
   assert.equal(p.fetches.length, 0);
 });
 
