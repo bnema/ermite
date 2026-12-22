@@ -3,6 +3,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -27,6 +28,26 @@ func TestCommitResolverCacheAndCap(t *testing.T) {
 		_, _, ok = resolve(sha)
 		assert.False(t, ok)
 	}
+}
+
+// The notes of a large release link every commit they list.
+func TestCommitResolverLongChangelog(t *testing.T) {
+	t.Parallel()
+	const commits = 300
+	browse := mocks.NewBrowseService(t)
+	browse.EXPECT().ResolveRevision(mock.Anything, domain.Anonymous(), repoName(t, "demo"), mock.Anything).
+		RunAndReturn(func(_ context.Context, _ domain.Principal, _ domain.RepoName, rev domain.Revision) (domain.ResolvedRevision, error) {
+			id, err := domain.ParseObjectID(rev.String())
+			return domain.ResolvedRevision{CommitID: id}, err
+		}).Times(commits)
+	srv := &Server{cfg: Config{Browse: browse}}
+	var notes strings.Builder
+	for i := range commits {
+		fmt.Fprintf(&notes, "- %040x fix: change %d\n", i+1, i)
+	}
+	h, err := newMarkdown().renderNote([]byte(notes.String()), "demo", "main", "r-", srv.referenceResolver(t.Context(), "demo"))
+	require.NoError(t, err)
+	assert.Equal(t, commits, strings.Count(string(h), `href="/demo/commit/`))
 }
 
 func TestCommitResolverCanonicalLink(t *testing.T) {

@@ -15,7 +15,10 @@ func (s *Server) referenceResolver(ctx context.Context, repo string) refResolver
 	return refResolver{numbers: s.numberResolver(ctx, repo), commits: s.commitResolver(ctx, repo), mergeRequests: true}
 }
 
-const maxCommitLookups = 50
+// maxCommitLookups bounds the distinct commits one document resolves: each is
+// a Git lookup. Release notes list every commit of a release, so the bound
+// leaves room for long changelogs; the references past it stay text.
+const maxCommitLookups = 1000
 
 func (s *Server) commitResolver(ctx context.Context, repo string) func(string) (string, string, bool) {
 	name, err := domain.ParseRepoName(repo)
