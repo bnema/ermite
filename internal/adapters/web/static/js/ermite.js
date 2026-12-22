@@ -1394,8 +1394,9 @@ window.ermiteLive = (() => {
       .replace(/\sdata-htmx-powered="[^"]*"/g, '')
       .replace(/\shtmx-(?:added|swapping|settling)(?=\s|"|$)/g, '');
   };
-  // A home row is new activity for this reader when a re-read brings it, or
-  // moves its activity time (data-active) forward; the server cannot know. The
+  // A home row is new activity for this reader when a re-read moves its
+  // activity time (data-active) forward, or brings a row more recent than all
+  // the others (not one renamed or made visible); the server cannot know. The
   // mark lasts a minute, through further re-reads.
   const marks = new Map(); // row id -> the timer that ends its mark
   const repoRows = () => [...document.querySelectorAll('#repo-rows > li[id]')];
@@ -1405,9 +1406,10 @@ window.ermiteLive = (() => {
     open: !!row.querySelector('[data-fit][data-open]'),
   }]));
   const markActivity = (before) => {
+    const newest = Math.max(0, ...[...before.values()].map((row) => row.at));
     for (const row of repoRows()) {
       const was = before.get(row.id);
-      if (!was || (Date.parse(row.getAttribute('data-active')) || 0) > was.at) {
+      if ((Date.parse(row.getAttribute('data-active')) || 0) > (was ? was.at : newest)) {
         const { id } = row;
         clearTimeout(marks.get(id));
         marks.set(id, setTimeout(() => {
@@ -1488,7 +1490,7 @@ window.ermiteLive = (() => {
     const oldRail = work?.querySelector(':scope > aside.rail');
     const freshRail = page.querySelector('.work > aside.rail');
     const currentRegions = regions().filter((old) => old !== oldRail);
-    const pairs = currentRegions.map((old) => ({ old, fresh: page.getElementById(old.id) }));
+    let pairs = currentRegions.map((old) => ({ old, fresh: page.getElementById(old.id) }));
     // A public swap also honours out-of-band directives in its text: they could
     // name an element outside the region being refreshed.
     const oob = '[hx-swap-oob], [data-hx-swap-oob], [hx-preserve], [data-hx-preserve], hx-oob, hx-partial, template[hx]';
@@ -1498,6 +1500,11 @@ window.ermiteLive = (() => {
     if (pairs.some(({ fresh }) => !fresh || !fresh.hasAttribute('data-live-region'))) {
       throw new Error('live refresh region missing');
     }
+    // data-live-keep: the server left the content of this region out of the
+    // read. What the page shows stays, unless it belongs to something else
+    // (data-live-key: the attempt of a run).
+    pairs = pairs.filter(({ old, fresh }) => !fresh.hasAttribute('data-live-keep')
+      || old.getAttribute('data-live-key') !== fresh.getAttribute('data-live-key'));
     if (freshRail && !work) throw new Error('live refresh rail has no work container');
     if (oldRail && freshRail) pairs.push({ old: oldRail, fresh: freshRail });
     if (pairs.some(({ fresh }) => fresh.matches(oob) || fresh.querySelector(oob))) {

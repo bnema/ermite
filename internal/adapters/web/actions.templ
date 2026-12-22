@@ -525,6 +525,8 @@ templ runOutputs(p RunPage, fragment bool) {
 	<div
 		id="run-outputs"
 		data-live-region
+		data-live-key={ itoa(int(p.Attempt)) }
+		data-live-keep?={ p.KeepOutputs }
 		if fragment {
 			hx-swap-oob="outerHTML"
 		}

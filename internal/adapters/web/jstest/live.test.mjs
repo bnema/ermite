@@ -401,6 +401,9 @@ function freshDocument(html) {
     el.text = m[5];
     el.className = /class="([^"]*)"/.exec(m[2] + m[4])?.[1] || '';
     el.attrs = m[2] + m[4];
+    if (/data-live-keep/.test(el.attrs)) el.setAttribute('data-live-keep', '');
+    const key = /data-live-key="([^"]*)"/.exec(el.attrs)?.[1];
+    if (key) el.setAttribute('data-live-key', key);
     return el;
   });
   let rail = regions.find((e) => e.tagName === 'ASIDE' && e.className.includes('rail'));
@@ -487,6 +490,18 @@ for (const [name, res] of [
   assert.equal(p.reloads.length, 1);
   assert.equal(p.swaps.length, 0);
 });
+
+for (const [name, key, swaps] of [['stays as it is', '1', 0], ['empties for another key', '2', 1]]) {
+  test(`a region the server left out of the read ${name}`, async (t) => {
+    const p = refreshPage(t, { responses: [response(`<html><body><section id="live" data-live-region data-live-key="${key}" data-live-keep></section></body></html>`)] });
+    p.old.setAttribute('data-live-key', '1');
+    p.live.refresh(); t.mock.timers.tick(300);
+    await new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(300);
+    assert.equal(p.swaps.length, swaps);
+    assert.equal(p.reloads.length, 0);
+  });
+}
 
 test('a missing region falls back to reload', async (t) => {
   const p = refreshPage(t, { responses: [response('<html><head><title>Other</title></head><body></body></html>')] });
@@ -794,13 +809,13 @@ function homeRefresh(t, first) {
   };
 }
 
-const T1 = '2026-01-01T10:00:00Z', T2 = '2026-01-01T11:00:00Z';
+const T1 = '2026-01-01T10:00:00Z', T2 = '2026-01-01T11:00:00Z', T3 = '2026-01-01T12:00:00Z';
 
-test('a home row that is new or whose activity moved forward is marked, not an unchanged one', async (t) => {
+test('a home row with newer activity is marked, not one unchanged or renamed', async (t) => {
   const home = homeRefresh(t, { a: T1, b: T1, c: T2, none: '' });
   assert.deepEqual(home.marked(), [], 'the page as loaded has no mark');
-  await home.refresh({ d: T1, a: T2, b: T1, c: T1, none: '' });
-  assert.deepEqual(home.marked(), ['d', 'a'], 'CI, description or an older time do not count');
+  await home.refresh({ d: T3, a: T2, renamed: T1, c: T1, none: '' });
+  assert.deepEqual(home.marked(), ['d', 'a'], 'CI, description, a new name or an older time do not count');
 });
 
 test('the activity mark survives further refreshes and ends after a minute', async (t) => {

@@ -179,7 +179,7 @@ func TestCILiveRegions(t *testing.T) {
 		got := renderToString(t, RunDetail(Layout{LiveRegions: true, HasRail: true}, p))
 		_, body, found := strings.Cut(got, `<div id="run-body" data-live-region>`)
 		require.True(t, found)
-		body, outputs, found := strings.Cut(body, `<div id="run-outputs" data-live-region>`)
+		body, outputs, found := strings.Cut(body, `<div id="run-outputs" data-live-region data-live-key="0">`)
 		require.True(t, found)
 		assert.NotContains(t, got, "hx-swap-oob")
 		assert.Equal(t, p.WorkflowDisabled, strings.Contains(body, "this workflow is disabled"))

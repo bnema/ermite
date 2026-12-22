@@ -194,7 +194,10 @@ type RunPage struct {
 	// Artifacts are those of the run; see fullRunPage. nil when the visitor
 	// cannot list them or there is none.
 	Artifacts *ArtifactsView
-	Active    bool
+	// KeepOutputs says that the summaries and artifacts were not read: the page
+	// that reads itself again keeps those it shows.
+	KeepOutputs bool
+	Active      bool
 	// detail is what the page was built from.
 	detail ports.RunDetail
 	// WorkflowDisabled: the workflow file of the run is disabled now, so a new
@@ -327,7 +330,7 @@ func (s *Server) run(ctx context.Context, r *http.Request) (templ.Component, int
 		}
 		attempt = int32(n)
 	}
-	p, err := s.fullRunPage(ctx, d, id, attempt)
+	p, err := s.fullRunPage(ctx, d, id, attempt, isHX(r))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -341,17 +344,22 @@ func (s *Server) run(ctx context.Context, r *http.Request) (templ.Component, int
 }
 
 // fullRunPage is the run page with its outputs and the note of its workflow,
-// for the page and for the replies to the owner's actions.
-func (s *Server) fullRunPage(ctx context.Context, d *repoData, id int64, attempt int32) (RunPage, error) {
+// for the page and for the replies to the owner's actions. A live re-read
+// comes with every step of a job: it leaves the outputs, the costly part, until
+// the run completes.
+func (s *Server) fullRunPage(ctx context.Context, d *repoData, id int64, attempt int32, reread bool) (RunPage, error) {
 	p, err := s.runPage(ctx, d, id, attempt)
 	if err != nil {
 		return RunPage{}, err
+	}
+	p.WorkflowDisabled = slices.Contains(s.disabledWorkflows(ctx, d), p.detail.Run.WorkflowPath)
+	if p.KeepOutputs = reread && p.Active; p.KeepOutputs {
+		return p, nil
 	}
 	if p.Summaries, p.SummariesMore, err = s.jobSummaries(ctx, d, p.detail.Run, p.detail.Jobs, p.Attempt == p.Latest, maxSummaryPageBytes); err != nil {
 		return RunPage{}, err
 	}
 	p.Artifacts = s.runArtifacts(ctx, d.repo.Name, p)
-	p.WorkflowDisabled = slices.Contains(s.disabledWorkflows(ctx, d), p.detail.Run.WorkflowPath)
 	return p, nil
 }
 
@@ -561,7 +569,7 @@ func (s *Server) runActionResult(ctx context.Context, r *http.Request, id int64)
 	if err != nil {
 		return s.actionRefreshFailed(ctx, r, result, result.Redirect, err)
 	}
-	p, err := s.fullRunPage(ctx, d, id, 0)
+	p, err := s.fullRunPage(ctx, d, id, 0, false)
 	if err != nil {
 		return s.actionRefreshFailed(ctx, r, result, result.Redirect, err)
 	}

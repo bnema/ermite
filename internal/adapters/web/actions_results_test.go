@@ -241,6 +241,49 @@ func TestJobPageReReadLeavesTheLogOut(t *testing.T) {
 	}
 }
 
+// A live re-read of a run in progress, one per step, leaves the outputs out;
+// a navigation and the re-read of a completed run have them.
+func TestRunPageReReadLeavesTheOutputsOut(t *testing.T) {
+	t.Parallel()
+	repo := repoName(t, "proj")
+	for _, tc := range []struct {
+		name   string
+		hx     bool
+		status domain.CIStatus
+		read   bool
+	}{
+		{"navigation", false, domain.CIInProgress, true},
+		{"re-read in progress", true, domain.CIInProgress, false},
+		{"re-read completed", true, domain.CICompleted, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runs := mocks.NewRunService(t)
+			runs.EXPECT().GetRun(mock.Anything, mock.Anything, repo, int64(1), int32(0)).Return(ports.RunDetail{
+				Run:  domain.CIRun{Repo: repo, ID: 1, Attempt: 1, Number: 1, WorkflowName: "ci", Sha: strings.Repeat("a", 40), Status: tc.status},
+				Jobs: []ports.JobView{endedJob(t, repo, "1-0-0")}, LatestAttempt: 1,
+			}, nil)
+			runs.EXPECT().DisabledWorkflows(mock.Anything, mock.Anything, repo).Return(nil, nil)
+			runs.EXPECT().ListAnnotations(mock.Anything, mock.Anything, repo, int64(1), mock.Anything, mock.Anything).Return(ports.AnnotationList{}, nil)
+			if tc.read { // the mock fails the test on a call it does not expect
+				runs.EXPECT().GetStepSummaries(mock.Anything, mock.Anything, repo, "1-0-0", int32(1), maxSummaryPageBytes).Return(ports.SummaryList{}, nil).Once()
+			}
+			browse := mocks.NewBrowseService(t)
+			browse.EXPECT().ListRefs(mock.Anything, mock.Anything, repo, mock.Anything).Return(ports.RefPage{}, nil).Maybe()
+			srv := newTestServer(t, Config{Repos: reposServing(t, publicRepo(t, "proj")), Browse: browse, Runs: runs})
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/proj/actions/runs/1", nil)
+			if tc.hx {
+				req.Header.Set("HX-Request", "true")
+			}
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code)
+			assert.Contains(t, rec.Header().Values("Vary"), "HX-Request")
+			assert.Equal(t, !tc.read, strings.Contains(rec.Body.String(), `<div id="run-outputs" data-live-region data-live-key="1" data-live-keep>`))
+		})
+	}
+}
+
 // A disabled workflow is said on the list of runs and on the page of its runs
 // (`ermite workflow disable`).
 func TestRunPagesSayWhenAWorkflowIsDisabled(t *testing.T) {

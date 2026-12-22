@@ -307,7 +307,7 @@ func (s *Server) routes() *http.ServeMux {
 	if s.cfg.Runs != nil {
 		mux.HandleFunc("GET /{repo}/actions", s.page(s.actions))
 		mux.HandleFunc("GET /{repo}/actions/{$}", s.page(s.actions))
-		mux.HandleFunc("GET /{repo}/actions/runs/{id}", s.page(s.run))
+		mux.HandleFunc("GET /{repo}/actions/runs/{id}", varyHX(s.page(s.run)))
 		mux.HandleFunc("GET /{repo}/actions/runs/{id}/job/{job}", varyHX(s.page(s.job)))
 		mux.HandleFunc("GET /{repo}/actions/runs/{id}/job/{job}/raw", s.rawLog)
 		mux.HandleFunc("GET /{repo}/actions/runs/{id}/job/{job}/stream", s.logStream)
