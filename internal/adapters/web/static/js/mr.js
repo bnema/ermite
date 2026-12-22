@@ -19,6 +19,8 @@ window.ermiteMR = (() => {
   // The one refresh scheduler lives with the other live-page behaviour. The
   // delegation is lazy so this file's pure helpers can also be tested alone.
   const refresher = (options) => window.ermiteLive.refresher(options);
+  let shared; // made at the first read
+  const reads = () => (shared ||= window.ermiteLive.pageReads());
 
   // core: the decisions, without the DOM.
   const core = {
@@ -487,14 +489,55 @@ window.ermiteMR = (() => {
       if (suffix) el = $('a[href$="' + CSS.escape(suffix) + '"]', table)?.closest('tr');
     }
     if (!el && file) { el = file; offset = anchor.headerOffset ?? anchor.offset; }
-    if (el) window.scrollBy({ top: el.getBoundingClientRect().top - offset, behavior: 'instant' });
-    else window.scrollTo({ top: Math.max(0, Math.min(anchor.y, document.documentElement.scrollHeight - innerHeight)), behavior: 'instant' });
+    if (!el) {
+      window.scrollTo({ top: Math.max(0, Math.min(anchor.y, document.documentElement.scrollHeight - innerHeight)), behavior: 'instant' });
+      return 0;
+    }
+    // How far the anchor had moved.
+    const moved = el.getBoundingClientRect().top - offset;
+    window.scrollBy({ top: moved, behavior: 'instant' });
+    return moved;
+  }
+
+  // settleAnchor restores the anchor, then again on the next frames: the files
+  // near the screen are laid out for real only then (content-visibility), and
+  // push the row. It stops once the row holds for two frames, after
+  // SETTLE_FRAMES, or as soon as the reader takes over. Nothing waits for it.
+  const SETTLE_FRAMES = 10;
+  const READER_INPUT = ['wheel', 'touchstart', 'pointerdown', 'mousedown', 'keydown', 'visibilitychange'];
+  let stopSettling = () => {};
+  function settleAnchor(anchor) {
+    stopSettling();
+    restoreAnchor(anchor);
+    // A hidden tab runs no frame.
+    if (document.visibilityState === 'hidden' || typeof requestAnimationFrame !== 'function') return;
+    let frame = 0, frames = 0, stable = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const type of READER_INPUT) window.removeEventListener(type, stop, true);
+    };
+    const step = () => {
+      stable = Math.abs(restoreAnchor(anchor)) < 1 ? stable + 1 : 0;
+      if (stable < 2 && ++frames < SETTLE_FRAMES) frame = requestAnimationFrame(step);
+      else stop();
+    };
+    for (const type of READER_INPUT) window.addEventListener(type, stop, { capture: true, passive: true });
+    stopSettling = stop;
+    frame = requestAnimationFrame(step);
+  }
+
+  // keepHeights gives each fresh file the height of the one it replaces, so
+  // that a file not laid out yet takes the same room as before.
+  function keepHeights(files, fresh) {
+    const heights = new Map(files.map((f) => [f.dataset.file, f.offsetHeight]));
+    for (const f of fresh) {
+      const height = heights.get(f.dataset.file);
+      if (height) f.style.containIntrinsicSize = 'auto ' + height + 'px';
+    }
   }
 
   async function fetchPage(url = location.href, mobileRetry = false) {
-    const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
-    if (!res.ok || res.redirected) throw new Error('MR refresh refused');
-    const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const page = new DOMParser().parseFromString(await reads().read(url), 'text/html');
     if (!$('#diffs[data-mr]', page) || !$('.mr-bar', page) || !$('.hint-live', page)) throw new Error('not an MR page');
     const unified = core.mobileURL(url, $('#diffs', page).dataset.view,
       !!window.matchMedia?.('(max-width: 720px)').matches);
@@ -526,9 +569,7 @@ window.ermiteMR = (() => {
     if (placeholder) {
       const d = nextDiffs.dataset;
       const url = placeholder.dataset.src + '&view=' + encodeURIComponent(d.diff || d.view || 'unified') + '&layouts=' + (d.diff ? 'both' : 'one');
-      const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
-      if (!res.ok || res.redirected) throw new Error('anchor window changed');
-      let windowPage = new DOMParser().parseFromString(await res.text(), 'text/html');
+      let windowPage = new DOMParser().parseFromString(await reads().read(url), 'text/html');
       if (hasDraft() || !current()) return false;
       anchor = scrollAnchor();
       const windowFiles = $$('details.dfile', windowPage);
@@ -548,7 +589,11 @@ window.ermiteMR = (() => {
     const active = document.activeElement;
     const focus = active && { file: active.closest?.('.files a')?.getAttribute('title'), region: regions.find((sel) => $(sel)?.contains(active)), menu: active.closest?.('details.menu')?.id, id: active.id, tag: active.tagName, name: active.getAttribute('name'), href: active.getAttribute('href') };
     for (const f of $$('#diffs details.dfile', page)) if (files.has(f.dataset.file)) f.open = files.get(f.dataset.file);
-    if (newDiff) { ++revealGen; window.ermiteLazy.reset(); }
+    stopSettling();
+    if (newDiff) {
+      keepHeights($$('#diffs details.dfile'), $$('details.dfile', page));
+      ++revealGen; window.ermiteLazy.reset();
+    }
     $('#diffs', page).dataset.mrStarted = 'true';
     // The fresh footer comes in with the panels as they are, so that an open
     // panel does not fold and open again while the other regions swap.
@@ -611,7 +656,7 @@ window.ermiteMR = (() => {
         menu?.querySelector(':scope > summary');
       el?.focus({ preventScroll: true });
     }
-    restoreAnchor(anchor);
+    settleAnchor(anchor);
   }
 
   // The server HTML of each region as applied last; none before the first
@@ -662,8 +707,13 @@ window.ermiteMR = (() => {
     if (!announce) return;
     const text = document.createElement('span'); text.className = 'sr'; text.textContent = 'page updated'; slot.append(text);
   }
-  const headRefresh = refresher({ blocked: hasDraft, fetchPage, apply: refreshPage, notice: refreshNotice,
-    failed: () => window.ermiteLive?.reload() });
+  async function applyPage(page, current) {
+    const applied = await refreshPage(page, current);
+    if (applied !== false) reads().succeeded();
+    return applied;
+  }
+  const headRefresh = refresher({ blocked: hasDraft, fetchPage, apply: applyPage, notice: refreshNotice,
+    failed: (error) => reads().failed(error), delay: () => reads().delay() });
   function refresh() { if ($('#diffs[data-mr]')) headRefresh.request(); }
   // forget drops the baselines: the next refresh replaces everything.
   function forget() { applied.clear(); }
@@ -689,6 +739,7 @@ window.ermiteMR = (() => {
       const ctx = e.detail?.ctx;
       if (ctx?.sourceElement?.matches?.('form[hx-post][hx-swap="none"]')) {
         ownChange = true;
+        stopSettling();
         headRefresh.actionStarted(ctx);
       }
     });
@@ -759,7 +810,7 @@ window.ermiteMR = (() => {
     });
   }
 
-  return { core, refresher, hasDraft, fetchPage, scrollAnchor, restoreAnchor, refresh, forget, touched, refreshPage, panels, start, load, reveal, openMerge, menuKey, markRead, focusFiles, stepFiles, leaveFiles, foldFiles, openFile };
+  return { core, refresher, hasDraft, fetchPage, scrollAnchor, restoreAnchor, settleAnchor, refresh, forget, touched, refreshPage, panels, start, load, reveal, openMerge, menuKey, markRead, focusFiles, stepFiles, leaveFiles, foldFiles, openFile };
 })();
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window.ermiteMR.start());

@@ -1355,32 +1355,49 @@ window.ermiteLive = (() => {
       if (input.value) window.ermite?.hide(input);
     }
   };
+  // pageReads is how a refresher reads a page, for this module and for mr.js.
   // A retryable failure asks the scheduler for another turn; all other
   // failures mean that this URL no longer represents the same page. The wait the
   // server asked for also holds for a read that an action has superseded.
-  let retryDelay = 0;
-  let failures = 0;
-  const retry = (header) => {
-    const seconds = typeof header === 'string' && /^\d+$/.test(header) ? Number(header) : NaN;
-    retryDelay = Number.isFinite(seconds)
-      ? Math.min(2000000000, Math.max(1000, seconds * 1000))
-      : Math.min(30000, 1000 * 2 ** failures++);
-    throw Object.assign(new Error('live refresh retry'), { retry: true });
-  };
+  function pageReads() {
+    let retryDelay = 0;
+    let failures = 0;
+    const retry = (header) => {
+      const seconds = typeof header === 'string' && /^\d+$/.test(header) ? Number(header) : NaN;
+      retryDelay = Number.isFinite(seconds)
+        ? Math.min(2000000000, Math.max(1000, seconds * 1000))
+        : Math.min(30000, 1000 * 2 ** failures++);
+      throw Object.assign(new Error('live refresh retry'), { retry: true });
+    };
+    return {
+      // read returns the HTML at url.
+      async read(url, headers = {}) {
+        retryDelay = 0;
+        let res;
+        try {
+          res = await fetch(url, { credentials: 'same-origin', signal: AbortSignal.timeout(30000),
+            headers: { Accept: 'text/html', ...headers } });
+        } catch { retry(); }
+        if (res.redirected) throw new Error('live refresh redirected');
+        if (res.status === 429 || res.status === 503) retry(res.headers?.get?.('Retry-After'));
+        if (!res.ok) throw new Error('live refresh refused');
+        try { return await res.text(); } catch { retry(); }
+      },
+      // succeeded ends the backoff: a read was applied.
+      succeeded() { failures = 0; },
+      failed(error) {
+        if (error?.retry) return true;
+        window.ermiteLive.reload(true);
+        return false;
+      },
+      delay: () => retryDelay || 300 + Math.floor(Math.random() * 701),
+    };
+  }
+  const reads = pageReads();
   const fetchPage = async () => {
-    retryDelay = 0;
     const url = new URL(location.href);
     url.hash = '';
-    let res;
-    try {
-      res = await fetch(url.href, { credentials: 'same-origin', signal: AbortSignal.timeout(30000),
-        headers: { Accept: 'text/html', 'HX-Request': 'true' } });
-    } catch { retry(); }
-    if (res.redirected) throw new Error('live refresh redirected');
-    if (res.status === 429 || res.status === 503) retry(res.headers?.get?.('Retry-After'));
-    if (!res.ok) throw new Error('live refresh refused');
-    let html;
-    try { html = await res.text(); } catch { retry(); }
+    const html = await reads.read(url.href, { 'HX-Request': 'true' });
     return new DOMParser().parseFromString(html, 'text/html');
   };
   const pageScroller = () => {
@@ -1507,19 +1524,13 @@ window.ermiteLive = (() => {
       }
     }
     // Only a batch applied whole gets here.
-    failures = 0;
+    reads.succeeded();
     if (!ownAction() && content() !== before) announce();
   }
-  pageRefresh = refresher({ fetchPage, apply: refreshPage,
-    failed: (error) => {
-      if (error?.retry) return true;
-      window.ermiteLive.reload(true);
-      return false;
-    },
-    delay: () => retryDelay || 300 + Math.floor(Math.random() * 701),
-  });
+  pageRefresh = refresher({ fetchPage, apply: refreshPage, failed: reads.failed, delay: reads.delay });
   return {
     refresher,
+    pageReads,
     // teardown runs remove, which deletes the stream element. hx-sse has no
     // public close API: its cleanup aborts the fetch, then calls
     // connection.reader.cancel() without catching the AbortError it rejects

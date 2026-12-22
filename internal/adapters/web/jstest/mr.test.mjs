@@ -605,9 +605,9 @@ test('live refresh preserves the open button panel even when the hash points els
     const lazy = { reset() {}, watch() {} };
     let attached = 0;
     let preserved = 0;
-    const refresh = new Function('$', '$$', 'scrollAnchor', 'hasDraft', 'replaceRegion', 'panels', 'watchBar', 'restoreMergePrefs', 'foldFiles', 'touchComments', 'restoreAnchor', 'window', 'document',
+    const refresh = new Function('$', '$$', 'scrollAnchor', 'hasDraft', 'replaceRegion', 'panels', 'watchBar', 'restoreMergePrefs', 'foldFiles', 'touchComments', 'settleAnchor', 'stopSettling', 'keepHeights', 'window', 'document',
       'let revealGen = 0; ' + src.slice(start, end) + '; return refreshPage;')(
-      $, $$, () => ({}), () => false, async () => {}, (i) => { selected = i; }, () => {}, () => {}, () => {}, () => {}, () => {}, { ermiteLazy: lazy, ermiteComments: { preserveOpen(old, fresh) { assert.ok(old); assert.ok(fresh); preserved++; } }, ermiteRailPanel: { refresh() { attached++; } } }, doc);
+      $, $$, () => ({}), () => false, async () => {}, (i) => { selected = i; }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, { ermiteLazy: lazy, ermiteComments: { preserveOpen(old, fresh) { assert.ok(old); assert.ok(fresh); preserved++; } }, ermiteRailPanel: { refresh() { attached++; } } }, doc);
     await refresh(page);
     assert.equal(attached, 1, 'the shared rail controller is refreshed');
     assert.equal(preserved, 2, 'both diffs and comments preserve unfolded notes');
@@ -679,7 +679,7 @@ test('an action completed during GET invalidates it even with no actions left in
 // server HTML and stream address the test chooses.
 function mrPageHarness() {
   const selectors = ['#mr-head-facts', '#mr-desc', '.mr-footer', '#mr-range', '.mr-bar', '#mr-diff-notices', '#diffs', '#mr-comments', '.hint-live'];
-  const keys = ['document', 'ermiteLive', 'ermiteLazy', 'ermiteComments', 'ermite', 'ermiteRailPanel', 'scrollBy', 'scrollTo', 'innerWidth', 'innerHeight', 'scrollY', 'location', 'matchMedia'];
+  const keys = ['document', 'ermiteLive', 'ermiteLazy', 'ermiteComments', 'ermite', 'ermiteRailPanel', 'scrollBy', 'scrollTo', 'innerWidth', 'innerHeight', 'scrollY', 'location', 'matchMedia', 'requestAnimationFrame'];
   const saved = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
   const node = (sel, html) => ({ sel, outerHTML: html, dataset: {}, classList: { toggle() {}, contains: () => false },
     address: '/-/events?topic=repo:demo&head=a',
@@ -700,6 +700,7 @@ function mrPageHarness() {
   globalThis.ermiteComments = { preserveOpen() {} };
   globalThis.ermite = undefined; globalThis.ermiteRailPanel = undefined;
   globalThis.scrollBy = globalThis.scrollTo = () => {};
+  globalThis.requestAnimationFrame = undefined; // the settling has its own tests
   globalThis.innerWidth = 1000; globalThis.innerHeight = 0; globalThis.scrollY = 0;
   globalThis.location = { href: 'https://forge.test/demo/merge-requests/1' };
   globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
@@ -770,8 +771,100 @@ test('an open draft holds the refresh of the page and loses nothing', async () =
   globalThis.fetch = async () => assert.fail('no read during a draft');
   try {
     window.ermiteMR.refresh();
-    await c.tick();
+    await c.tick(1000);
     assert.deepEqual(slot, ['this page changed. it refreshes after your comment.']);
     assert.equal(text.value, 'unsent');
   } finally { globalThis.fetch = savedFetch; globalThis.document = saved; window.ermiteMR = shared; c.restore(); }
+});
+
+// A file whose row is at rows[0] on the first measure, rows[1] on the next, and
+// so on; frames run when the test says so.
+function settleHarness(rows, { hidden = false } = {}) {
+  const keys = ['document', 'scrollBy', 'requestAnimationFrame', 'cancelAnimationFrame', 'addEventListener', 'removeEventListener'];
+  const saved = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
+  const frames = new Map(), listeners = new Map(), scrolls = [];
+  let n = 0, measures = 0;
+  const file = { dataset: { file: 'a.go' },
+    getBoundingClientRect: () => ({ top: rows[Math.min(measures++, rows.length - 1)] }) };
+  globalThis.document = { visibilityState: hidden ? 'hidden' : 'visible', querySelector: () => null, querySelectorAll: () => [file] };
+  globalThis.scrollBy = ({ top }) => scrolls.push(top);
+  globalThis.requestAnimationFrame = (fn) => { frames.set(++n, fn); return n; };
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+  globalThis.addEventListener = (type, fn) => listeners.set(type, fn);
+  globalThis.removeEventListener = (type) => listeners.delete(type);
+  return { frames, listeners, scrolls,
+    frame() { const [id, fn] = [...frames][0]; frames.delete(id); fn(); },
+    run() { let count = 0; while (frames.size) { this.frame(); count++; } return count; },
+    restore: () => Object.assign(globalThis, saved) };
+}
+const anchor = { file: 'a.go', offset: 100, y: 0 };
+
+test('the anchor is corrected on the next frames until it holds for two', () => {
+  const h = settleHarness([100, 235, 120, 100]);
+  try {
+    window.ermiteMR.settleAnchor(anchor);
+    assert.equal(h.run(), 4);
+    assert.deepEqual(h.scrolls, [0, 135, 20, 0, 0]);
+    assert.equal(h.listeners.size, 0);
+  } finally { h.restore(); }
+});
+
+test('the correction stops when the reader takes over, and at a second one', () => {
+  for (const input of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
+    const h = settleHarness([235]);
+    try {
+      window.ermiteMR.settleAnchor(anchor);
+      h.frame();
+      h.listeners.get(input)();
+      assert.equal(h.frames.size, 0, input);
+      assert.equal(h.listeners.size, 0, input);
+    } finally { h.restore(); }
+  }
+  const h = settleHarness([235]);
+  try {
+    window.ermiteMR.settleAnchor(anchor);
+    window.ermiteMR.settleAnchor(anchor);
+    assert.equal(h.frames.size, 1);
+    h.run();
+  } finally { h.restore(); }
+});
+
+test('the correction is bounded and waits for no frame in a hidden tab', () => {
+  const endless = settleHarness([235]);
+  try {
+    window.ermiteMR.settleAnchor(anchor);
+    assert.equal(endless.run(), 10);
+  } finally { endless.restore(); }
+  const hidden = settleHarness([235], { hidden: true });
+  try {
+    window.ermiteMR.settleAnchor(anchor);
+    assert.equal(hidden.frames.size, 0);
+    assert.deepEqual(hidden.scrolls, [135]);
+  } finally { hidden.restore(); }
+});
+
+test('a page read retries a busy or lost server and reloads on a refusal', async () => {
+  const saved = { fetch: globalThis.fetch, live: window.ermiteLive.reload, random: Math.random };
+  let reloads = 0, result;
+  window.ermiteLive.reload = () => reloads++;
+  Math.random = () => 0;
+  globalThis.fetch = async () => { if (result === 'offline') throw new Error('offline'); return result; };
+  const reads = window.ermiteLive.pageReads();
+  const attempt = async (next) => {
+    result = next;
+    try { await reads.read('/x'); } catch (error) { return [reads.failed(error), reads.delay()]; }
+    return assert.fail('expected a failure');
+  };
+  const busy = (retryAfter) => ({ ok: false, status: 429, headers: { get: () => retryAfter } });
+  try {
+    assert.deepEqual(await attempt(busy('7')), [true, 7000]);
+    assert.deepEqual(await attempt('offline'), [true, 1000]);
+    assert.deepEqual(await attempt({ ...busy(null), status: 503 }), [true, 2000]);
+    reads.succeeded();
+    assert.deepEqual(await attempt('offline'), [true, 1000]);
+    assert.equal(reloads, 0);
+    assert.deepEqual(await attempt({ ok: false, status: 404 }), [false, 300]);
+    assert.deepEqual(await attempt({ ok: true, redirected: true }), [false, 300]);
+    assert.equal(reloads, 2);
+  } finally { globalThis.fetch = saved.fetch; window.ermiteLive.reload = saved.live; Math.random = saved.random; }
 });
