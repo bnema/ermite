@@ -549,7 +549,25 @@
 }
 
 @layer components {
-  .timeline { list-style: none; padding: 0; margin: 0; }
+  /* a discussion sits on the canvas: a rule between its entries, no frames.
+     The replies of a note sit on a slightly lighter block, with a line on
+     their left. */
+  .timeline {
+    list-style: none; padding: 0; margin: 0; max-width: var(--note-w);
+    & > li + li { border-top: 1px solid var(--border); }
+    & .sys { margin-block: 0; }
+  }
+  #mr-comments > .cmt + :is(.cmt, .timeline:not(:empty)) { border-top: 1px solid var(--border); }
+  :is(.timeline > li, #mr-comments) > .cmt {
+    --c-x: 0px;
+    margin: 0; padding-block: var(--s2); background: none; border-width: 0; border-radius: 0;
+    scroll-margin-top: calc(var(--hdr-h, 0px) + var(--bar-h, 0px) + var(--s4));
+    & > [data-replies]:not(:empty) { margin-bottom: var(--s2); border-top: 0; border-left: 2px solid var(--border); border-radius: 0 var(--r-s) var(--r-s) 0; background: var(--bg-surface); }
+    & > [data-replies] > .cmt { border-top: 0; }
+    & > .c-reply { border-top: 0; }
+    & > .c-reply > summary:hover { background: none; }
+    &:target, &:has(> .c-head :target) { background: var(--tint); box-shadow: 0 0 0 var(--s2) var(--tint); }
+  }
   .sys { margin-block: var(--s3); padding: var(--s2) var(--s3); border-left: 2px solid var(--border); color: var(--ink-dim); font-size: var(--fs-s); overflow-wrap: anywhere; }
   .sys-icon { margin-inline-end: var(--s2); }
   .sys[data-kind="resolved"] .sys-icon { color: var(--green); }

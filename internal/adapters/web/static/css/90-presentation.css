@@ -330,9 +330,7 @@
   }
   .sys {
     border-left: 0;
-    background: var(--bg-raised);
-    border-radius: var(--r-s);
-    padding: var(--s3);
+    padding: var(--s3) 0;
   }
 
   .home-bar {
