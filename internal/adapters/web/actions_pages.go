@@ -187,14 +187,17 @@ type RunPage struct {
 	// the server holds more than it returned.
 	Annotations     []AnnotationView
 	AnnotationsMore bool
-	// Summaries are the job summaries, rendered; only the full page has them.
+	// Summaries are the job summaries, rendered; see fullRunPage.
 	Summaries []JobSummaries
 	// SummariesMore says that some summaries are not shown (the page budget).
 	SummariesMore bool
-	// Artifacts are those of the run; only the full page has them, nil when
-	// the visitor cannot list them or there is none.
+	// Artifacts are those of the run; see fullRunPage. nil when the visitor
+	// cannot list them or there is none.
 	Artifacts *ArtifactsView
-	Active    bool
+	// KeepOutputs says that the summaries and artifacts were not read: the page
+	// that reads itself again keeps those it shows.
+	KeepOutputs bool
+	Active      bool
 	// detail is what the page was built from.
 	detail ports.RunDetail
 	// WorkflowDisabled: the workflow file of the run is disabled now, so a new
@@ -234,6 +237,7 @@ func (s *Server) actions(ctx context.Context, r *http.Request) (templ.Component,
 	l := s.repoLayout(ctx, d, "actions")
 	l.Title = "actions · " + d.name() + " · " + s.instance
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=actions")
+	l.LiveRegions = true
 	l.Crumbs[0].Current = false
 	l.Crumbs = append(l.Crumbs, Crumb{Label: "actions", Current: true})
 	return Actions(l, p), http.StatusOK, nil
@@ -326,24 +330,37 @@ func (s *Server) run(ctx context.Context, r *http.Request) (templ.Component, int
 		}
 		attempt = int32(n)
 	}
-	p, err := s.runPage(ctx, d, id, attempt)
+	p, err := s.fullRunPage(ctx, d, id, attempt, isHX(r))
 	if err != nil {
 		return nil, 0, err
 	}
-	// The summaries are part of the page, not of the live body: the page
-	// fetches itself again when the run completes (runBody), and they show then.
-	if p.Summaries, p.SummariesMore, err = s.jobSummaries(ctx, d, p.detail.Run, p.detail.Jobs, p.Attempt == p.Latest, maxSummaryPageBytes); err != nil {
-		return nil, 0, err
-	}
-	p.Artifacts = s.runArtifacts(ctx, d.repo.Name, p)
-	p.WorkflowDisabled = slices.Contains(s.disabledWorkflows(ctx, d), p.detail.Run.WorkflowPath)
 	l := s.repoLayout(ctx, d, "actions")
 	l.Title = "run " + p.ID + " · " + d.name() + " · " + s.instance
 	l.Live, l.LiveURL = true, liveURL("repo:"+d.name(), "view=run&n="+p.ID)
 	l.Crumbs[0].Current = false
 	l.Crumbs = append(l.Crumbs, Crumb{Label: "actions", Href: actionsBase(d.name())}, Crumb{Label: p.Workflow + " " + p.Number, Current: true})
-	l.HasRail = true
+	l.HasRail, l.LiveRegions = true, true
 	return RunDetail(l, p), http.StatusOK, nil
+}
+
+// fullRunPage is the run page with its outputs and the note of its workflow,
+// for the page and for the replies to the owner's actions. A live re-read
+// comes with every step of a job: it leaves the outputs, the costly part, until
+// the run completes.
+func (s *Server) fullRunPage(ctx context.Context, d *repoData, id int64, attempt int32, reread bool) (RunPage, error) {
+	p, err := s.runPage(ctx, d, id, attempt)
+	if err != nil {
+		return RunPage{}, err
+	}
+	p.WorkflowDisabled = slices.Contains(s.disabledWorkflows(ctx, d), p.detail.Run.WorkflowPath)
+	if p.KeepOutputs = reread && p.Active; p.KeepOutputs {
+		return p, nil
+	}
+	if p.Summaries, p.SummariesMore, err = s.jobSummaries(ctx, d, p.detail.Run, p.detail.Jobs, p.Attempt == p.Latest, maxSummaryPageBytes); err != nil {
+		return RunPage{}, err
+	}
+	p.Artifacts = s.runArtifacts(ctx, d.repo.Name, p)
+	return p, nil
 }
 
 //hexcheck:ignore suspicious-business-logic-in-adapter builds the run page from the use case results; no rule is decided here
@@ -444,14 +461,12 @@ func (s *Server) job(ctx context.Context, r *http.Request) (templ.Component, int
 		return nil, 0, err
 	}
 	p.StreamHref = jobHref(d.name(), id, jobID) + "/stream"
-	lines, next, err := s.readLog(ctx, s.logClient(r), d.repo.Name, view, from, jobLogPageLines)
-	if err != nil {
-		return nil, 0, err
-	}
-	p.Lines = lines
-	if next < view.Lines {
-		p.Next = jobHref(d.name(), id, jobID) + "?from=" + strconv.FormatInt(next, 10)
-		p.Follow = false // more is waiting before the live end
+	// A live re-read (HX-Request) morphs the state and the rail, never the log,
+	// which has its own stream: do not read up to jobLogPageLines lines for it.
+	if !isHX(r) {
+		if err := s.readJobPageLog(ctx, r, d, view, &p); err != nil {
+			return nil, 0, err
+		}
 	}
 	if from > 0 {
 		p.Prev = jobHref(d.name(), id, jobID) + "?from=" + strconv.FormatInt(max(from-jobLogPageLines, 0), 10)
@@ -470,8 +485,22 @@ func (s *Server) job(ctx context.Context, r *http.Request) (templ.Component, int
 		Crumb{Label: "actions", Href: actionsBase(d.name())},
 		Crumb{Label: p.RunName + " #" + strconv.FormatInt(run.Run.Number, 10), Href: p.RunHref},
 		Crumb{Label: p.Name, Current: true})
-	l.HasRail = true
+	l.HasRail, l.LiveRegions = true, true
 	return Job(l, p), http.StatusOK, nil
+}
+
+// readJobPageLog fills p with the lines of the log from p.From.
+func (s *Server) readJobPageLog(ctx context.Context, r *http.Request, d *repoData, view ports.JobView, p *JobPage) error {
+	lines, next, err := s.readLog(ctx, s.logClient(r), d.repo.Name, view, p.From, jobLogPageLines)
+	if err != nil {
+		return err
+	}
+	p.Lines = lines
+	if next < view.Lines {
+		p.Next = jobHref(d.name(), view.RunID, view.ID) + "?from=" + strconv.FormatInt(next, 10)
+		p.Follow = false // more is waiting before the live end
+	}
+	return nil
 }
 
 func (s *Server) runCancel(ctx context.Context, r *http.Request) (ActionResult, error) {
@@ -540,14 +569,10 @@ func (s *Server) runActionResult(ctx context.Context, r *http.Request, id int64)
 	if err != nil {
 		return s.actionRefreshFailed(ctx, r, result, result.Redirect, err)
 	}
-	p, err := s.runPage(ctx, d, id, 0)
+	p, err := s.fullRunPage(ctx, d, id, 0, false)
 	if err != nil {
 		return s.actionRefreshFailed(ctx, r, result, result.Redirect, err)
 	}
-	if p.Summaries, p.SummariesMore, err = s.jobSummaries(ctx, d, p.detail.Run, p.detail.Jobs, p.Attempt == p.Latest, maxSummaryPageBytes); err != nil {
-		return s.actionRefreshFailed(ctx, r, result, result.Redirect, err)
-	}
-	p.Artifacts = s.runArtifacts(ctx, d.repo.Name, p)
 	result.Fragment = runActionFragment(p)
 	return result, nil
 }

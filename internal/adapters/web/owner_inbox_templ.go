@@ -63,7 +63,7 @@ func Inbox(l Layout, rows []AttentionRow) templ.Component {
 	})
 }
 
-// InboxAttention is the list of the items, the live section of the inbox.
+// InboxAttention is the list of the items, a live region of the inbox.
 // The texts of a pending issue come from anonymous visitors: they are shown
 // as plain text, escaped, never as Markdown.
 func InboxAttention(rows []AttentionRow) templ.Component {
@@ -83,7 +83,7 @@ func InboxAttention(rows []AttentionRow) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<section id=\"attention\" aria-label=\"Awaiting you\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<section id=\"attention\" aria-label=\"Awaiting you\" data-live-region>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

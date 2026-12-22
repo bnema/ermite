@@ -112,7 +112,7 @@ func (s *Server) inbox(ctx context.Context, r *http.Request) (templ.Component, i
 	if err != nil {
 		return nil, 0, err
 	}
-	return Inbox(s.ownerLayout(ctx, "inbox", "Inbox", "", counts), rows), http.StatusOK, nil
+	return Inbox(s.ownerLayout(ctx, "inbox", "Inbox", counts), rows), http.StatusOK, nil
 }
 
 // AttentionRow is one item of the inbox. Its texts are plain strings; a
@@ -276,7 +276,11 @@ func (s *Server) pendingResult(ctx context.Context, r *http.Request) (ActionResu
 	if err != nil {
 		return s.actionRefreshFailed(ctx, r, result, result.Redirect, err)
 	}
-	result.Fragment = inboxModerated(rows, s.ownerNavWith(ctx, "inbox", counts))
+	nav := s.ownerNavWith(ctx, "inbox", counts)
+	if nav != nil {
+		nav.Live = s.cfg.Events != nil // as ownerLayout renders it in the page
+	}
+	result.Fragment = inboxModerated(rows, nav)
 	return result, nil
 }
 

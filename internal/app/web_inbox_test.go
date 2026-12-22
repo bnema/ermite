@@ -58,15 +58,15 @@ func TestWebInboxEndToEnd(t *testing.T) {
 
 	stream := ownerStream(t, r.harness, token, "activity")
 	r.forge.Bus.Publish(r.ctx, domain.RunUpdated{Run: draft.Run, At: time.Now(), RepoID: proj.ID, Visibility: domain.VisibilityPublic, CreatedAt: time.Now()})
-	queued := fragmentWith(t, stream, `id="activity-runs"`)
-	assert.Contains(t, queued, "Inbox build")
-	assert.Contains(t, queued, `id="owner-nav"`, "a queued run can change the counts")
-	// Completion removes the row in the same live fragment.
+	queued := refreshedPage(t, stream, r.harness, token, "/-/activity", "Inbox build")
+	assert.Contains(t, queued, `id="activity-runs"`)
+	assert.Contains(t, queued, `id="owner-nav"`)
+	// Completion removes the row from the page read again.
 	draft.Run.Status, draft.Run.Conclusion = domain.CICompleted, domain.CISuccess
 	_, err = r.forge.store.CI().Apply(r.ctx, ports.CIWrite{RepoID: proj.ID, Runs: []domain.CIRun{draft.Run}})
 	require.NoError(t, err)
 	r.forge.Bus.Publish(r.ctx, domain.RunUpdated{Run: draft.Run, At: time.Now(), RepoID: proj.ID, Visibility: domain.VisibilityPublic, CreatedAt: time.Now()})
-	completed := fragmentWith(t, stream, "no runs in progress.")
+	completed := refreshedPage(t, stream, r.harness, token, "/-/activity", "no runs in progress.")
 	assert.NotContains(t, completed, "Inbox build")
 
 	// The work stream sees the merge requests and issues of both repositories.
@@ -74,13 +74,13 @@ func TestWebInboxEndToEnd(t *testing.T) {
 	root := domain.Root()
 	_, err = r.forge.MergeRequests.Create(r.ctx, root, r.name("proj"), ports.CreateMergeRequestParams{Title: "add search", Source: "feat/search", Target: "main"})
 	require.NoError(t, err)
-	opened := fragmentWith(t, stream, "add search")
+	opened := refreshedPage(t, stream, r.harness, token, "/-/work", "add search")
 	assert.Contains(t, opened, `id="work-mrs"`)
 	assert.Contains(t, opened, `id="work-issues"`)
 	assert.Contains(t, opened, `id="owner-nav"`)
 	_, err = r.forge.Issues.Create(r.ctx, root, r.name("other"), ports.CreateIssueParams{Title: "search is slow"})
 	require.NoError(t, err)
-	assert.Contains(t, fragmentWith(t, stream, "search is slow"), `id="work-issues"`, "an event of the second repository")
+	assert.Contains(t, refreshedPage(t, stream, r.harness, token, "/-/work", "search is slow"), `id="work-issues"`, "an event of the second repository")
 	_, err = r.forge.MergeRequests.Create(r.ctx, root, r.name("other"), ports.CreateMergeRequestParams{Title: "other work", Source: "feat/search", Target: "main"})
 	require.NoError(t, err)
 	_, err = r.forge.Issues.Create(r.ctx, root, r.name("proj"), ports.CreateIssueParams{Title: "proj bug"})
@@ -121,19 +121,19 @@ func TestWebInboxEndToEnd(t *testing.T) {
 	assert.Equal(t, unknown.status, b.get("/-/events?topic=owner&view=inbox", map[string]string{"Authorization": "Bearer " + adminToken}).status)
 }
 
-// fragmentWith returns the data of the next owner event that contains want.
-// Events the view does not show still send their id alone, and an event can
-// change only the navigation; they are skipped.
-func fragmentWith(t *testing.T, s *sseStream, want string) string {
+// refreshedPage waits for the refresh signals of the stream and reads the page
+// at path again, as ermiteLive does, until it contains want. Events the view
+// does not show still send their id alone; they are skipped.
+func refreshedPage(t *testing.T, s *sseStream, h *harness, token, path, want string) string {
 	t.Helper()
 	for {
 		ev := s.next(t, watchWait)
 		if ev.name == "" {
 			continue
 		}
-		require.Equal(t, "owner", ev.name)
-		if strings.Contains(ev.data, want) {
-			return ev.data
+		require.Equal(t, "refresh", ev.name)
+		if page := (browser{h}).get(path, as(token)).body; strings.Contains(page, want) {
+			return page
 		}
 	}
 }
@@ -182,7 +182,7 @@ func ownerStream(t *testing.T, h *harness, token, view string) *sseStream {
 }
 
 // A push of the default branch reaches the owner topic as its journal signal:
-// the inbox stream refreshes its section and the owner navigation.
+// the inbox reads itself again.
 func TestWebInboxStreamFollowsAPush(t *testing.T) {
 	r := newMRRepo(t, domain.VisibilityPublic)
 	token := r.signIn(t)
@@ -190,6 +190,5 @@ func TestWebInboxStreamFollowsAPush(t *testing.T) {
 	r.mustGit(r.wt, "checkout", "-q", "main")
 	r.writeFile(r.wt, "push.txt", []byte("push\n"))
 	r.mustGit(r.wt, "push", "-q", r.url, "main")
-	got := fragmentWith(t, stream, `id="owner-nav"`)
-	assert.Contains(t, got, `id="attention"`)
+	refreshedPage(t, stream, r.harness, token, "/-/inbox", `id="attention"`)
 }

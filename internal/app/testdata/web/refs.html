@@ -70,7 +70,7 @@
 </button>
 </div>
 </div>
-<nav class="tabs" aria-label="Sections">
+<nav class="tabs" aria-label="Sections" id="repo-tabs" data-live-region>
 <ul>
 <li>
 <a href="/demo" data-key="g s">Summary <kbd aria-hidden="true">gs</kbd>
@@ -103,6 +103,8 @@
 </ul>
 </nav>
 </header>
+<div id="live-status" class="sr" role="status" aria-live="polite">
+</div>
 <div class="work has-rail">
 <main id="main" tabindex="-1">
 <div id="action-status" aria-live="polite">
@@ -111,6 +113,7 @@
 <label for="ref-filter" class="sr">filter</label>
 <input id="ref-filter" type="search" data-filter="#ref-rows > tr" placeholder="Filter branches and tags…" autocomplete="off" hx-on:input="ermite.filter(this)">
 </div>
+<div id="ref-list" data-live-region>
 <table class="list refs" aria-label="Branches and tags">
 <thead>
 <tr>
@@ -177,11 +180,12 @@
 </tr>
 </tbody>
 </table>
+</div>
 </main>
 <aside class="rail" aria-label="Context">
 <section aria-labelledby="r-refs">
 <h2 id="r-refs">Overview</h2>
-<dl class="kv" id="refs-kv">
+<dl class="kv">
 <dt>default</dt>
 <dd>main</dd>
 <dt>branches</dt>
@@ -213,7 +217,7 @@
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           home-list, repo-last-push, refs-list, commits-head, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           mr-mergeability, ci-run -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
            gap -> ermiteLive.gap()">
 </span>

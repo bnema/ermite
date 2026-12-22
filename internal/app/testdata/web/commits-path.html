@@ -117,6 +117,7 @@
 <label for="commit-filter" class="sr">filter</label>
 <input id="commit-filter" type="search" data-filter=".days tr" data-groups=".days section" placeholder="Filter by subject, sha or author…" autocomplete="off" hx-on:input="ermite.filter(this)">
 </div>
+<div id="commit-list" data-live-region>
 <p class="lede dim">history of <code>a.txt</code> at main</p>
 <div class="days">
 <section aria-label="2026-03-16">
@@ -165,6 +166,7 @@
 </tbody>
 </table>
 </section>
+</div>
 </div>
 </main>
 <aside class="rail" aria-label="Context">

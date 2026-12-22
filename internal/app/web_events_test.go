@@ -115,54 +115,50 @@ func (s *sseStream) next(t *testing.T, d time.Duration) sseEvent {
 	}
 }
 
-// AC5: a push shows up as the row of the repository on the home stream
-// within a second; creating, hiding and deleting repositories updates or
-// removes the row.
+// AC5: a push tells the home page to read itself again within a second, and so
+// do creating, hiding and deleting repositories; the signal names none of them
+// and the page read again follows the visitor's rights.
 func TestWebEventsHome(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	h.seed("pub", domain.VisibilityPublic)
 	s := h.sse("topic=home", "")
 	assert.Equal(t, "text/event-stream", s.resp.Header.Get("Content-Type"))
 	assert.Contains(t, s.resp.Header.Get("Cache-Control"), "no-cache")
+	// refreshed waits for the signal and reads the home page again.
+	refreshed := func(d time.Duration) string {
+		ev := s.next(t, d)
+		assert.Equal(t, "refresh", ev.name)
+		assert.Equal(t, "refresh", ev.data)
+		assert.NotEmpty(t, ev.id)
+		_, _, page := h.get("/")
+		return page
+	}
 
 	wt := h.workTree("main", "a.txt")
 	h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/pub.git"), "main")
-	start := time.Now()
-	ev := s.next(t, time.Second)
-	assert.Less(t, time.Since(start), 2*time.Second)
-	assert.Equal(t, "home-list", ev.name)
-	assert.NotEmpty(t, ev.id)
-	assert.Contains(t, ev.data, `<li id="repo-pub"`)
-	assert.Contains(t, ev.data, `new activity`)
-	assert.Contains(t, ev.data, `href="/pub"`)
-	assert.Contains(t, ev.data, `<ul class="repo-meta" aria-label="Facts of pub">`, "the live row carries its facts too")
+	page := refreshed(2 * time.Second)
+	assert.Contains(t, page, `<li id="repo-pub"`)
+	assert.Contains(t, page, `href="/pub"`)
+	assert.Contains(t, page, `<ul class="repo-meta" aria-label="Facts of pub">`)
 
-	// A new repository is a row; so is a repository created by a push.
 	_, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name("fresh"), Description: "a <b>fresh</b> one", Visibility: domain.VisibilityPublic})
 	require.NoError(t, err)
-	ev = s.next(t, watchWait)
-	assert.Equal(t, "home-list", ev.name)
-	assert.Contains(t, ev.data, `<li id="repo-fresh"`)
-	assert.Contains(t, ev.data, "a &lt;b&gt;fresh&lt;/b&gt; one", "text is escaped")
-	assert.NotContains(t, ev.data, "new activity")
+	page = refreshed(watchWait)
+	assert.Contains(t, page, `<li id="repo-fresh"`)
+	assert.Contains(t, page, "a &lt;b&gt;fresh&lt;/b&gt; one", "text is escaped")
 
-	// A repository that turns private is removed from the anonymous list.
+	// A repository that turns private leaves the anonymous list.
 	priv := domain.VisibilityPrivate
 	_, err = h.forge.Repos.Update(h.ctx, domain.Root(), h.name("fresh"), ports.UpdateRepoParams{Visibility: &priv})
 	require.NoError(t, err)
-	ev = s.next(t, watchWait)
-	assert.Equal(t, "home-list", ev.name)
-	assert.Contains(t, ev.data, `<li id="repo-fresh" data-gone`)
-	assert.NotContains(t, ev.data, "fresh one")
+	assert.NotContains(t, refreshed(watchWait), "repo-fresh")
 
 	// And a deleted one.
 	require.NoError(t, h.forge.Repos.Delete(h.ctx, domain.Root(), h.name("pub")))
-	ev = s.next(t, watchWait)
-	assert.Contains(t, ev.data, `<li id="repo-pub" data-gone`)
+	assert.NotContains(t, refreshed(watchWait), "repo-pub")
 }
 
-// AC5: the stream of a repository carries its last push; the refs page its
-// refs; the commits page the banner with the number of new commits.
+// AC5: the pages of a repository are told to refresh after a push.
 func TestWebEventsRepoFragments(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	h.seed("x", domain.VisibilityPublic)
@@ -170,60 +166,38 @@ func TestWebEventsRepoFragments(t *testing.T) {
 	push := func() { h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/x.git"), "main") }
 	push()
 
-	summary := h.sse("topic=repo:x&view=summary", "")
-	refs := h.sse("topic=repo:x&view=refs", "")
-
-	_, _, page := h.get("/x/commits/main")
-	require.Contains(t, page, `<div id="commits-head" class="live-slot" role="status" data-slot>`, "the slot of the banner, a status region that stays in the page")
-	m := regexp.MustCompile(`hx-sse:connect="([^"]+)"`).FindStringSubmatch(page)
-	require.Len(t, m, 2, "the commits page is live")
-	url := html.UnescapeString(m[1])
-	require.True(t, strings.HasPrefix(url, "/-/events?"), url)
-	commits := h.sse(strings.TrimPrefix(url, "/-/events?"), "")
+	live := func(path string) *sseStream {
+		_, _, page := h.get(path)
+		m := regexp.MustCompile(`hx-sse:connect="([^"]+)"`).FindStringSubmatch(page)
+		require.Len(t, m, 2, "%s is live", path)
+		url := html.UnescapeString(m[1])
+		require.True(t, strings.HasPrefix(url, "/-/events?"), url)
+		return h.sse(strings.TrimPrefix(url, "/-/events?"), "")
+	}
+	summary := live("/x")
+	refs := live("/x/refs")
+	commits := live("/x/commits/main")
 
 	h.writeFile(wt, "b.txt", []byte("b\n"))
-	h.writeFile(wt, "c.txt", []byte("c\n"))
 	start := time.Now()
 	push()
 
 	ev := summary.next(t, time.Second)
 	assert.Less(t, time.Since(start), 2*time.Second)
-	assert.Equal(t, "repo-last-push", ev.name)
-	assert.Contains(t, ev.data, `<dd id="last-push-x">`)
-	assert.Contains(t, ev.data, "now")
+	assert.Equal(t, "refresh", ev.name)
 
-	ev = refs.next(t, watchWait)
-	assert.Equal(t, "refs-list", ev.name)
-	assert.Contains(t, ev.data, `<tbody id="ref-rows" data-rows>`)
-	assert.Contains(t, ev.data, `>main</a>`)
-	ev = refs.next(t, watchWait)
-	assert.Equal(t, "refs-list", ev.name)
-	assert.Contains(t, ev.data, `<dl class="kv" id="refs-kv">`)
+	for _, s := range []*sseStream{refs, commits} {
+		ev = s.next(t, watchWait)
+		assert.Equal(t, "refresh", ev.name)
+		assert.Equal(t, "refresh", ev.data)
+	}
 
-	ev = commits.next(t, watchWait)
-	assert.Equal(t, "commits-head", ev.name)
-	assert.Contains(t, ev.data, `id="commits-head"`)
-	assert.Contains(t, ev.data, "2 new commits — reload")
-	assert.Contains(t, ev.data, `href="/x/commits/main"`)
-
-	// One more commit: the count is since the head the page lists.
-	h.writeFile(wt, "d.txt", []byte("d\n"))
-	push()
-	assert.Contains(t, commits.next(t, watchWait).data, "3 new commits — reload")
-
-	// A push to another branch is not news for this page.
+	// A push to another branch changes the refs both pages show.
 	h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/x.git"), "main:refs/heads/side")
-	idOnly := commits.next(t, watchWait)
-	assert.NotEmpty(t, idOnly.id, "the event is acknowledged, so that a reconnection resumes after it")
-	assert.Empty(t, idOnly.name)
-	assert.Empty(t, idOnly.data)
-	h.writeFile(wt, "e.txt", []byte("e\n"))
-	push()
-	assert.Contains(t, commits.next(t, watchWait).data, "4 new commits — reload")
+	assert.Equal(t, "refresh", commits.next(t, watchWait).name)
 
-	// Pages that do not list the head of a branch do not announce anything.
+	// Only the first page of the head of a branch follows its pushes.
 	_, _, detached := h.get("/x/commits/main/a.txt")
-	assert.NotContains(t, detached, `id="commits-head"`)
 	assert.NotContains(t, detached, "hx-sse:connect")
 	_, _, old := h.get("/x/commits/main?page=nope")
 	assert.NotContains(t, old, "hx-sse:connect")
@@ -254,7 +228,7 @@ func TestWebEventsResumeAndGap(t *testing.T) {
 		for _, want := range ids[1:] {
 			ev := r.next(t, watchWait)
 			assert.Equal(t, want, ev.id)
-			assert.Equal(t, "home-list", ev.name)
+			assert.Equal(t, "refresh", ev.name)
 		}
 		r.cancel()
 	}
@@ -268,7 +242,7 @@ func TestWebEventsResumeAndGap(t *testing.T) {
 	gap := g.next(t, watchWait)
 	assert.Equal(t, "gap", gap.name)
 	assert.Empty(t, gap.id)
-	assert.Equal(t, "home-list", g.next(t, watchWait).name, "the oldest buffered event follows")
+	assert.Equal(t, "refresh", g.next(t, watchWait).name, "the oldest buffered event follows")
 }
 
 // A small ring: the id that fell out of it is a gap. The ring holds three
@@ -308,25 +282,21 @@ func TestWebEventsPrivate(t *testing.T) {
 	desc := "secret change"
 	_, err := h.forge.Repos.Update(h.ctx, domain.Root(), h.name("priv"), ports.UpdateRepoParams{Description: &desc})
 	require.NoError(t, err)
-	// Made public later, it does not reveal what happened while it was
-	// private; the update that makes it public is shown.
+	// The signal names nothing, so what is proved is its count: two public
+	// changes, two events, then silence. A private one would come before them.
 	h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/pub.git"), "main")
-	ev := s.next(t, watchWait)
-	assert.Contains(t, ev.data, `id="repo-pub"`, "the first event is the public push: %s", ev.data)
-	h.sentinelSSE(t, s, "sentinel")
+	assert.Equal(t, "refresh", s.next(t, watchWait).data)
+	_, err = h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name("sentinel"), Visibility: domain.VisibilityPublic})
+	require.NoError(t, err)
+	assert.Equal(t, "refresh", s.next(t, watchWait).data)
+	select {
+	case ev := <-s.events:
+		assert.True(t, ev.comment, "an event of the private repository: %+v", ev)
+	case <-time.After(500 * time.Millisecond):
+	}
 	_, _, body := h.get("/")
 	assert.Contains(t, body, "repo-pub")
 	assert.NotContains(t, body, "repo-priv")
-}
-
-// sentinelSSE proves that nothing came since the last event: it creates a
-// public repository and requires its row to be the next event.
-func (h *harness) sentinelSSE(t *testing.T, s *sseStream, name string) {
-	t.Helper()
-	_, err := h.forge.Repos.Create(h.ctx, domain.Root(), ports.CreateRepoParams{Name: h.name(name), Visibility: domain.VisibilityPublic})
-	require.NoError(t, err)
-	ev := s.next(t, watchWait)
-	assert.Contains(t, ev.data, `id="repo-`+name+`"`, "an event came before the sentinel: %s", ev.data)
 }
 
 // A topic is home or repo:<name>; anything else is refused before a stream
@@ -422,4 +392,20 @@ func TestWebEventsClientDisconnect(t *testing.T) {
 	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 1 }, 5*time.Second, 5*time.Millisecond)
 	s.cancel()
 	require.Eventually(t, func() bool { return h.forge.EventLog.Watchers() == 0 }, 5*time.Second, 5*time.Millisecond)
+}
+
+// An empty repository opens a stream, so that the first push reloads it into
+// the summary: it has no live region.
+func TestWebEventsEmptyRepository(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	h.seed("x", domain.VisibilityPublic)
+	_, _, page := h.get("/x")
+	assert.NotContains(t, page, "data-live-region")
+	m := regexp.MustCompile(`hx-sse:connect="([^"]+)"`).FindStringSubmatch(page)
+	require.Len(t, m, 2, "the empty repository is live")
+	stream := h.sse(strings.TrimPrefix(html.UnescapeString(m[1]), "/-/events?"), "")
+
+	wt := h.workTree("main", "a.txt")
+	h.mustGit(wt, "push", "-q", h.urlAuth(adminToken, "/x.git"), "main")
+	assert.Equal(t, "refresh", stream.next(t, watchWait).name)
 }

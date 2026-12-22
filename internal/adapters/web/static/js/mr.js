@@ -655,11 +655,7 @@ window.ermiteMR = (() => {
     lastChanged = newCounts || newRail || [...changed].some((sel) => sel !== '.hint-live');
     $('.work')?.classList.toggle('has-rail', !!freshRail);
     $('.mr-card')?.classList.toggle('narrow', !!$('.mr-card', page)?.classList.contains('narrow'));
-    for (const key of ['ref', 'sha', 'paths', 'blob']) {
-      if (page.body.dataset[key] !== undefined) document.body.dataset[key] = page.body.dataset[key];
-    }
-    const oldSHA = $('.hdr .ref .sha'), newSHA = $('.hdr .ref .sha', page);
-    if (oldSHA && newSHA) oldSHA.textContent = newSHA.textContent;
+    window.ermiteLive.syncHead(page);
     page = null;
     if (changed.has('.mr-footer') || changed.has('.mr-bar')) panels(openPanel);
     watchBar();

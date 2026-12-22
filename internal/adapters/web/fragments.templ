@@ -2,17 +2,9 @@
 
 package web
 
-// The fragments of the live updates (events.go). Each is a top-level element
-// with an id: the page swaps the element that has the same id.
-
-// FactValue is the value of a fact; its id, when it has one, is the target of
-// the live updates ("last push").
+// FactValue is the value of a fact.
 templ FactValue(f Fact) {
-	<dd
-		if f.ID != "" {
-			id={ f.ID }
-		}
-	>
+	<dd>
 		if f.Time != "" {
 			<time datetime={ f.Time }>{ f.Val }</time>
 		} else {
@@ -21,66 +13,11 @@ templ FactValue(f Fact) {
 	</dd>
 }
 
-// RepoGone replaces the card of a repository that is deleted or not visible
-// any more; the page removes the element.
-templ RepoGone(id string) {
-	<li id={ id } data-gone hidden></li>
-}
-
-// RefsBody is the rows of the refs table.
-templ RefsBody(p RefsPage) {
-	<tbody id="ref-rows" data-rows>
-		for _, b := range p.Branches {
-			@refRow("branch", b)
-		}
-		for _, t := range p.Tags {
-			@refRow("tag", t)
-		}
-	</tbody>
-}
-
-// RefsKV is the facts of the rail of the refs page.
-templ RefsKV(p RefsPage) {
-	<dl class="kv" id="refs-kv">
-		<dt>default</dt>
-		<dd>{ p.Default }</dd>
-		<dt>branches</dt>
-		<dd>{ itoa(len(p.Branches)) }</dd>
-		<dt>tags</dt>
-		<dd>{ itoa(len(p.Tags)) }</dd>
-		if p.Latest != "" {
-			<dt>latest tag</dt>
-			<dd>{ p.Latest }</dd>
-		}
-	</dl>
-}
-
-// LiveSlot is the place of a live banner, empty: a status region that stays
-// in the page. The live updates (ermiteLive in ermite.js) replace its children,
-// never the element, so that a screen reader announces the new banner (a
-// region that is inserted with its content is not announced).
-templ LiveSlot(id string) {
-	<div id={ id } class="live-slot" role="status" data-slot></div>
-}
-
-// liveBanner is the slot with its banner: a link that reloads or opens the
-// page. Only the children of the element reach the page that has the slot.
-templ liveBanner(id, text, href string) {
-	<div id={ id } class="live-slot" role="status" data-slot><a href={ templ.SafeURL(href) }>{ text }</a></div>
-}
-
-// CommitsBanner announces new commits on the branch the page lists. It links
-// to the first page of the branch.
-templ CommitsBanner(text, href string) {
-	@liveBanner("commits-head", text, href)
-}
-
 // Live is the connection to the event stream, in the hint badge. It shows
 // only once a connection stays lost for a few seconds (ermiteLive.lost): a
 // page that never connected, that is live, or whose stream comes back right
-// away (a proxy closing an idle stream) says nothing. The events of the stream are fragments that ermiteLive
-// (ermite.js) swaps in the page. The content-free refresh signal makes the
-// page re-read and morph its live regions. A page without a stream renders nothing.
+// away (a proxy closing an idle stream) says nothing. ermiteLive (ermite.js)
+// handles the events of the stream. A page without a stream renders nothing.
 //
 // hx-sse retries a lost connection for ever, with a growing delay. A refusal
 // that will not change (404: the repository is gone or hidden; 401) is handled
@@ -98,7 +35,7 @@ templ Live(l Layout) {
            htmx:sse:close, htmx:sse:error -> ermiteLive.lost();
            htmx:sse:error -> ermiteLive.error(event.detail.status);
            htmx:sse:before:connection -> ermiteLive.gate(event);
-           home-list, repo-last-push, refs-list, commits-head, mr-mergeability, ci-run, ci-job, owner -> ermiteLive.swap(event.detail.data);
+           mr-mergeability, ci-run -> ermiteLive.swap(event.detail.data);
            refresh -> ermiteLive.refresh();
            gap -> ermiteLive.gap()"
 		></span>

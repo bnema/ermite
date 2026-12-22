@@ -780,7 +780,7 @@ func TestWebMergeRequestMergeabilityBadge(t *testing.T) {
 	r.cli(t, adminToken, "mr", "create", "proj", "--source", "feat/search", "--title", "Add search").ok(t)
 
 	body := r.mrPageWith(token, "Ready to merge")
-	assert.Contains(t, body, `<div id="mr-mergeability" class="live-slot" role="status" data-slot>`)
+	assert.Contains(t, body, `<div id="mr-mergeability" role="status" data-slot>`)
 	assert.Contains(t, body, `data-state="up_to_date"`)
 	assert.Contains(t, body, `name="mode" value="fast-forward" checked`)
 	assert.NotContains(t, body, `value="fast-forward" checked disabled`)
@@ -902,7 +902,7 @@ func TestWebMergeRequestMergeabilityLive(t *testing.T) {
 		default:
 		}
 		if strings.Contains(ev.data, "Behind main by 1 commit") {
-			assert.Contains(t, ev.data, `<div id="mr-mergeability" class="live-slot" role="status" data-slot>`)
+			assert.Contains(t, ev.data, `<div id="mr-mergeability" role="status" data-slot>`)
 			assert.Contains(t, ev.data, `data-ff-ok="false"`)
 			assert.Contains(t, ev.data, `data-merge-ok="true"`)
 			done = true

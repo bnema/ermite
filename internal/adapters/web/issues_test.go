@@ -351,7 +351,8 @@ func TestIssueLiveRefreshSignals(t *testing.T) {
 		{"issue push", domain.PushEvent{Repo: issue.Repo}, "issue", "5", ""},
 		{"MR edit refreshes its page", domain.MergeRequestEdited{MergeRequest: mr}, "mr", "2", "refresh"},
 		{"MR list refreshes", domain.MergeRequestClosed{MergeRequest: mr}, "mrs", "", "refresh"},
-		{"unrelated view", domain.IssueClosed{Issue: issue}, "summary", "", ""},
+		{"summary tabs count issues", domain.IssueClosed{Issue: issue}, "summary", "", "refresh"},
+		{"unrelated view", domain.IssueClosed{Issue: issue}, "blob", "", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -432,7 +433,6 @@ func TestIssueLiveRegions(t *testing.T) {
 			assert.Less(t, filter, list, "the filter stays outside the region")
 			assert.Less(t, toolbar, list, "the toolbar stays outside the region")
 			assert.Less(t, toolbarEnd, filter, "the filter stays outside the toolbar")
-			assert.NotContains(t, body, `id="mr-notice"`)
 		})
 	}
 
@@ -470,7 +470,6 @@ func TestIssueLiveRegions(t *testing.T) {
 			} else {
 				assert.Contains(t, body, `<p id="issue-no-comments" class="dim">no comments yet.</p></div><div id="form-cf-general">`)
 			}
-			assert.NotContains(t, body, `id="mr-notice"`)
 		})
 	}
 }

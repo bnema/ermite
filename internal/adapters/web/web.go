@@ -163,9 +163,6 @@ type Server struct {
 	// ownerRepo is the owner login as a repository name, zero when it is not
 	// a valid one (then no repository can be named like the owner).
 	ownerRepo domain.RepoName
-	// refsFan shares the fragments of the refs page between the watchers of
-	// a push; entries are few and short-lived.
-	refsFan fanout
 	// pulses holds the activity curves of the home rows.
 	pulses pulseCache
 	// visitors holds the recent daily visitors of the home rows.
@@ -310,8 +307,8 @@ func (s *Server) routes() *http.ServeMux {
 	if s.cfg.Runs != nil {
 		mux.HandleFunc("GET /{repo}/actions", s.page(s.actions))
 		mux.HandleFunc("GET /{repo}/actions/{$}", s.page(s.actions))
-		mux.HandleFunc("GET /{repo}/actions/runs/{id}", s.page(s.run))
-		mux.HandleFunc("GET /{repo}/actions/runs/{id}/job/{job}", s.page(s.job))
+		mux.HandleFunc("GET /{repo}/actions/runs/{id}", varyHX(s.page(s.run)))
+		mux.HandleFunc("GET /{repo}/actions/runs/{id}/job/{job}", varyHX(s.page(s.job)))
 		mux.HandleFunc("GET /{repo}/actions/runs/{id}/job/{job}/raw", s.rawLog)
 		mux.HandleFunc("GET /{repo}/actions/runs/{id}/job/{job}/stream", s.logStream)
 		mux.HandleFunc("POST /{repo}/actions/runs/{id}/cancel", s.action(actionsBack, s.runCancel))
@@ -407,6 +404,15 @@ func (s *Server) ownerNamesARepo(r *http.Request) bool {
 // handler builds a page. It returns the component and its status, or an
 // error, which becomes the 404 or 500 page.
 type handler func(ctx context.Context, r *http.Request) (templ.Component, int, error)
+
+// varyHX is for a page whose HX-Request answer differs from the navigation one:
+// a cache must not serve one for the other.
+func varyHX(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		addVary(w.Header(), "HX-Request")
+		next(w, r)
+	}
+}
 
 // page adapts a handler: it bounds the use case calls, renders the component into
 // a buffer (so that a failure never leaves half a page), and maps errors to

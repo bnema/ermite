@@ -239,55 +239,6 @@ test('replacement stream URL carries the last connection id, including id-only e
   } finally { globalThis.location = saved; }
 });
 
-test('fresh home rows expire after a minute; later swaps still prepend and get a full minute', (t) => {
-  const { live } = setup(t);
-  let current = null, next = null;
-  let prepends = 0;
-  const rows = { dataset: { sort: 'activity', desc: 'true' }, prepend(el) {
-    prepends++;
-    current = el;
-    el.parentElement = this;
-  } };
-  const fresh = () => {
-    const attrs = new Set(['data-activity']);
-    const pill = { removed: false, remove() { this.removed = true; } };
-    return { id: 'repo-demo', pill, parentElement: rows,
-      querySelectorAll: () => [],
-      hasAttribute: (name) => attrs.has(name),
-      removeAttribute: (name) => attrs.delete(name),
-      querySelector: (sel) => sel === '.repo-activity' && !pill.removed ? pill : null,
-      replaceWith(el) { current = el; el.parentElement = rows; },
-    };
-  };
-  document.createElement = () => ({ set innerHTML(_) {}, content: { get children() { return [next]; } } });
-  document.getElementById = (id) => id === 'repo-rows' ? rows : current;
-  document.querySelectorAll = () => [];
-
-  next = fresh();
-  live.swap('first');
-  const first = current;
-  assert.equal(prepends, 1, 'a newly added repository is prepended');
-  t.mock.timers.tick(30000);
-  next = fresh();
-  live.swap('second');
-  const second = current;
-  assert.equal(prepends, 2, 'later activity reorders the existing row');
-  t.mock.timers.tick(30000);
-  assert.equal(first.pill.removed, true);
-  assert.equal(second.pill.removed, false, 'the old timer cannot remove the new badge');
-  t.mock.timers.tick(29999);
-  assert.equal(second.pill.removed, false);
-  t.mock.timers.tick(1);
-  assert.equal(second.pill.removed, true, 'removal also removes it from the accessibility tree');
-  assert.equal(second.hasAttribute('data-activity'), false);
-  next = fresh();
-  live.swap('third');
-  assert.equal(prepends, 3, 'activity still reorders after the previous badge expired');
-  assert.equal(current.pill.removed, false);
-  t.mock.timers.tick(60000);
-  assert.equal(current.pill.removed, true);
-});
-
 test('replaceRegion keeps the stream across a live swap and deletes other regions directly', async (t) => {
   const { live } = setup(t);
   const calls = [];
@@ -450,6 +401,9 @@ function freshDocument(html) {
     el.text = m[5];
     el.className = /class="([^"]*)"/.exec(m[2] + m[4])?.[1] || '';
     el.attrs = m[2] + m[4];
+    if (/data-live-keep/.test(el.attrs)) el.setAttribute('data-live-keep', '');
+    const key = /data-live-key="([^"]*)"/.exec(el.attrs)?.[1];
+    if (key) el.setAttribute('data-live-key', key);
     return el;
   });
   let rail = regions.find((e) => e.tagName === 'ASIDE' && e.className.includes('rail'));
@@ -536,6 +490,18 @@ for (const [name, res] of [
   assert.equal(p.reloads.length, 1);
   assert.equal(p.swaps.length, 0);
 });
+
+for (const [name, key, swaps] of [['stays as it is', '1', 0], ['empties for another key', '2', 1]]) {
+  test(`a region the server left out of the read ${name}`, async (t) => {
+    const p = refreshPage(t, { responses: [response(`<html><body><section id="live" data-live-region data-live-key="${key}" data-live-keep></section></body></html>`)] });
+    p.old.setAttribute('data-live-key', '1');
+    p.live.refresh(); t.mock.timers.tick(300);
+    await new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(300);
+    assert.equal(p.swaps.length, swaps);
+    assert.equal(p.reloads.length, 0);
+  });
+}
 
 test('a missing region falls back to reload', async (t) => {
   const p = refreshPage(t, { responses: [response('<html><head><title>Other</title></head><body></body></html>')] });
@@ -811,6 +777,59 @@ test('full disclosure preservation enumerates each side once', async (t) => {
   assert.equal(freshReads, 1);
   assert.equal(freshDetails[3].hasAttribute('open'), true, 'anonymous details keep their owner ordinal');
   assert.equal(freshDetails[0].hasAttribute('open'), false);
+});
+
+// homeRefresh is a home page whose list the morph replaces with the rows of
+// the next read: rows() lists them as name => activity time.
+function homeRefresh(t, first) {
+  const p = refreshPage(t, { responses: Array.from({ length: 8 }, () => response(pageHTML())) });
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const build = (rows) => Object.entries(rows).map(([name, at]) => {
+    const row = element('li', 'repo-' + name);
+    row.setAttribute('data-active', at);
+    row.querySelector = () => null;
+    return row;
+  });
+  let current = build(first), next = first;
+  const all = p.document.querySelectorAll.bind(p.document);
+  p.document.querySelectorAll = (sel) => sel === '#repo-rows > li[id]' ? current : all(sel);
+  const byId = p.document.getElementById.bind(p.document);
+  p.document.getElementById = (id) => current.find((row) => row.id === id) || byId(id);
+  const morph = window.htmx.swap;
+  window.htmx.swap = async (ctx) => { await morph(ctx); current = build(next); };
+  return {
+    async refresh(rows) {
+      next = rows;
+      p.live.refresh();
+      t.mock.timers.tick(1000);
+      await new Promise((r) => setImmediate(r));
+    },
+    marked: () => current.filter((row) => row.hasAttribute('data-activity')).map((row) => row.id.slice(5)),
+  };
+}
+
+const T1 = '2026-01-01T10:00:00Z', T2 = '2026-01-01T11:00:00Z', T3 = '2026-01-01T12:00:00Z';
+
+test('a home row with newer activity is marked, not one unchanged or renamed', async (t) => {
+  const home = homeRefresh(t, { a: T1, b: T1, c: T2, none: '' });
+  assert.deepEqual(home.marked(), [], 'the page as loaded has no mark');
+  await home.refresh({ d: T3, a: T2, renamed: T1, c: T1, none: '' });
+  assert.deepEqual(home.marked(), ['d', 'a'], 'CI, description, a new name or an older time do not count');
+});
+
+test('the activity mark survives further refreshes and ends after a minute', async (t) => {
+  const home = homeRefresh(t, { a: T1, b: T1 });
+  await home.refresh({ a: T2, b: T1 });
+  t.mock.timers.tick(30000);
+  await home.refresh({ a: T2, b: T1 });
+  assert.deepEqual(home.marked(), ['a']);
+  t.mock.timers.tick(28999);
+  assert.deepEqual(home.marked(), ['a']);
+  t.mock.timers.tick(1);
+  assert.deepEqual(home.marked(), []);
+  await home.refresh({ a: T2, b: T1 });
+  assert.deepEqual(home.marked(), [], 'an expired mark does not come back');
 });
 
 test('refresh reapplies the active filter to newly arrived rows', async (t) => {
@@ -1169,4 +1188,62 @@ test('a fatal answer cancels a refresh signalled while its fetch was in flight',
   t.mock.timers.tick(5000);
   assert.equal(p.reloads.length, 1);
   assert.equal(p.swaps.length, 0);
+});
+
+// field is a form field as refreshPage reads it.
+function field(id, props) {
+  return Object.assign(element('input', id), { type: 'text', value: '', defaultValue: '' }, props);
+}
+
+test('refresh keeps what was typed or chosen, and gives untouched fields the fresh value', async (t) => {
+  const p = refreshPage(t, { responses: [response(pageHTML())] });
+  const select = (chosen, marked) => {
+    const options = ['a', 'b'].map((value) => ({ value, selected: value === chosen, defaultSelected: value === marked }));
+    return Object.defineProperty(Object.assign(element('select', 'pick'), { options }), 'selectedIndex',
+      { set(n) { options.forEach((o, i) => { o.selected = i === n; }); } });
+  };
+  const caret = [];
+  const before = [
+    field('name', { value: 'typed', defaultValue: 'old', selectionStart: 1, selectionEnd: 3, selectionDirection: 'forward' }),
+    field('untouched', { value: 'old', defaultValue: 'old' }),
+    field('box', { type: 'checkbox', checked: true, defaultChecked: false }),
+    select('b', 'a'),
+    field('gone', { value: 'typed', defaultValue: '' }),
+  ];
+  // The same ids after the morph, as the fresh page has them.
+  const after = [
+    field('name', { value: 'new', defaultValue: 'new', setSelectionRange: (...range) => caret.push(range) }),
+    field('untouched', { value: 'old', defaultValue: 'new' }),
+    field('box', { type: 'checkbox', checked: false, defaultChecked: false }),
+    select('a', 'a'),
+  ];
+  p.old.querySelectorAll = (sel) => sel.startsWith('input:not') ? before : [];
+  p.old.contains = (node) => node === p.old || before.includes(node);
+  p.document.activeElement = before[0];
+  const found = p.document.getElementById;
+  p.document.getElementById = (id) => (p.swaps.length ? after.find((f) => f.id === id) : null) || (id === 'live' ? found(id) : null);
+  // The morph keeps the focused element.
+  after[0].isConnected = true;
+  window.htmx.swap = async (ctx) => { p.swaps.push(ctx); p.document.activeElement = after[0]; };
+  p.live.refresh(); t.mock.timers.tick(300);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.reloads.length, 0);
+  assert.equal(after[0].value, 'typed');
+  assert.equal(after[1].value, 'new');
+  assert.equal(after[2].checked, true);
+  assert.deepEqual(after[3].options.map((o) => o.selected), [false, true]);
+  assert.deepEqual(caret, [[1, 3, 'forward']]);
+});
+
+test('syncHead copies the ref of a fresh page to the body and the header', (t) => {
+  const { live } = setup(t);
+  const name = { textContent: 'main' }, sha = { textContent: 'aaaaaaa' };
+  const header = { '.hdr .ref .ref-name': name, '.hdr .ref .sha': sha };
+  const body = { dataset: { ref: 'main', sha: 'aaa', paths: '/p/aaa', blob: '/b', nav: 'kept' } };
+  globalThis.document = { body, querySelector: (sel) => header[sel] || null };
+  const fresh = { '.hdr .ref .ref-name': { textContent: 'trunk' }, '.hdr .ref .sha': { textContent: 'bbbbbbb' } };
+  live.syncHead({ body: { dataset: { ref: 'trunk', sha: 'bbb' } }, querySelector: (sel) => fresh[sel] });
+  assert.deepEqual(body.dataset, { ref: 'trunk', sha: 'bbb', nav: 'kept' });
+  assert.equal(name.textContent, 'trunk');
+  assert.equal(sha.textContent, 'bbbbbbb');
 });

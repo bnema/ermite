@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,12 +25,12 @@ import (
 // Live updates. A page that can change under the eyes of its reader opens
 // GET /-/events (the Live component of the hint badge). The handler follows
 // EventService.Watch as the principal of the request and turns each event into
-// the HTML fragments the page shows, sent as Server-Sent Events:
+// what the page needs, sent as Server-Sent Events:
 //
 //	GET /-/events?topic=home
-//	GET /-/events?topic=owner&view=inbox|work|activity|deps|insights[&range=][&sort=][&filter=]   (the signed-in owner only)
+//	GET /-/events?topic=owner&view=inbox|work|activity|deps|insights   (the signed-in owner only)
 //	GET /-/events?topic=repo:<name>&view=summary|refs
-//	GET /-/events?topic=repo:<name>&view=commits&ref=<branch>&head=<sha>
+//	GET /-/events?topic=repo:<name>&view=commits
 //	GET /-/events?topic=repo:<name>&view=mrs
 //	GET /-/events?topic=repo:<name>&view=mr&n=<number>&ref=<source branch>&head=<sha>&target=<target branch>
 //	GET /-/events?topic=repo:<name>&view=issues
@@ -40,56 +41,43 @@ import (
 //
 // topic is the Watch topic. view says which fragments of a repository the
 // page shows, so that the server renders only those (summary when absent).
-// On the commits page, ref is the branch it lists and head the commit it
-// lists first: the banner counts the commits between that head and the new
-// tip, so it stays right however many pushes came in and however often the
-// stream reconnected. A Last-Event-ID header resumes the stream
-// (resume_after). With no header, after=<event id> supplies the resume cursor
-// for a replacement stream. The header wins. Both use Watch's parseID
+// A Last-Event-ID header resumes the stream (resume_after). With no header,
+// after=<event id> supplies the resume cursor for a replacement stream. The header wins. Both use Watch's parseID
 // validation: an invalid or expired cursor produces a gap.
 //
 // Events, each with the id of the Watch event it comes from:
 //
-//	home-list       data: <li id="repo-<name>">…</li>, or <li id="repo-<name>" data-gone></li>
-//	                for a repository that is deleted or no longer visible
-//	                Activity rows carry data-activity: push, MR lifecycle/comment,
-//	                or issue lifecycle/comment (never pending moderation or CI).
-//	repo-last-push  data: <dd id="last-push-<name>">…</dd>
-//	refs-list       data: <tbody id="ref-rows">…</tbody>, and again with
-//	                <dl id="refs-kv">…</dl>, the facts of the rail
-//	commits-head    data: <div id="commits-head">N new commits — reload</div>
 //	mr-mergeability data: <div id="mr-mergeability">…</div>, on the merge request page:
 //	                the badge of the merge box, when the mergeability of the
 //	                request shown settles or a push moves only its target
-//	refresh         data: refresh, on the issue list, the issue pages, the merge
-//	                request list and the merge request page when an event changes
-//	                something they display. The content-free signal makes the page
-//	                read itself again.
-//	ci-run          data: <tr id="run-<id>">…</tr> (the list of runs),
-//	                <section id="recent-actions">…</section> (the rail of the summary) or
-//	                <div id="run-body">…</div> (one run)
-//	ci-job          data: <h2 id="job-head">…</h2> and <ol id="job-steps">…</ol>; the log
-//	                itself is never sent in this stream: the page follows it on its own
-//	                feed, /<repo>/actions/runs/<id>/job/<job>/stream?from=<line>
+//	ci-run          data: <section id="mr-checks">…</section>, <a id="mr-ck">…</a>
+//	                and, for the owner, <div id="mr-merge-checks">…</div>, on the
+//	                merge request page: the checks of the head shown
+//	refresh         data: refresh, on the home, owner and repository pages when
+//	                an event changes something they display. The content-free
+//	                signal makes the page read itself again.
 //	gap             data: gap; events were lost, or what the page shows is gone or
 //	                changed: the page fetches itself again (ermiteLive in ermite.js)
 //
-// Except for refresh, the data of an event is one fragment, a top-level element
+// The data of mr-mergeability and ci-run is one fragment, a top-level element
 // with an id, one "data:" line per line of HTML; the page swaps the element that
-// has that id (ermiteLive.swap). The slot of a banner (commits-head) is a status
-// region that stays in the page: only its children are replaced, so that a
-// screen reader announces the banner. The issue pages and the merge request list
-// use [id][data-live-region] wrappers instead: refresh re-reads their URL and
-// morphs only those regions and the optional rail, leaving forms and other
-// content alone.
+// has that id (ermiteLive.swap), and only the children of a slot (data-slot), a
+// status region that a screen reader announces. refresh carries no HTML:
+// ermiteLive reads the URL of the page again and morphs its
+// [id][data-live-region] elements and the optional rail, leaving forms and
+// other content alone.
 //
-// The merge request page is never told to ask for a reload. refresh makes it
-// read itself again (ermiteMR in mr.js), which keeps drafts and the reader's
-// position: an event about the request shown, a push to its source branch, an
-// update of the repository, and the events that move a tab count or a linked
-// issue. Two parts change often, and the whole page can weigh over 100 KB, so
-// they come as small fragments: mr-mergeability (the badge), and ci-run and
-// ci-job (the checks of the head).
+// The merge request page reads itself again with its own refresher (ermiteMR in
+// mr.js), which keeps drafts and the reader's position: for an event about the
+// request shown, a push to its source branch, an update of the repository, and
+// the events that move a tab count or a linked issue. Two parts change often,
+// and the whole page can weigh over 100 KB, so only that page gets them as
+// small fragments: mr-mergeability (the badge) and ci-run (the checks of the
+// head).
+//
+// The log of a job page is never sent in this stream: the page follows it on
+// its own feed, /<repo>/actions/runs/<id>/job/<job>/stream?from=<line>
+//
 // An event that changes nothing on the page is still sent as an id alone, so
 // that a reconnection resumes after it.
 
@@ -152,22 +140,6 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				err = s.issuesOn(cctx, repo)
 			}
 		}
-		ccancel()
-		if err != nil {
-			s.denyEvents(ctx, w, err)
-			return
-		}
-	}
-
-	// The commit of the run of a job page is read once here: the annotations of
-	// the live job fragments link to files at it, and it never changes, so a
-	// job update does not read the run again. A run that is not there or not
-	// readable refuses the stream like a missing repository.
-	var sha string
-	if repo != "" && q.Get("view") == "job" && s.cfg.Runs != nil {
-		cctx, ccancel := context.WithTimeout(ctx, requestTimeout)
-		var err error
-		sha, err = s.jobRunSha(cctx, repo, q.Get("job"))
 		ccancel()
 		if err != nil {
 			s.denyEvents(ctx, w, err)
@@ -267,10 +239,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	st := &liveStream{s: s, repo: repo, view: q.Get("view"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job"), sha: sha}
-	st.homeNav = len(topics) > 1
+	st := &liveStream{s: s, repo: repo, view: cmp.Or(q.Get("view"), "summary"), ref: q.Get("ref"), head: q.Get("head"), n: q.Get("n"), target: q.Get("target"), job: q.Get("job")}
 	if topic == ownerTopic {
-		st.forOwner, st.rng, st.sort, st.filter = true, q.Get("range"), q.Get("sort"), q.Get("filter")
+		st.forOwner = true
 	}
 	handle := func(m recvd) bool {
 		if m.err != nil {

@@ -7,8 +7,8 @@
 //     window.ermite below, which does the work: row cursor, dialogs, filters,
 //     diff layout, permalink.
 //  2. Clicks on [data-fire] elements fire the same events (header buttons).
-//  3. ermiteLive applies the fragments of the event stream (see events.go),
-//     and refreshes the marked regions after a content-free change signal.
+//  3. ermiteLive follows the event stream (see events.go): it refreshes the
+//     marked regions after a content-free change signal.
 //  4. The file of the diff in view is marked in the table of contents.
 //  5. A handler that fails is shown in the hint badge.
 //  6. The lines a diff hides load in place (ermiteGaps; e and E).
@@ -990,6 +990,7 @@
     root.querySelectorAll?.('figure.repo-pulse').forEach(upgradeFigure);
   };
   upgrade(document);
+  window.ermitePulses = () => upgrade(document);
   new MutationObserver((records) => {
     if (active && !active.isConnected) hide();
     for (const record of records) {
@@ -1092,19 +1093,19 @@
   window.addEventListener('resize', hide);
 })();
 
-// ermiteLive applies the fragments of the event stream (/-/events, see
-// internal/adapters/web/events.go). A fragment is a top-level element with an
-// id: it replaces the element of the page that has the same id. A fragment
-// marked data-gone removes it; a row of a repository the home page does not
-// list yet is added at the top of the list. Activity updates also move existing
-// home rows to the top when sorted by newest activity; CI updates stay put. A slot (data-slot: the place of a
-// banner, a persistent status region) keeps its element and only gets the
-// children of the fragment, so that screen readers announce the change. A
-// refresh signal (and a gap on a marked page) re-reads the page after a short
-// randomized delay and morphs only its [id][data-live-region] elements, plus
-// the optional rail; a page without marked regions reloads. A stream the
-// server refuses on reconnection (the repository is gone, the session ended)
-// makes the page reload.
+// ermiteLive follows the event stream (/-/events, see
+// internal/adapters/web/events.go). A refresh signal re-reads the page after a
+// short randomized delay and morphs its [id][data-live-region] elements and the
+// optional rail, keeping open details, edited fields, filters, the cursor, the
+// focus and the scroll, and syncing the ref of the header; home rows with newer
+// activity are marked for a minute. A page without regions reloads. The merge
+// request page has its own refresher (ermiteMR in mr.js), built on the
+// refresher and the page reads of this module, and is the only one that gets
+// HTML fragments (swap): each replaces the element that has its id, or only the
+// children of a slot (data-slot, a status region), so that screen readers
+// announce the change. A gap re-reads or reloads the page. A stream the server
+// refuses on reconnection (the repository is gone, the session ended) makes the
+// page reload.
 window.ermiteLive = (() => {
   // A refresh scheduler has one request in flight and a dirty bit for signals
   // received during that request. A signal rides a timer already waiting:
@@ -1221,15 +1222,12 @@ window.ermiteLive = (() => {
   // shown: not inside a hidden element (a filtered row, a folded block); the
   // browser refuses the focus there.
   const shown = (e) => !e.closest('[hidden]') && (!e.checkVisibility || e.checkVisibility());
-  // keepOpen copies the disclosure state of old onto el, its fresh copy. An
+  // copyOpen copies the disclosure state of old onto el, its fresh copy. An
   // open details keeps its state when it has an id or has an ancestor with an
   // id; the key is that ancestor's id plus the details' index among its
-  // details children. Fragment swaps keep their existing rule that menus
-  // (details.menu) are not kept; a whole-page refresh keys every details. The
-  // return value is the id of the "more" summary (<li id>-more) of the row
-  // whose open menu held the focus, or ''.
+  // details children. With all, every details is keyed, menus (details.menu)
+  // included; without it, menus are not kept.
   const copyOpen = (old, el, all = false) => {
-    let menuOf = '';
     if (all) {
       // Enumerate each side once. A details is keyed by its id, or by its
       // nearest identified ancestor and its ordinal among that owner's details.
@@ -1255,7 +1253,7 @@ window.ermiteLive = (() => {
         if (d.hasAttribute('open')) same.setAttribute('open', '');
         else same.removeAttribute('open');
       }
-      return menuOf;
+      return;
     }
     const items = [...el.querySelectorAll('li')];
     if (el.tagName === 'LI') items.push(el);
@@ -1280,27 +1278,18 @@ window.ermiteLive = (() => {
       if (d.hasAttribute('open')) same.setAttribute('open', '');
       else same.removeAttribute('open');
     }
-    for (const open of old.querySelectorAll('details.menu[open]')) {
-      const row = open.closest('li');
-      if (row?.id && open.contains(document.activeElement)) menuOf = row.id + '-more';
-    }
-    return menuOf;
   };
-  // Fragment swaps and action morphs keep their original two-argument hook.
-  const keepOpen = (old, el) => copyOpen(old, el);
   // An action answered with a morph of a [data-keep-open] element keeps its
-  // disclosures as the live swap does.
+  // disclosures, menus excepted.
   window.addEventListener('htmx:before:swap', (e) => {
     for (const task of e.detail.tasks || []) {
       const target = typeof task.target === 'string' ? document.querySelector(task.target) : task.target;
       if (!target?.id || !target.matches?.('[data-keep-open]')) continue;
       const incoming = [...(task.fragment?.children || [])].find((n) => n.id === target.id);
-      if (incoming) keepOpen(target, incoming);
+      if (incoming) copyOpen(target, incoming);
     }
   });
   const focusables = (root) => [...root.querySelectorAll(FOCUSABLE)].filter(shown);
-  // take focuses e and says whether the focus is there now.
-  const take = (e) => { e.focus({ preventScroll: true }); return document.activeElement === e; };
   const where = (root) => {
     const a = document.activeElement;
     if (!a || a === document.body || !root.contains(a)) return null;
@@ -1321,22 +1310,7 @@ window.ermiteLive = (() => {
     if (target) target.focus({ preventScroll: true });
     else if (root.hasAttribute('tabindex')) root.focus({ preventScroll: true });
   };
-  // lostFocus: the element that had the focus inside is gone. The focus goes to
-  // the first control of the next shown row, else of the nearest shown row
-  // before, else to the content.
-  const lostFocus = (after, before) => {
-    const tryRow = (e) => {
-      if (!shown(e)) return false;
-      const c = focusables(e)[0] || (e.hasAttribute('tabindex') ? e : null);
-      return !!c && take(c);
-    };
-    for (let e = after; e; e = e.nextElementSibling) if (tryRow(e)) return;
-    for (let e = before; e; e = e.previousElementSibling) if (tryRow(e)) return;
-    document.getElementById('main')?.focus({ preventScroll: true });
-  };
   const setState = (s) => { const el = document.querySelector('.hint-live'); if (el) el.dataset.state = s; };
-  // fitIn lays out the one-line chip lists of a fragment now in the page.
-  const fitIn = (el) => { for (const ul of el.querySelectorAll('[data-fit]')) window.ermiteFit?.fit(ul); };
   // The row cursor is identified by its row id, else by its first link.
   const cursorState = () => {
     const cursor = document.querySelector('[data-rows] > [data-cursor]');
@@ -1410,9 +1384,42 @@ window.ermiteLive = (() => {
   const regionHTML = (el) => {
     const copy = el.cloneNode(true);
     for (const node of copy.querySelectorAll('.rail-context')) node.remove();
+    // The home rows: their signature, pulse hints, chip button and marks.
+    for (const node of copy.querySelectorAll('.signature, .repo-pulse > .sr, [data-fit] > li.more')) node.remove();
+    for (const node of copy.querySelectorAll('.repos, .repo, .repo *')) {
+      for (const name of ['data-identity', 'data-activity', 'data-js', 'data-open', 'data-cursor',
+        'style', 'tabindex', 'aria-describedby', 'hidden']) node.removeAttribute(name);
+    }
     return copy.outerHTML
       .replace(/\sdata-htmx-powered="[^"]*"/g, '')
       .replace(/\shtmx-(?:added|swapping|settling)(?=\s|"|$)/g, '');
+  };
+  // A home row is new activity for this reader when a re-read moves its
+  // activity time (data-active) forward, or brings a row more recent than all
+  // the others (not one renamed or made visible); the server cannot know. The
+  // mark lasts a minute, through further re-reads.
+  const marks = new Map(); // row id -> the timer that ends its mark
+  const repoRows = () => [...document.querySelectorAll('#repo-rows > li[id]')];
+  // homeState is what a morph of the home list loses or is compared with.
+  const homeState = () => new Map(repoRows().map((row) => [row.id, {
+    at: Date.parse(row.getAttribute('data-active')) || 0,
+    open: !!row.querySelector('[data-fit][data-open]'),
+  }]));
+  const markActivity = (before) => {
+    const newest = Math.max(0, ...[...before.values()].map((row) => row.at));
+    for (const row of repoRows()) {
+      const was = before.get(row.id);
+      if ((Date.parse(row.getAttribute('data-active')) || 0) > (was ? was.at : newest)) {
+        const { id } = row;
+        clearTimeout(marks.get(id));
+        marks.set(id, setTimeout(() => {
+          marks.delete(id);
+          document.getElementById(id)?.removeAttribute('data-activity');
+        }, 60000));
+      }
+      if (marks.has(row.id)) row.setAttribute('data-activity', '');
+      if (was?.open) row.querySelector('[data-fit]')?.setAttribute('data-open', '');
+    }
   };
   // announce tells a screen reader that the page changed. The text goes away
   // again, so that the next change is announced too.
@@ -1422,12 +1429,68 @@ window.ermiteLive = (() => {
     status.textContent = 'page updated';
     setTimeout(() => { status.textContent = ''; }, 2000);
   };
+  // The fields of the refreshed parts, known by their id: what the reader typed
+  // or chose there stays, the others take the fresh value.
+  const FIELDS = 'input:not([type=hidden]):not([type=file]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]), select, textarea';
+  const toggles = (f) => f.type === 'checkbox' || f.type === 'radio';
+  const defaultOptions = (f) => {
+    const options = [...f.options];
+    const marked = options.some((o) => o.defaultSelected);
+    return options.map((o, i) => (marked || f.multiple ? o.defaultSelected : i === 0));
+  };
+  const fieldState = (f) => {
+    if (f.tagName === 'SELECT') {
+      const defaults = defaultOptions(f);
+      return { edited: [...f.options].some((o, i) => o.selected !== defaults[i]),
+        chosen: [...f.options].filter((o) => o.selected).map((o) => o.value) };
+    }
+    if (toggles(f)) return { edited: f.checked !== f.defaultChecked, checked: f.checked };
+    return { edited: f.value !== f.defaultValue, value: f.value };
+  };
+  const restoreField = (f, state) => {
+    if (f.tagName === 'SELECT') {
+      const defaults = defaultOptions(f);
+      const want = [...f.options].map((o, i) => (state.edited ? state.chosen.includes(o.value) : defaults[i]));
+      if (f.multiple) [...f.options].forEach((o, i) => { o.selected = want[i]; });
+      else if (want.includes(true)) f.selectedIndex = want.indexOf(true);
+    } else if (toggles(f)) f.checked = state.edited ? state.checked : f.defaultChecked;
+    else {
+      const value = state.edited ? state.value : f.defaultValue;
+      if (f.value !== value) f.value = value;
+    }
+  };
+  // The edited ones go last: checking a radio unchecks the others of its group.
+  const fieldsOf = (roots) => roots.flatMap((root) => [...root.querySelectorAll(FIELDS)])
+    .filter((f) => f.id)
+    .map((f) => ({ id: f.id, ...fieldState(f) }))
+    .sort((a, b) => a.edited - b.edited);
+  const restoreFields = (fields) => {
+    for (const state of fields) {
+      const f = document.getElementById(state.id);
+      if (f) restoreField(f, state);
+    }
+  };
+  // syncHead copies what a fresh page says of the ref shown and lies outside the
+  // regions: the data of the body, and the ref button of the header.
+  const syncHead = (page) => {
+    const data = document.body?.dataset, fresh = page.body?.dataset;
+    if (data && fresh) {
+      for (const key of ['ref', 'sha', 'paths', 'blob']) {
+        if (fresh[key] !== undefined) data[key] = fresh[key];
+        else delete data[key];
+      }
+    }
+    for (const sel of ['.hdr .ref .ref-name', '.hdr .ref .sha']) {
+      const old = document.querySelector(sel), next = page.querySelector(sel);
+      if (old && next) old.textContent = next.textContent;
+    }
+  };
   async function refreshPage(page, current) {
     const work = document.querySelector('.work');
     const oldRail = work?.querySelector(':scope > aside.rail');
     const freshRail = page.querySelector('.work > aside.rail');
     const currentRegions = regions().filter((old) => old !== oldRail);
-    const pairs = currentRegions.map((old) => ({ old, fresh: page.getElementById(old.id) }));
+    let pairs = currentRegions.map((old) => ({ old, fresh: page.getElementById(old.id) }));
     // A public swap also honours out-of-band directives in its text: they could
     // name an element outside the region being refreshed.
     const oob = '[hx-swap-oob], [data-hx-swap-oob], [hx-preserve], [data-hx-preserve], hx-oob, hx-partial, template[hx]';
@@ -1437,6 +1500,11 @@ window.ermiteLive = (() => {
     if (pairs.some(({ fresh }) => !fresh || !fresh.hasAttribute('data-live-region'))) {
       throw new Error('live refresh region missing');
     }
+    // data-live-keep: the server left the content of this region out of the
+    // read. What the page shows stays, unless it belongs to something else
+    // (data-live-key: the attempt of a run).
+    pairs = pairs.filter(({ old, fresh }) => !fresh.hasAttribute('data-live-keep')
+      || old.getAttribute('data-live-key') !== fresh.getAttribute('data-live-key'));
     if (freshRail && !work) throw new Error('live refresh rail has no work container');
     if (oldRail && freshRail) pairs.push({ old: oldRail, fresh: freshRail });
     if (pairs.some(({ fresh }) => fresh.matches(oob) || fresh.querySelector(oob))) {
@@ -1453,6 +1521,9 @@ window.ermiteLive = (() => {
     const filters = [...document.querySelectorAll('input[data-filter]')].map((input, index) => (
       { id: input.id, index, value: input.value }
     ));
+    const fields = fieldsOf(pairs.map(({ old }) => old));
+    const caret = active?.selectionStart != null && active.id ? { id: active.id,
+      start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection } : null;
     const cursor = cursorState();
     const scroller = pageScroller();
     const scroll = scroller && { left: scroller.scrollLeft, top: scroller.scrollTop };
@@ -1461,6 +1532,7 @@ window.ermiteLive = (() => {
     const content = () => [...currentRegions, ...(work?.querySelector(':scope > aside.rail')?.children || [])]
       .filter((el) => !el.matches('.rail-controls')).map(regionHTML).join('');
     const before = content();
+    const home = homeState();
     for (const { old, fresh } of pairs) {
       copyOpen(old, fresh, true);
       if (fresh.hasAttribute('autofocus')) fresh.removeAttribute('autofocus');
@@ -1479,6 +1551,8 @@ window.ermiteLive = (() => {
           text: pair.fresh.outerHTML, swap: 'outerMorph settle:0 transition:false',
           push: false, replace: false, transition: false });
         morphed = true;
+        // At once: no frame shows the home rows without layout or signature.
+        window.ermiteHomeRows?.();
       }
       if (!current()) return false;
       if (oldRail && !freshRail) await window.htmx.swap({ sourceElement: oldRail, target: oldRail,
@@ -1491,6 +1565,7 @@ window.ermiteLive = (() => {
       morphed ||= !!oldRail !== !!freshRail;
       if (!current()) return false;
       document.title = page.title;
+      syncHead(page);
     } finally {
       if (morphed) {
         const currentFilters = [...document.querySelectorAll('input[data-filter]')];
@@ -1498,7 +1573,13 @@ window.ermiteLive = (() => {
           const input = (f.id && document.getElementById(f.id)) || currentFilters[f.index];
           if (input) input.value = f.value;
         }
+        restoreFields(fields);
+        // The morph dropped what the scripts add to the home rows.
+        window.ermiteHomeRows?.();
+        window.ermitePulses?.();
+        markActivity(home);
         reapplyFilters();
+        if (home.size || repoRows().length) window.ermiteFit?.all();
         restoreCursor(cursor);
         // From the page itself: an interrupted batch may have removed the rail.
         work?.classList.toggle('has-rail', !!work.querySelector(':scope > aside.rail'));
@@ -1515,6 +1596,8 @@ window.ermiteLive = (() => {
           if (owner) refocus(owner, focus.where);
           else (toggle && shown(toggle) ? toggle : document.getElementById('main'))?.focus({ preventScroll: true });
         }
+        const typing = caret && document.getElementById(caret.id);
+        if (typing && document.activeElement === typing) typing.setSelectionRange?.(caret.start, caret.end, caret.direction);
         if (scroller && scroll) {
           scroller.scrollLeft = scroll.left;
           scroller.scrollTop = scroll.top;
@@ -1530,6 +1613,7 @@ window.ermiteLive = (() => {
   pageRefresh = refresher({ fetchPage, apply: refreshPage, failed: reads.failed, delay: reads.delay });
   return {
     refresher,
+    syncHead,
     pageReads,
     // keepDisclosures copies the open state of every details of old, menus
     // included, onto fresh.
@@ -1585,36 +1669,16 @@ window.ermiteLive = (() => {
     swap(html) {
       const t = document.createElement('template');
       t.innerHTML = html;
-      const cursorKey = cursorState();
       for (const el of [...t.content.children]) {
-        // Each fresh fragment owns its timer; an older swap cannot expire it.
-        // No animation, including for visitors who prefer reduced motion.
-        if (el.id.startsWith('repo-') && el.hasAttribute('data-activity')) {
-          setTimeout(() => {
-            el.querySelector('.repo-activity')?.remove();
-            el.removeAttribute('data-activity');
-          }, 60000);
-        }
         const old = el.id && document.getElementById(el.id);
-        if (old) window.ermiteMR?.touched?.(old);
-        const had = old ? where(old) : null; // the focus is inside what is replaced
-        if (el.hasAttribute('data-gone')) {
-          const after = old?.nextElementSibling, before = old?.previousElementSibling;
-          old?.remove();
-          if (had) lostFocus(after, before);
-          continue;
-        }
-        if (!old) {
-          const rows = document.getElementById('repo-rows');
-          if (rows && el.id.startsWith('repo-')) { rows.prepend(el); window.htmx?.process(el); fitIn(el); }
-          continue;
-        }
+        if (!old) continue;
+        window.ermiteMR?.touched?.(old);
+        const had = where(old); // the focus is inside what is replaced
         if (old.hasAttribute('data-slot')) {
           old.replaceChildren(...el.childNodes);
           if (had) refocus(old, had);
           continue;
         }
-        if (old.hasAttribute('data-cursor')) el.setAttribute('data-cursor', '');
         // data-keep-checks: the checkboxes the user ticked stay ticked.
         if (old.hasAttribute('data-keep-checks')) {
           for (const box of old.querySelectorAll('input[type=checkbox][name]:checked')) {
@@ -1622,36 +1686,10 @@ window.ermiteLive = (() => {
             if (same) same.checked = true;
           }
         }
-        // data-keep-open: the rows (li with an id) whose details were open stay
-        // open. The menus (details.menu) are not kept; the focus that was in
-        // one goes to the "more" summary of the same row (<li id>-more).
-        let menuOf = '';
-        // rowOf: the row (li with an id) holding the focus, for a control that
-        // leaves it (the ⋯ of a row whose run starts).
-        const rowOf = old.hasAttribute('data-keep-open') && had ? document.activeElement?.closest?.('li')?.id || '' : '';
-        if (old.hasAttribute('data-keep-open')) menuOf = keepOpen(old, el);
         old.replaceWith(el);
-        const rows = document.getElementById('repo-rows');
-        if (rows && el.parentElement === rows && rows.dataset.sort === 'activity' &&
-            rows.dataset.desc === 'true' && el.hasAttribute('data-activity')) rows.prepend(el);
         window.htmx?.process(el);
-        fitIn(el);
-        const more = menuOf && focusables(el).find((e) => e.id === menuOf);
-        if (more) take(more);
-        else if (had) {
-          // A control that left its row hands the focus to the first control of
-          // the same row, not to the control at the same index of another one.
-          const all = focusables(el);
-          const kept = had.id && all.some((e) => e.id === had.id);
-          const same = rowOf && !kept && all.find((e) => e.closest('li')?.id === rowOf);
-          if (same) take(same);
-          else refocus(el, had);
-        }
+        if (had) refocus(el, had);
       }
-      // The rows may have changed under an active filter: apply it again and
-      // keep the cursor on its row while that row is still shown.
-      reapplyFilters();
-      if (cursorKey) restoreCursor(cursorKey);
     },
     // refresh handles a content-free change signal. It re-reads this URL and
     // morphs only marked regions; pages without any keep the full reload.
@@ -1662,8 +1700,8 @@ window.ermiteLive = (() => {
       if (!regions().length) return this.reload();
       pageRefresh.request();
     },
-    // A gap reloads pages that still use fragment swaps. The MR page and the
-    // marked pages read themselves again.
+    // A gap means events were lost: the MR page and the pages with regions
+    // read themselves again, the others reload.
     gap() {
       const mr = !!document.querySelector('#diffs[data-mr]');
       // Fragments may be lost: nothing shown on the MR page can be trusted.
@@ -1807,21 +1845,23 @@ window.ermiteLive = (() => {
       layout.set(button.value);
     });
   }
-  select(layout.get());
 
-  // SSE replaces individual rows. Keep the release link when it matches the latest tag.
+  // Keep the release link when it matches the latest tag.
   function decorate(row) {
     const link = row.querySelector?.('.repo-name a');
     if (!link || row.dataset.identity) return;
+    link.querySelector?.('.signature')?.remove();
     link.prepend(identity(row, link.textContent));
     const release = row.querySelector('.repo-release');
     const tag = row.querySelector('.repo-tag');
     if (tag && release) tag.hidden = tag.textContent.trim() === release.textContent.trim();
   }
-  for (const row of list.children) decorate(row);
-  const count = document.querySelector('.index-title .count');
-  new MutationObserver((records) => {
-    for (const record of records) for (const row of record.addedNodes) decorate(row);
-    count.textContent = list.childElementCount;
-  }).observe(list, { childList: true });
+  // Also called after a live refresh: the morph drops the signatures.
+  window.ermiteHomeRows = () => {
+    const rows = document.querySelector('#repo-rows');
+    if (!rows) return;
+    select(layout.get());
+    for (const row of rows.children) decorate(row);
+  };
+  window.ermiteHomeRows();
 })();

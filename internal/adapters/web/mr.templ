@@ -730,9 +730,10 @@ templ MRMergeability(v MergeabilityView) {
 }
 
 // mrMergeabilitySlot is the status region of the badge, with its content: the
-// stream replaces the children, never the element (see LiveSlot).
+// stream replaces the children, never the element, so that a screen reader
+// announces the new badge.
 templ mrMergeabilitySlot(v MergeabilityView) {
-	<div id="mr-mergeability" class="live-slot" role="status" data-slot>
+	<div id="mr-mergeability" role="status" data-slot>
 		@MRMergeability(v)
 	</div>
 }

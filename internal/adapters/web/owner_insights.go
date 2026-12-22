@@ -63,5 +63,5 @@ func (s *Server) insights(ctx context.Context, r *http.Request) (templ.Component
 	if err != nil {
 		return nil, 0, err
 	}
-	return Insights(s.ownerLayout(ctx, "insights", "Insights", "range="+trafficRanges[rng].param), *v), http.StatusOK, nil
+	return Insights(s.ownerLayout(ctx, "insights", "Insights"), *v), http.StatusOK, nil
 }
