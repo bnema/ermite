@@ -1092,7 +1092,8 @@ func (s *Server) placeComments(ctx context.Context, p *MRPage, repo string, n in
 				root = strconv.FormatInt(c.ReplyTo, 10)
 			}
 			if replyable {
-				v.Quote = "> " + strings.ReplaceAll(c.Text.String(), "\n", "\n> ") + "\n\n^" + cid + " "
+				// The first paragraph names the quoted note (quoteSources).
+				v.Quote = "> ^" + cid + "\n>\n> " + strings.ReplaceAll(c.Text.String(), "\n", "\n> ") + "\n\n"
 			}
 			attachURL := s.attachmentUploadURL(ctx, repo)
 			if c.ReplyTo == 0 {

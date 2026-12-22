@@ -236,6 +236,38 @@ func TestNoteMarkdown(t *testing.T) {
 	assert.Contains(t, string(h), `title="note 2"`)
 }
 
+// A quote whose first paragraph is only ^N starts with a link to that note.
+func TestQuoteSource(t *testing.T) {
+	t.Parallel()
+	res := refResolver{
+		notes:      func(n int64) bool { return n == 2 },
+		noteAuthor: func(int64) string { return "<alice>" },
+	}
+	const source = `<a href="#c2" title="note 2" class="ref q-from">&lt;alice&gt; wrote</a>`
+	tests := []struct {
+		name, md string
+		sources  int
+	}{
+		{"first paragraph", "> ^2\n>\n> text\n\nhello", 1},
+		{"nested quotes", "> ^2\n>\n> > ^2\n> >\n> > deep\n>\n> text", 2},
+		{"missing note", "> ^99\n>\n> text", 0},
+		{"with other text", "> ^2 text", 0},
+		{"same paragraph as the text", "> ^2\n> text", 0},
+		{"not first", "> text\n>\n> ^2", 0},
+		{"outside a quote", "^2\n\ntext", 0},
+		{"code", "> `^2`\n>\n> text", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, err := newMarkdown().renderNote([]byte(tt.md), "demo", "main", "c1-", res)
+			require.NoError(t, err)
+			assert.Equal(t, tt.sources, strings.Count(string(h), source), string(h))
+			assert.Equal(t, tt.sources, strings.Count(string(h), "q-from"), string(h))
+		})
+	}
+}
+
 func TestNumberReferences(t *testing.T) {
 	t.Parallel()
 	numbers := func(n int64) (string, domain.NumberKind, bool) {

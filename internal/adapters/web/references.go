@@ -54,5 +54,13 @@ func (s *Server) commitResolver(ctx context.Context, repo string) func(string) (
 func (s *Server) noteResolver(ctx context.Context, repo string, comments []domain.Comment) refResolver {
 	res := s.referenceResolver(ctx, repo)
 	res.notes = noteIDs(comments)
+	res.noteAuthor = func(n int64) string {
+		for _, c := range comments {
+			if c.ID == n {
+				return s.who(c.Author)
+			}
+		}
+		return ""
+	}
 	return res
 }

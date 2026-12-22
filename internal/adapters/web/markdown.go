@@ -96,6 +96,9 @@ func (m *markdown) renderIssue(source []byte, repo, ref, idPrefix string, number
 type refResolver struct {
 	// notes tells whether ^N names a note of the page (nil: no ^N links).
 	notes func(int64) bool
+	// noteAuthor is the shown author of a note that notes knows, for the
+	// source line of a quote.
+	noteAuthor func(int64) string
 	// commits resolves a hex prefix to a server-built commit href.
 	commits       func(string) (href, label string, ok bool)
 	mergeRequests bool
@@ -144,6 +147,7 @@ func (m *markdown) renderPolicy(source []byte, pol linkPolicy, res refResolver) 
 		})
 	}
 	pol.apply(doc)
+	quoteSources(doc, source, res)
 	for _, t := range refs {
 		references(t, source, res)
 	}
@@ -468,6 +472,44 @@ func (altRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 // character is not part of a word; #N also rejects & and # so that numeric
 // entities such as &#39; stay text.
 var referencePattern = regexp.MustCompile(`(^|[^0-9A-Za-z_^])\^([1-9][0-9]{0,5})\b|(^|[^0-9A-Za-z_&#])[#!]([1-9][0-9]{0,9})\b|(^|[^0-9A-Za-z_])([0-9A-Fa-f]{7,40})\b`)
+
+// quoteSource is the first paragraph of a quote that names the note it quotes.
+var quoteSource = regexp.MustCompile(`^\^([1-9][0-9]{0,5})$`)
+
+// quoteSources turns the first paragraph of a quote, when it is only ^N, into
+// the source line of the quote: a link to the note that says who wrote it.
+func quoteSources(doc ast.Node, source []byte, res refResolver) {
+	if res.notes == nil || res.noteAuthor == nil {
+		return
+	}
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || n.Kind() != ast.KindBlockquote {
+			return ast.WalkContinue, nil
+		}
+		p, ok := n.FirstChild().(*ast.Paragraph)
+		if !ok || p.Lines().Len() != 1 {
+			return ast.WalkContinue, nil
+		}
+		line := p.Lines().At(0)
+		m := quoteSource.FindSubmatch(bytes.TrimSpace(line.Value(source)))
+		if m == nil {
+			return ast.WalkContinue, nil
+		}
+		id := string(m[1])
+		num, err := strconv.ParseInt(id, 10, 64)
+		if err != nil || !res.notes(num) {
+			return ast.WalkContinue, nil
+		}
+		link := ast.NewLink()
+		link.Destination = []byte("#c" + id)
+		link.Title = []byte("note " + id)
+		link.SetAttributeString("class", []byte("ref q-from"))
+		link.AppendChild(link, ast.NewString([]byte(res.noteAuthor(num)+" wrote")))
+		p.RemoveChildren(p)
+		p.AppendChild(p, link)
+		return ast.WalkContinue, nil
+	})
+}
 
 // references changes only text segments; code and link labels never enter
 // this function. New links deliberately bypass heading-prefix rewriting.

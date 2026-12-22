@@ -87,10 +87,10 @@ test('quote opens the thread reply and prefills and focuses its textarea', () =>
  const field={value:'',focus(){focused=true;},dispatchEvent(e){input=e.type==='input' && e.bubbles;}};
  const details={open:false,querySelector(){return field;}};
  const thread={querySelector(){return details;}, closest(){return null;}};
- const button={dataset:{quote:'> source\n\n^2 '},closest(selector){return selector === 'details.menu' ? null : {closest(){return thread;}};}};
+ const button={dataset:{quote:'> ^2\n>\n> source\n\n'},closest(selector){return selector === 'details.menu' ? null : {closest(){return thread;}};}};
  assert.equal(C.quote(button),true);
  assert.equal(details.open,true);
- assert.equal(field.value,'> source\n\n^2 ');
+ assert.equal(field.value,'> ^2\n>\n> source\n\n');
  assert.equal(focused,true);
  assert.equal(input,true);
 });

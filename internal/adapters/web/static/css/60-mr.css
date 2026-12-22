@@ -254,6 +254,7 @@
   .cmt {
     --c-x: var(--s4);
     margin-top: var(--s3); max-width: var(--note-w);
+    scroll-margin-top: calc(var(--hdr-h, 0px) + var(--bar-h, 0px) + var(--s4));
     background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r);
     white-space: normal; font-family: var(--font); font-size: var(--fs-m); line-height: 1.6;
     & p { white-space: normal; }
@@ -561,7 +562,6 @@
   :is(.timeline > li, #mr-comments) > .cmt {
     --c-x: 0px;
     margin: 0; padding-block: var(--s2); background: none; border-width: 0; border-radius: 0;
-    scroll-margin-top: calc(var(--hdr-h, 0px) + var(--bar-h, 0px) + var(--s4));
     & > [data-replies]:not(:empty) { margin-bottom: var(--s2); border-top: 0; border-left: 2px solid var(--border); border-radius: 0 var(--r-s) var(--r-s) 0; background: var(--bg-surface); }
     & > [data-replies] > .cmt { border-top: 0; }
     & > .c-reply { border-top: 0; }

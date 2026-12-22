@@ -109,6 +109,7 @@ ermite mr delete-comment myrepo 1 2
 
 - Notes are Markdown, up to 8000 characters, rendered without raw HTML. Quote with `> `.
 - `^N` in a note or a description links to note N of the same merge request. A reference to a missing note stays plain text.
+- A quote whose first paragraph is only `^N` shows "<author> wrote", linked to note N. "Quote reply" writes it.
 - A note is general, on one line, or on a range `A-B` of lines on one side (`old` or `new`) of the diff. The lines must be in the diff.
 - Threads have one level: a reply (`--reply <id>`) takes the anchor of its root and cannot carry a verdict. Resolving or reopening is done on the root and covers its replies.
 - Only the author edits or deletes a note. An edited note shows "edited". A deleted note loses its text; a deleted root with replies stays as "deleted note".

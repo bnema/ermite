@@ -58,6 +58,10 @@ func TestNoteThreads(t *testing.T) {
 	require.NoError(t, commentView(p.General[0], "").Render(context.Background(), &b))
 	assert.Contains(t, b.String(), `name="reply_to" value="1"`)
 	assert.Contains(t, b.String(), `data-js data-quote=`)
+	assert.Equal(t, "> ^1\n>\n> **hello** ^2\n\n", p.General[0].Quote)
+	quoted, err := s.md.renderNote([]byte(p.General[0].Replies[0].Quote+"ok"), "demo", "main", "c9-", s.noteResolver(t.Context(), "demo", comments))
+	require.NoError(t, err)
+	assert.Contains(t, string(quoted), `<a href="#c2" title="note 2" class="ref q-from">owner wrote</a>`)
 	assert.Contains(t, b.String(), `/comments/1/edit`)
 	assert.NotContains(t, b.String(), `/comments/2/edit`)
 }

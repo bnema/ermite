@@ -325,6 +325,18 @@
   .prose blockquote > :last-child {
     margin-bottom: 0;
   }
+  .prose blockquote .q-from {
+    font: 600 var(--fs-s) var(--font);
+    color: var(--ink-dim);
+    text-decoration: none;
+  }
+  .prose blockquote .q-from:hover {
+    color: var(--ink-hi);
+    text-decoration: underline;
+  }
+  .prose blockquote > p:has(> .q-from) + * {
+    margin-top: var(--s1);
+  }
   .prose blockquote > p:only-child {
     text-wrap: balance;
   }
