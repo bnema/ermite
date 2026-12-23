@@ -318,6 +318,12 @@
       display: flex; align-items: center; gap: var(--s2);
       &::before { content: ""; width: 16px; height: 16px; flex: none; mask: var(--i) center / contain no-repeat; }
     }
+    /* loads the icons with the page: a message about a lost connection cannot
+       fetch its own */
+    &::after {
+      content: ""; position: absolute; width: 0; height: 0;
+      mask-image: url(icons/alert-note.svg), url(icons/check.svg), url(icons/circle-alert.svg), url(icons/wifi-off.svg);
+    }
     & .hint-flash::before { --i: url(icons/alert-note.svg); background: var(--ink-mute); }
     & .hint-live::before { --i: url(icons/wifi-off.svg); background: currentColor; }
   }
