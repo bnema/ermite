@@ -50,7 +50,7 @@ window.ermiteLazy = (() => {
         if (gen !== generation) return;
         loading.delete(src);
         for (const p of $$('.dlazy[data-loading]')) if (p.dataset.src === src) p.removeAttribute('data-loading');
-        window.ermite?.flash?.(err.message, 4000);
+        window.ermite?.flash?.(err.message, { kind: 'error', ms: 4000 });
       });
     loading.set(src, p);
     return p;

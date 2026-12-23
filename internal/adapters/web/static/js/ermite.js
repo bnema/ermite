@@ -31,11 +31,16 @@
 
   // flash shows a message in the hint badge (body[data-flash], a status
   // region), then clears it unless another message came in the meantime.
+  // kind ('info', 'success' or 'error') picks the icon (body[data-flash-kind]).
   let flashTimer = 0;
-  const flash = (msg, ms = 2000) => {
+  const flash = (msg, { kind = 'info', ms = 2000 } = {}) => {
+    body().dataset.flashKind = kind;
     body().dataset.flash = msg;
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => (body().dataset.flash = ''), ms);
+    flashTimer = setTimeout(() => {
+      body().dataset.flash = '';
+      body().dataset.flashKind = '';
+    }, ms);
   };
 
   // Rail tables are context, not the main row cursor.
@@ -220,7 +225,7 @@
     async expandAll() {
       const files = $$('[data-file]').filter((f) => f.querySelector('tr.gap'));
       if (!files.length) return flash('nothing hidden in the loaded files');
-      flash('loading every line…', 10000);
+      flash('loading every line…', { ms: 10000 });
       for (const f of files) {
         if (!(await window.ermiteGaps.file(f)).done) return; // load said what failed
       }
@@ -247,7 +252,7 @@
       history.replaceState(null, '', path + location.hash);
       try {
         await navigator.clipboard.writeText(location.href);
-        flash('permalink ' + b.sha.slice(0, 7) + ' copied');
+        flash('permalink ' + b.sha.slice(0, 7) + ' copied', { kind: 'success' });
       } catch {
         flash('permalink in the address bar (copy refused)');
       }
@@ -263,7 +268,7 @@
       try { await navigator.clipboard.writeText(line); } catch { ok = false; }
       btn.textContent = ok ? 'Copied' : 'Copy failed';
       btn.setAttribute('aria-label', (ok ? 'copied: ' : 'copy failed: ') + line);
-      flash(ok ? 'copied' : 'copy failed', 1500);
+      flash(ok ? 'copied' : 'copy failed', { kind: ok ? 'success' : 'error', ms: 1500 });
       clearTimeout(btn._restore);
       btn._restore = setTimeout(() => {
         btn.textContent = btn.dataset.label;
@@ -476,7 +481,7 @@
         })
         .catch((err) => {
           btn.disabled = false;
-          window.ermite?.flash?.(err.message, 4000);
+          window.ermite?.flash?.(err.message, { kind: 'error', ms: 4000 });
           return -1;
         })
         .finally(() => pending.delete(src));
@@ -496,12 +501,12 @@
         if (n < 0) return { done: false, lines };
         if (btn.isConnected) {
           // an answer that did not take the gap's place: stop, not loop
-          window.ermite?.flash?.('some hidden lines could not be shown', 4000);
+          window.ermite?.flash?.('some hidden lines could not be shown', { kind: 'error', ms: 4000 });
           return { done: false, lines };
         }
         lines += n;
       }
-      window.ermite?.flash?.('the file is too long to show every line at once', 4000);
+      window.ermite?.flash?.('the file is too long to show every line at once', { kind: 'error', ms: 4000 });
       return { done: false, lines };
     }
     // current is the file in view: the one the table of contents marks, else
@@ -954,7 +959,7 @@
   addEventListener('htmx:error', (e) => {
     if (e.target.closest?.('.hint-live')) return; // the stream says so itself ("live updates paused")
     const err = e.detail?.error;
-    flash('something went wrong' + (err?.message ? ': ' + err.message : ''), 4000);
+    flash('something went wrong' + (err?.message ? ': ' + err.message : ''), { kind: 'error', ms: 4000 });
   });
 })();
 

@@ -312,6 +312,19 @@
     /* an empty message would still take its gap and push the others aside */
     & > [role="status"] > :empty { display: none; }
     & .hint-live { color: var(--red); }
+    /* a message has the icon of its kind (body[data-flash-kind], info by
+       default); empty content keeps it from screen readers */
+    & :is(.hint-flash, .hint-live):not(:empty) {
+      display: flex; align-items: center; gap: var(--s2);
+      &::before { content: ""; width: 16px; height: 16px; flex: none; mask: var(--i) center / contain no-repeat; }
+    }
+    & .hint-flash::before { --i: url(icons/alert-note.svg); background: var(--ink-mute); }
+    & .hint-live::before { --i: url(icons/wifi-off.svg); background: currentColor; }
+  }
+  body[data-flash-kind="success"] .hint-flash::before { --i: url(icons/check.svg); background: var(--green); }
+  body[data-flash-kind="error"] .hint-flash::before { --i: url(icons/circle-alert.svg); background: var(--red); }
+  @media (forced-colors: active) {
+    body .hint :is(.hint-flash, .hint-live)::before { background: CanvasText; }
   }
   /* empty, the badge is out of sight but stays a status region (display: none
      would drop it from the accessibility tree and its next message would not be
