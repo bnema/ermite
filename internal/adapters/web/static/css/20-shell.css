@@ -309,6 +309,8 @@
     pointer-events: none;
     & > :empty { display: none; }
     & > [role="status"] { display: contents; }
+    /* an empty message would still take its gap and push the others aside */
+    & > [role="status"] > :empty { display: none; }
     & .hint-live { color: var(--red); }
   }
   /* empty, the badge is out of sight but stays a status region (display: none
