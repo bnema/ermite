@@ -37,13 +37,13 @@
   @media (width > 720px) {
     /* the clip: a closed or sliding rail does not widen the page */
     .rail-js .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, 0px); column-gap: 0; overflow-x: clip; transition: grid-template-columns .2s ease, column-gap .2s ease; }
-    .rail-js .rail-open .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, var(--rail)); column-gap: var(--s5); }
+    .rail-js .rail-open .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, var(--rail)); column-gap: var(--work-gap); }
     /* its final width from the start: the slide does not wrap its texts again */
     .rail-js .work.has-rail > .rail { width: var(--rail); }
   }
   /* before rail.js runs: a wide page draws in its remembered state */
   @media (width > 1080px) {
-    html.rail-js:not(.rail-hidden) body:not(:has(.rail-context)) .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, var(--rail)); column-gap: var(--s5); transition: none; }
+    html.rail-js:not(.rail-hidden) body:not(:has(.rail-context)) .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, var(--rail)); column-gap: var(--work-gap); transition: none; }
     html.rail-js:not(.rail-hidden) body:not(:has(.rail-context)) .work > .rail { visibility: visible; max-height: none; overflow: visible; }
   }
 

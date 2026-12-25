@@ -288,3 +288,10 @@ test('a closed or sliding rail does not add to the size of the page', () => {
   assert.match(css, /^  \.rail \{ position: relative; \}$/m, 'the rail holds its absolute texts');
   assert.match(css, /^    \.rail-js \.work\.has-rail \{[^}]*overflow-x: clip;/m, 'the page clips the rail');
 });
+
+test('a closed rail leaves no empty column gap beside the content', () => {
+  const read = name => readFileSync(new URL(`../static/css/${name}`, import.meta.url), 'utf8');
+  assert.match(read('86-rail.css'), /^    \.rail-js \.work\.has-rail \{[^}]*column-gap: 0;/m);
+  // the presentation layer wins over the components: a gap there reopens the strip
+  assert.doesNotMatch(read('90-presentation.css'), /\.work \{[^}]*[\s;]gap:/);
+});

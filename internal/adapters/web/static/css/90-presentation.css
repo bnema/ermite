@@ -45,8 +45,9 @@
     font: normal 21px var(--display);
   }
   @media (min-width: 760px) {
+    /* not gap: this layer would also win over the closed side panel, which has none */
     .work {
-      gap: 36px;
+      --work-gap: 36px;
     }
     .lede {
       max-width: 32em;

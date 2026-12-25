@@ -181,7 +181,7 @@
   .work {
     flex: 1; width: 100%; max-width: var(--page); margin: 0 auto;
     padding: var(--s5) var(--pad) var(--s7);
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: start;
+    display: grid; grid-template-columns: minmax(0, 1fr); --work-gap: var(--s5); gap: var(--work-gap); align-items: start;
     /* .work grows to fill the page (flex: 1): without this, the rows share the
        spare height and a short content pushes the rail down */
     align-content: start;
