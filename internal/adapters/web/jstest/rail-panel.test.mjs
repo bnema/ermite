@@ -278,6 +278,7 @@ test('the open rail takes a grid column only above the phone width', () => {
   const css = readFileSync(new URL('../static/css/86-rail.css', import.meta.url), 'utf8');
   const column = /\.rail-open \.work\.has-rail\s*\{[^}]*grid-template-columns/g;
   assert.equal(css.match(column)?.length, 1);
-  const wide = css.match(/@media \(width > 720px\) \{\s*\.rail-js \.rail-open \.work\.has-rail[^}]*\}/)?.[0] ?? '';
-  assert.equal(wide.match(column)?.length, 1, 'on a phone the sheet overlays the page and does not squeeze it');
+  // the blocks at the top level of the layer end with a brace indented by two
+  const wide = css.match(/^  @media \(width > 720px\) \{$[\s\S]*?^  \}$/gm) ?? [];
+  assert.equal(wide.filter(block => block.match(column)).length, 1, 'on a phone the sheet overlays the page and does not squeeze it');
 });

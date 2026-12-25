@@ -33,6 +33,9 @@
   }
   /* the open rail takes a column only where it does not overlay the page */
   @media (width > 720px) {
+    /* a closed or sliding rail does not widen the page; positioned, so that the
+       clip also holds the absolute .sr texts of the rail */
+    .rail-js .work.has-rail { position: relative; overflow-x: clip; }
     .rail-js .rail-open .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, var(--rail)); column-gap: var(--s5); }
   }
   /* before rail.js runs: a wide page draws in its remembered state */
