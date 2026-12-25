@@ -62,7 +62,9 @@ func (r *rig) do(t *testing.T, method, path, authorization string) (*http.Respon
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// not http.DefaultClient: the Close of any httptest server drops the idle
+	// connections of its transport, under the requests of parallel tests
+	resp, err := r.srv.Client().Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
@@ -368,7 +370,7 @@ func TestCredentialsAndNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	assert.JSONEq(t, gh, body)
 	req, _ := http.NewRequest(http.MethodPost, r.srv.URL+Prefix+path, nil)
-	post, err := http.DefaultClient.Do(req)
+	post, err := r.srv.Client().Do(req)
 	require.NoError(t, err)
 	_ = post.Body.Close()
 	assert.Equal(t, http.StatusMethodNotAllowed, post.StatusCode)

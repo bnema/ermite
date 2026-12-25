@@ -244,7 +244,9 @@ func (r *rig) do(t *testing.T, method, path, user, pass string, body io.Reader, 
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// not http.DefaultClient: the Close of any httptest server drops the idle
+	// connections of its transport, under the requests of parallel tests
+	resp, err := r.srv.Client().Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
@@ -673,7 +675,7 @@ func TestHandlerBearerAndMalformedAuthorization(t *testing.T) {
 	// An empty password is a failed attempt, not anonymous access.
 	req, _ := http.NewRequest("GET", r.srv.URL+"/pub.git/info/refs?service=git-upload-pack", nil)
 	req.SetBasicAuth("u", "")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := r.srv.Client().Do(req)
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, 401, resp.StatusCode)

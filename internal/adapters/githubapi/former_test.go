@@ -21,7 +21,8 @@ func (r *rig) noFollow(t *testing.T, method, path string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(method, r.srv.URL+path, strings.NewReader(""))
 	require.NoError(t, err)
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := *r.srv.Client()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := c.Do(req)
 	require.NoError(t, err)
 	_, _ = io.Copy(io.Discard, resp.Body)
