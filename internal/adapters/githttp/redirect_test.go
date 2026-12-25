@@ -26,7 +26,8 @@ func (r *rig) doNoFollow(t *testing.T, method, path, pass string) (int, http.Hea
 	if pass != "" {
 		req.SetBasicAuth("x", pass)
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := *r.srv.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()

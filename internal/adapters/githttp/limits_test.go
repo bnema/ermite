@@ -96,7 +96,7 @@ func (g *gatedRig) hold(t *testing.T, reqs []held) {
 			}
 			req.SetBasicAuth("u", "root-secret")
 			req.Header.Set("X-Forwarded-For", h.client)
-			if resp, err := http.DefaultClient.Do(req); err == nil {
+			if resp, err := g.srv.Client().Do(req); err == nil {
 				_ = resp.Body.Close()
 			}
 		})

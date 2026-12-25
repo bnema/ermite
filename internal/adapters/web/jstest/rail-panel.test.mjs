@@ -290,6 +290,12 @@ test('a closed or sliding rail does not add to the size of the page', () => {
   assert.match(css, /^    \.rail-js \.work\.has-rail > \.rail \{ width: var\(--rail\); \}$/m, 'the slide does not wrap its texts');
 });
 
+test('a wide page draws the rail with the same limits before and after rail.js', () => {
+  const css = readFileSync(new URL('../static/css/86-rail.css', import.meta.url), 'utf8');
+  assert.match(css, /\.rail:has\(:is\(\.r-files, \.fnav\)\) \{[^}]*--rail-max: [^}]*--rail-overflow: auto;[^}]*max-height: var\(--rail-max\); overflow-y: var\(--rail-overflow\);/);
+  assert.match(css, /body:not\(:has\(\.rail-context\)\) \.work > \.rail \{[^}]*max-height: var\(--rail-max, none\); overflow: var\(--rail-overflow, visible\);/);
+});
+
 test('a closed rail leaves no empty column gap beside the content', () => {
   const read = name => readFileSync(new URL(`../static/css/${name}`, import.meta.url), 'utf8');
   assert.match(read('86-rail.css'), /^    \.rail-js \.work\.has-rail \{[^}]*column-gap: 0;/m);
