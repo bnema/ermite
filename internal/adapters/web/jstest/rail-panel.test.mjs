@@ -273,3 +273,26 @@ test('live refresh keeps the phone sheet still and its close control focusable b
   assert.ok(!next.classes.has('rail-enter'), 'a refresh does not slide in again');
   assert.equal(s.closeButton.id, 'rail-close');
 });
+
+test('the open rail takes a grid column only above the phone width', () => {
+  const css = readFileSync(new URL('../static/css/86-rail.css', import.meta.url), 'utf8');
+  const column = /\.rail-open \.work\.has-rail\s*\{[^}]*grid-template-columns/g;
+  assert.equal(css.match(column)?.length, 1);
+  // the blocks at the top level of the layer end with a brace indented by two
+  const wide = css.match(/^  @media \(width > 720px\) \{$[\s\S]*?^  \}$/gm) ?? [];
+  assert.equal(wide.filter(block => block.match(column)).length, 1, 'on a phone the sheet overlays the page and does not squeeze it');
+});
+
+test('a closed or sliding rail does not add to the size of the page', () => {
+  const css = readFileSync(new URL('../static/css/86-rail.css', import.meta.url), 'utf8');
+  assert.match(css, /^  \.rail \{ position: relative; \}$/m, 'the rail holds its absolute texts');
+  assert.match(css, /^    \.rail-js \.work\.has-rail \{[^}]*overflow-x: clip;/m, 'the page clips the rail');
+  assert.match(css, /^    \.rail-js \.work\.has-rail > \.rail \{ width: var\(--rail\); \}$/m, 'the slide does not wrap its texts');
+});
+
+test('a closed rail leaves no empty column gap beside the content', () => {
+  const read = name => readFileSync(new URL(`../static/css/${name}`, import.meta.url), 'utf8');
+  assert.match(read('86-rail.css'), /^    \.rail-js \.work\.has-rail \{[^}]*column-gap: 0;/m);
+  // the presentation layer wins over the components: a gap there reopens the strip
+  assert.doesNotMatch(read('90-presentation.css'), /\.work \{[^}]*[\s;]gap:/);
+});
