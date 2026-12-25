@@ -273,3 +273,11 @@ test('live refresh keeps the phone sheet still and its close control focusable b
   assert.ok(!next.classes.has('rail-enter'), 'a refresh does not slide in again');
   assert.equal(s.closeButton.id, 'rail-close');
 });
+
+test('the open rail takes a grid column only above the phone width', () => {
+  const css = readFileSync(new URL('../static/css/86-rail.css', import.meta.url), 'utf8');
+  const column = /\.rail-open \.work\.has-rail\s*\{[^}]*grid-template-columns/g;
+  assert.equal(css.match(column)?.length, 1);
+  const wide = css.match(/@media \(width > 720px\) \{\s*\.rail-js \.rail-open \.work\.has-rail[^}]*\}/)?.[0] ?? '';
+  assert.equal(wide.match(column)?.length, 1, 'on a phone the sheet overlays the page and does not squeeze it');
+});

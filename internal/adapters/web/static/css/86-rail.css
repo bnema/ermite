@@ -29,8 +29,11 @@
     & .rail { visibility: hidden; min-width: 0; }
     & body:not(.rail-open) .work > .rail { max-height: 0; overflow: hidden; }
     & .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, 0px); column-gap: 0; transition: grid-template-columns .2s ease, column-gap .2s ease; }
-    & .rail-open .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, var(--rail)); column-gap: var(--s5); }
     & .rail-open .rail { visibility: visible; }
+  }
+  /* the open rail takes a column only where it does not overlay the page */
+  @media (width > 720px) {
+    .rail-js .rail-open .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, var(--rail)); column-gap: var(--s5); }
   }
   /* before rail.js runs: a wide page draws in its remembered state */
   @media (width > 1080px) {
