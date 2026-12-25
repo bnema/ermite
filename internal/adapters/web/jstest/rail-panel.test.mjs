@@ -287,6 +287,7 @@ test('a closed or sliding rail does not add to the size of the page', () => {
   const css = readFileSync(new URL('../static/css/86-rail.css', import.meta.url), 'utf8');
   assert.match(css, /^  \.rail \{ position: relative; \}$/m, 'the rail holds its absolute texts');
   assert.match(css, /^    \.rail-js \.work\.has-rail \{[^}]*overflow-x: clip;/m, 'the page clips the rail');
+  assert.match(css, /^    \.rail-js \.work\.has-rail > \.rail \{ width: var\(--rail\); \}$/m, 'the slide does not wrap its texts');
 });
 
 test('a closed rail leaves no empty column gap beside the content', () => {
