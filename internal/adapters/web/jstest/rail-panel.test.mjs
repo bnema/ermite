@@ -282,3 +282,9 @@ test('the open rail takes a grid column only above the phone width', () => {
   const wide = css.match(/^  @media \(width > 720px\) \{$[\s\S]*?^  \}$/gm) ?? [];
   assert.equal(wide.filter(block => block.match(column)).length, 1, 'on a phone the sheet overlays the page and does not squeeze it');
 });
+
+test('a closed or sliding rail does not add to the size of the page', () => {
+  const css = readFileSync(new URL('../static/css/86-rail.css', import.meta.url), 'utf8');
+  assert.match(css, /^  \.rail \{ position: relative; \}$/m, 'the rail holds its absolute texts');
+  assert.match(css, /^    \.rail-js \.work\.has-rail \{[^}]*overflow-x: clip;/m, 'the page clips the rail');
+});
