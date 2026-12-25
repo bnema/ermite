@@ -19,8 +19,9 @@
   @media (width > 720px) {
     .rail:has(:is(.r-files, .fnav)) {
       position: sticky; top: calc(var(--hdr-h, 0px) + var(--s4));
-      max-height: calc(100dvh - var(--hdr-h, 0px) - var(--s4) * 2);
-      overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+      --rail-max: calc(100dvh - var(--hdr-h, 0px) - var(--s4) * 2); --rail-overflow: auto;
+      max-height: var(--rail-max); overflow-y: var(--rail-overflow);
+      overscroll-behavior: contain; scrollbar-width: thin;
     }
     /* the blocks keep their height: the rail scrolls, it does not squeeze them */
     .rail:has(:is(.r-files, .fnav)) > * { flex: none; }
@@ -41,10 +42,11 @@
     /* its final width from the start: the slide does not wrap its texts again */
     .rail-js .work.has-rail > .rail { width: var(--rail); }
   }
-  /* before rail.js runs: a wide page draws in its remembered state */
+  /* before rail.js runs: a wide page draws in its remembered state, with the
+     same limits as after, so its height does not jump */
   @media (width > 1080px) {
     html.rail-js:not(.rail-hidden) body:not(:has(.rail-context)) .work.has-rail { grid-template-columns: minmax(0, 1fr) minmax(0, var(--rail)); column-gap: var(--work-gap); transition: none; }
-    html.rail-js:not(.rail-hidden) body:not(:has(.rail-context)) .work > .rail { visibility: visible; max-height: none; overflow: visible; }
+    html.rail-js:not(.rail-hidden) body:not(:has(.rail-context)) .work > .rail { visibility: visible; max-height: var(--rail-max, none); overflow: var(--rail-overflow, visible); }
   }
 
   @media (max-width: 1080px) {
