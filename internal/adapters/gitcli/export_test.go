@@ -26,6 +26,20 @@ func (g *Git) CatFilePIDs() []int {
 	return pids
 }
 
+// CatFileLogContexts returns the context that the logger of each live cat-file
+// process carries.
+func (g *Git) CatFileLogContexts() []context.Context {
+	g.cat.mu.Lock()
+	defer g.cat.mu.Unlock()
+	var ctxs []context.Context
+	for _, procs := range g.cat.procs {
+		for _, cp := range procs {
+			ctxs = append(ctxs, cp.log.Error().GetCtx())
+		}
+	}
+	return ctxs
+}
+
 // BlobStreams returns the number of blob streams that are open.
 func (g *Git) BlobStreams() int {
 	g.cat.mu.Lock()

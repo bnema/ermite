@@ -80,7 +80,7 @@ type catPool struct {
 // catPool.mu.
 type catProc struct {
 	dir    string
-	log    zerowrap.Logger // of the request that started the process
+	log    zerowrap.Logger // of the request that started the process, without its context
 	cmd    *exec.Cmd
 	in     io.WriteCloser
 	out    *bufio.Reader
@@ -364,8 +364,11 @@ func (p *catPool) startLocked(ctx context.Context, dir string) (*catProc, error)
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start git cat-file: %w", err)
 	}
+	// The process outlives the request, whose context may hold a credential:
+	// keep the fields of its logger, not the context.
+	log := zerowrap.Logger{Logger: zerowrap.Ctx(ctx).With().Ctx(context.Background()).Logger()}
 	cp := &catProc{
-		dir: dir, log: zerowrap.FromCtx(ctx), cmd: cmd, in: in, out: bufio.NewReaderSize(stdout, 64*1024),
+		dir: dir, log: log, cmd: cmd, in: in, out: bufio.NewReaderSize(stdout, 64*1024),
 		stderr: stderr, lastUsed: time.Now(),
 	}
 	p.procs[dir] = append(p.procs[dir], cp)

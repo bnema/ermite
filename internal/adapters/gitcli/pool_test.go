@@ -3,6 +3,7 @@
 package gitcli_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -21,6 +23,7 @@ import (
 	"bnema.dev/ermite/internal/adapters/gitcli"
 	"bnema.dev/ermite/internal/domain"
 	"bnema.dev/ermite/internal/readertest"
+	"bnema.dev/zerowrap"
 )
 
 // alive reports whether a process still exists. The adapter collects its
@@ -74,6 +77,32 @@ func TestCatFileProcessIsReusedAndStopsWhenIdle(t *testing.T) {
 	next := g.CatFilePIDs()
 	require.Len(t, next, 1)
 	assert.NotEqual(t, pids, next)
+}
+
+// A process outlives the request that started it, whose context may hold a
+// credential: its logger keeps the fields of the request, not its context.
+func TestCatFileLoggerDropsTheRequestContext(t *testing.T) {
+	type requestKey struct{}
+	g, data := newReader(t, nil)
+	h := readertest.NewHistory(t, data)
+
+	var out bytes.Buffer
+	log := zerowrap.New(zerowrap.Config{Level: "debug", Format: "json", Output: &out}).WithField("procedure", "read")
+	ctx := context.WithValue(context.Background(), requestKey{}, "credential")
+	// Whatever the version of zerowrap, the logger of the request carries its context.
+	ctx = zerowrap.WithCtx(ctx, zerowrap.Logger{Logger: log.With().Ctx(ctx).Logger()})
+	_, err := g.ResolveRevision(ctx, h.ID, domain.Revision{})
+	require.NoError(t, err)
+
+	kept := g.CatFileLogContexts()
+	require.Len(t, kept, 1)
+	assert.Nil(t, kept[0].Value(requestKey{}), "the process keeps the context of the request")
+
+	g.FireIdleTimers()
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	last := lines[len(lines)-1]
+	assert.Contains(t, last, "cat-file idle, stopping")
+	assert.Contains(t, last, `"procedure":"read"`, "the fields of the request are kept")
 }
 
 func TestCatFileIdleTimerStopsAnUnusedProcess(t *testing.T) {
