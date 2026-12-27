@@ -29,6 +29,7 @@ const headingIDPrefix = "md-"
 
 // markdown renders the Markdown of a repository. Its output is safe to put in
 // a page: raw HTML is dropped, and links and images follow the policy below.
+// The centred image of centeredImage is read, never copied.
 //
 // Link policy:
 //   - http and https links are kept, with rel="nofollow noopener noreferrer";
@@ -242,11 +243,14 @@ func (p linkPolicy) rel() []byte {
 func (p linkPolicy) apply(doc ast.Node) {
 	// Collect first, change after: the walk must not see the tree move.
 	var links, images, autos []ast.Node
+	var blocks []*ast.HTMLBlock
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
-		switch n.(type) {
+		switch n := n.(type) {
+		case *ast.HTMLBlock:
+			blocks = append(blocks, n)
 		case *ast.Link:
 			links = append(links, n)
 		case *ast.Image:
@@ -256,6 +260,9 @@ func (p linkPolicy) apply(doc ast.Node) {
 		}
 		return ast.WalkContinue, nil
 	})
+	for _, b := range blocks {
+		p.centeredImage(b)
+	}
 	for _, n := range images {
 		p.image(n.(*ast.Image))
 	}
@@ -478,6 +485,7 @@ type altRenderer struct{}
 
 func (altRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 	r.Register(kindImage, renderImage)
+	r.Register(kindCenter, renderCenter)
 	r.Register(kindVideo, func(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering {
 			v := n.(*videoNode)

@@ -70,6 +70,8 @@ var kindImage = ast.NewNodeKind("ServedImage")
 type imageNode struct {
 	ast.BaseInline
 	class, src, alt string
+	// width is a width in pixels, "" for the size of the file.
+	width string
 }
 
 func (*imageNode) Kind() ast.NodeKind              { return kindImage }
@@ -82,6 +84,10 @@ func renderImage(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.Wal
 		_, _ = w.Write(util.EscapeHTML([]byte(img.src)))
 		_, _ = w.WriteString(`" alt="`)
 		_, _ = w.Write(util.EscapeHTML([]byte(img.alt)))
+		if img.width != "" {
+			_, _ = w.WriteString(`" width="`)
+			_, _ = w.Write(util.EscapeHTML([]byte(img.width)))
+		}
 		_, _ = w.WriteString(`">`)
 	}
 	return ast.WalkSkipChildren, nil

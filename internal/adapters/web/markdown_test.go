@@ -517,6 +517,62 @@ func TestMarkdownRepositoryImages(t *testing.T) {
 	assert.Equal(t, "<p>"+alt+"</p>\n", string(untrusted))
 }
 
+func TestMarkdownCenteredImage(t *testing.T) {
+	t.Parallel()
+	const img = `<img class="repo" src="/demo/raw/main/docs/a.png" alt="x" width="96">`
+	const want = `<p align="center">` + img + "</p>\n"
+	for _, tc := range []struct{ name, source, want string }{
+		{"one line", `<p align="center"><img src="a.png" alt="x" width="96"></p>`, want},
+		{"several lines", "<p align=\"center\">\n  <img src=\"a.png\" alt=\"x\" width=\"96\" />\n</p>", want},
+		{"case", `<P ALIGN="Center"><IMG SRC="a.png" ALT="x" WIDTH="96"></P>`, want},
+		{"no alt, no width", `<p align="center"><img src="/a.png"></p>`, `<p align="center"><img class="repo" src="/demo/raw/main/a.png" alt="image"></p>`},
+		// As in a browser, the first of two attributes wins.
+		{"duplicate", `<p align="center"><img src="a.png" src="https://evil.example/b.png"></p>`, `src="/demo/raw/main/docs/a.png" alt="image">`},
+		{"in a quote", "> <p align=\"center\">\n> <img src=\"a.png\">\n> </p>", `<p align="center"><img class="repo"`},
+		{"escaped", `<p align="center"><img src="a.png" alt="&quot;&gt;<b>"></p>`, `alt="&quot;&gt;&lt;b&gt;">`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := renderMD(t, tc.source)
+			assert.Contains(t, h, tc.want)
+		})
+	}
+
+	for name, source := range map[string]string{
+		"remote":            `<p align="center"><img src="https://evil.example/a.png"></p>`,
+		"protocol relative": `<p align="center"><img src="//evil.example/a.png"></p>`,
+		"data":              `<p align="center"><img src="data:image/png;base64,AAAA.png"></p>`,
+		"svg":               `<p align="center"><img src="a.svg"></p>`,
+		"no src":            `<p align="center"><img alt="x"></p>`,
+		"event handler":     `<p align="center"><img src="a.png" onerror="alert(1)"></p>`,
+		"style":             `<p align="center" style="x"><img src="a.png"></p>`,
+		"other alignment":   `<p align="right"><img src="a.png"></p>`,
+		"no alignment":      `<p><img src="a.png"></p>`,
+		"other element":     `<div align="center"><img src="a.png"></div>`,
+		"bad width":         `<p align="center"><img src="a.png" width="100%"></p>`,
+		"two images":        `<p align="center"><img src="a.png"><img src="b.png"></p>`,
+		"text":              `<p align="center">hi<img src="a.png"></p>`,
+		"trailing":          `<p align="center"><img src="a.png"></p><script>alert(1)</script>`,
+		"comment":           `<p align="center"><!-- c --><img src="a.png"></p>`,
+		"unclosed":          `<p align="center"><img src="a.png">`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := renderMD(t, source)
+			assert.Equal(t, "<!-- raw HTML omitted -->\n", h)
+		})
+	}
+
+	// Only the files of a repository keep the form.
+	src := []byte(`<p align="center"><img src="a.png"></p>`)
+	note, err := newMarkdown().renderNote(src, "demo", "main", "c1-", refResolver{})
+	require.NoError(t, err)
+	assert.NotContains(t, string(note), "<img")
+	untrusted, err := newMarkdown().renderUntrusted(src, "u-", nil)
+	require.NoError(t, err)
+	assert.NotContains(t, string(untrusted), "<img")
+}
+
 func TestMarkdownCommitAndMRReferences(t *testing.T) {
 	t.Parallel()
 	full := "f25742a" + strings.Repeat("b", 33)
