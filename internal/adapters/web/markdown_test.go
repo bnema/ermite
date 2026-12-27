@@ -497,14 +497,24 @@ func TestMarkdownRepositoryImages(t *testing.T) {
 		{"data", `![x](data:image/png;base64,AAAA.png)`, alt},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			h, _ := renderMD(t, tc.source)
 			assert.Contains(t, h, tc.want)
 			assert.Equal(t, tc.want != alt, strings.Contains(h, "<img"))
-			untrusted, err := newMarkdown().renderUntrusted([]byte(tc.source), "u-", nil)
-			require.NoError(t, err)
-			assert.NotContains(t, string(untrusted), "<img")
 		})
 	}
+
+	// Discussions, release notes and anonymous text keep the alt text.
+	src := []byte(`![x](a.png)`)
+	note, err := newMarkdown().renderNote(src, "demo", "main", "c1-", refResolver{})
+	require.NoError(t, err)
+	assert.Equal(t, "<p>"+alt+"</p>\n", string(note))
+	discussion, err := newMarkdown().renderDiscussion(src, "demo", "main", "c1-", refResolver{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "<p>"+alt+"</p>\n", string(discussion))
+	untrusted, err := newMarkdown().renderUntrusted(src, "u-", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "<p>"+alt+"</p>\n", string(untrusted))
 }
 
 func TestMarkdownCommitAndMRReferences(t *testing.T) {

@@ -78,7 +78,7 @@
     & .alt { color: var(--ink-mute); }
     & img { display: none; }
     /* the renderer emits only repository files and same-repository attachments */
-    & img.repo { max-width: 100%; height: auto; }
+    & img.repo { display: inline; max-width: 100%; height: auto; }
     & img.attachment { display: block; max-width: 100%; height: auto; margin-block: var(--s3); border-radius: var(--r-s); }
     & video { display: block; max-width: 100%; margin-inline: auto; }
   }
