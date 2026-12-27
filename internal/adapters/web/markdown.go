@@ -38,7 +38,9 @@ const headingIDPrefix = "md-"
 //   - everything else (javascript:, data:, vbscript:, file:, mailto:,
 //     protocol-relative //host, empty targets…) loses its link: the text stays;
 //   - video images (.mp4, .webm, .mov, .m4v, .ogv) become native players
-//     from the raw route or an allowlisted HTTP(S) host; other images show alt text;
+//     from the raw route or an allowlisted HTTP(S) host;
+//   - in the files of a repository, its PNG, JPEG, GIF and WebP images load
+//     from the raw route; every other image shows its alt text;
 //   - standalone links and autolinks to allowlisted hosts become players only
 //     for video extensions or GitHub /user-attachments/assets/<id> paths.
 type markdown struct {
@@ -70,7 +72,7 @@ func (m *markdown) render(source []byte, repo, ref, dir string) (template.HTML, 
 // #fragment links chosen, so that several documents on one page (the summaries
 // of a run) do not share ids.
 func (m *markdown) renderWithIDs(source []byte, repo, ref, dir, idPrefix string) (template.HTML, []Heading, error) {
-	return m.renderPolicy(source, linkPolicy{repo: repo, ref: ref, dir: dir, idPrefix: idPrefix}, refResolver{})
+	return m.renderPolicy(source, linkPolicy{repo: repo, ref: ref, dir: dir, idPrefix: idPrefix, repoImages: true}, refResolver{})
 }
 
 // renderNote uses the repository Markdown policy, then adds local note links
@@ -218,7 +220,10 @@ type linkPolicy struct {
 	// untrusted is the policy of text from an anonymous visitor.
 	untrusted  bool
 	videoHosts []string
-	rawVideo   bool
+	// raw points repository paths at the raw route instead of the blob page.
+	raw bool
+	// repoImages loads the raster images of the repository.
+	repoImages bool
 	attachment func(string) string
 }
 
@@ -297,7 +302,8 @@ func unwrap(n ast.Node) {
 	parent.RemoveChild(parent, n)
 }
 
-// image renders an approved attachment, a video player, or its alt text.
+// image renders an approved attachment, a video player, an image of the
+// repository, or its alt text.
 func (p linkPolicy) image(img *ast.Image) {
 	alt := plainText(img, p.source)
 	if alt == "" {
@@ -305,7 +311,7 @@ func (p linkPolicy) image(img *ast.Image) {
 	}
 	if p.attachment != nil {
 		if src := p.attachment(string(img.Destination)); src != "" {
-			img.Parent().ReplaceChild(img.Parent(), img, &attachmentImage{src: src, alt: alt})
+			img.Parent().ReplaceChild(img.Parent(), img, &imageNode{class: "attachment", src: src, alt: alt})
 			return
 		}
 	}
@@ -313,7 +319,35 @@ func (p linkPolicy) image(img *ast.Image) {
 		img.Parent().ReplaceChild(img.Parent(), img, &videoNode{src: src, alt: alt})
 		return
 	}
+	if src, ok := p.imageTarget(string(img.Destination)); ok {
+		img.Parent().ReplaceChild(img.Parent(), img, &imageNode{class: "repo", src: src, alt: alt})
+		return
+	}
 	img.Parent().ReplaceChild(img.Parent(), img, &altSpan{alt: alt})
+}
+
+// imageTarget is the raw URL of a raster image of the repository. The name only
+// selects candidates: the raw route sets the type from the bytes, with nosniff.
+func (p linkPolicy) imageTarget(dest string) (string, bool) {
+	if !p.repoImages || p.untrusted {
+		return "", false
+	}
+	u, err := url.Parse(strings.TrimSpace(dest))
+	if err != nil || !imageExtension(u.Path) {
+		return "", false
+	}
+	p.raw = true
+	target, kind := p.target(dest)
+	return target, kind == internal
+}
+
+func imageExtension(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		return true
+	default:
+		return false
+	}
 }
 
 type linkKind int
@@ -373,7 +407,7 @@ func (p linkPolicy) target(dest string) (string, linkKind) {
 	href := repoHref(p.repo)
 	if rel != "" {
 		route := "blob"
-		if p.rawVideo {
+		if p.raw {
 			route = "raw"
 		}
 		href = repoHref(p.repo, route, p.ref, rel)
@@ -443,7 +477,7 @@ func (n *altSpan) Dump(source []byte, level int) { ast.DumpHelper(n, source, lev
 type altRenderer struct{}
 
 func (altRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
-	r.Register(kindAttachmentImage, renderAttachmentImage)
+	r.Register(kindImage, renderImage)
 	r.Register(kindVideo, func(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering {
 			v := n.(*videoNode)
@@ -622,7 +656,7 @@ func (p linkPolicy) videoTarget(dest string, requireExtension bool) (string, boo
 	if requireExtension && !videoExtension(u.Path) {
 		return "", false
 	}
-	p.rawVideo = true
+	p.raw = true
 	target, kind := p.target(dest)
 	if kind == dropped || strings.HasPrefix(target, "#") {
 		return "", false

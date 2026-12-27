@@ -157,7 +157,9 @@ route of the viewed ref; external HTTP(S) destinations require an
 renders as a player only when its path has a supported video extension or is an
 extensionless GitHub `github.com/user-attachments/assets/<id>` URL. Repository,
 issue and other ordinary URLs stay links.
-Other images show their alt text; other links keep the existing link policy.
+PNG, JPEG, GIF and WebP images of the same repository (`![label](docs/shot.png)`)
+load from the raw route of the viewed ref in Markdown files and run summaries.
+Other images, SVG and remote ones included, show their alt text; other links keep the existing link policy.
 Raw HTML stays disabled. Untrusted public issue Markdown never loads videos.
 Raw video types are detected by bytes, not extensions. Seeking supports single
 byte ranges; it streams and discards the preceding bytes, so small clips work

@@ -63,20 +63,22 @@ func attachmentImageTarget(dest, origin string) (id, name string, ok bool) {
 	return id, name, ok && id != "" && id != "." && id != ".." && domain.ValidateAttachmentName(name) == nil
 }
 
-var kindAttachmentImage = ast.NewNodeKind("AttachmentImage")
+var kindImage = ast.NewNodeKind("ServedImage")
 
-type attachmentImage struct {
+// imageNode is an image served by this instance: an attachment or a file of
+// the repository.
+type imageNode struct {
 	ast.BaseInline
-	src, alt string
+	class, src, alt string
 }
 
-func (*attachmentImage) Kind() ast.NodeKind              { return kindAttachmentImage }
-func (n *attachmentImage) Dump(source []byte, level int) { ast.DumpHelper(n, source, level, nil, nil) }
+func (*imageNode) Kind() ast.NodeKind              { return kindImage }
+func (n *imageNode) Dump(source []byte, level int) { ast.DumpHelper(n, source, level, nil, nil) }
 
-func renderAttachmentImage(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+func renderImage(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 	if entering {
-		img := n.(*attachmentImage)
-		_, _ = w.WriteString(`<img class="attachment" src="`)
+		img := n.(*imageNode)
+		_, _ = w.WriteString(`<img class="` + img.class + `" src="`)
 		_, _ = w.Write(util.EscapeHTML([]byte(img.src)))
 		_, _ = w.WriteString(`" alt="`)
 		_, _ = w.Write(util.EscapeHTML([]byte(img.alt)))

@@ -452,7 +452,7 @@ func TestMarkdownVideos(t *testing.T) {
 		{"credentials", `![demo](https://evil@github.com/demo.mp4)`, `<span class="alt">`, false},
 		{"protocol relative", `![demo](//github.com/demo.mp4)`, `<span class="alt">`, false},
 		{"javascript", `![demo](javascript:demo.mp4)`, `<span class="alt">`, false},
-		{"ordinary image", `![demo](demo.png)`, `<span class="alt">`, false},
+		{"ordinary image", `![demo](demo.png)`, `<img class="repo" src="/demo/raw/main/docs/demo.png" alt="demo">`, false},
 		{"escaped alt", `![a " & \<b\>](clip.mp4)`, `aria-label="a &quot; &amp; \&lt;b\&gt;"`, true},
 		{"escaped path", `![demo](<a"&b.mp4>)`, `src="/demo/raw/main/docs/a%22&amp;b.mp4"`, true},
 	} {
@@ -474,6 +474,37 @@ func TestMarkdownVideos(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, string(h), "<video")
 	})
+}
+
+func TestMarkdownRepositoryImages(t *testing.T) {
+	t.Parallel()
+	const alt = `<span class="alt">[x]</span>`
+	for _, tc := range []struct{ name, source, want string }{
+		{"relative", `![x](img/a.png)`, `<img class="repo" src="/demo/raw/main/docs/img/a.png" alt="x">`},
+		{"root", `![x](/a.JPG)`, `src="/demo/raw/main/a.JPG"`},
+		{"jpeg", `![x](a.jpeg)`, `src="/demo/raw/main/docs/a.jpeg"`},
+		{"gif", `![x](a.gif)`, `src="/demo/raw/main/docs/a.gif"`},
+		{"webp", `![x](a.webp)`, `src="/demo/raw/main/docs/a.webp"`},
+		{"query", `![x](a.png?raw=true)`, `src="/demo/raw/main/docs/a.png"`},
+		{"above the root", `![x](../../../other/a.png)`, `src="/demo/raw/main/other/a.png"`},
+		{"in a link", `[![x](a.png)](https://example.com)`, `rel="nofollow noopener noreferrer"><img class="repo"`},
+		{"escaped", `![a "b"](<a"&b.png>)`, `src="/demo/raw/main/docs/a%22&amp;b.png" alt="a &quot;b&quot;"`},
+		{"svg", `![x](a.svg)`, alt},
+		{"no extension", `![x](a)`, alt},
+		{"remote", `![x](https://evil.example/a.png)`, alt},
+		{"protocol relative", `![x](//evil.example/a.png)`, alt},
+		{"scheme", `![x](javascript:a.png)`, alt},
+		{"data", `![x](data:image/png;base64,AAAA.png)`, alt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := renderMD(t, tc.source)
+			assert.Contains(t, h, tc.want)
+			assert.Equal(t, tc.want != alt, strings.Contains(h, "<img"))
+			untrusted, err := newMarkdown().renderUntrusted([]byte(tc.source), "u-", nil)
+			require.NoError(t, err)
+			assert.NotContains(t, string(untrusted), "<img")
+		})
+	}
 }
 
 func TestMarkdownCommitAndMRReferences(t *testing.T) {
