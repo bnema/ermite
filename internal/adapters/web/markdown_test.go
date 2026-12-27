@@ -529,6 +529,8 @@ func TestMarkdownCenteredImage(t *testing.T) {
 		// As in a browser, the first of two attributes wins.
 		{"duplicate", `<p align="center"><img src="a.png" src="https://evil.example/b.png"></p>`, `src="/demo/raw/main/docs/a.png" alt="image">`},
 		{"in a quote", "> <p align=\"center\">\n> <img src=\"a.png\">\n> </p>", `<p align="center"><img class="repo"`},
+		{"widest, in a list", `- <p align="center"><img src="a.png" width="9999"></p>`, `width="9999">`},
+		{"two blocks", "<p align=\"center\"><img src=\"b.png\"></p>\n\n<p align=\"center\"><img src=\"a.png\" alt=\"x\" width=\"96\"></p>", want},
 		{"escaped", `<p align="center"><img src="a.png" alt="&quot;&gt;<b>"></p>`, `alt="&quot;&gt;&lt;b&gt;">`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -555,6 +557,11 @@ func TestMarkdownCenteredImage(t *testing.T) {
 		"trailing":          `<p align="center"><img src="a.png"></p><script>alert(1)</script>`,
 		"comment":           `<p align="center"><!-- c --><img src="a.png"></p>`,
 		"unclosed":          `<p align="center"><img src="a.png">`,
+		"unfinished tag":    `<p align="center"><img src="a.png"></p><script`,
+		"unfinished image":  `<p align="center"><img src="a.png"></p><img src="b`,
+		"end attribute":     `<p align="center"><img src="a.png"></p onclick="x">`,
+		"zero width":        `<p align="center"><img src="a.png" width="0"></p>`,
+		"huge width":        `<p align="center"><img src="a.png" width="10000"></p>`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -568,6 +575,9 @@ func TestMarkdownCenteredImage(t *testing.T) {
 	note, err := newMarkdown().renderNote(src, "demo", "main", "c1-", refResolver{})
 	require.NoError(t, err)
 	assert.NotContains(t, string(note), "<img")
+	discussion, err := newMarkdown().renderDiscussion(src, "demo", "main", "c1-", refResolver{}, nil)
+	require.NoError(t, err)
+	assert.NotContains(t, string(discussion), "<img")
 	untrusted, err := newMarkdown().renderUntrusted(src, "u-", nil)
 	require.NoError(t, err)
 	assert.NotContains(t, string(untrusted), "<img")

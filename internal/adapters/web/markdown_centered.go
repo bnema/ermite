@@ -26,12 +26,7 @@ func (p linkPolicy) centeredImage(block *ast.HTMLBlock) {
 	if !p.repoImages || p.untrusted {
 		return
 	}
-	var source bytes.Buffer
-	for i := range block.Lines().Len() {
-		line := block.Lines().At(i)
-		source.Write(line.Value(p.source))
-	}
-	attrs, ok := centeredImageAttrs(source.String())
+	attrs, ok := centeredImageAttrs(block.Lines().Value(p.source))
 	if !ok {
 		return
 	}
@@ -51,8 +46,8 @@ func (p linkPolicy) centeredImage(block *ast.HTMLBlock) {
 // centeredImageAttrs returns the attributes of the image when source is exactly
 // a centred paragraph around one image, with no other element, text, comment or
 // attribute.
-func centeredImageAttrs(source string) (map[string]string, bool) {
-	z := html.NewTokenizer(strings.NewReader(source))
+func centeredImageAttrs(source []byte) (map[string]string, bool) {
+	z := html.NewTokenizer(bytes.NewReader(source))
 	// next is the next token that is not white space.
 	next := func() html.Token {
 		for {
@@ -82,10 +77,12 @@ func centeredImageAttrs(source string) (map[string]string, bool) {
 		}
 		attrs[a.Key] = a.Val
 	}
-	if end := next(); end.Type != html.EndTagToken || end.Data != "p" {
+	// The end tag is compared as written: the tokenizer drops its attributes.
+	if next().Type != html.EndTagToken || !bytes.EqualFold(z.Raw(), []byte("</p>")) {
 		return nil, false
 	}
-	return attrs, next().Type == html.ErrorToken
+	// The tokenizer also ends on a tag left unfinished, which Raw then holds.
+	return attrs, next().Type == html.ErrorToken && len(z.Raw()) == 0
 }
 
 var kindCenter = ast.NewNodeKind("Center")

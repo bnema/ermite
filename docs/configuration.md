@@ -164,7 +164,7 @@ There, one raw HTML form centres such an image, alone between blank lines
 `<p align="center"><img src="docs/logo.png" alt="Logo" width="96"></p>`.
 All other raw HTML is dropped.
 Other images, SVG and remote ones included, show their alt text; other links keep the existing link policy.
-Raw HTML stays disabled. Untrusted public issue Markdown never loads videos.
+Untrusted public issue Markdown never loads videos.
 Raw video types are detected by bytes, not extensions. Seeking supports single
 byte ranges; it streams and discards the preceding bytes, so small clips work
 best. Multipart ranges are ignored.
