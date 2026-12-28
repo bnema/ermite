@@ -114,12 +114,13 @@ func TestMarkdownLinks(t *testing.T) {
 
 func TestMarkdownOutline(t *testing.T) {
 	t.Parallel()
-	out, outline := renderMD(t, "# Title\n\n## Install `now`\n\n### Install `now`\n\ntext\n\n#### raw *em*\n")
+	out, outline := renderMD(t, "# Title\n\n## Install `now`\n\n### Install `now`\n\ntext\n\n#### raw *em*\n\n##### Tom &amp; \\<b\\> `&lt;`\n")
 	assert.Equal(t, []Heading{
 		{Level: 1, ID: "md-title", Text: "Title"},
 		{Level: 2, ID: "md-install-now", Text: "Install now"},
 		{Level: 3, ID: "md-install-now-1", Text: "Install now"},
 		{Level: 4, ID: "md-raw-em", Text: "raw em"},
+		{Level: 5, ID: outline[len(outline)-1].ID, Text: "Tom & <b> &lt;"},
 	}, outline, "ids are prefixed and unique, text has no markup")
 	for _, h := range outline {
 		assert.Contains(t, out, `id="`+h.ID+`"`)
