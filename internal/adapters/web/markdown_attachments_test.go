@@ -51,6 +51,14 @@ func TestDiscussionAttachmentImages(t *testing.T) {
 	assert.NotContains(t, render("replacement"), "<img ")
 }
 
+func TestDiscussionAttachmentImageCaption(t *testing.T) {
+	s, reader := attachmentMarkdownServer(t)
+	reader.EXPECT().GetWithVisibility(mock.Anything, domain.Anonymous(), "own").Return(domain.Attachment{RepoID: "repo", Name: "shot.gif"}, domain.VisibilityPublic, nil).Once()
+	got, err := s.md.renderDiscussion([]byte("![two split panes](/-/attachments/own/shot.gif)"), "demo", "main", "desc-", refResolver{}, s.attachmentImages(t.Context(), "repo"))
+	require.NoError(t, err)
+	assert.Contains(t, string(got), `alt="two split panes"><span class="md-cap" aria-hidden="true">two split panes</span>`)
+}
+
 func TestDiscussionAttachmentImageBudget(t *testing.T) {
 	s, reader := attachmentMarkdownServer(t)
 	var src strings.Builder

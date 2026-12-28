@@ -3,7 +3,9 @@
 package web
 
 import (
+	"bufio"
 	"bytes"
+	"html"
 	"html/template"
 	"net/url"
 	"path"
@@ -19,6 +21,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
+	gmhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
@@ -191,6 +194,17 @@ func outline(doc ast.Node, source []byte) []Heading {
 	return out
 }
 
+// decodeText resolves the escapes and references of Markdown source, in one
+// pass: a decoded text is never decoded again.
+func decodeText(source []byte) string {
+	var b bytes.Buffer
+	w := bufio.NewWriter(&b)
+	// The writer of the renderer escapes for HTML what it decodes.
+	gmhtml.DefaultWriter.Write(w, source)
+	_ = w.Flush() // a bytes.Buffer does not fail
+	return html.UnescapeString(b.String())
+}
+
 // plainText is the text of a node without markup.
 func plainText(n ast.Node, source []byte) string {
 	var b strings.Builder
@@ -200,7 +214,12 @@ func plainText(n ast.Node, source []byte) string {
 		}
 		switch t := c.(type) {
 		case *ast.Text:
-			b.Write(t.Value(source))
+			// A code span keeps its source as written.
+			if t.IsRaw() {
+				b.Write(t.Value(source))
+			} else {
+				b.WriteString(decodeText(t.Value(source)))
+			}
 			if t.SoftLineBreak() || t.HardLineBreak() {
 				b.WriteByte(' ')
 			}
@@ -318,7 +337,7 @@ func (p linkPolicy) image(img *ast.Image) {
 	}
 	var caption string
 	if alone(img) {
-		caption = mediaCaption(string(img.Title), alt)
+		caption = mediaCaption(decodeText(img.Title), alt)
 	}
 	if p.attachment != nil {
 		if src := p.attachment(string(img.Destination)); src != "" {
@@ -475,20 +494,21 @@ func isWebURL(s string) bool {
 // than a name such as "Logo" or "Demo preview".
 const captionWords = 3
 
-// alone tells whether n is the only content of its paragraph: badges, linked
-// images and images within a text take no caption.
+// alone tells whether n is the only content of its paragraph, or of its item in
+// a tight list: badges, linked images and images within a text take no caption.
 func alone(n ast.Node) bool {
 	parent := n.Parent()
-	return parent != nil && parent.Kind() == ast.KindParagraph && parent.ChildCount() == 1
+	if parent == nil || parent.ChildCount() != 1 {
+		return false
+	}
+	return parent.Kind() == ast.KindParagraph ||
+		parent.Kind() == ast.KindTextBlock && parent.Parent().Kind() == ast.KindListItem
 }
 
 // mediaCaption is the description of a media: its title when it has one, else
 // its alternative text when it reads as a sentence, not as a file name.
 func mediaCaption(title, alt string) string {
-	// The parser keeps the escapes and references of a title as written.
-	b := util.UnescapePunctuations([]byte(title))
-	b = util.ResolveEntityNames(util.ResolveNumericReferences(b))
-	if title = strings.TrimSpace(string(b)); title != "" {
+	if title = strings.TrimSpace(title); title != "" {
 		return title
 	}
 	if len(strings.Fields(alt)) < captionWords || imageExtension(alt) || videoExtension(alt) {
@@ -723,8 +743,8 @@ func (p linkPolicy) videoTarget(dest string, requireExtension bool) (string, boo
 }
 
 func (p linkPolicy) standaloneVideo(n ast.Node, dest, label string) bool {
-	parent := n.Parent()
-	if parent == nil || parent.Kind() != ast.KindParagraph || parent.ChildCount() != 1 {
+	// A link in a tight list stays a link: only a paragraph holds a player.
+	if !alone(n) || n.Parent().Kind() != ast.KindParagraph {
 		return false
 	}
 	u, err := url.Parse(dest)
@@ -740,9 +760,10 @@ func (p linkPolicy) standaloneVideo(n ast.Node, dest, label string) bool {
 	}
 	var title string
 	if l, ok := n.(*ast.Link); ok {
-		title = string(l.Title)
+		title = decodeText(l.Title)
 	}
 	// A bare URL is its own label, not a description.
+	parent := n.Parent()
 	parent.ReplaceChild(parent, n, &videoNode{src: src, alt: label, caption: mediaCaption(title, label)})
 	return true
 }

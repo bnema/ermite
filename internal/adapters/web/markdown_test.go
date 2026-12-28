@@ -453,7 +453,7 @@ func TestMarkdownVideos(t *testing.T) {
 		{"protocol relative", `![demo](//github.com/demo.mp4)`, `<span class="alt">`, false},
 		{"javascript", `![demo](javascript:demo.mp4)`, `<span class="alt">`, false},
 		{"ordinary image", `![demo](demo.png)`, `<img class="repo-img" src="/demo/raw/main/docs/demo.png" alt="demo">`, false},
-		{"escaped alt", `![a " & \<b\>](clip.mp4)`, `aria-label="a &quot; &amp; \&lt;b\&gt;"`, true},
+		{"escaped alt", `![a " & \<b\>](clip.mp4)`, `aria-label="a &quot; &amp; &lt;b&gt;"`, true},
 		{"escaped path", `![demo](<a"&b.mp4>)`, `src="/demo/raw/main/docs/a%22&amp;b.mp4"`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -528,6 +528,15 @@ func TestMarkdownMediaCaption(t *testing.T) {
 		{"video image", `![two split panes](a.mp4)`, `</video>` + hidden},
 		{"video link", `[two split panes](https://github.com/demo.webm)`, `</video>` + hidden},
 		{"title references", `![x](a.png "Tom &amp; Jerry")`, `<span class="md-cap">Tom &amp; Jerry</span>`},
+		{"alt references", `![Tom &amp; \<b\> show](a.png)`, hidden + `Tom &amp; &lt;b&gt; show</span>`},
+		{"alt code span", "![the `&amp;` entity here](a.png)", hidden + `the &amp;amp; entity here</span>`},
+		{"label references", `[Tom &amp; Jerry show](https://github.com/demo.webm)`, hidden + `Tom &amp; Jerry show</span>`},
+		{"decoded once", `![x](a.png "use \&lt; &#38;lt;")`, `<span class="md-cap">use &amp;lt; &amp;lt;</span>`},
+		{"tight list", `- ![two split panes](a.png)`, hidden},
+		{"video link in a tight list", `- [two split panes](https://github.com/demo.webm)`, ""},
+		{"centred, no width", `<p align="center"><img src="a.png" alt="two split panes"></p>`, hidden},
+		{"centred, 400 wide", `<p align="center"><img src="a.png" alt="two split panes" width="400"></p>`, hidden},
+		{"centred, 399 wide", `<p align="center"><img src="a.png" alt="two split panes" width="399"></p>`, ""},
 		{"name only", `![Demo preview](a.png)`, ""},
 		{"file name", `![Screenshot from today.png](a.png)`, ""},
 		{"video autolink", `https://github.com/demo.webm`, ""},
@@ -544,6 +553,18 @@ func TestMarkdownMediaCaption(t *testing.T) {
 			}
 			assert.Contains(t, h, tc.want)
 		})
+	}
+}
+
+// Anonymous text loads no media, so it shows no caption either.
+func TestMarkdownUntrustedMediaCaption(t *testing.T) {
+	t.Parallel()
+	src := []byte("![two split panes](a.png \"A title\")\n\n![two split panes](a.mp4)\n\n" +
+		"[two split panes](https://github.com/demo.webm)\n")
+	h, err := newMarkdown().renderUntrusted(src, "u-", nil)
+	require.NoError(t, err)
+	for _, absent := range []string{"md-cap", "<img", "<video"} {
+		assert.NotContains(t, string(h), absent)
 	}
 }
 
