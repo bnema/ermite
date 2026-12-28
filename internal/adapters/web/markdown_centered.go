@@ -5,6 +5,7 @@ package web
 import (
 	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -14,6 +15,9 @@ import (
 
 // imageWidth is a width in pixels.
 var imageWidth = regexp.MustCompile(`^[1-9][0-9]{0,3}$`)
+
+// captionMinWidth is the narrowest centred image that takes a caption.
+const captionMinWidth = 400
 
 // centeredImage replaces the one form of raw HTML that is read, a centred image
 // of the repository, by nodes of our own:
@@ -38,8 +42,13 @@ func (p linkPolicy) centeredImage(block *ast.HTMLBlock) {
 	if alt == "" {
 		alt = "image"
 	}
+	var caption string
+	// A small centred image is a logo, which needs no caption.
+	if w, err := strconv.Atoi(attrs["width"]); err != nil || w >= captionMinWidth {
+		caption = mediaCaption("", alt)
+	}
 	center := &centerNode{}
-	center.AppendChild(center, &imageNode{class: "repo", src: src, alt: alt, width: attrs["width"]})
+	center.AppendChild(center, &imageNode{class: "repo-img", src: src, alt: alt, width: attrs["width"], caption: caption})
 	block.Parent().ReplaceChild(block.Parent(), block, center)
 }
 

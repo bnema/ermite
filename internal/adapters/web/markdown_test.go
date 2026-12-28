@@ -452,7 +452,7 @@ func TestMarkdownVideos(t *testing.T) {
 		{"credentials", `![demo](https://evil@github.com/demo.mp4)`, `<span class="alt">`, false},
 		{"protocol relative", `![demo](//github.com/demo.mp4)`, `<span class="alt">`, false},
 		{"javascript", `![demo](javascript:demo.mp4)`, `<span class="alt">`, false},
-		{"ordinary image", `![demo](demo.png)`, `<img class="repo" src="/demo/raw/main/docs/demo.png" alt="demo">`, false},
+		{"ordinary image", `![demo](demo.png)`, `<img class="repo-img" src="/demo/raw/main/docs/demo.png" alt="demo">`, false},
 		{"escaped alt", `![a " & \<b\>](clip.mp4)`, `aria-label="a &quot; &amp; \&lt;b\&gt;"`, true},
 		{"escaped path", `![demo](<a"&b.mp4>)`, `src="/demo/raw/main/docs/a%22&amp;b.mp4"`, true},
 	} {
@@ -480,14 +480,14 @@ func TestMarkdownRepositoryImages(t *testing.T) {
 	t.Parallel()
 	const alt = `<span class="alt">[x]</span>`
 	for _, tc := range []struct{ name, source, want string }{
-		{"relative", `![x](img/a.png)`, `<img class="repo" src="/demo/raw/main/docs/img/a.png" alt="x">`},
+		{"relative", `![x](img/a.png)`, `<img class="repo-img" src="/demo/raw/main/docs/img/a.png" alt="x">`},
 		{"root", `![x](/a.JPG)`, `src="/demo/raw/main/a.JPG"`},
 		{"jpeg", `![x](a.jpeg)`, `src="/demo/raw/main/docs/a.jpeg"`},
 		{"gif", `![x](a.gif)`, `src="/demo/raw/main/docs/a.gif"`},
 		{"webp", `![x](a.webp)`, `src="/demo/raw/main/docs/a.webp"`},
 		{"query", `![x](a.png?raw=true)`, `src="/demo/raw/main/docs/a.png"`},
 		{"above the root", `![x](../../../other/a.png)`, `src="/demo/raw/main/other/a.png"`},
-		{"in a link", `[![x](a.png)](https://example.com)`, `rel="nofollow noopener noreferrer"><img class="repo"`},
+		{"in a link", `[![x](a.png)](https://example.com)`, `rel="nofollow noopener noreferrer"><img class="repo-img"`},
 		{"escaped", `![a "b"](<a"&b.png>)`, `src="/demo/raw/main/docs/a%22&amp;b.png" alt="a &quot;b&quot;"`},
 		{"svg", `![x](a.svg)`, alt},
 		{"no extension", `![x](a)`, alt},
@@ -517,18 +517,48 @@ func TestMarkdownRepositoryImages(t *testing.T) {
 	assert.Equal(t, "<p>"+alt+"</p>\n", string(untrusted))
 }
 
+func TestMarkdownMediaCaption(t *testing.T) {
+	t.Parallel()
+	const hidden = `<span class="md-cap" aria-hidden="true">`
+	for _, tc := range []struct{ name, source, want string }{
+		{"descriptive alt", `![two split panes](a.png)`, hidden + `two split panes</span>`},
+		{"title", `![x](a.png "The picker")`, `<span class="md-cap">The picker</span>`},
+		{"escaped title", `![x](a.png "<b>")`, `<span class="md-cap">&lt;b&gt;</span>`},
+		{"centred", `<p align="center"><img src="a.png" alt="two split panes" width="800"></p>`, hidden},
+		{"video image", `![two split panes](a.mp4)`, `</video>` + hidden},
+		{"video link", `[two split panes](https://github.com/demo.webm)`, `</video>` + hidden},
+		{"title references", `![x](a.png "Tom &amp; Jerry")`, `<span class="md-cap">Tom &amp; Jerry</span>`},
+		{"name only", `![Demo preview](a.png)`, ""},
+		{"file name", `![Screenshot from today.png](a.png)`, ""},
+		{"video autolink", `https://github.com/demo.webm`, ""},
+		{"in a text", `see ![two split panes](a.png)`, ""},
+		{"linked", `[![two split panes](a.png)](https://example.com)`, ""},
+		{"small logo", `<p align="center"><img src="a.png" alt="the project logo" width="96"></p>`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := renderMD(t, tc.source)
+			if tc.want == "" {
+				assert.NotContains(t, h, "md-cap")
+				return
+			}
+			assert.Contains(t, h, tc.want)
+		})
+	}
+}
+
 func TestMarkdownCenteredImage(t *testing.T) {
 	t.Parallel()
-	const img = `<img class="repo" src="/demo/raw/main/docs/a.png" alt="x" width="96">`
+	const img = `<img class="repo-img" src="/demo/raw/main/docs/a.png" alt="x" width="96">`
 	const want = `<p align="center">` + img + "</p>\n"
 	for _, tc := range []struct{ name, source, want string }{
 		{"one line", `<p align="center"><img src="a.png" alt="x" width="96"></p>`, want},
 		{"several lines", "<p align=\"center\">\n  <img src=\"a.png\" alt=\"x\" width=\"96\" />\n</p>", want},
 		{"case", `<P ALIGN="Center"><IMG SRC="a.png" ALT="x" WIDTH="96"></P>`, want},
-		{"no alt, no width", `<p align="center"><img src="/a.png"></p>`, `<p align="center"><img class="repo" src="/demo/raw/main/a.png" alt="image"></p>`},
+		{"no alt, no width", `<p align="center"><img src="/a.png"></p>`, `<p align="center"><img class="repo-img" src="/demo/raw/main/a.png" alt="image"></p>`},
 		// As in a browser, the first of two attributes wins.
 		{"duplicate", `<p align="center"><img src="a.png" src="https://evil.example/b.png"></p>`, `src="/demo/raw/main/docs/a.png" alt="image">`},
-		{"in a quote", "> <p align=\"center\">\n> <img src=\"a.png\">\n> </p>", `<p align="center"><img class="repo"`},
+		{"in a quote", "> <p align=\"center\">\n> <img src=\"a.png\">\n> </p>", `<p align="center"><img class="repo-img"`},
 		{"widest, in a list", `- <p align="center"><img src="a.png" width="9999"></p>`, `width="9999">`},
 		{"two blocks", "<p align=\"center\"><img src=\"b.png\"></p>\n\n<p align=\"center\"><img src=\"a.png\" alt=\"x\" width=\"96\"></p>", want},
 		{"escaped", `<p align="center"><img src="a.png" alt="&quot;&gt;<b>"></p>`, `alt="&quot;&gt;&lt;b&gt;">`},

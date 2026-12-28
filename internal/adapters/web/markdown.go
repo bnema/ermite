@@ -316,18 +316,22 @@ func (p linkPolicy) image(img *ast.Image) {
 	if alt == "" {
 		alt = "image"
 	}
+	var caption string
+	if alone(img) {
+		caption = mediaCaption(string(img.Title), alt)
+	}
 	if p.attachment != nil {
 		if src := p.attachment(string(img.Destination)); src != "" {
-			img.Parent().ReplaceChild(img.Parent(), img, &imageNode{class: "attachment", src: src, alt: alt})
+			img.Parent().ReplaceChild(img.Parent(), img, &imageNode{class: "attachment", src: src, alt: alt, caption: caption})
 			return
 		}
 	}
 	if src, ok := p.videoTarget(string(img.Destination), true); ok {
-		img.Parent().ReplaceChild(img.Parent(), img, &videoNode{src: src, alt: alt})
+		img.Parent().ReplaceChild(img.Parent(), img, &videoNode{src: src, alt: alt, caption: caption})
 		return
 	}
 	if src, ok := p.imageTarget(string(img.Destination)); ok {
-		img.Parent().ReplaceChild(img.Parent(), img, &imageNode{class: "repo", src: src, alt: alt})
+		img.Parent().ReplaceChild(img.Parent(), img, &imageNode{class: "repo-img", src: src, alt: alt, caption: caption})
 		return
 	}
 	img.Parent().ReplaceChild(img.Parent(), img, &altSpan{alt: alt})
@@ -467,6 +471,48 @@ func isWebURL(s string) bool {
 	return sc == "http" || sc == "https"
 }
 
+// captionWords is how many words make an alternative text a description rather
+// than a name such as "Logo" or "Demo preview".
+const captionWords = 3
+
+// alone tells whether n is the only content of its paragraph: badges, linked
+// images and images within a text take no caption.
+func alone(n ast.Node) bool {
+	parent := n.Parent()
+	return parent != nil && parent.Kind() == ast.KindParagraph && parent.ChildCount() == 1
+}
+
+// mediaCaption is the description of a media: its title when it has one, else
+// its alternative text when it reads as a sentence, not as a file name.
+func mediaCaption(title, alt string) string {
+	// The parser keeps the escapes and references of a title as written.
+	b := util.UnescapePunctuations([]byte(title))
+	b = util.ResolveEntityNames(util.ResolveNumericReferences(b))
+	if title = strings.TrimSpace(string(b)); title != "" {
+		return title
+	}
+	if len(strings.Fields(alt)) < captionWords || imageExtension(alt) || videoExtension(alt) {
+		return ""
+	}
+	return alt
+}
+
+// writeCaption writes the caption of a media, if any. It is a span, as the
+// media sits in a paragraph, where a figure is not allowed.
+func writeCaption(w util.BufWriter, caption, alt string) {
+	if caption == "" {
+		return
+	}
+	_, _ = w.WriteString(`<span class="md-cap"`)
+	if caption == alt {
+		// The media already carries this text for screen readers.
+		_, _ = w.WriteString(` aria-hidden="true"`)
+	}
+	_, _ = w.WriteString(`>`)
+	_, _ = w.Write(util.EscapeHTML([]byte(caption)))
+	_, _ = w.WriteString(`</span>`)
+}
+
 // kindAlt is the kind of altSpan.
 var kindAlt = ast.NewNodeKind("AltSpan")
 
@@ -494,6 +540,7 @@ func (altRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 			_, _ = w.WriteString(`" aria-label="`)
 			_, _ = w.Write(util.EscapeHTML([]byte(v.alt)))
 			_, _ = w.WriteString(`"></video>`)
+			writeCaption(w, v.caption, v.alt)
 		}
 		return ast.WalkSkipChildren, nil
 	})
@@ -691,7 +738,12 @@ func (p linkPolicy) standaloneVideo(n ast.Node, dest, label string) bool {
 	if !ok {
 		return false
 	}
-	parent.ReplaceChild(parent, n, &videoNode{src: src, alt: label})
+	var title string
+	if l, ok := n.(*ast.Link); ok {
+		title = string(l.Title)
+	}
+	// A bare URL is its own label, not a description.
+	parent.ReplaceChild(parent, n, &videoNode{src: src, alt: label, caption: mediaCaption(title, label)})
 	return true
 }
 
@@ -700,6 +752,8 @@ var kindVideo = ast.NewNodeKind("Video")
 type videoNode struct {
 	ast.BaseInline
 	src, alt string
+	// caption is the description shown under the video, "" for none.
+	caption string
 }
 
 func (n *videoNode) Kind() ast.NodeKind            { return kindVideo }

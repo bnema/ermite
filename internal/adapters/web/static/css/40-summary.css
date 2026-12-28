@@ -78,8 +78,20 @@
     & .alt { color: var(--ink-mute); }
     & img { display: none; }
     /* the renderer emits only repository files and same-repository attachments */
-    & img.repo { display: inline; max-width: 100%; height: auto; }
+    & img.repo-img { display: inline; max-width: 100%; height: auto; }
     & img.attachment { display: block; max-width: 100%; height: auto; margin-block: var(--s3); border-radius: var(--r-s); }
     & video { display: block; max-width: 100%; margin-inline: auto; }
+    /* the description of a media: a quiet line under it, led by a short rule */
+    & .md-cap {
+      display: block; margin-top: var(--s2);
+      font-size: var(--fs-s); line-height: 1.5; color: var(--ink-mute);
+      &::before {
+        content: ""; display: inline-block; vertical-align: middle;
+        width: 18px; height: 2px; margin-right: var(--s2);
+        background: var(--accent); border-radius: 2px;
+      }
+    }
+    & img.attachment:has(+ .md-cap) { margin-bottom: 0; }
+    & video + .md-cap { text-align: center; }
   }
 }

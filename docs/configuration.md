@@ -163,6 +163,9 @@ There, one raw HTML form centres such an image, alone between blank lines
 (`alt` and `width`, in pixels, are optional):
 `<p align="center"><img src="docs/logo.png" alt="Logo" width="96"></p>`.
 All other raw HTML is dropped.
+An image or video alone in its paragraph shows a caption under it: its title
+(`![alt](shot.png "Caption")`), else its alternative text when that has three
+words or more. A centred image narrower than 400 pixels has no caption.
 Other images, SVG and remote ones included, show their alt text; other links keep the existing link policy.
 Untrusted public issue Markdown never loads videos.
 Raw video types are detected by bytes, not extensions. Seeking supports single
