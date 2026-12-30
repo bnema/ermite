@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -106,45 +107,56 @@ func TestRunnerPriorityPrunesOnlyExpiredClosedPolls(t *testing.T) {
 	})
 }
 
-// TestRunnerPriorityPollChurnWakes parks a zero-priority poll behind a
-// preferred runner and counts its passes through the queue (ListReadyJobs):
-// only a poll change that can alter what it computed may wake it.
+// deferPoll parks a zero-priority poll behind a preferred runner, "fast", whose
+// poll is open. passes settles the bubble and counts the passes of the parked
+// poll through the queue. The poll is cancelled and joined when the test ends.
+func deferPoll(t *testing.T) (c *CI, fast *runnerPollActivity, passes func() int32) {
+	t.Helper()
+	store := mocks.NewCIStore(t)
+	clock := mocks.NewClock(t)
+	clock.EXPECT().Now().RunAndReturn(time.Now).Maybe()
+	c = NewCI(t.Context(), CIConfig{Store: store, Clock: clock, Owner: "owner", PollTimeout: time.Hour})
+	t.Cleanup(func() { c.Close(context.Background()) })
+	store.EXPECT().SetRunnerPriority(mock.Anything, "fast", 10).Return(domain.CIRunner{ID: "fast", Priority: 10}, nil).Once()
+	_, err := c.SetRunnerPriority(t.Context(), domain.Root(), "fast", 10)
+	require.NoError(t, err)
+	fast = c.beginRunnerPoll("fast", []string{"linux"}, nil, 0)
+
+	token := newToken(domain.RunnerTokenPrefix)
+	slow := domain.CIRunner{ID: "slow", Labels: []string{"linux"}}
+	store.EXPECT().FindRunnerByToken(mock.Anything, domain.HashTokenSecret(token)).Return(slow, nil).Once()
+	store.EXPECT().GetRunner(mock.Anything, slow.ID).Return(slow, nil)
+	job := domain.CIJob{Labels: []string{"linux"}, ReadyAt: time.Now()}
+	var listed atomic.Int32
+	store.EXPECT().ListReadyJobs(mock.Anything, 0).RunAndReturn(func(context.Context, int) ([]domain.CIJob, error) {
+		listed.Add(1)
+		return []domain.CIJob{job}, nil
+	})
+	store.EXPECT().ListActiveJobs(mock.Anything).Return(nil, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.FetchJob(ctx, token, ports.FetchJobParams{})
+		done <- err
+	}()
+	// Runs before the Close above.
+	t.Cleanup(func() {
+		cancel()
+		assert.ErrorIs(t, <-done, context.Canceled)
+	})
+	passes = func() int32 {
+		synctest.Wait()
+		return listed.Load()
+	}
+	require.EqualValues(t, 1, passes(), "the slow poll is deferred")
+	return c, fast, passes
+}
+
+// TestRunnerPriorityPollChurnWakes checks that only a poll change that can
+// alter what a deferred poll computed wakes it.
 func TestRunnerPriorityPollChurnWakes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store := mocks.NewCIStore(t)
-		clock := mocks.NewClock(t)
-		clock.EXPECT().Now().RunAndReturn(time.Now).Maybe()
-		c := NewCI(t.Context(), CIConfig{Store: store, Clock: clock, Owner: "owner", PollTimeout: time.Hour})
-		defer c.Close(t.Context())
-		store.EXPECT().SetRunnerPriority(mock.Anything, "fast", 10).Return(domain.CIRunner{ID: "fast", Priority: 10}, nil).Once()
-		_, err := c.SetRunnerPriority(t.Context(), domain.Root(), "fast", 10)
-		require.NoError(t, err)
-		fast := c.beginRunnerPoll("fast", []string{"linux"}, nil, 0)
-
-		token := newToken(domain.RunnerTokenPrefix)
-		slow := domain.CIRunner{ID: "slow", Labels: []string{"linux"}}
-		store.EXPECT().FindRunnerByToken(mock.Anything, domain.HashTokenSecret(token)).Return(slow, nil).Once()
-		store.EXPECT().GetRunner(mock.Anything, slow.ID).Return(slow, nil)
-		job := domain.CIJob{Labels: []string{"linux"}, ReadyAt: time.Now()}
-		var listed atomic.Int32
-		store.EXPECT().ListReadyJobs(mock.Anything, 0).RunAndReturn(func(context.Context, int) ([]domain.CIJob, error) {
-			listed.Add(1)
-			return []domain.CIJob{job}, nil
-		})
-		store.EXPECT().ListActiveJobs(mock.Anything).Return(nil, nil)
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() {
-			_, err := c.FetchJob(ctx, token, ports.FetchJobParams{})
-			done <- err
-		}()
-		synctest.Wait()
-		passes := func() int32 {
-			synctest.Wait()
-			return listed.Load()
-		}
-		require.EqualValues(t, 1, passes(), "the slow poll is deferred")
-
+		c, fast, passes := deferPoll(t)
 		// A zero-priority runner polling again and again changes nothing.
 		for range 5 {
 			c.endRunnerPoll("other", c.beginRunnerPoll("other", []string{"linux"}, nil, 0))
@@ -160,9 +172,6 @@ func TestRunnerPriorityPollChurnWakes(t *testing.T) {
 		// The end of its last poll starts the expiry: the waiter looks again.
 		c.endRunnerPoll("fast", second)
 		require.EqualValues(t, 2, passes())
-
-		cancel()
-		require.ErrorIs(t, <-done, context.Canceled)
 	})
 }
 
@@ -170,48 +179,13 @@ func TestRunnerPriorityPollChurnWakes(t *testing.T) {
 // waiters. 0 and 1 are the same capacity.
 func TestRunnerPriorityCapacityChangeWakes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store := mocks.NewCIStore(t)
-		clock := mocks.NewClock(t)
-		clock.EXPECT().Now().RunAndReturn(time.Now).Maybe()
-		c := NewCI(t.Context(), CIConfig{Store: store, Clock: clock, Owner: "owner", PollTimeout: time.Hour})
-		defer c.Close(t.Context())
-		store.EXPECT().SetRunnerPriority(mock.Anything, "fast", 10).Return(domain.CIRunner{ID: "fast", Priority: 10}, nil).Once()
-		_, err := c.SetRunnerPriority(t.Context(), domain.Root(), "fast", 10)
-		require.NoError(t, err)
-
-		token := newToken(domain.RunnerTokenPrefix)
-		slow := domain.CIRunner{ID: "slow", Labels: []string{"linux"}}
-		store.EXPECT().FindRunnerByToken(mock.Anything, domain.HashTokenSecret(token)).Return(slow, nil).Once()
-		store.EXPECT().GetRunner(mock.Anything, slow.ID).Return(slow, nil)
-		job := domain.CIJob{Labels: []string{"linux"}, ReadyAt: time.Now()}
-		var listed atomic.Int32
-		store.EXPECT().ListReadyJobs(mock.Anything, 0).RunAndReturn(func(context.Context, int) ([]domain.CIJob, error) {
-			listed.Add(1)
-			return []domain.CIJob{job}, nil
-		})
-		store.EXPECT().ListActiveJobs(mock.Anything).Return(nil, nil)
-		c.beginRunnerPoll("fast", []string{"linux"}, nil, 0)
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() {
-			_, err := c.FetchJob(ctx, token, ports.FetchJobParams{})
-			done <- err
-		}()
-		passes := func() int32 {
-			synctest.Wait()
-			return listed.Load()
-		}
-		require.EqualValues(t, 1, passes(), "the slow poll is deferred")
-
+		c, _, passes := deferPoll(t)
 		c.beginRunnerPoll("fast", []string{"linux"}, nil, 1)
 		require.EqualValues(t, 1, passes())
 		c.beginRunnerPoll("fast", []string{"linux"}, nil, 3)
 		require.EqualValues(t, 2, passes())
 		c.beginRunnerPoll("fast", []string{"linux"}, nil, 2)
 		require.EqualValues(t, 3, passes())
-
-		cancel()
-		require.ErrorIs(t, <-done, context.Canceled)
 	})
 }
 

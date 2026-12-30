@@ -159,6 +159,104 @@ func TestFetchJobCapacityBounds(t *testing.T) {
 	})
 }
 
+// Lowering the capacity releases a deferred job at once, also below the number
+// of active jobs. The fast runner lowers it on a retried poll, which gets its
+// earlier assignment again and so cannot take the deferred job itself.
+func TestRunnerPriorityCapacityDecrease(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		capacity int
+	}{{"to the active count", 2}, {"below the active count", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+				params := ports.FetchJobParams{Kinds: priorityDeps.Kinds, Capacity: 3}
+				r.start(time.Minute)
+				require.NotNil(t, priorityFetch(r, fast, params))
+				r.start(time.Minute)
+				params.PollID = "retried"
+				second := priorityFetch(r, fast, params)
+				require.NotNil(t, second)
+				run := r.start(time.Minute)
+				start := time.Now()
+				slow := startPriorityPoll(t, r, r.runner, priorityDeps)
+				require.Empty(t, slow)
+
+				params.Capacity = tc.capacity
+				again := priorityFetch(r, fast, params)
+				require.NotNil(t, again)
+				require.Equal(t, second.Job.ID, again.Job.ID)
+				j := <-slow
+				require.NotNil(t, j)
+				require.Equal(t, run.ID, j.Job.RunID)
+				require.Zero(t, time.Since(start))
+			})
+		})
+	}
+}
+
+// Only the assignment that takes the last slot releases a deferred job.
+func TestRunnerPriorityFinalSlotReleases(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+		params := ports.FetchJobParams{Kinds: priorityDeps.Kinds, Capacity: 2}
+		require.Nil(t, priorityFetch(r, fast, params))
+		var runs []domain.CIRun
+		for range 3 {
+			runs = append(runs, r.start(time.Minute))
+			advance(time.Nanosecond)
+		}
+		start := time.Now()
+		slow := startPriorityPoll(t, r, r.runner, priorityDeps)
+		require.Empty(t, slow)
+
+		first := priorityFetch(r, fast, params)
+		require.NotNil(t, first)
+		require.Equal(t, runs[0].ID, first.Job.RunID)
+		synctest.Wait()
+		require.Empty(t, slow, "one slot is still free")
+
+		last := priorityFetch(r, fast, params)
+		require.NotNil(t, last)
+		require.Equal(t, runs[1].ID, last.Job.RunID)
+		j := <-slow
+		require.NotNil(t, j)
+		require.Equal(t, runs[2].ID, j.Job.RunID)
+		require.Zero(t, time.Since(start))
+	})
+}
+
+// A poll refused for its capacity neither replaces the previous offer nor
+// makes the runner recent again.
+func TestRunnerPriorityRejectedCapacityKeepsOffer(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		valid, rejected int
+		wait            time.Duration
+	}{
+		// Held until the valid poll leaves the 90 s window, 10 s from now.
+		{"free runner stays free, not refreshed", 3, -1, 10*time.Second + time.Nanosecond},
+		{"full runner stays full", 1, 1025, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+				params := ports.FetchJobParams{Kinds: priorityDeps.Kinds, Capacity: tc.valid}
+				r.start(time.Minute)
+				require.NotNil(t, priorityFetch(r, fast, params))
+				advance(80 * time.Second)
+				params.Capacity = tc.rejected
+				_, err := r.ci.FetchJob(r.ctx, fast, params)
+				require.ErrorIs(t, err, domain.ErrInvalid)
+
+				run := r.start(time.Minute)
+				start := time.Now()
+				j := priorityFetch(r, r.runner, priorityDeps)
+				require.NotNil(t, j)
+				require.Equal(t, run.ID, j.Job.RunID)
+				require.Equal(t, tc.wait, time.Since(start))
+			})
+		})
+	}
+}
+
 func TestRunnerPriorityStalePoll(t *testing.T) {
 	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
 		require.Nil(t, priorityFetch(r, fast, priorityDeps))
