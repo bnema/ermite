@@ -100,7 +100,7 @@ func (s *runnerService) RegisterRunner(ctx context.Context, req *pb.RegisterRunn
 }
 
 func (s *runnerService) FetchJob(ctx context.Context, req *pb.FetchJobRequest) (*pb.FetchJobResponse, error) {
-	res, err := s.runners.FetchJob(ctx, secretFrom(ctx), ports.FetchJobParams{Kinds: req.GetKinds(), Labels: req.GetLabels(), PollID: req.GetPollId(), Version: req.GetVersion()})
+	res, err := s.runners.FetchJob(ctx, secretFrom(ctx), ports.FetchJobParams{Kinds: req.GetKinds(), Labels: req.GetLabels(), PollID: req.GetPollId(), Capacity: int(req.GetCapacity()), Version: req.GetVersion()})
 	if err != nil {
 		return nil, s.failed(ctx, err)
 	}

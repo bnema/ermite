@@ -45,6 +45,16 @@ func checkKinds(kinds []string) error {
 	return nil
 }
 
+// maxRunnerCapacity is the most job slots a runner may report.
+const maxRunnerCapacity = 1024
+
+func checkCapacity(capacity int) error {
+	if capacity < 0 || capacity > maxRunnerCapacity {
+		return fmt.Errorf("%w: capacity is from 0 to %d", domain.ErrInvalid, maxRunnerCapacity)
+	}
+	return nil
+}
+
 // --- registration ---
 
 // Register adds a runner and returns its token, shown once. The principal
@@ -186,6 +196,9 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 	if err := checkKinds(params.Kinds); err != nil {
 		return ports.FetchJobResult{}, err
 	}
+	if err := checkCapacity(params.Capacity); err != nil {
+		return ports.FetchJobResult{}, err
+	}
 	offered, err := offeredLabels(runner, params.Labels)
 	if err != nil {
 		return ports.FetchJobResult{}, err
@@ -195,7 +208,7 @@ func (c *CI) FetchJob(ctx context.Context, secret string, params ports.FetchJobP
 	}
 	var activity *runnerPollActivity
 	if !runner.Paused {
-		activity = c.beginRunnerPoll(runner.ID, offered, params.Kinds)
+		activity = c.beginRunnerPoll(runner.ID, offered, params.Kinds, params.Capacity)
 		defer c.endRunnerPoll(runner.ID, activity)
 	}
 	if params.PollID != "" {

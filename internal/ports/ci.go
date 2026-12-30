@@ -613,6 +613,9 @@ type FetchJobParams struct {
 	Kinds  []string
 	Labels []string
 	PollID string
+	// Capacity is how many jobs the runner can run at once, from 0 to 1024;
+	// 0, from an older runner, means 1.
+	Capacity int
 	// Version is the version of the running runner, "" from an older runner.
 	Version string
 }

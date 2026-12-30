@@ -208,7 +208,7 @@ Dispatch skips jobs whose repository was deleted, replaced, or fenced for deleti
 
 A job whose `runs-on` labels match no registered runner (online or offline) fails at once with `no registered runner matches runs-on: [...]`; the other jobs still run. A job that only an offline runner matches stays queued until a runner returns or the queue timeout fails it.
 
-Priority: among eligible runners (polling with a free slot, matching labels and kinds), the highest priority gets the job. A lower one gets it when no eligible higher-priority runner polled recently, or after the job waited `ERMITE_RUNNER_PRIORITY_GRACE` (30 s). A runner with an assigned or running job is not free.
+Priority: among eligible runners (polling with a free slot, matching labels and kinds), the highest priority gets the job. A lower one gets it when no eligible higher-priority runner polled recently, or after the job waited `ERMITE_RUNNER_PRIORITY_GRACE` (30 s). A runner is not free once its assigned and running jobs reach the job slots it reports (1 if none).
 
 Jobs with `permissions: id-token: write` get OIDC tokens. The issuer is `<public URL>/-/oidc`. `sub` is name-based (`repo:<owner>/<repo>:…`); `repository_id` is the repository ID (32 hex, as `repo show --json` `.id`), which survives a rename.
 

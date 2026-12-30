@@ -98,6 +98,67 @@ func TestRunnerPriorityBusyRunner(t *testing.T) {
 	}
 }
 
+// A preferred runner holds a job back only while its assigned and running jobs
+// are below the capacity of its poll; the slow runner gets it after the grace.
+func TestRunnerPriorityCapacity(t *testing.T) {
+	const grace = 30*time.Second + time.Nanosecond
+	for _, tc := range []struct {
+		name             string
+		capacity, active int
+		wait             time.Duration
+	}{
+		{"unreported, idle", 0, 0, grace},
+		{"unreported, one job", 0, 1, 0},
+		{"one slot, one job", 1, 1, 0},
+		{"three slots, one job", 3, 1, grace},
+		{"three slots, two jobs", 3, 2, grace},
+		{"three slots, three jobs", 3, 3, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+				params := ports.FetchJobParams{Kinds: priorityDeps.Kinds, Capacity: tc.capacity}
+				require.Nil(t, priorityFetch(r, fast, params))
+				for i := range tc.active {
+					r.start(time.Minute)
+					j := priorityFetch(r, fast, params)
+					require.NotNil(t, j)
+					if i == 0 { // count a running job along with assigned ones
+						require.NoError(t, r.ci.Heartbeat(r.ctx, j.Token, j.Job.ID))
+					}
+				}
+				run := r.start(time.Minute)
+				start := time.Now()
+				j := priorityFetch(r, r.runner, priorityDeps)
+				require.NotNil(t, j)
+				require.Equal(t, run.ID, j.Job.RunID)
+				require.Equal(t, tc.wait, time.Since(start))
+			})
+		})
+	}
+}
+
+// Free slots alone hold nothing back: the runner must have polled recently.
+func TestRunnerPriorityFreeSlotsWithoutRecentPoll(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+		r.start(time.Minute)
+		require.NotNil(t, priorityFetch(r, fast, ports.FetchJobParams{Kinds: priorityDeps.Kinds, Capacity: 3}))
+		advance(90*time.Second + time.Nanosecond)
+		checkImmediateAssignment(r, r.start(time.Minute), priorityDeps)
+	})
+}
+
+func TestFetchJobCapacityBounds(t *testing.T) {
+	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
+		for _, capacity := range []int{-1, 1025} {
+			_, err := r.ci.FetchJob(r.ctx, fast, ports.FetchJobParams{Kinds: priorityDeps.Kinds, Capacity: capacity})
+			require.ErrorIs(t, err, domain.ErrInvalid, "capacity %d", capacity)
+		}
+		// A rejected poll is no offer: nothing is held back.
+		checkImmediateAssignment(r, r.start(time.Minute), priorityDeps)
+		require.Nil(t, priorityFetch(r, fast, ports.FetchJobParams{Kinds: priorityDeps.Kinds, Capacity: 1024}))
+	})
+}
+
 func TestRunnerPriorityStalePoll(t *testing.T) {
 	priorityRig(t, 10, func(t *testing.T, r *depsRig, fast string) {
 		require.Nil(t, priorityFetch(r, fast, priorityDeps))

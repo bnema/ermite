@@ -12,7 +12,10 @@ import (
 	"bnema.dev/ermite/internal/domain"
 )
 
-type runnerOffer struct{ labels, kinds []string }
+type runnerOffer struct {
+	labels, kinds []string
+	capacity      int // jobs the runner can run at once, at least 1
+}
 
 type preferredOffer struct {
 	runnerOffer
@@ -116,7 +119,7 @@ type assignmentPriority struct {
 	now      time.Time
 	loaded   bool
 	offers   []preferredOffer
-	busy     map[string]bool // nil until the first matching higher-priority offer
+	active   map[string]int // jobs per runner; nil until the first matching higher-priority offer
 	retry    priorityRetry
 }
 
@@ -139,18 +142,17 @@ func (p *assignmentPriority) skip(ctx context.Context, job domain.CIJob) (bool, 
 		if !matchesRunner(job, offer.labels, offer.kinds) {
 			continue
 		}
-		if p.busy == nil {
+		if p.active == nil {
 			active, err := p.c.cfg.Store.ListActiveJobs(ctx)
 			if err != nil {
 				return false, fmt.Errorf("list active jobs for priority: %w", err)
 			}
-			// Capacity is not reported: any assigned or running job makes a runner busy.
-			p.busy = make(map[string]bool, len(active))
+			p.active = make(map[string]int, len(active))
 			for _, job := range active {
-				p.busy[job.RunnerID] = true
+				p.active[job.RunnerID]++ // assigned and running
 			}
 		}
-		if p.busy[offer.id] {
+		if p.active[offer.id] >= offer.capacity {
 			continue
 		}
 		skip = true
@@ -173,7 +175,8 @@ type runnerPollActivity struct {
 
 // beginRunnerPoll tracks FetchJob independently of job heartbeats and retried
 // assignments. Overlapping polls keep the runner recent until all of them end.
-func (c *CI) beginRunnerPoll(id string, labels, kinds []string) *runnerPollActivity {
+func (c *CI) beginRunnerPoll(id string, labels, kinds []string, capacity int) *runnerPollActivity {
+	capacity = max(capacity, 1) // older runners report none
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	activity := c.runnerPolls[id]
@@ -181,11 +184,11 @@ func (c *CI) beginRunnerPoll(id string, labels, kinds []string) *runnerPollActiv
 		activity = &runnerPollActivity{}
 		c.runnerPolls[id] = activity
 	}
-	changed := activity.open == 0 || !slices.Equal(activity.offer.labels, labels) || !slices.Equal(activity.offer.kinds, kinds)
+	changed := activity.open == 0 || !slices.Equal(activity.offer.labels, labels) || !slices.Equal(activity.offer.kinds, kinds) || activity.offer.capacity != capacity
 	if changed && c.pollMattersLocked(id) {
 		c.priorityChangedLocked()
 	}
-	activity.offer = runnerOffer{slices.Clone(labels), slices.Clone(kinds)}
+	activity.offer = runnerOffer{labels: slices.Clone(labels), kinds: slices.Clone(kinds), capacity: capacity}
 	activity.open++
 	return activity
 }
